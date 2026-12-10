@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSyn
 import path from "node:path";
 import { DeliveryError, deliveryProjectFolder, deliveryStore, projectCodeRepository } from "./delivery-projects.ts";
 import { projectNames } from "./projects.ts";
-import { readSettings } from "./settings.ts";
+import { configuredRepoRoot } from "./config.ts";
 
 export type RepositoryChoice = { kind: "new" } | { kind: "folder"; path: string } | { kind: "github"; url: string };
 
@@ -91,7 +91,7 @@ function clone(url: string, dir: string, timeoutMs = 180_000) {
 
 /** Makes the chosen repository ready and returns its folder; undefined means the default (inside the project folder). */
 export async function provisionRepository(root: string, ray: string, id: string, title: string, choice: RepositoryChoice,
-  { folder = readSettings()?.codeRoot ?? null, cloneRepo = clone }: { folder?: string | null; cloneRepo?: typeof clone } = {}): Promise<string | undefined> {
+  { folder = configuredRepoRoot() ?? null, cloneRepo = clone }: { folder?: string | null; cloneRepo?: typeof clone } = {}): Promise<string | undefined> {
   const used = usedRepositories(root);
   const refuseUsed = (dir: string) => {
     const owner = used.get(key(dir));

@@ -727,7 +727,7 @@ export function projectPage(ray: string, decisionToken = "", place = "", taskBoa
 <div class="project-nav-row"><nav class="project-nav" id="places" aria-label="Workspace pages">${places}</nav></div>
 <div class="main-pane"><div class="rpm" id="rpm"></div><main class="shared" id="shared" hidden><div class="shared-list" id="shared-list"></div></main>
 <main class="workspace-library" id="workspace-library" hidden></main>
-<section id="settings" class="settings-page" hidden><form id="floor-form"><h2>App settings</h2><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label>New projects go in <input type="text" name="raysRoot" spellcheck="false"></label><label>New repos go in <input type="text" name="codeRoot" spellcheck="false"></label></div><output></output></form></section></div></div>
+<section id="settings" class="settings-page" hidden><form id="floor-form"><h2>App settings</h2><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label hidden>Workspaces folder <input type="text" name="raysRoot" spellcheck="false" required><output id="workspace-folder-status" aria-live="polite"></output></label><label hidden>New project repositories <input type="text" name="codeRoot" spellcheck="false" required></label></div></form></section></div></div>
 <section class="chat${taskBoard ? "" : " parallel-active"}"><div class="chat-resize" id="chat-resize" title="Drag to resize"></div><header class="project-sidebar-heading" id="project-sidebar-heading" hidden><strong id="sidebar-project-title"></strong></header><nav class="project-detail-tabs" id="project-detail-tabs" aria-label="Project sidebar" hidden><button type="button" data-project-detail="chat" aria-pressed="true">Chat</button><button type="button" data-project-detail="decisions" aria-pressed="false">Decisions<small id="project-decision-count" hidden></small></button><button type="button" data-project-detail="documents" aria-pressed="false">Documents</button><button type="button" data-project-detail="code" aria-pressed="false">Repo</button><button type="button" data-project-detail="skills" aria-pressed="false">Skills</button></nav><header><span class="chat-title">${taskBoard ? "Planner" : "Project agent"}</span><select id="workspace-chats" aria-label="Workspace chat" hidden><option value="">Planner</option></select><button type="button" id="new-chat" hidden>${taskBoard ? "New chat" : "New agent"}</button><button type="button" class="chat-usage" id="chat-usage" hidden>Context</button><button type="button" class="chat-usage" id="parallel-context" hidden>Context</button><details class="row-menu agent-menu-trigger" id="agent-menu-trigger" hidden><summary aria-label="Agent options" title="Agent options">⋯</summary><div id="agent-menu"><button type="button" id="reset-project-chat" hidden>Reset chat</button></div></details></header><nav class="agent-tabs" id="agent-tabs" aria-label="Agent chats" hidden></nav><div id="no-project-agent" class="delivery-agent-empty" hidden><p></p><a href="/board/connect" id="project-connect" hidden>Connect AI</a></div><div class="planner-brief"><button class="brief-line" id="dq-wait" type="button" hidden><span class="brief-label">Needs you</span><span data-decision-title></span></button><div class="brief-line" id="chat-now" aria-live="polite"></div><button type="button" class="wake-pause" id="wake-pause" hidden></button></div><div class="chat-opts" id="chat-opts"><button id="older" type="button" hidden>Load older messages</button></div><div class="chat-log" id="log"></div><div id="parallel-meta" hidden></div><div class="chat-log" id="parallel-log" hidden></div><div class="lean-reply" id="lean-reply" hidden></div><form class="chat-compose" id="chat-compose"${taskBoard ? "" : " hidden"}><textarea id="chat-text" aria-label="Message the planner" rows="3" maxlength="16000" placeholder="Message the planner"></textarea>${CHAT_IMAGE_HTML}<div class="compose-bar">${CHAT_IMAGE_BUTTON}<label id="planner-model" class="chip-select"><select id="model" aria-label="Model"><option value="default">Model…</option></select></label><label id="planner-effort" class="chip-select" hidden><select id="effort" aria-label="Thinking effort"></select></label><label id="parallel-model-label" class="chip-select" hidden><select id="parallel-model" aria-label="Chat model"><option value="">Model…</option></select></label><label id="parallel-effort-label" class="chip-select" hidden><select id="parallel-effort" aria-label="Thinking effort"></select></label><output id="chat-status" aria-live="polite"></output>${chatDictationLanguage(replyLanguage)}${CHAT_DICTATION_BUTTON}<button id="chat-send" type="submit">Send</button></div>${CHAT_DICTATION_STATUS}</form><section class="project-details" id="project-details" aria-label="Project details" hidden></section></section></div>
 ${DELIVERY_DIALOG}
 ${WORKSPACE_SETTINGS_DIALOG}
@@ -1114,6 +1114,8 @@ rpm.addEventListener("focusout", (e) => {
 });
 // Floor is a scheduler control, not an execution-card edit.
 const settings = document.getElementById("settings"), floorForm = document.getElementById("floor-form");
+const workspaceFolderStatus = document.getElementById("workspace-folder-status");
+const folderStatus = f => f.raysRoot === f.activeRaysRoot ? "" : "Restart to use this folder. The board is using " + f.activeRaysRoot + ".";
 function loadSettings() {
   // Board section: language and theme controls are added by their own scripts; keep them first in Board.
   const board = document.getElementById("settings-board");
@@ -1123,7 +1125,13 @@ function loadSettings() {
   const row = (name, on) => { const l = floorForm.elements[name]?.closest("label"); if (l) l.hidden = !on; };
   row("fleet", false); row("raysRoot", false); row("codeRoot", false);
   get("/api/board/projects").then(d => { floorForm.elements.fleet.value = d.fleetLimit ?? ""; row("fleet", d.fleetLimit != null); }).catch(() => {});
-  get("/api/board/folders").then(f => { if (!f?.raysRoot) return; floorForm.elements.raysRoot.value = f.raysRoot; floorForm.elements.codeRoot.value = f.codeRoot; row("raysRoot", true); row("codeRoot", true); }).catch(() => {});
+  get("/api/board/folders").then(f => {
+    if (!f?.raysRoot) return;
+    floorForm.elements.raysRoot.value = f.raysRoot;
+    floorForm.elements.codeRoot.value = f.codeRoot;
+    workspaceFolderStatus.textContent = folderStatus(f);
+    row("raysRoot", true); row("codeRoot", true);
+  }).catch(() => {});
   for (const el of floorForm.elements) if (el.name) el.disabled = !P?.editEnabled;
   loadDefaults();
 }
@@ -1137,8 +1145,15 @@ floorForm.addEventListener("change", async (e) => {
   input.disabled = true; output.textContent = "Saving…";
   try {
     if (input.name === "fleet") await post("/api/board/fleet/jobs", { limit: Number(input.value) });
-    else if (input.name === "raysRoot" || input.name === "codeRoot") await post("/api/board/folders", { [input.name]: input.value.trim() });
-    output.textContent = "✓ Saved";
+    else if (input.name === "raysRoot" || input.name === "codeRoot") {
+      const response = await withPageToken("/api/board/folders", JSON.stringify({ [input.name]: input.value.trim() }));
+      const saved = await response.json();
+      if (!response.ok) throw new Error(saved.error || "Could not save folder.");
+      input.value = saved[input.name];
+      workspaceFolderStatus.textContent = folderStatus(saved);
+      if (input.name === "raysRoot" && workspaceFolderStatus.textContent) return;
+    }
+    output.textContent = "Saved";
   } catch (err) { output.textContent = "Save failed: " + err.message; }
   finally { input.disabled = false; }
 });

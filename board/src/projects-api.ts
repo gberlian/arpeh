@@ -2,7 +2,7 @@ import { createOnboardingProject } from "./onboard.ts";
 import { tailnetOwner } from "./companies.ts";
 import { cardTabs, cardCheck, sourcePreview } from "./card-modal.ts";
 /** Workspace list and project pages. Owner edits work locally or through authenticated Tailscale Serve. */
-import type { BoardConfig } from "./config.ts";
+import { configuredRepoRoot, saveBoardFolders, settings, type BoardConfig } from "./config.ts";
 import { writeGuard, loopback, editingEnabled, sameOrigin } from "./goal-write.ts";
 import { readLedger } from "./ledger-reader.ts";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
@@ -113,7 +113,6 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
   const fleetLimit = config.integrations.ledger.enabled ? readFleetLimit(config) : null;
   if (!config.integrations.ledger.enabled && (/^\/api\/board\/fleet\//.test(p) || /^\/api\/board\/project\/[^/]+\/(job|floor|job-diff|rescue)(?:\/|$)/.test(p))) return json({error:"integration_disabled"},404);
   if (!config.integrations.restarter.enabled && p === "/api/board/restarter/context") return json({error:"integration_disabled"},404);
-  if (p === "/api/board/folders") return json({error:"integration_disabled"},404);
   // Owner 26 Nov: "why dont we have context size in board settings": the context size at which the restarter
   // hands a session over to a fresh one, stored in the restarter's own config (read on every pass).
   if (p === "/api/board/restarter/context") {
@@ -128,13 +127,18 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     catch { return json({ error: "could not write restarter config" }, 500); }
   }
   if (p === "/api/board/folders") {
-    // Owner 27 Nov: where new rays and new repos go; same file as `arpe settings`.
-    const { readSettings, writeSettings, DEFAULTS } = await import("./settings.ts");
-    if (req.method === "GET") { const s = readSettings() ?? {}; return json({ raysRoot: s.raysRoot ?? DEFAULTS.raysRoot, codeRoot: s.codeRoot ?? DEFAULTS.codeRoot }); }
-    const denied = localJobGuard(req, config, remoteAddress); if (denied) return denied;
-    const b = await req.json().catch(() => null);
-    try { writeSettings({ ...(b?.raysRoot ? { raysRoot: String(b.raysRoot) } : {}), ...(b?.codeRoot ? { codeRoot: String(b.codeRoot) } : {}) }); return json({ ok: true }); }
-    catch (e: any) { return json({ error: e?.message ?? "could not save folders" }, 400); }
+    if (!canEdit) return json({ error:"Forbidden" }, 403);
+    if (req.method !== "GET" && req.method !== "POST") return json({ error:"Method not allowed" }, 405);
+    if (req.method === "POST") {
+      const denied = projectWriteGuard(); if (denied) return denied;
+      if (!authorizeDecisionPost(req, url, decisions, config.host)) return json({ error:"Reload the page and try again." }, 403);
+    }
+    try {
+      const saved = req.method === "POST" ? saveBoardFolders(await req.json()) : settings();
+      return json({ raysRoot:saved.root, activeRaysRoot:config.raysRoot, codeRoot:configuredRepoRoot() ?? "" });
+    } catch (error) {
+      return json({ error:error instanceof Error ? error.message : "Could not read or save folders." }, 400);
+    }
   }
   if (p === "/api/board/fleet/jobs") {
     const denied = localJobGuard(req, config, remoteAddress); if (denied) return denied;

@@ -11,7 +11,7 @@ import { DecisionService, authorizeDecisionPost, handleDecisionsApi, MAX_JSON_BY
 import { DecisionSharing } from './decision-sharing.ts';
 import { CheckService, handleChecksApi } from './checks.ts';
 import { handleProjects } from './projects-api.ts';
-import { loadConfig } from './config.ts';
+import { configuredRepoRoot, loadConfig } from './config.ts';
 import { notificationScript } from './decision-notifications.ts';
 import { BOARD_ICON, BOARD_SW, boardManifest } from './turn-notify-client.ts';
 import { settings, loopback, installDir, home } from './config.ts';
@@ -39,7 +39,7 @@ import { handleSharedApi } from './shared-api.ts';
 import { handleSkillsApi } from './project-skills.ts';
 import { handleWorkspaceSettings } from './workspace-settings.ts';
 import { handleDocSources } from './doc-embeds.ts';
-import { readSettings, DEFAULTS } from './settings.ts';
+import { DEFAULTS } from './settings.ts';
 import { catalog, handleRolesApi } from './harness/roles-api.ts';
 import { handleServicesApi } from './services-api.ts';
 import { activeServices, startServiceManager } from './services.ts';
@@ -189,7 +189,7 @@ const server=createServer(async(req,res)=>{
     } else if(p.startsWith('/api/board/shared/')) {
       r=(await handleSharedApi(await request(req),config))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/(?:embed|source)$/.test(p)) {
-      r=(await handleDocSources(await request(req),{rays:s.root,code:readSettings()?.codeRoot??DEFAULTS.codeRoot},projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||''))))??new Response('not found',{status:404});
+      r=(await handleDocSources(await request(req),{rays:s.root,code:configuredRepoRoot()??DEFAULTS.codeRoot},projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||''))))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/settings$/.test(p)) {
       r=(await handleWorkspaceSettings(await request(req),s.root,projectNames(s.root),owner))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/skills$/.test(p)||p==='/api/board/defaults') {
@@ -200,7 +200,7 @@ const server=createServer(async(req,res)=>{
       r=(await handleServicesApi(await request(req),s.root,activeServices(),owner))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/docs$/.test(p)) {
       r=handleDocsList(await request(req),s.root)??new Response('not found',{status:404});
-    } else if((p==='/api/projects/test-connection'||p==='/api/projects/create'||p==='/api/projects/providers'||p==='/board/connect'||/^\/board\/(?:skills|workers|code|services|docs|decisions|settings)$/.test(p)||p==='/api/board/projects'||p.startsWith('/api/board/project/')||p.startsWith('/board/p/'))&&!/\/chat$|\/usage$/.test(p)) {
+    } else if((p==='/api/projects/test-connection'||p==='/api/projects/create'||p==='/api/projects/providers'||p==='/board/connect'||/^\/board\/(?:skills|workers|code|services|docs|decisions|settings)$/.test(p)||p==='/api/board/projects'||p==='/api/board/folders'||p.startsWith('/api/board/project/')||p.startsWith('/board/p/'))&&!/\/chat$|\/usage$/.test(p)) {
       const q=await request(req,tailnet?'https':'http');
       // Board and project data answer at once from the last built answer (kept on disk) and are rebuilt in the background.
       r=req.method==='GET'&&/^\/api\/board(?:\/projects|\/project\/[^/]+)$/.test(p)&&process.env.NODE_ENV!=='test'

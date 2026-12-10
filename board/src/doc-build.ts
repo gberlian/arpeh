@@ -23,6 +23,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFil
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { DEFAULTS, readSettings } from "./settings.ts";
+import { configuredRepoRoot } from "./config.ts";
 import { MAX_EMBED_DEPTH, extract, findEmbeds, hasExtension, isImagePath, isMarkdownPath, languageOf, parseRef, staticEmbed } from "./vendor/md-embed.js";
 
 const MAX_BYTES = 2_000_000;
@@ -372,7 +373,7 @@ export function withWorkspaceSource<T extends { name: string }>(root: string, ra
 
 /** The code root from the board's settings when there are some. */
 export function configuredCodeRoot(): string | undefined {
-  const root = readSettings()?.codeRoot ?? DEFAULTS.codeRoot;
+  const root = configuredRepoRoot() ?? DEFAULTS.codeRoot;
   return existsSync(root) ? root : undefined;
 }
 
