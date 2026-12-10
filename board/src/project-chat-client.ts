@@ -95,7 +95,12 @@ const jumpLatest = Object.assign(document.createElement("button"), { type: "butt
 parallelLog.after(jumpLatest);
 const followLatest = () => { followLog = true; jumpLatest.hidden = true; parallelLog.scrollTop = parallelLog.scrollHeight; };
 jumpLatest.onclick = followLatest;
+// Owner 10 Dec: new tool output must never move the chat the owner is reading. Only the owner's own scrolling changes
+// whether the chat follows its newest line; scroll events caused by a redraw (content that shrank or grew) are ignored.
+let drawGuard = 0;
+for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) parallelLog.addEventListener(type, () => { drawGuard = 0; }, { passive: true });
 parallelLog.addEventListener("scroll", () => {
+  if (performance.now() < drawGuard) return;
   followLog = parallelLog.scrollHeight - parallelLog.scrollTop - parallelLog.clientHeight < 60;
   jumpLatest.hidden = followLog || !logBusy || parallelLog.hidden;
 }, { passive: true });
@@ -530,6 +535,8 @@ function drawParallelChat(data) {
   replaceScrollContent(parallelMeta, metadata);
   parallelMeta.hidden = !metadata;
   parallelMeta.querySelector("[data-open-chat-card]")?.addEventListener("click", () => openCard(data.card.result, card.index));
+  const keptTop = parallelLog.scrollTop, keptFollow = followLog;
+  drawGuard = performance.now() + 250;
   replaceScrollContent(parallelLog, (data.turns.map(turn => {
     const live = data.busy && turn === data.turns.at(-1);
     const canResume = turn === data.turns.at(-1) && !data.busy && P?.editEnabled;
@@ -579,7 +586,11 @@ function drawParallelChat(data) {
     if (reply) { reply.classList.add("open"); openMessages.add(reply.dataset.scrollKey); }
     linked.scrollIntoView({ block:"start" });
   }
-  else if (followLog) parallelLog.scrollTop = parallelLog.scrollHeight;
+  else {
+    if (keptFollow) parallelLog.scrollTop = parallelLog.scrollHeight;
+    else parallelLog.scrollTop = keptTop;
+    followLog = keptFollow; drawGuard = performance.now() + 250;
+  }
   logBusy = !!data.busy;
   jumpLatest.hidden = followLog || !logBusy || parallelLog.hidden;
 }

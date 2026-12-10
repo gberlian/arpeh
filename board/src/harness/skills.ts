@@ -1,7 +1,8 @@
 /** Skills the harness agent may open (owner, 2 Dec). Which are on comes from the Skills tab (project-skills.ts: the
  * project's .board/skills.json over the defaults for new projects); the context lists the enabled ones with their
  * descriptions, and skill_read returns one SKILL.md and the names of its other files. */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { clearSkillCache, enabledSkills as enabledNamesFor, skillsDir } from "../project-skills.ts";
 import path from "node:path";
 import { DeliveryError, deliveryProjectFolder } from "../delivery-projects.ts";
@@ -107,6 +108,23 @@ export function readDeliverySkill(root: string, ray: string, project: string, na
  * switched on for that project. Adding a skill installs it in the machine's skills folder and switches it on only for
  * the project it was added in. Archive moves a skill's folder into `_archive` beside it (hidden everywhere, files kept);
  * Delete removes the folder. The switches live in `<workspace>/.board/project-skills.json` as {project: {name: on}}. */
+/** Owner 10 Dec: these skills are on for every project in every workspace unless a project switched one off, and they
+ * ship with the board (bundled-skills/), so a new user has them too: at start the board copies each one that is not yet
+ * in the machine's skills folder. */
+export const DEFAULT_ON_SKILLS: readonly string[] = ["bgrun", "tradjs"];
+const bundledSkillsDir = () => fileURLToPath(new URL("../bundled-skills/", import.meta.url));
+export function seedBundledSkills(dir = skillsRoot()): string[] {
+  const added: string[] = [];
+  let names: string[] = [];
+  try { names = readdirSync(bundledSkillsDir()); } catch { return added; }
+  for (const name of names) {
+    const from = path.join(bundledSkillsDir(), name);
+    if (!existsSync(path.join(from, "SKILL.md")) || existsSync(path.join(dir, name))) continue;
+    try { mkdirSync(dir, { recursive: true }); cpSync(from, path.join(dir, name), { recursive: true }); added.push(name); } catch {}
+  }
+  if (added.length) clearSkillCache();
+  return added;
+}
 const switchesFile = (root: string, ray: string) => path.join(root, ray, ".board", "project-skills.json");
 const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 function readSwitches(root: string, ray: string): Record<string, Record<string, boolean>> {
@@ -115,7 +133,7 @@ function readSwitches(root: string, ray: string): Record<string, Record<string, 
 }
 export function projectSkillSwitches(root: string, ray: string, project: string): Record<string, boolean> {
   const own = readSwitches(root, ray)[project];
-  return own && typeof own === "object" ? { ...own } : {};
+  return { ...Object.fromEntries(DEFAULT_ON_SKILLS.map(name => [name, true])), ...(own && typeof own === "object" ? own : {}) };
 }
 /** Installed skills switched on for one project (local project skills are always on). */
 export function projectSkillsOn(root: string, ray: string, project: string, dir = skillsRoot()): string[] {

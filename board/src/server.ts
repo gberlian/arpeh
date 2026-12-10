@@ -49,6 +49,8 @@ import { handleDocsList } from './docs-list.ts';
 import { startJobScanStore } from './jobs-cache-store.ts';
 const markdownModule = readFileSync(new URL(import.meta.resolve("markdown-it/browser")));
 const tradjsRenderer = readFileSync(new URL("./vendor/tradjs-render.js", import.meta.url));
+import { seedBundledSkills } from "./harness/skills.ts";
+if (process.env.NODE_ENV !== "test") seedBundledSkills();
 const s=settings();
 process.env.APETOWN_WORKSPACE_ROOT = s.root;
 // Owner 7 Dec: GOALS.md plan lines are requirement cards, synced whenever GOALS.md changes (a backup is kept first).

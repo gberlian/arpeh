@@ -666,7 +666,7 @@ function openBoardServices() {
   pbody.innerHTML = '<div class="pcard"><h2>Services</h2><div data-all-services>Loading…</div></div>';
   showPanel();
   const list = pbody.querySelector("[data-all-services]");
-  void fetch("/api/board/shared/services", { cache:"no-store", signal:AbortSignal.timeout(8000) }).then(async response => {
+  void fetch("/api/board/shared/services" + (RAY ? "?project=" + encodeURIComponent(RAY) : ""), { cache:"no-store", signal:AbortSignal.timeout(8000) }).then(async response => {
     const data = await response.json();
     if (!response.ok) throw Error(data.error || "Services unavailable.");
     if (panelCard !== session) return;

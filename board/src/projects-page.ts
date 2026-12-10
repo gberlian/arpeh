@@ -1932,6 +1932,12 @@ function runningTails(tools, keepResults = false) {
       (output ? '<div class="tout-label">Output</div><pre class="tout follow" aria-live="off" data-scroll-key="' + key + ':out">' + esc(output) + '</pre>' : "") + '</div>';
   }).join("");
 }
+// Owner 10 Dec: a running turn shows one command and output, the tool running now (or the last one that finished),
+// not every tool of the step.
+function latestTool(list) {
+  const x = list.filter(item => item.ok === null).at(-1) || list.at(-1);
+  return x ? [x] : [];
+}
 function toolActivity(t, registry = chatTools) {
   const steps = (t.steps || [{ tools: t.tools }]).filter(s => s.tools?.length);
   const tools = steps.flatMap(s => s.tools);
@@ -1948,7 +1954,7 @@ function toolActivity(t, registry = chatTools) {
     n + (n === 1 ? ' tool' : ' tools') + ' · <span class="tool-names">' + esc(namesLabel) + '</span>' +
     (bad ? ' · <span class="bad">' + bad + ' failed</span>' : "") + '</div>' +
     '<div class="tsteps scroll-pane follow" tabindex="0" aria-label="Tool activity" data-scroll-key="' + esc(id) + '">' + rows + '</div>' +
-    (t.keepLatest ? runningTails(steps.at(-1).tools, true) : runningTails(tools)) + '</section>';
+    (t.keepLatest ? runningTails(latestTool(steps.at(-1).tools), true) : runningTails(tools)) + '</section>';
 
 }
 // Owner 1 Dec: what a turn changed (cards, decisions, tasks, insights) shows under the answer, not as answer lines.
