@@ -35,7 +35,7 @@ test("a project's agent reads another project's board, messages its agent and cr
     expect(message.isError).toBeFalsy();
     const siteChat = listProjectChats(root, ray).find(chat => chat.projectId === site.id)!;
     expect(sent.map(item => item.chat)).toEqual([siteChat.id]);
-    expect(sent[0]!.text).toContain("Message from the agent of project Guide");
+    expect(sent[0]!.text).toContain("[Guide project's agent] Please link");
     expect(sent[0]!.text).toContain("Please link the guide from the home page.");
     expect((await run({ name: "project_message", id: "3", args: { project: guide.id, text: "to myself" } })).isError).toBe(true);
     // Creates a project with its own agent.

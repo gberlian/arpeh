@@ -5,19 +5,27 @@ import { RUN_DEFAULT_S, RUN_MAX_S } from "./harness/tool-execution.ts";
 export const WORKSPACE_SETTINGS_BUTTON = '<button type="button" id="open-workspace-settings" aria-label="Workspace settings" title="Workspace settings" aria-haspopup="dialog"><span aria-hidden="true">⚙</span></button>';
 
 export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog" aria-labelledby="workspace-settings-heading">
-<header class="workspace-settings-header"><div><h2 id="workspace-settings-heading">Workspace settings</h2><div id="workspace-settings-name" class="workspace-rename" data-no-translate></div><code id="workspace-settings-location" aria-label="Workspace folder" data-no-translate hidden></code></div><button type="button" data-close aria-label="Close workspace settings">×</button></header>
-<section aria-labelledby="workspace-model-heading">
-  <h3 id="workspace-model-heading">Subscriptions</h3>
-  <div id="workspace-provider"></div>
-  <output id="workspace-provider-status" role="status"></output>
-  <div id="workspace-model-tools" hidden><button type="button" class="quiet" id="workspace-refresh-models">Refresh models</button><output role="status"></output></div>
-
-  <p class="mute">The subscription this workspace sends its requests through. Board default follows the choice on the home page.</p>
+<header class="workspace-settings-header"><div><h2 id="workspace-settings-heading">Workspace settings</h2><code id="workspace-settings-location" aria-label="Workspace folder" data-no-translate hidden></code></div><button type="button" data-close aria-label="Close workspace settings">×</button></header>
+<div class="workspace-folder-tabs" role="tablist" aria-label="Workspace settings">
+<button id="settings-general-tab" type="button" role="tab" data-settings-tab="general" aria-controls="settings-general" aria-selected="true">General</button>
+<button id="settings-subscriptions-tab" type="button" role="tab" data-settings-tab="subscriptions" aria-controls="settings-subscriptions" aria-selected="false" tabindex="-1">Subscriptions</button>
+<button id="settings-chat-tab" type="button" role="tab" data-settings-tab="chat" aria-controls="settings-chat" aria-selected="false" tabindex="-1">Chat</button>
+</div>
+<section id="settings-general" role="tabpanel" aria-labelledby="settings-general-tab">
+  <h3>Name</h3>
+  <div id="workspace-settings-name" class="workspace-rename" data-no-translate></div>
+  <section aria-label="Dictation"><!-- DICTATION --></section>
+</section>
+<section id="settings-subscriptions" role="tabpanel" aria-labelledby="settings-subscriptions-tab" hidden>
+  <p class="mute">Every connected subscription, Claude and ChatGPT together. Pick the one this workspace's agents use; it applies from their next reply.</p>
+  <div id="workspace-provider" hidden></div>
   <div id="workspace-subscriptions"></div>
   <output id="workspace-subscriptions-status" role="status"></output>
-  <button type="button" class="quiet" data-open-subscriptions>Manage subscriptions</button>
+  <output id="workspace-provider-status" role="status"></output>
+  <div id="workspace-model-tools" hidden><button type="button" class="quiet" id="workspace-refresh-models">Refresh models</button><output role="status"></output></div>
+  <button type="button" class="quiet" data-open-subscriptions>Board default subscriptions</button>
 </section>
-<section aria-label="Dictation"><!-- DICTATION --></section>
+<section id="settings-chat" role="tabpanel" aria-labelledby="settings-chat-tab" hidden>
 <form id="workspace-chat-settings">
   <h3>Chat limits</h3>
   <label><span>Fold old chat turns past</span><span><input type="number" name="foldTokens" min="2000" max="400000" step="1000" aria-label="Fold old chat turns past this many tokens"> tokens</span></label>
@@ -30,6 +38,7 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
   <p class="mute">Individual model response ${MODEL_CALL_TIMEOUT_MS / 60_000} min · Shell command ${RUN_DEFAULT_S} s by default, up to ${RUN_MAX_S / 60} min · Requirement check ${CHECK_TIMEOUT_MS / 1000} s</p>
   <output role="status"></output>
 </form>
+</section>
 </dialog>
 <dialog id="subscriptions-dialog" aria-labelledby="subscriptions-heading">
 <header class="workspace-settings-header"><div><h2 id="subscriptions-heading">Subscriptions</h2><p>Every workspace uses the one marked Board default, unless it picked its own in its settings.</p></div><button type="button" data-close aria-label="Close subscriptions">\u00D7</button></header>
@@ -117,9 +126,14 @@ nav.top #open-workspace-settings:hover { color:var(--text); }
 #workspace-chat-settings input { width:8.5ch; padding:4px; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; }
 #workspace-chat-settings input[name=foldTokens] { width:10ch; }
 #workspace-chat-settings label > span:last-child { color:var(--mute); }
-${SUBSCRIPTIONS_CSS}.workspace-subscription-list label { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:6px 0; border-top:1px solid var(--rule); }
-.workspace-subscription-list select { max-width:65%; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; padding:3px 6px; }
-#workspace-subscriptions + output + button { margin-top:8px; }
+${SUBSCRIPTIONS_CSS}.workspace-subscription-list { display:grid; gap:5px; }
+.subscription-pick { cursor:pointer; }
+.subscription-pick input { accent-color:var(--done); margin:0; flex:none; }
+.subscription-add { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:6px; }
+.subscription-add .subscription-signin { flex:1; }
+#workspace-settings-dialog { width:min(560px,calc(100vw - 24px)); min-height:min(420px,75dvh); }
+#workspace-settings-dialog .workspace-folder-tabs { margin-top:14px; }
+#settings-subscriptions > button, #workspace-model-tools { margin-top:12px; }
 @media (max-width:480px) {
   #workspace-settings-dialog { padding:16px; }
   .workspace-toolbar { gap:4px; }
@@ -140,37 +154,12 @@ function workspaceStatus(text, error = false) {
   workspaceProviderStatus.textContent = text;
   workspaceProviderStatus.classList.toggle("bad", error);
 }
-let workspaceConnectionChoice = "";
 function drawWorkspaceConnection(connection) {
   workspaceConnection = connection;
   workspaceModelTools.hidden = !connection.provider;
-  workspaceConnectionChoice = !connection.provider ? "" : connection.provider === "claude" ? "claude" : "direct";
-  renderWorkspaceConnection();
+  drawWorkspaceSubscriptions();
 }
-function drawWorkspaceConnectionAction() {
-  workspaceConnectionChoice = workspaceProvider.querySelector('input:checked')?.value || workspaceConnectionChoice;
-  renderWorkspaceConnection();
-}
-function renderWorkspaceConnection() {
-  const { active, connected, email, provider, local } = workspaceConnection;
-  if (!provider) { tradRender(h("a", { href:"/board/connect" }, "Connect an AI account"), workspaceProvider); return; }
-  const choice = workspaceConnectionChoice;
-  const option = (value, name, note) => h("label", { key:value, class:"workspace-connection-choice" },
-    h("input", { key:"input", type:"radio", name:"workspace-connection", value, checked:choice === value }),
-    h("span", { key:"text" }, h("strong", { key:"name" }, name), h("small", { key:"note" }, note)));
-  const button = (action, label, quiet) => h("button", { key:"action:" + action, type:"button", class:quiet ? "quiet" : "primary", "data-connection-action":action }, label);
-  let action = [];
-  if (choice === "claude") action = provider === "claude" ? [] : [button("claude", "Switch to Claude")];
-  else action = [provider === "codex" && !active ? h("p", { key:"legacy" }, "This workspace still sends its ChatGPT calls through the Codex program. Move it to the board's own ChatGPT connection here.") : null, h("p", { key:"about" }, connected && email ? "Authorized as " + email + "." : "Authorize Apetown once to use your existing ChatGPT plan."),
-    active ? (local ? button("connect", "Reauthorize", true) : null) :
-      !connected && !local ? h("p", { key:"host" }, "Open the board on the host computer to authorize ChatGPT.") :
-      button(connected ? "direct" : "connect", connected ? "Switch to ChatGPT" : "Authorize Apetown")];
-  tradRender(h("div", { style:"display:contents" },
-    h("fieldset", { key:"options", class:"workspace-connection-options", "aria-label":"Workspace model connection" },
-      option("claude", "Claude", provider === "claude" ? "Current connection" : "Uses the Claude Code sign-in on this computer."),
-      option("direct", "ChatGPT", active ? "Current connection" : "The board talks to OpenAI itself on your ChatGPT plan and shows each model request.")),
-    h("div", { key:"action", class:"workspace-connection-action" }, action)), workspaceProvider);
-}
+// Owner 11 Dec: one shared list of every connected subscription, Claude and ChatGPT together; adding one asks the provider.
 // Owner 10 Dec: each workspace picks the subscription its agents use; without a pick it follows the board default.
 const workspaceSubscriptions = document.getElementById("workspace-subscriptions");
 const workspaceSubscriptionsStatus = document.getElementById("workspace-subscriptions-status");
@@ -180,20 +169,38 @@ function workspaceSubscriptionsNote(text, error = false) {
   workspaceSubscriptionsStatus.textContent = text;
   workspaceSubscriptionsStatus.classList.toggle("bad", error);
 }
+let workspaceSubscriptionBusy = false, workspaceAddOpen = false, workspaceHadSignIn = false;
 function drawWorkspaceSubscriptions() {
-  const d = workspaceSubscriptionData;
-  if (!d) { tradRender(h("p", { class:"mute" }, "Loading subscriptions…"), workspaceSubscriptions); return; }
-  const choice = d.choice || {};
-  tradRender(h("div", { class:"workspace-subscription-list" }, (d.signIn || []).filter(provider => provider === "claude").map(provider => {
-    const name = "Claude account";
-    const rows = (d.accounts || []).filter(a => a.provider === provider);
-    const base = rows.find(a => a.active), own = choice[provider] || "";
-    return h("label", { key:provider }, h("span", { key:"name" }, name),
-      h("select", { key:"pick", "data-workspace-subscription":provider, "aria-label":"Claude subscription for this workspace", disabled:typeof P !== "undefined" && P?.editEnabled === false ? true : undefined },
-        h("option", { key:"default", value:"" }, "Board default" + (base ? " (" + base.label + ")" : "")),
-        rows.filter(a => a.signedIn || a.id === own).map(a => h("option", { key:"account:" + a.id, value:a.id }, a.label + (a.plan ? " · " + a.plan : "")))));
-  })), workspaceSubscriptions);
-  for (const select of workspaceSubscriptions.querySelectorAll("select")) select.value = choice[select.dataset.workspaceSubscription] || "";
+  const d = workspaceSubscriptionData, c = workspaceConnection;
+  if (!d || !c) { tradRender(h("p", { class:"mute" }, "Loading subscriptions…"), workspaceSubscriptions); return; }
+  if (!c.provider) { tradRender(h("a", { href:"/board/connect" }, "Connect an AI account"), workspaceSubscriptions); return; }
+  const locked = typeof P !== "undefined" && P?.editEnabled === false;
+  const signIn = typeof subscriptionSignIn === "undefined" ? null : subscriptionSignIn;
+  const off = locked || workspaceSubscriptionBusy || signIn ? true : undefined;
+  const pick = (value, label, kind, note, on, extra) => h("label", { key:value, class:"subscription-row subscription-pick" + (on ? " active" : "") },
+    h("input", { key:"pick", type:"radio", name:"workspace-subscription", value, "data-on":on ? "1" : "0", disabled:off, "aria-label":label + ", " + kind }),
+    h("span", { key:"label", class:"subscription-label", "data-no-translate":"" }, label, h("small", { key:"kind" }, " · " + kind + (note ? " · " + note : ""))),
+    on ? h("span", { key:"use", class:"subscription-in-use" }, "In use") : null, extra || null);
+  const rows = (d.accounts || []).filter(a => a.provider === "claude").map(a => {
+    const on = c.provider === "claude" && !!a.inUse;
+    if (!a.signedIn) return h("div", { key:"claude:" + a.id, class:"subscription-row" },
+      h("span", { key:"label", class:"subscription-label", "data-no-translate":"" }, a.label, h("small", { key:"kind" }, " · Claude · signed out")),
+      h("button", { key:"signin", type:"button", class:"quiet", disabled:off, onClick:() => beginSubscriptionSignIn("claude", a.id) }, "Sign in"));
+    return pick("claude:" + a.id, a.label, "Claude", a.plan, on, a.own || on ? null :
+      h("button", { key:"remove", type:"button", class:"quiet", disabled:off, onClick:e => { e.preventDefault(); removeWorkspaceSubscription(a); } }, "Remove"));
+  });
+  const legacy = c.provider === "codex" && !c.active;
+  if (c.connected || c.provider !== "claude") rows.push(pick("chatgpt", c.email || "ChatGPT", "ChatGPT", legacy ? "through the Codex program" : "", c.provider !== "claude",
+    legacy && c.local ? h("button", { key:"move", type:"button", class:"quiet", disabled:off, onClick:e => { e.preventDefault(); pickWorkspaceSubscription("chatgpt"); } }, "Move to the board's own connection") : null));
+  tradRender(h("div", { class:"workspace-subscription-list" }, rows,
+    h("div", { key:"add", class:"subscription-add" },
+      signIn ? subscriptionSignInNode(signIn, subscriptionNames[signIn.provider] || signIn.provider) :
+      workspaceAddOpen ? [h("span", { key:"ask" }, "Sign in to which provider?"),
+        h("button", { key:"claude", type:"button", "data-add-provider":"claude", disabled:off }, "Claude"),
+        h("button", { key:"chatgpt", type:"button", "data-add-provider":"chatgpt", disabled:off }, "ChatGPT"),
+        h("button", { key:"cancel", type:"button", class:"quiet", "data-add-cancel":"" }, "Cancel")] :
+      h("button", { key:"open", type:"button", id:"workspace-add-subscription", disabled:off }, "Add subscription"))), workspaceSubscriptions);
+  for (const input of workspaceSubscriptions.querySelectorAll("input[type=radio]")) input.checked = input.dataset.on === "1";
 }
 async function loadWorkspaceSubscriptions() {
   try {
@@ -203,23 +210,87 @@ async function loadWorkspaceSubscriptions() {
     drawWorkspaceSubscriptions();
   } catch (error) { tradRender(null, workspaceSubscriptions); workspaceSubscriptionsNote("Could not load the subscriptions.", true); }
 }
-workspaceSubscriptions.addEventListener("change", async e => {
-  const select = e.target.closest && e.target.closest("select[data-workspace-subscription]");
-  if (!select) return;
-  const account = select.value;
-  select.disabled = true; workspaceSubscriptionsNote("Saving…");
+async function workspaceConnectionPost(action) {
+  const r = await withPageToken(workspaceApi + "/chatgpt-plan", JSON.stringify({ action }), AbortSignal.timeout(30000));
+  const data = await r.json();
+  if (!r.ok) throw Error(data.error || "Could not update the connection.");
+  if (data.url) { location.assign(data.url); return null; }
+  workspaceConnection = data;
+  workspaceModelTools.hidden = !data.provider;
+  return data;
+}
+async function pickWorkspaceSubscription(value) {
+  const at = value.indexOf(":"), kind = at < 0 ? value : value.slice(0, at), id = at < 0 ? "" : value.slice(at + 1);
+  workspaceSubscriptionBusy = true; drawWorkspaceSubscriptions(); workspaceStatus(""); workspaceSubscriptionsNote("Saving…");
   try {
-    workspaceSubscriptionData = await subscriptionPost({ action:"use", provider:select.dataset.workspaceSubscription, account, workspace:RAY });
-    workspaceSubscriptionsNote(account ? "This workspace's agents use it from their next reply." : "This workspace follows the board default.");
+    if (kind === "claude") {
+      workspaceSubscriptionData = await subscriptionPost({ action:"use", provider:"claude", account:id, workspace:RAY });
+      if (workspaceConnection.provider !== "claude") {
+        workspaceSubscriptionsNote("Checking the selected Claude subscription…");
+        if (!await workspaceConnectionPost("claude")) return;
+      }
+      workspaceSubscriptionsNote("Claude answers the next message through this subscription.");
+    } else {
+      if (!await workspaceConnectionPost(workspaceConnection.connected ? "direct" : "connect")) return;
+      workspaceSubscriptionsNote("ChatGPT answers the next message.");
+    }
     refreshWorkspaceConnectionControls();
   } catch (error) { workspaceSubscriptionsNote(error.message, true); }
-  finally { select.disabled = false; drawWorkspaceSubscriptions(); }
+  finally { workspaceSubscriptionBusy = false; drawWorkspaceSubscriptions(); }
+}
+async function removeWorkspaceSubscription(a) {
+  if (!confirm("Remove " + a.label + " from this board? Its sign-in is deleted for every workspace.")) return;
+  workspaceSubscriptionBusy = true; drawWorkspaceSubscriptions(); workspaceSubscriptionsNote("Removing…");
+  try { workspaceSubscriptionData = await subscriptionPost({ action:"remove", provider:"claude", account:a.id, workspace:RAY }); workspaceSubscriptionsNote("Removed " + a.label + "."); }
+  catch (error) { workspaceSubscriptionsNote(error.message, true); }
+  finally { workspaceSubscriptionBusy = false; drawWorkspaceSubscriptions(); }
+}
+workspaceSubscriptions.addEventListener("change", e => {
+  const input = e.target.closest && e.target.closest("input[name=workspace-subscription]");
+  if (input && input.checked) void pickWorkspaceSubscription(input.value);
+});
+workspaceSubscriptions.addEventListener("click", e => {
+  const button = e.target.closest && e.target.closest("button");
+  if (!button) return;
+  if (button.id === "workspace-add-subscription") { workspaceAddOpen = true; drawWorkspaceSubscriptions(); }
+  else if (button.hasAttribute("data-add-cancel")) { workspaceAddOpen = false; drawWorkspaceSubscriptions(); }
+  else if (button.dataset.addProvider === "claude") { workspaceAddOpen = false; void beginSubscriptionSignIn("claude", ""); }
+  else if (button.dataset.addProvider === "chatgpt") {
+    workspaceAddOpen = false; workspaceSubscriptionsNote("Opening ChatGPT…");
+    workspaceConnectionPost("connect").then(() => drawWorkspaceSubscriptions(), error => { workspaceSubscriptionsNote(error.message, true); drawWorkspaceSubscriptions(); });
+  }
+});
+function afterSubscriptionsDraw() {
+  if (!workspaceSettingsDialog.open) return;
+  const now = !!subscriptionSignIn;
+  if (workspaceHadSignIn && !now) { workspaceAddOpen = false; void loadWorkspaceSubscriptions(); }
+  workspaceHadSignIn = now;
+  drawWorkspaceSubscriptions();
+}
+function mirrorSubscriptionsNote(text, error) {
+  if (workspaceSettingsDialog.open && !document.getElementById("subscriptions-dialog").open) workspaceSubscriptionsNote(text, error);
+}
+const settingsTabs = [...workspaceSettingsDialog.querySelectorAll("[data-settings-tab]")];
+function openSettingsTab(name, focus = false) {
+  for (const tab of settingsTabs) {
+    const on = tab.dataset.settingsTab === name;
+    tab.setAttribute("aria-selected", String(on)); tab.tabIndex = on ? 0 : -1;
+    document.getElementById(tab.getAttribute("aria-controls")).hidden = !on;
+    if (on && focus) tab.focus();
+  }
+}
+settingsTabs.forEach((button, i) => {
+  button.onclick = () => openSettingsTab(button.dataset.settingsTab);
+  button.onkeydown = e => {
+    const next = e.key === "ArrowRight" ? (i + 1) % settingsTabs.length : e.key === "ArrowLeft" ? (i + settingsTabs.length - 1) % settingsTabs.length : -1;
+    if (next >= 0) { e.preventDefault(); openSettingsTab(settingsTabs[next].dataset.settingsTab, true); }
+  };
 });
 function openWorkspaceSettings(outcome) {
   if (workspaceSettingsDialog.open) return;
   const name = document.getElementById("pick-name").textContent || RAY;
   tradRender(inlineBriefNode("Rename workspace", "title", name, name, !TASK_BOARD && P?.editEnabled), document.getElementById("workspace-settings-name"));
-  workspaceProvider.textContent = "Loading connection…";
+  workspaceConnection = null;
   workspaceStatus("");
   workspaceModelTools.hidden = true;
   const controls = workspaceChatSettings.querySelectorAll("input");
@@ -228,15 +299,15 @@ function openWorkspaceSettings(outcome) {
   feedback.textContent = "";
   feedback.classList.remove("bad");
   workspaceSettingsDialog.showModal();
+  openSettingsTab(outcome ? "subscriptions" : "general");
   workspaceSubscriptionData = null; drawWorkspaceSubscriptions(); workspaceSubscriptionsNote(""); void loadWorkspaceSubscriptions();
   fetch(workspaceApi + "/chatgpt-plan", { cache:"no-store" }).then(async r => {
     if (!r.ok) throw Error(r.status === 403 ? "Open the board on the computer running Apetown to change the model connection." : "Could not load the model connection.");
     if (!workspaceSettingsDialog.open) return;
     drawWorkspaceConnection(await r.json());
     if (outcome === "connected" && workspaceConnection.provider) {
-      workspaceProvider.querySelector('input[value=direct]').checked = true;
-      drawWorkspaceConnectionAction();
-      workspaceStatus("Apetown is authorized. Select Switch to ChatGPT to use it for the next reply.");
+      
+      workspaceStatus("Apetown is authorized. Pick ChatGPT in the list to use it for the next reply.");
     } else if (outcome === "direct") workspaceStatus("ChatGPT is active in this workspace.");
     else if (outcome === "codex") workspaceStatus("This workspace is using the Codex sign-in.");
     else if (outcome === "claude") workspaceStatus("Claude is active in this workspace.");
@@ -267,6 +338,7 @@ const subscriptionsStatus = document.getElementById("board-subscriptions-status"
 const subscriptionNames = { claude:"Claude", codex:"ChatGPT" };
 let subscriptions = null, subscriptionSignIn = null, subscriptionBusy = false, subscriptionPoll = 0;
 function subscriptionsNote(text, error = false) {
+  if (typeof mirrorSubscriptionsNote === "function") mirrorSubscriptionsNote(text, error);
   subscriptionsStatus.textContent = text;
   subscriptionsStatus.classList.toggle("bad", error);
 }
@@ -276,7 +348,18 @@ async function subscriptionPost(body) {
   if (!r.ok) throw Error(data.error || "Could not update the subscriptions.");
   return data;
 }
+function subscriptionSignInNode(signIn, name) {
+  return h("div", { key:"signin", class:"subscription-signin" },
+        h("p", { key:"how" }, signIn.opensHere ? "The " + name + " sign-in page opened in the browser on this computer. Finish there; this window follows along." :
+          "Open the " + name + " sign-in page, approve, then paste the code it shows."),
+        h("a", { key:"link", href:signIn.url, target:"_blank", rel:"noopener" }, "Open the sign-in page"),
+        signIn.takesCode ? h("form", { key:"code", onSubmit:e => { e.preventDefault(); sendSubscriptionCode(e.target.closest("form").querySelector("input")); } },
+          h("input", { key:"input", name:"code", autocomplete:"off", placeholder:signIn.opensHere ? "Only if the page shows a code" : "Code from the sign-in page", "aria-label":"Code from the sign-in page" }),
+          h("button", { key:"send", type:"submit" }, "Submit code")) : null,
+        h("button", { key:"cancel", type:"button", class:"quiet", onClick:() => { void subscriptionPost({ action:"cancel", attempt:signIn.attempt }).catch(() => {}); } }, "Cancel"));
+}
 function drawSubscriptions() {
+  if (typeof afterSubscriptionsDraw === "function") afterSubscriptionsDraw();
   if (!subscriptions) { tradRender(h("p", { class:"mute" }, "Loading subscriptions…"), subscriptionsBox); return; }
   const signIn = subscriptionSignIn, off = subscriptionBusy || signIn ? true : undefined;
   tradRender(h("div", { class:"subscription-groups" }, (subscriptions.signIn || []).map(provider => {
@@ -293,14 +376,7 @@ function drawSubscriptions() {
           h("button", { key:"use", type:"button", class:"quiet", disabled:off, onClick:() => subscriptionAction({ action:"use", provider, account:a.id }, a.label + " is now the board default.") }, "Make default"),
         a.own ? null : h("button", { key:"remove", type:"button", class:"quiet", disabled:off, onClick:() => subscriptionAction({ action:"remove", provider, account:a.id }, "Removed " + a.label + ".") }, "Remove"))),
       h("button", { key:"add", type:"button", class:"quiet", disabled:off, onClick:() => beginSubscriptionSignIn(provider, "") }, "Add a " + name + " subscription"),
-      signIn && signIn.provider === provider ? h("div", { key:"signin", class:"subscription-signin" },
-        h("p", { key:"how" }, signIn.opensHere ? "The " + name + " sign-in page opened in the browser on this computer. Finish there; this window follows along." :
-          "Open the " + name + " sign-in page, approve, then paste the code it shows."),
-        h("a", { key:"link", href:signIn.url, target:"_blank", rel:"noopener" }, "Open the sign-in page"),
-        signIn.takesCode ? h("form", { key:"code", onSubmit:e => { e.preventDefault(); sendSubscriptionCode(e.target.closest("form").querySelector("input")); } },
-          h("input", { key:"input", name:"code", autocomplete:"off", placeholder:signIn.opensHere ? "Only if the page shows a code" : "Code from the sign-in page", "aria-label":"Code from the sign-in page" }),
-          h("button", { key:"send", type:"submit" }, "Submit code")) : null,
-        h("button", { key:"cancel", type:"button", class:"quiet", onClick:() => { void subscriptionPost({ action:"cancel", attempt:signIn.attempt }).catch(() => {}); } }, "Cancel")) : null);
+      signIn && signIn.provider === provider ? subscriptionSignInNode(signIn, name) : null);
   })), subscriptionsBox);
 }
 async function loadSubscriptions() {
@@ -474,26 +550,6 @@ subscriptionsDialog.querySelector("[data-close]").onclick = () => subscriptionsD
 subscriptionsDialog.addEventListener("close", () => { if (workspaceSettingsDialog.open) void loadWorkspaceSubscriptions(); });
 document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-open-subscriptions]")) { e.preventDefault(); openSubscriptions(); } });
 workspaceSettingsDialog.querySelector("[data-close]").onclick = () => workspaceSettingsDialog.close();
-workspaceProvider.addEventListener("change", () => { workspaceStatus(""); drawWorkspaceConnectionAction(); });
-workspaceProvider.addEventListener("click", async e => {
-  const button = e.target.closest("[data-connection-action]");
-  if (!button) return;
-  const action = button.dataset.connectionAction, options = workspaceProvider.querySelector("fieldset");
-  options.disabled = button.disabled = true;
-  workspaceStatus(action === "connect" ? "Opening ChatGPT…" : action === "claude" ? "Checking the selected Claude subscription…" : "Switching connection…");
-  try {
-    const r = await withPageToken(workspaceApi + "/chatgpt-plan", JSON.stringify({ action }), AbortSignal.timeout(30000));
-    const data = await r.json();
-    if (!r.ok) throw Error(data.error || "Could not update the connection.");
-    if (data.url) { location.assign(data.url); return; }
-    drawWorkspaceConnection(data);
-    workspaceStatus(action === "claude" ? "Claude will answer the next message." : "ChatGPT will answer the next message.");
-    refreshWorkspaceConnectionControls();
-  } catch (error) {
-    workspaceStatus(error.message, true);
-    options.disabled = button.disabled = false;
-  }
-});
 document.getElementById("workspace-refresh-models").onclick = async e => {
   const button = e.currentTarget, output = workspaceModelTools.querySelector("output");
   button.disabled = true;

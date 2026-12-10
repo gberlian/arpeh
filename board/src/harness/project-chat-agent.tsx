@@ -129,7 +129,7 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
         if (!text) return { content: "Write the message.", isError: true };
         const target = getBoardProject(root, ray, id);
         const to = await enableDeliveryAgent(root, ray, target);
-        const state = (deps.send ?? sendToChat)(root, ray, to.id, "Message from the agent of project " + own.title + " (ID " + own.id + "), written while working for the owner. Its agent does not see your reply unless you send one with project_message.\n\n" + text);
+        const state = (deps.send ?? sendToChat)(root, ray, to.id, "[" + own.title + " project's agent] " + text);
         return { content: state === "started" ? "Delivered to the agent of " + target.title + "; it started on it. Its reply appears in that project's chat, not here." : "The agent of " + target.title + " is busy; your message waits in its queue and starts its next turn." };
       } catch (error) { return { content: (error as Error).message, isError: true }; }
     }

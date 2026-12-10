@@ -111,7 +111,9 @@ export function readDeliverySkill(root: string, ray: string, project: string, na
 /** Owner 10 Dec: these skills are on for every project in every workspace unless a project switched one off, and they
  * ship with the board (bundled-skills/), so a new user has them too: at start the board copies each one that is not yet
  * in the machine's skills folder. */
-export const DEFAULT_ON_SKILLS: readonly string[] = ["bgrun", "tradjs", "jsx-ai"];
+/** Owner 11 Dec: bgrun still ships but is off by default (the board manages services with its own tools);
+ * measure-fn and sqlite-zod-orm ship and are on by default. */
+export const DEFAULT_ON_SKILLS: readonly string[] = ["tradjs", "jsx-ai", "measure-fn", "sqlite-zod-orm"];
 const bundledSkillsDir = () => fileURLToPath(new URL("../bundled-skills/", import.meta.url));
 export function seedBundledSkills(dir = skillsRoot()): string[] {
   const added: string[] = [];
