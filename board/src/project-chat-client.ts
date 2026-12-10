@@ -27,6 +27,67 @@ const parallelModel = document.getElementById("parallel-model");
 const parallelEffort = document.getElementById("parallel-effort");
 const parallelModelLabel = document.getElementById("parallel-model-label");
 const contextButton = document.getElementById("parallel-context");
+// Owner 10 Dec: the Claude subscription's 5-hour and weekly usage sits next to Context; a click opens the details.
+const quotaButton = Object.assign(document.createElement("button"), { type: "button", className: "chat-usage", id: "subscription-quota", hidden: true, title: "Claude subscription usage" });
+let quotaData = null;
+// A window whose reset time has passed starts again from zero.
+const quotaNow = w => !w ? null : w.resetsAt && w.resetsAt <= Date.now() ? 0 : w.percent;
+const quotaPct = w => w ? Math.round(quotaNow(w)) + "%" : "–";
+function quotaReset(ms) {
+  if (!ms) return "";
+  const mins = Math.round((ms - Date.now()) / 60000);
+  if (mins <= 0) return "has reset";
+  const d = Math.floor(mins / 1440), h = Math.floor(mins % 1440 / 60), m = mins % 60;
+  const left = d ? d + " d " + h + " h" : h ? h + " h " + m + " min" : m + " min";
+  return "resets in " + left + " · " + new Date(ms).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+}
+function drawQuotaButton() {
+  const q = quotaData, ok = !!q && !q.error && !!(q.fiveHour || q.weekly);
+  quotaButton.hidden = !ok;
+  if (!ok) return;
+  const label = "5h " + quotaPct(q.fiveHour) + " · week " + quotaPct(q.weekly);
+  if (quotaButton.textContent !== label) quotaButton.textContent = label;
+  quotaButton.classList.toggle("warn", Math.max(quotaNow(q.fiveHour) ?? 0, quotaNow(q.weekly) ?? 0) >= 80);
+}
+async function loadQuota(refresh) {
+  try {
+    const response = await fetch("/api/board/subscription-usage" + (refresh ? "?refresh=1" : ""), { cache: "no-store" });
+    quotaData = await response.json();
+  } catch { return quotaData; }
+  drawQuotaButton();
+  return quotaData;
+}
+function quotaHtml(q) {
+  if (!q || q.error) return '<div class="pcard usage"><h2>Subscription usage</h2><p>' + esc(q?.error || "Could not read the subscription usage.") + '</p></div>';
+  const rows = (q.windows || []).map(w => {
+    const p = quotaNow(w);
+    return '<h3>' + esc(w.label) + '</h3><div class="big">' + p + '% used</div>' +
+      '<div class="ctxbar"><i style="width:' + Math.min(100, p) + '%;background:var(' + (p >= 80 ? "--busy" : "--done") + ')"></i></div>' +
+      '<p class="mute">' + esc(quotaReset(w.resetsAt)) + (w.status && w.status !== "allowed" ? " · " + esc(w.status.replace(/_/g, " ")) : "") + '</p>';
+  }).join("");
+  const extra = q.extraUsage?.inUse ? "Extra usage beyond the plan is being used."
+    : q.extraUsage?.status === "allowed" ? "Extra usage beyond the plan is available."
+    : "Extra usage beyond the plan is off" + (q.extraUsage?.reason === "org_level_disabled" ? " (disabled for the organisation)." : ".");
+  const at = new Date(q.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return '<div class="pcard usage"><h2>Subscription usage</h2><p class="mute">The Claude subscription signed in on the board host. Every workspace and agent on it shares these limits.</p>' + rows +
+    '<p>' + esc(extra) + '</p><p class="mute">Reported by Claude at ' + esc(at) + '. It updates with every agent reply.</p>' +
+    '<p><button type="button" data-quota-refresh>Refresh</button></p></div>';
+}
+quotaButton.onclick = async () => {
+  const request = { quota: true };
+  beginPanel(request);
+  const draw = q => {
+    if (panelCard !== request) return;
+    pbody.innerHTML = quotaHtml(q);
+    const again = pbody.querySelector("[data-quota-refresh]");
+    if (again) again.onclick = async () => { again.disabled = true; again.textContent = "Refreshing…"; draw(await loadQuota(true)); };
+  };
+  pbody.innerHTML = quotaData ? quotaHtml(quotaData) : '<div class="pcard usage"><h2>Subscription usage</h2><p class="mute">Loading…</p></div>';
+  showPanel();
+  draw(await loadQuota(true));
+};
+setInterval(() => { if (document.visibilityState === "visible") loadQuota(); }, 60000);
+loadQuota();
 // Owner 8 Dec: while a turn runs the chat follows its newest step like a terminal. Scrolling up stops following and
 // shows Jump to latest; scrolling back to the bottom (or Jump to latest) follows again.
 let followLog = true, logBusy = false;
@@ -94,7 +155,7 @@ else {
   const stateEl = document.createElement("small");
   stateEl.id = "sidebar-agent-state";
   stateEl.hidden = true;
-  agentBar.append(stateEl, stopTurnButton, contextButton);
+  agentBar.append(stateEl, stopTurnButton, quotaButton, contextButton);
   compose.before(agentBar);
 }
 // Phone width: Project or Chat fills the screen; the last one chosen comes back on the next visit.

@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { noteQuota } from "./subscription-usage.ts";
 import { extract, type CallOptions, type JsonObject, type JsxAiNode, type LLMResponse, type ToolCall } from "jsx-ai";
 
 type CliUsage = {
@@ -78,6 +79,7 @@ export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {
     if (signal.aborted) throw signal.reason;
     throw Error("Claude Code could not start. Make sure the claude command is installed on the board host.");
   });
+  noteQuota(output);
   const result = output.split("\n").reverse().find(line => line.includes('"type":"result"'));
   if (!result) throw Error("Claude Code exited before returning a reply. Check its local sign-in.");
   const raw = JSON.parse(result);
@@ -99,4 +101,13 @@ export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {
     inputTokens:(usage.input_tokens ?? 0) + cached + written, outputTokens:usage.output_tokens ?? 0,
     cacheReadTokens:cached, cacheWriteTokens:written, thinkingTokens:usage.output_tokens_details?.thinking_tokens,
   } } : {}) };
+}
+
+/** A one-word reply from the smallest model: Claude Code reports the subscription quota with every reply. */
+export async function probeClaudeCodeQuota() {
+  const input = JSON.stringify({ type:"user", message:{ role:"user", content:[{ type:"text", text:"Reply with the single word ok." }] } }) + "\n";
+  try {
+    const { output } = await runClaudeCode(input, ["--model", "claude-haiku-5-5"], AbortSignal.timeout(15000));
+    return noteQuota(output);
+  } catch { return null; }
 }

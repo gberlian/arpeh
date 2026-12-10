@@ -1,0 +1,24 @@
+import { expect, test } from "bun:test";
+import { forgetQuota, noteQuota, parseQuota, subscriptionUsage } from "./subscription-usage.ts";
+
+const EVENT = '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796895600,"rateLimitType":"five_hour","overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.47,"resetsAt":1796895600,"status":"allowed"},"seven_day":{"utilization":0.04,"resetsAt":1797159600,"status":"allowed"}}}}';
+
+test("reads the 5-hour and weekly quota from a Claude Code reply", () => {
+  const q = parseQuota('{"type":"system"}\n' + EVENT + '\n{"type":"result"}', 5)!;
+  expect(q.fiveHour).toEqual({ key: "five_hour", label: "5-hour", percent: 47, resetsAt: 1796895600000, status: "allowed" });
+  expect(q.weekly?.percent).toBe(4);
+  expect(q.extraUsage).toEqual({ inUse: false, status: "rejected", reason: "org_level_disabled" });
+  expect(parseQuota('{"type":"result"}')).toBeNull();
+});
+
+test("asks Claude Code only when there is no recent reading", async () => {
+  forgetQuota();
+  let probes = 0;
+  const probe = async () => { probes++; noteQuota(EVENT, 1000); };
+  expect((await subscriptionUsage(probe, false, 1000))?.fiveHour?.percent).toBe(47);
+  await subscriptionUsage(probe, false, 2000);
+  expect(probes).toBe(1);
+  await subscriptionUsage(probe, true, 2000);
+  await subscriptionUsage(probe, false, 1000 + 31 * 60_000);
+  expect(probes).toBe(3);
+});

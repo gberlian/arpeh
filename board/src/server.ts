@@ -30,6 +30,8 @@ import { handleProjectChats, PROJECT_CHAT_ROUTE } from './project-chat-routes.ts
 import { handleDeliveryProjects, DELIVERY_ROUTE } from './delivery-project-routes.ts';
 import { syncAllPlanCards } from './plan-cards.ts';
 import { resumeInterruptedTurns, runningTurns } from './harness/project-chats.ts';
+import { subscriptionUsage } from './harness/subscription-usage.ts';
+import { probeClaudeCodeQuota } from './harness/claude-code.ts';
 import { startTurnChecks } from './turn-checks.ts';
 import { handleTasksApi, handleTaskRecheck } from './harness/tasks-api.ts';
 import { handleThemes, readThemes, injectTheme } from './themes.ts';
@@ -165,6 +167,11 @@ const server=createServer(async(req,res)=>{
     } else if(p==='/api/board/running-turns'&&req.method==='GET') {
       // Turns running anywhere: restart only when this is empty (src/wait-idle.ts waits for it; owner 7 Dec).
       r=Response.json({turns:projectNames(s.root).flatMap(ray=>{try{return runningTurns(s.root,ray);}catch{return [];}})},{headers:{'cache-control':'no-store'}});
+    } else if(p==='/api/board/subscription-usage'&&req.method==='GET') {
+      // Owner 10 Dec: the Claude subscription's 5-hour and weekly quota above the chat. ?refresh asks Claude Code again, at most once a minute.
+      let quota=await subscriptionUsage(probeClaudeCodeQuota);
+      if(quota&&u.searchParams.has('refresh')&&Date.now()-quota.at>60_000)quota=await subscriptionUsage(probeClaudeCodeQuota,true);
+      r=Response.json(quota??{error:'Claude Code did not report the subscription quota. Check its sign-in on the board host.'},{headers:{'cache-control':'no-store'}});
     } else if(p==='/api/board/themes') {
       r=req.method==='GET'||req.headers.origin===selfOrigin?await handleThemes(await request(req),config):Response.json({error:'Forbidden'},{status:403});
     } else if(DELIVERY_ROUTE.test(p)) {
