@@ -1813,6 +1813,8 @@ compose.onsubmit = async (e) => {
     if (activeChat === id && (id || TASK_BOARD || selectedProject === project)) paintComposer();
   }
 };
+// Owner 10 Dec: the board's pages draw with the TradJS renderer (h builds a node, tradRender patches a container).
+const { h, render: tradRender, Fragment } = await import("/board/vendor/tradjs-render.js");
 ${CHAT_MARKDOWN_JS}
 // Owner 28 Nov: tool input and output read as code blocks, one per input field, strings as written (real line breaks).
 function toolInputBlocks(input) {
@@ -1915,7 +1917,11 @@ function runningLabel(at) {
   return "Running · " + (s < 60 ? s + " s" : Math.floor(s / 60) + " min " + String(s % 60).padStart(2, "0") + " s");
 }
 function tickRunning() {
-  for (const el of document.querySelectorAll("[data-since]")) { const text = runningLabel(el.dataset.since); if (el.textContent !== text) el.textContent = text; }
+  // The text node itself is updated, so an element drawn by the renderer keeps the node the renderer patches.
+  for (const el of document.querySelectorAll("[data-since]")) {
+    const text = runningLabel(el.dataset.since); if (el.textContent === text) continue;
+    if (el.childNodes.length === 1 && el.firstChild.nodeType === 3) el.firstChild.nodeValue = text; else el.textContent = text;
+  }
 }
 setInterval(tickRunning, 1000);
 // Owner 8 Dec: a running tool shows its whole command (heredocs included) in a block, and under it the last lines

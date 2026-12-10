@@ -183,10 +183,9 @@ function renderAgentTabs() {
   const scroll = agentTabs.scrollLeft, focused = agentTabs.contains(document.activeElement) ? document.activeElement.dataset.agentChat : "";
   const scoped = projectChatOptionsForBoard();
   agentTabs.hidden = scoped.length < 2 || scoped.some(chat => chat.projectId === selectedProject);
-  agentTabs.innerHTML = scoped.map(chat => '<button type="button" data-agent-chat="' + esc(chat.id) + '" aria-pressed="' + (chat.id === activeChat) +
-    '" title="' + esc(chat.title + (chat.busy ? " · Working" : "")) + '">' +
-    (chat.busy ? '<span class="agent-tab-indicator" aria-label="Working">●</span>' : "") +
-    esc(chat.title) + '</button>').join("");
+  tradRender(h(Fragment, null, scoped.map(chat => h("button", { key:chat.id, type:"button", "data-agent-chat":chat.id, "aria-pressed":String(chat.id === activeChat),
+    title:chat.title + (chat.busy ? " · Working" : "") },
+    chat.busy ? h("span", { key:"busy", class:"agent-tab-indicator", "aria-label":"Working" }, "●") : null, chat.title))), agentTabs);
   agentTabs.scrollLeft = scroll;
   [...agentTabs.children].find(button => button.dataset.agentChat === focused)?.focus({ preventScroll:true });
 }
@@ -387,9 +386,9 @@ function selectWorkspaceChat(id) {
   chatText.value = composerState().text;
   chatText.placeholder = TASK_BOARD && !isParallel ? "Message the planner" : "Message";
   chatText.setAttribute("aria-label", chatText.placeholder);
-  parallelLog.innerHTML = isParallel ? '<p class="mute">Loading chat…</p>' : "";
+  tradRender(isParallel ? h("p", { class:"mute" }, "Loading chat…") : null, parallelLog);
   followLog = true; jumpLatest.hidden = true;
-  parallelMeta.replaceChildren();
+  tradRender(null, parallelMeta);
   parallelTools.clear();
   try { sessionStorage.setItem("workspace-chat-" + RAY, id); } catch {}
   paintComposer();
@@ -459,7 +458,7 @@ async function loadParallelChat() {
     revealAgentTurn();
   } catch (error) {
     if (request === parallelRequest && !activeChatData) {
-      parallelLog.innerHTML = '<p class="mute" role="status">' + esc(error.message) + '</p>';
+      tradRender(h("p", { class:"mute", role:"status" }, error.message), parallelLog);
     }
   }
 }
@@ -477,7 +476,7 @@ async function whilePreparing(project, work) {
       try {
         const data = await (await fetch(chatListUrl, { cache:"no-store" })).json();
         const el = agentStateEl(), p = data.preparing?.[project];
-        if (!done && el && p && selectedProject === project) { el.hidden = false; el.innerHTML = '<span class="working">' + esc(preparingLine(p)) + '</span>'; }
+        if (!done && el && p && selectedProject === project) { el.hidden = false; tradRender(h("span", { class:"working" }, preparingLine(p)), el); }
       } catch {}
     }
   })();
@@ -501,22 +500,23 @@ function runningStep(data) {
   const last = events.filter(e => e.kind === "end").at(-1);
   return { label:"Thinking", since:last?.at || turn.at };
 }
-function agentStateHtml(data) {
-  if (data.preparing) return '<span class="working">' + esc(preparingLine(data.preparing)) + '</span>';
+function agentStateNode(data) {
+  if (data.preparing) return h("span", { class:"working" }, preparingLine(data.preparing));
   const step = runningStep(data);
-  if (!step) return "";
+  if (!step) return null;
   const since = elapsedLabel(step.since);
-  return '<span class="working">' + esc(step.label) + (since ? ' · <span data-elapsed="' + esc(step.since) + '">' + since + '</span>' : "") + '</span>';
+  return h("span", { class:"working" }, step.label, since ? " · " : null, since ? h("span", { "data-elapsed":step.since }, since) : null);
 }
 setInterval(() => {
-  for (const el of document.querySelectorAll("[data-elapsed]")) { const text = elapsedLabel(el.dataset.elapsed); if (el.textContent !== text) el.textContent = text; }
+  for (const el of document.querySelectorAll("[data-elapsed]")) { const text = elapsedLabel(el.dataset.elapsed); if (el.textContent === text) continue;
+    if (el.childNodes.length === 1 && el.firstChild.nodeType === 3) el.firstChild.nodeValue = text; else el.textContent = text; }
 }, 1000);
 function drawAgentState(data) {
   const el = agentStateEl();
   if (!el) return;
-  const html = TASK_BOARD || !data ? "" : agentStateHtml(data);
-  if (el.innerHTML !== html) el.innerHTML = html;
-  el.hidden = !html;
+  const node = TASK_BOARD || !data ? null : agentStateNode(data);
+  tradRender(node, el);
+  el.hidden = !node;
   // Stop shows only while a turn runs (not while its working copy is prepared); it reads Stopping… until it ended.
   const stopping = !!data?.turns?.at(-1)?.stopping || stopTurnButton.dataset.chat === activeChat;
   stopTurnButton.hidden = TASK_BOARD || !data?.busy || !!data.preparing || !P?.editEnabled;
@@ -525,59 +525,137 @@ function drawAgentState(data) {
   const label =!TASK_BOARD && Number.isFinite(data?.contextTokens) ? "Context · " + kTokens(data.contextTokens) : "Context";
   if (contextButton.textContent !== label) contextButton.textContent = label;
 }
+// Owner 10 Dec: the chat log is drawn with the TradJS renderer. Each turn is a keyed row, so a refresh patches only what
+// changed: rows, scroll positions, text selections and opened messages stay as they are.
+// Markdown arrives as HTML; it is set on its element only when it changed.
+const rawHtml = html => el => { if (el && el.__html !== html) { el.innerHTML = html; el.__html = html; } };
+const chatHtmlCache = new Map();
+function cachedChatHtml(key, source, make) {
+  const held = chatHtmlCache.get(key);
+  if (held && held.source === source) return held.html;
+  if (chatHtmlCache.size > 600) chatHtmlCache.clear();
+  const html = make();
+  chatHtmlCache.set(key, { source, html });
+  return html;
+}
+// A pane marked follow (the steps list, a running command's output) keeps to its newest line, like a terminal, unless
+// the owner scrolled it up; a new one starts at its newest line. Every other pane keeps its place by itself.
+function renderKeepingScroll(root, vnode) {
+  const atEnd = pane => pane.scrollHeight - pane.scrollTop - pane.clientHeight < 8;
+  const before = new Map([...root.querySelectorAll("[data-scroll-key].follow")].map(pane => [pane.dataset.scrollKey, atEnd(pane)]));
+  tradRender(vnode, root);
+  for (const pane of root.querySelectorAll("[data-scroll-key].follow")) {
+    const was = before.get(pane.dataset.scrollKey);
+    if (was === undefined || was) pane.scrollTop = pane.scrollHeight;
+  }
+}
+function toolRowNode(x, registry) {
+  const key = x.id ? "tool:" + x.id : "t" + (++chatToolSeq); registry.set(key, x);
+  const label = rawCmd() && x.input && typeof x.input.command === "string" ? x.input.command.split(String.fromCharCode(10))[0].slice(0, 160) : x.name;
+  const tool = x.tool || x.name, gist = toolGist(x);
+  const status = x.ok === null ? runningLabel(x.startedAt) : x.ok === false ? "Failed" : spanMs(x.durationMs);
+  return h("button", { key, type:"button", class:"trow" + (x.ok === false ? " bad" : ""), "data-read-tool":key, title:label },
+    h("code", { key:"name" }, tool),
+    label && label !== tool ? h("span", { key:"label", class:"tt" }, label) : gist ? h("span", { key:"gist", class:"tg" }, gist) : null,
+    status ? h("span", { key:"status", class:"tm2", "data-since":x.ok === null && x.startedAt ? x.startedAt : undefined }, status) : null);
+}
+function runningTailNodes(tools, keepResults = false) {
+  const running = tools.filter(x => (keepResults || x.ok === null) &&
+    (x.tail || typeof x.input?.command === "string" || keepResults && x.tool === "run" && x.result));
+  return running.map(x => {
+    const cmd = typeof x.input?.command === "string" ? x.input.command.trim() : "";
+    const key = "run:" + (x.id || x.startedAt || x.name);
+    const output = x.ok === null ? x.tail : x.result ?? x.tail;
+    return h("div", { key, class:"trun" },
+      running.length > 1 || !cmd ? h("div", { key:"name", class:"tout-label" }, x.name) : null,
+      cmd ? h("pre", { key:"cmd", class:"tcmd", tabindex:"0", "aria-label":"Command", "data-scroll-key":key + ":cmd" }, cmd) : null,
+      output ? h("div", { key:"out-label", class:"tout-label" }, "Output") : null,
+      output ? h("pre", { key:"out", class:"tout follow", "aria-live":"off", "data-scroll-key":key + ":out" }, String(output)) : null);
+  });
+}
+function toolActivityNode(t, registry) {
+  const steps = (t.steps || [{ tools: t.tools }]).filter(s => s.tools?.length);
+  const tools = steps.flatMap(s => s.tools);
+  if (!tools.length) return null;
+  const names = [...new Set(tools.map(x => x.tool || x.name))];
+  const namesLabel = names.slice(0, 3).join(", ") + (names.length > 3 ? " +" + (names.length - 3) : "");
+  const n = tools.length, bad = tools.filter(x => x.ok === false).length, id = t.activityId || "tools:" + (t.turnId || t.at);
+  const rows = steps.map(s => {
+    const list = s.tools.map(x => toolRowNode(x, registry));
+    return steps.length === 1 ? list :
+      h("div", { key:"step:" + s.index, class:"tstep" }, h("span", { key:"step-label", class:"mute" }, s.label || "Step " + (s.index + 1)), list);
+  });
+  return h("section", { key:"tools", class:"tool-activity" },
+    h("div", { key:"summary" }, n + (n === 1 ? " tool" : " tools") + " · ", h("span", { key:"names", class:"tool-names" }, namesLabel),
+      bad ? h("span", { key:"bad" }, " · ", h("span", { class:"bad" }, bad + " failed")) : null),
+    h("div", { key:"steps", class:"tsteps scroll-pane follow", tabindex:"0", "aria-label":"Tool activity", "data-scroll-key":id }, rows),
+    t.keepLatest ? runningTailNodes(latestTool(steps.at(-1).tools), true) : runningTailNodes(tools));
+}
+function chatTurnNode(data, turn, isLast) {
+  const live = data.busy && isLast;
+  const canResume = isLast && !data.busy && P?.editEnabled;
+  const direct = turn.auth === "chatgpt-plan";
+  const starts = turn.events.filter(event => event.kind === "start" && !["context_fold", "no_progress"].includes(event.name));
+  let tools = null;
+  if (live || TASK_BOARD) {
+    const ends = new Map(turn.events.filter(e => e.kind === "end").map(e => [e.id, e]));
+    const steps = new Map();
+    for (const e of starts) {
+      const end = ends.get(e.id);
+      const index = e.step ?? 0, list = steps.get(index) || [];
+      list.push({ id:e.id, name: e.title || e.name, tool: e.name, input: e.input, result: end?.output, ok: end ? !end.failed : null,
+        startedAt:e.at, endedAt:end?.at, tail:end ? undefined : turn.live?.[e.id]?.tail,
+        durationMs:end?.durationMs ?? (end?.at && e.at ? Date.parse(end.at)-Date.parse(e.at) : null) });
+      steps.set(index, list);
+    }
+    tools = toolActivityNode({ activityId:"chat:" + turn.id, keepLatest:live, steps:[...steps].sort((a,b)=>a[0]-b[0]).map(([index,tools]) => ({
+      index, tools, label:direct ? "GPT response " + (index+1) :
+        (turn.provider || data.provider) === "codex" ? (data.projectId ? "After Codex turn " : "Codex turn ") + (index+1) : "",
+    })) }, parallelTools);
+  }
+  const at = turn.endedAt || turn.at;
+  const stamp = new Date(at).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" });
+  // Owner 6 Dec: the whole line (tools, time, duration, price) opens the turn's details, with or without tools.
+  const toolLabel = starts.length ? starts.length + (starts.length === 1 ? " tool" : " tools") : "";
+  const usd = turn.auth === "apikey" && turn.usd?.length ? "$" + turn.usd.map(v => v.toFixed(v < .01 ? 4 : 2)).join("–") : "";
+  const facts = live ? ["Working…"] : [toolLabel, spanMs(turn.ms), usd].filter(Boolean);
+  const message = (who, html) => {
+    const key = "message:" + who + ":" + turn.id;
+    return h("div", { key:who, class:"msg" + (openMessages.has(key) ? " open" : ""), "data-scroll-key":key, ref:rawHtml(html) });
+  };
+  const incoming = () => cachedChatHtml("owner:" + turn.id, (turn.source || "") + "|" + turn.text + "|" + (turn.images?.length || 0),
+    () => (turn.source ? agentEventHtml(turn) : chatMd(turn.text)) + chatImagesHtml(turn.images));
+  const reply = () => cachedChatHtml("reply:" + turn.id, turn.answer + "|" + (turn.events?.length || 0), () => linkAskedDecisions(chatMd(turn.answer), turn));
+  const start = data.projectId && turn.id === data.projectId;
+  const folds = (turn.events || []).filter(e => e.kind === "start" && e.name === "context_fold" && e.title);
+  return h("div", { key:turn.id, class:"ex", id:"turn-" + turn.id, "data-agent-turn":turn.id },
+    start ? null : h("div", { key:"asked", class:"turn " + (turn.source ? "board-event" : "owner") }, message("owner", incoming())),
+    h("div", { key:"session", class:"turn session" },
+      h("div", { key:"meta", class:"agent-turn-activity" }, h("button", { type:"button", "data-chat-turn":turn.id },
+        facts.join(" · ") + (facts.length ? " · " : ""), h("time", { datetime:at }, stamp))),
+      tools,
+      // Owner 7 Dec: a fold in the middle of a turn shows as a line in that turn, in plain words.
+      folds.map((e, i) => h("p", { key:"fold:" + i, class:"turn-fold" }, e.title)),
+      turn.answer ? message("reply", reply()) : null,
+      turn.error ? h("p", canResume ? { key:"error", class:"bad", role:"status" } : { key:"error", class:"mute" }, plainStop(turn.error)) : null,
+      turn.error && canResume ? h("button", { key:"continue", type:"button", class:"quiet", "data-continue-turn":turn.id }, starts.length ? "Continue" : "Retry") : null,
+      turn.error && canResume ? h("output", { key:"continue-out", class:"mute", "aria-live":"polite" }) : null));
+}
 function drawParallelChat(data) {
   parallelTools.clear();
   const card = linkedParallelCard(data.card);
-  const brief = data.card ? (card ? '<button type="button" data-open-chat-card>' + esc(data.card.title) + '</button>' : '<span>' + esc(data.card.title) + '</span>') : "";
+  const brief = !data.card ? null : card ? h("button", { key:"card", type:"button", "data-open-chat-card":"", onClick:() => openCard(data.card.result, card.index) }, data.card.title)
+    : h("span", { key:"card" }, data.card.title);
   // Owner 7 Dec: no Review changes link; the agent merges its own work and the Repo tab lists the commits.
-  const metadata = brief +
-    (data.projectId ? "" : '<div class="checkout-location" tabindex="0" aria-label="Checkout path" data-scroll-key="checkout:' + esc(data.id) + '">Checkout <code>' + esc(data.checkout) + '</code></div>');
-  replaceScrollContent(parallelMeta, metadata);
-  parallelMeta.hidden = !metadata;
-  parallelMeta.querySelector("[data-open-chat-card]")?.addEventListener("click", () => openCard(data.card.result, card.index));
+  const where = data.projectId ? null : h("div", { key:"checkout", class:"checkout-location", tabindex:"0", "aria-label":"Checkout path", "data-scroll-key":"checkout:" + data.id },
+    "Checkout ", h("code", null, data.checkout));
+  tradRender(brief || where ? h(Fragment, null, brief, where) : null, parallelMeta);
+  parallelMeta.hidden = !(brief || where);
   const keptTop = parallelLog.scrollTop, keptFollow = followLog;
   drawGuard = performance.now() + 250;
-  replaceScrollContent(parallelLog, (data.turns.map(turn => {
-    const live = data.busy && turn === data.turns.at(-1);
-    const canResume = turn === data.turns.at(-1) && !data.busy && P?.editEnabled;
-    const direct = turn.auth === "chatgpt-plan";
-    const starts = turn.events.filter(event => event.kind === "start" && !["context_fold", "no_progress"].includes(event.name));
-    let tools = "";
-    if (live || TASK_BOARD) {
-      const ends = new Map(turn.events.filter(e => e.kind === "end").map(e => [e.id, e]));
-      const steps = new Map();
-      for (const e of starts) {
-        const end = ends.get(e.id);
-        const index = e.step ?? 0, list = steps.get(index) || [];
-        list.push({ id:e.id, name: e.title || e.name, tool: e.name, input: e.input, result: end?.output, ok: end ? !end.failed : null,
-          startedAt:e.at, endedAt:end?.at, tail:end ? undefined : turn.live?.[e.id]?.tail,
-          durationMs:end?.durationMs ?? (end?.at && e.at ? Date.parse(end.at)-Date.parse(e.at) : null) });
-        steps.set(index, list);
-      }
-      tools = toolActivity({ activityId:"chat:" + turn.id, keepLatest:live, steps:[...steps].sort((a,b)=>a[0]-b[0]).map(([index,tools]) => ({
-        index, tools, label:direct ? "GPT response " + (index+1) :
-          (turn.provider || data.provider) === "codex" ? (data.projectId ? "After Codex turn " : "Codex turn ") + (index+1) : "",
-      })) }, parallelTools);
-    }
-    const at = turn.endedAt || turn.at;
-    const stamp = new Date(at).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" });
-    // Owner 6 Dec: the whole line (tools, time, duration, price) opens the turn's details, with or without tools.
-    const toolLabel = starts.length ? starts.length + (starts.length === 1 ? ' tool' : ' tools') : "";
-    const usd = turn.auth === "apikey" && turn.usd?.length ? "$" + turn.usd.map(v => v.toFixed(v < .01 ? 4 : 2)).join("–") : "";
-    const facts = live ? ["Working…"] : [toolLabel, spanMs(turn.ms), usd].filter(Boolean);
-    const meta = '<div class="agent-turn-activity"><button type="button" data-chat-turn="' + esc(turn.id) + '">' +
-      facts.map(esc).join(" · ") + (facts.length ? " · " : "") + '<time datetime="' + esc(at) + '">' + esc(stamp) + '</time></button></div>';
-    const incoming = (turn.source ? agentEventHtml(turn) : chatMd(turn.text)) + chatImagesHtml(turn.images);
-    const start = data.projectId && turn.id === data.projectId;
-    return '<div class="ex" id="turn-' + esc(turn.id) + '" data-agent-turn="' + esc(turn.id) + '">' + (start ? "" :
-      '<div class="turn ' + (turn.source ? "board-event" : "owner") + '"><div class="msg" data-scroll-key="message:owner:' + esc(turn.id) + '">' + incoming + '</div></div>') +
-      '<div class="turn session">' + meta + tools +
-      foldLines(turn) +
-      (turn.answer ? '<div class="msg" data-scroll-key="message:reply:' + esc(turn.id) + '">' + linkAskedDecisions(chatMd(turn.answer), turn) + '</div>' : "") +
-      (turn.error ? '<p' + (canResume ? ' class="bad" role="status"' : ' class="mute"') + '>' + esc(plainStop(turn.error)) + '</p>' +
-        (canResume ? '<button type="button" class="quiet" data-continue-turn="' + esc(turn.id) + '">' + (starts.length ? 'Continue' : 'Retry') +
-          '</button><output class="mute" aria-live="polite"></output>' : "") : "") + '</div></div>';
-  }).join("") || '<p class="mute">' + (data.card ? "Tell the chat how you’d like it to work on this card." : "Send a message to start this chat.") + '</p>'));
+  const last = data.turns.at(-1);
+  renderKeepingScroll(parallelLog, data.turns.length ? h(Fragment, null, data.turns.map(turn => chatTurnNode(data, turn, turn === last)))
+    : h("p", { class:"mute" }, data.card ? "Tell the chat how you’d like it to work on this card." : "Send a message to start this chat."));
   const linked = location.hash.startsWith("#turn-") && document.getElementById(location.hash.slice(1));
   if (linked && linkedTurnShown !== location.hash) {
     linkedTurnShown = location.hash;
@@ -611,11 +689,6 @@ function linkAskedDecisions(html, turn) {
     if (at >= 0 && html.lastIndexOf("<", at) <= html.lastIndexOf(">", at)) html = html.slice(0, at) + link + html.slice(at + esc(title).length);
   }
   return html;
-}
-// Owner 7 Dec: a fold in the middle of a turn shows as a line in that turn, in plain words.
-function foldLines(turn) {
-  return (turn.events || []).filter(e => e.kind === "start" && e.name === "context_fold" && e.title)
-    .map(e => '<p class="turn-fold">' + esc(e.title) + '</p>').join("");
 }
 parallelLog.addEventListener("click", event => {
   const link = event.target.closest("a[href]");
