@@ -1,279 +1,44 @@
 ---
 name: bgrun
-description: Lightweight Bun process manager. Use bgrun to start, stop, restart, watch, and monitor background processes — with built-in web dashboard, TOML config, Docker support, and programmatic API.
+description: Run services in the background with bgrun, on macOS or Linux. Use to start, restart, stop and inspect named processes, read their logs, watch files or open the local dashboard.
 ---
 
-# bgrun — Bun Background Runner
+# bgrun
 
-**Use `bgrun` to manage long-running processes.** It handles spawning, PID tracking, log capture, port detection, file watching, and provides a web dashboard — all backed by SQLite.
+Use [`bgrun` 3.14.0](https://www.npmjs.com/package/bgrun/v/3.14.0). Start, list, logs, restart, stop and delete are verified with it on macOS. Do not upgrade to 4.x on macOS: 4.1.3 and 4.2.0 report that a working service "failed to stay running after launch".
 
-## Quick Reference
+Run long-lived services under bgrun, not with `&` or `nohup`.
+
+## Before you start
+
+`bgrun --version` and `bgrun --json` show what is already installed and running. Other services on the machine may be managed by it, including the one you are running inside. If a global `bgrun` exists, manage its services with it and do not replace it unasked. Otherwise use `bunx bgrun@3.14.0`.
+
+## Start and manage a service
 
 ```bash
-# Install globally
-bun install -g bgrun
-
-# Start a process
-bgrun --name my-api --command "bun run server.ts" --directory ~/projects/api
-
-# List all processes
-bgrun
-
-# View process details
-bgrun my-api
-
-# View logs
-bgrun my-api --logs
-
-# Stop / restart / delete
-bgrun --stop my-api
-bgrun --restart my-api
-bgrun --delete my-api
-
-# Launch web dashboard
-bgrun --dashboard
+bunx bgrun@3.14.0 --name my-api --directory "$PWD" --command 'bun run server.ts'
+bunx bgrun@3.14.0 --json                      # all processes
+bunx bgrun@3.14.0 my-api                      # details of one
+bunx bgrun@3.14.0 my-api --logs --lines 30
+bunx bgrun@3.14.0 --restart my-api            # after changing its code
+bunx bgrun@3.14.0 --stop my-api               # stop, keep it registered
+bunx bgrun@3.14.0 --delete my-api             # stop and forget it
 ```
 
----
+A running process is not proof the service works: request its health URL and read the logs.
 
-## Architecture
+## Options
 
-```
-src/
-├── index.ts           # CLI entry point — parseArgs + command dispatch
-├── api.ts             # Public API re-exports (package entry: "bgrun")
-├── build.ts           # Bun.build script for CLI binary
-├── db.ts              # SQLite database (sqlite-zod-orm) — schema, queries, mutations
-├── types.ts           # CommandOptions interface
-├── platform.ts        # Cross-platform process management (Windows + Unix)
-├── utils.ts           # Utility functions (parseEnv, runtime calc, tailFile, version)
-├── config.ts          # TOML/TS config file parser → env vars
-├── logger.ts          # Boxen-based announce/error display
-├── table.ts           # Terminal table rendering (hybrid horizontal + vertical tree)
-├── server.ts          # Dashboard HTTP server (Melina.js)
-└── commands/
-    ├── run.ts         # Start/restart a process
-    ├── list.ts        # List all processes (table or JSON)
-    ├── logs.ts        # Show stdout/stderr logs
-    ├── details.ts     # Show detailed process info
-    ├── watch.ts       # Watch mode — auto-restart on file changes
-    └── cleanup.ts     # Stop, delete, clean, nuke commands
+- A `.config.toml` in the service directory is loaded as environment variables: `[server]` with `port = 3000` becomes `SERVER_PORT=3000`. Use `--config other.toml` for another file or `--no-config` to skip it. Do not commit secrets.
+- `--watch` restarts on file changes, for development.
+- `--guard` restarts a process that crashes.
+- `bunx bgrun@3.14.0 inline -- bun run dev` runs in the current terminal with the config loaded.
+- `--dashboard` starts a web dashboard; read the printed URL. Keep it private: it can start and stop commands.
 
-dashboard/
-└── app/               # Melina.js file-based routing
-    ├── layout.tsx      # Root layout (header, version badge)
-    ├── page.tsx        # Server-rendered page shell
-    ├── page.client.tsx # Client interactivity (DOM manipulation, polling)
-    ├── globals.css     # Dashboard styles
-    └── api/            # REST API routes
-        ├── processes/  # GET list, DELETE by name
-        ├── logs/       # GET stdout/stderr by name
-        ├── start/      # POST create process
-        ├── stop/       # POST stop by name
-        ├── restart/    # POST restart by name
-        └── version/    # GET bgrun version
+## Do not
 
-examples/
-├── guard.ts           # Single-process guard (auto-restart)
-├── guard-all.ts       # Multi-process guard (memory limits, restart intervals)
-├── bgr-startup.sh     # Systemd startup script
-├── bgr-startup.service # Systemd service file
-├── table.ts           # Table rendering demo
-├── long-worker.js     # Test worker (long-running)
-└── test-worker.js     # Test worker (short-lived)
+- Do not run `--stop-all`, `--restart-all`, `--nuke` or `--clean`: they act on every service, including other projects'.
+- Do not use `--force` or `--kill-port` before checking who owns the port: they kill whatever is listening.
+- Do not restart the service that is running you from inside your own task; it ends the task.
 
-tests/
-├── bgr.test.ts        # Integration tests (process start, config persistence)
-└── table.test.ts      # Unit tests (column width calculation, rendering)
-```
-
----
-
-## Key Concepts
-
-### Database (`src/db.ts`)
-
-- Uses `sqlite-zod-orm` with a single `process` table
-- Schema fields: `pid`, `workdir`, `command`, `name`, `env`, `configPath`, `stdout_path`, `stderr_path`, `timestamp`
-- DB file lives at `~/.bgr/bgr_v2.sqlite` (configurable via `DB_NAME` env)
-- `retryDatabaseOperation()` handles `SQLITE_BUSY` with exponential backoff
-
-### Process Model (`src/types.ts` + `src/db.ts`)
-
-- `CommandOptions` — CLI input (name, command, directory, flags)
-- `Process` — DB record type (inferred from Zod schema + `id`)
-
-### Platform Layer (`src/platform.ts`)
-
-All process operations are cross-platform (Windows `taskkill`/`wmic`/`netstat` vs Unix `kill`/`ps`/`ss`/`lsof`):
-
-- `isProcessRunning(pid)` — checks PID or Docker container status
-- `terminateProcess(pid)` — kills children first, then parent
-- `getProcessPorts(pid)` — OS-level port detection via `netstat`/`ss`
-- `killProcessOnPort(port)` — force-kill anything on a port
-- `findChildPid(parentPid)` — traverse process tree to find leaf PID
-- `getShellCommand(cmd)` — returns `["cmd", "/c", cmd]` or `["sh", "-c", cmd]`
-
-### Config System (`src/config.ts`)
-
-TOML/TS config files are flattened to env vars. Use **TOML sections** to group related config — bgrun joins section name + key with `_` and uppercases:
-
-```toml
-# .config.toml — structured with sections (preferred style)
-[server]
-port = "3000"              # → SERVER_PORT=3000
-host = "0.0.0.0"           # → SERVER_HOST=0.0.0.0
-
-[database]
-url = "postgres://..."     # → DATABASE_URL=postgres://...
-pool_size = "10"           # → DATABASE_POOL_SIZE=10
-
-# For array-like data, use numbered keys in a section:
-[wallets]
-0 = "base58key1"           # → WALLETS_0=base58key1
-1 = "base58key2"           # → WALLETS_1=base58key2
-2 = "base58key3"           # → WALLETS_2=base58key3
-```
-
-**Best practice:** Always use sections — never flat `snake_case` top-level keys.
-Flat keys like `target_token_name = "X"` also work (`→ TARGET_TOKEN_NAME=X`)
-but sections provide better readability and structure.
-
-### CLI Flow (`src/index.ts`)
-
-1. `parseArgs()` extracts flags and positionals
-2. Internal `--_serve` flag → start dashboard HTTP server
-3. `--dashboard` → spawn the dashboard as a bgrun-managed process
-4. Other flags dispatch to command handlers in `src/commands/`
-5. Default: no args → `showAll()`, name only → `showDetails(name)`
-
----
-
-## Development Workflow
-
-### Build
-
-```bash
-bun run build    # Compiles src/index.ts → dist/index.js (ESM, external packages)
-```
-
-### Test
-
-```bash
-bun test                       # Run all tests
-bun test tests/table.test.ts   # Run table tests only
-bun test tests/bgr.test.ts     # Run integration tests (spawns processes)
-```
-
-### Run locally (dev)
-
-```bash
-bun run src/index.ts --help                   # CLI help
-bun run src/index.ts --name test --command "bun --version" --directory .
-bun run src/index.ts                          # List processes
-bun run src/index.ts --dashboard              # Launch dashboard
-```
-
-### Publish
-
-```bash
-bun run build
-npm publish
-```
-
----
-
-## Common Tasks
-
-### Adding a new CLI flag
-
-1. Add the flag to `parseArgs()` options in `src/index.ts`
-2. Add it to the `showHelp()` text
-3. Handle it in the command dispatch section of `run()`
-4. If it needs new types, add to `CommandOptions` in `src/types.ts`
-5. Export new functionality from `src/api.ts` if it should be public
-
-### Adding a new dashboard API endpoint
-
-1. Create `dashboard/app/api/<endpoint>/route.ts`
-2. Export handler functions: `GET`, `POST`, `DELETE`, etc.
-3. Import from `../../src/...` for database/platform access
-
-### Modifying the database schema
-
-1. Update the Zod schema in `src/db.ts`
-2. The `Process` type is auto-inferred from the schema
-3. Update any insert/query functions that reference changed fields
-4. Bump the database filename version suffix if migration is needed
-
----
-
-## Environment Variables
-
-| Variable | Description |
-|----------|-------------|
-| `DB_NAME` | Custom database file name (default: `bgr`) |
-| `BGR_GROUP` | Assign process to a group for `--filter` |
-| `BUN_PORT` | Explicit dashboard port (no fallback) |
-| `BGR_KEEP_ALIVE` | Set `true` on a process for guard scripts to monitor |
-| `BGR_MEMORY_LIMIT` | Memory limit for guard scripts (e.g. `500m`) |
-| `BGR_RESTART_INTERVAL` | Auto-restart interval in minutes for guard scripts |
-
----
-
-## Programmatic API
-
-```typescript
-import {
-  // Types
-  type Process,
-  type CommandOptions,
-
-  // Database
-  db, getAllProcesses, getProcess, insertProcess,
-  removeProcess, removeProcessByName, removeAllProcesses,
-  retryDatabaseOperation,
-
-  // Process operations
-  isProcessRunning, terminateProcess, readFileTail,
-  getProcessPorts, findChildPid, findPidByPort,
-  getShellCommand, killProcessOnPort, waitForPortFree,
-  ensureDir, getHomeDir, isWindows,
-
-  // High-level commands
-  handleRun,
-
-  // Utilities
-  getVersion, calculateRuntime, parseEnvString, validateDirectory,
-} from 'bgrun'
-```
-
----
-
-## Full CLI Reference
-
-| Option | Description |
-|--------|-------------|
-| `--name <name>` | Process name (required for start) |
-| `--command <cmd>` | Command to execute (required for start) |
-| `--directory <path>` | Working directory (required for start) |
-| `--config <path>` | Config file (default: `.config.toml`) |
-| `--force` | Kill existing + clean ports |
-| `--fetch` | Git pull before start |
-| `--watch` | Auto-restart on file changes |
-| `--stdout <path>` | Custom stdout path |
-| `--stderr <path>` | Custom stderr path |
-| `--json` | JSON output for list |
-| `--filter <group>` | Filter by `BGR_GROUP` |
-| `--logs` | Show logs |
-| `--log-stdout` | Stdout only |
-| `--log-stderr` | Stderr only |
-| `--lines <n>` | Number of log lines |
-| `--stop <name>` | Stop a process |
-| `--restart <name>` | Restart a process |
-| `--delete <name>` | Delete a process |
-| `--clean` | Remove stopped processes |
-| `--nuke` | Delete ALL processes |
-| `--dashboard` | Launch web dashboard |
-| `--port <n>` | Dashboard port (default: 3000) |
-| `--version` | Show version |
+For the programmatic API and other options, read the README of the installed package.
