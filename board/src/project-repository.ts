@@ -11,9 +11,10 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import { DeliveryError, deliveryProjectFolder, deliveryStore, projectCodeRepository } from "./delivery-projects.ts";
+import { DeliveryError, deliveryProjectFolder, deliveryStore, getBoardProject, projectCodeRepository } from "./delivery-projects.ts";
 import { projectNames } from "./projects.ts";
 import { configuredRepoRoot, home } from "./config.ts";
+import { workspaceDisplayName } from "./workspace-settings.ts";
 
 export type RepositoryChoice = { kind: "new" } | { kind: "folder"; path: string } | { kind: "github"; url: string };
 
@@ -66,20 +67,27 @@ export function githubUrl(input: string) {
   return "https://github.com/" + m[1] + "/" + m[2];
 }
 
-/** Every repository a project already uses, across all workspaces: path key -> "workspace / project". */
+/** Every repository a project already uses, indexed by canonical path. */
 export function usedRepositories(root: string): Map<string, string> {
   const used = new Map<string, string>();
   for (const ray of projectNames(root)) {
     const workspace = path.join(root, ray);
+    const workspaceName = workspaceDisplayName(workspace) ?? ray;
+    const record = (dir: string, id: string) => {
+      let title: string | undefined;
+      try { title = getBoardProject(root, ray, id).title; } catch {}
+      const project = title ? "“" + title + "”" : "a project";
+      used.set(key(dir), "This repository is already linked to " + project + " in the “" + workspaceName + "” workspace.");
+    };
     let ids: string[] = [];
     try { ids = readdirSync(deliveryStore(workspace)).filter(id => existsSync(path.join(deliveryStore(workspace), id, "project.json"))); } catch {}
     try {
       const mapped = JSON.parse(readFileSync(path.join(workspace, ".board", "project-repos.json"), "utf8")) as Record<string, string>;
-      for (const [id, dir] of Object.entries(mapped)) if (typeof dir === "string") used.set(key(dir), ray + " / " + id);
+      for (const [id, dir] of Object.entries(mapped)) if (typeof dir === "string") record(dir, id);
     } catch {}
     for (const id of ids) {
       const repo = projectCodeRepository(root, ray, id);
-      if (repo) used.set(key(repo), ray + " / " + id);
+      if (repo) record(repo, id);
     }
   }
   return used;
@@ -112,8 +120,7 @@ function repositoryFolderIssue(root: string, dir: string, used: Map<string, stri
   if (!relative || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep))) {
     return "Choose a folder that does not contain the workspaces folder.";
   }
-  const owner = used.get(location);
-  return owner ? "Another project already uses this repository (" + owner + "). Each project has its own." : undefined;
+  return used.get(location);
 }
 function clone(url: string, dir: string, timeoutMs = 180_000) {
   return new Promise<void>((resolve, reject) => {
@@ -134,10 +141,6 @@ function clone(url: string, dir: string, timeoutMs = 180_000) {
 export async function provisionRepository(root: string, ray: string, id: string, title: string, choice: RepositoryChoice,
   { folder = configuredRepoRoot() ?? null, cloneRepo = clone }: { folder?: string | null; cloneRepo?: typeof clone } = {}): Promise<string | undefined> {
   const used = usedRepositories(root);
-  const refuseUsed = (dir: string) => {
-    const owner = used.get(key(dir));
-    if (owner) throw new DeliveryError("Another project already uses this repository (" + owner + "). Each project has its own.", 409);
-  };
   if (choice.kind === "new") {
     if (!folder) return undefined;
     mkdirSync(folder, { recursive: true });
@@ -156,7 +159,9 @@ export async function provisionRepository(root: string, ray: string, id: string,
     return dir;
   }
   const name = choice.url.split("/").at(-1)!;
-  for (const [dir, owner] of used) if (owner && existsSync(dir) && remoteOf(dir) === choice.url) refuseUsed(dir);
+  for (const [dir, reason] of used) {
+    if (existsSync(dir) && remoteOf(dir) === choice.url) throw new DeliveryError(reason, 409);
+  }
   const dir = folder ? freeFolder(folder, name) : path.join(deliveryProjectFolder(root, ray, id), "repo");
   if (existsSync(dir)) throw new DeliveryError("This project already has a repository.", 409);
   mkdirSync(path.dirname(dir), { recursive: true });

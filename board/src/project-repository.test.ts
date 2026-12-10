@@ -34,8 +34,8 @@ test("new, folder and GitHub repositories are provisioned once and never shared"
     const taken = await provisionRepository(root, "museum", id(2), "Mine", parseRepositoryChoice({ kind: "folder", path: mine }), { folder: code });
     assert.equal(taken, path.resolve(mine));
     createDeliveryProject(root, "museum", brief(2, "Mine"), taken);
-    await assert.rejects(provisionRepository(root, "museum", id(3), "Again", { kind: "folder", path: mine }, { folder: code }), /already uses/);
-    await assert.rejects(provisionRepository(root, "museum", id(3), "Again", { kind: "folder", path: fresh! }, { folder: code }), /already uses/);
+    await assert.rejects(provisionRepository(root, "museum", id(3), "Again", { kind: "folder", path: mine }, { folder: code }), /linked to “Mine” in the “museum” workspace/);
+    await assert.rejects(provisionRepository(root, "museum", id(3), "Again", { kind: "folder", path: fresh! }, { folder: code }), /linked to “Welcome Sign!” in the “museum” workspace/);
     await assert.rejects(provisionRepository(root, "museum", id(3), "Rel", { kind: "folder", path: "relative/dir" }, { folder: code }), /full path/);
 
     mkdirSync(path.join(code, "A folder with spaces"));
@@ -45,7 +45,7 @@ test("new, folder and GitHub repositories are provisioned once and never shared"
     assert.equal(listing.path, realpathSync(code));
     assert.equal(listing.parent, realpathSync(base));
     assert.deepEqual(listing.folders.map(folder => folder.name), ["A folder with spaces", "welcome-sign"]);
-    assert.match((await listRepositoryFolders(root, fresh)).unavailable ?? "", /already uses/);
+    assert.equal((await listRepositoryFolders(root, fresh)).unavailable, "This repository is already linked to “Welcome Sign!” in the “museum” workspace.");
     assert.match((await listRepositoryFolders(root, base)).unavailable ?? "", /workspaces folder/);
     await assert.rejects(listRepositoryFolders(root, "relative/dir"), /full path/);
     await assert.rejects(listRepositoryFolders(root, path.join(code, "note.txt")), /does not exist/);
@@ -63,7 +63,7 @@ test("new, folder and GitHub repositories are provisioned once and never shared"
     assert.equal(gh, path.join(code, "site"));
     assert.deepEqual(cloned, ["https://github.com/acme/site"]);
     createDeliveryProject(root, "museum", brief(4, "Gh"), gh);
-    await assert.rejects(provisionRepository(root, "museum", id(5), "Gh2", { kind: "github", url: "https://github.com/acme/site" }, { folder: code, cloneRepo: fakeClone }), /already uses/);
+    await assert.rejects(provisionRepository(root, "museum", id(5), "Gh2", { kind: "github", url: "https://github.com/acme/site" }, { folder: code, cloneRepo: fakeClone }), /linked to “Gh” in the “museum” workspace/);
 
     assert.equal(githubUrl("git@github.com:acme/site.git"), "https://github.com/acme/site");
     assert.throws(() => githubUrl("https://gitlab.com/acme/site"), /GitHub/);
