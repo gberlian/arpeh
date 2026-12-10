@@ -208,6 +208,8 @@ pre.check-log { font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mon
 .skill-row { padding:8px 0; }
 .skill-row .t { background:none; border:0; padding:0; color:var(--text); font:inherit; text-align:start; cursor:pointer; }
 .skill-row .t:hover { text-decoration:underline; text-underline-offset:3px; }
+/* Owner 10 Dec: hovering a skill underlines its name only, not the description under it. */
+.skill-row .t small { display:inline-block; width:100%; vertical-align:top; }
 .project-records .decision-entry { display:flex; gap:8px; align-items:center; border-bottom:1px solid var(--rule); }
 .project-records .decision-entry > .quiet { flex:none; }
 .project-records .decision-row { display:flex; flex:1; min-width:0; justify-content:space-between; align-items:baseline; gap:12px; padding:10px 4px; text-align:left; cursor:pointer; border:0; font:inherit; background:transparent; color:var(--text); }

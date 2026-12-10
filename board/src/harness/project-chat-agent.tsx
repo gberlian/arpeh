@@ -1,3 +1,4 @@
+import { applySubscriptionEnv } from "./subscriptions.ts";
 // @jsxImportSource jsx-ai
 import { configForModel } from "./model-catalog.ts";
 import { CHARS_PER_TOKEN, midTurnFoldTokens, readWorkspaceSettings, turnDurationMs } from "../workspace-settings.ts";
@@ -195,6 +196,7 @@ if (import.meta.main) {
     // limit and one retry; jsx-ai's own retries are off so the guard is the only policy.
     if (cfg.provider === "claude") { globalThis.fetch = guardedModelFetch(globalThis.fetch); (options as any).retries = 0; }
     const direct = usesChatGPTPlan(cfg);
+    applySubscriptionEnv();
     const nativeClaude = usesClaudeCode(cfg);
     const hostScheduled = projectAgent || direct || nativeClaude;
     const insideCodexTurn = cfg.provider === "codex" && !direct && !projectAgent;
@@ -273,7 +275,7 @@ if (import.meta.main) {
     const meteredSteps = new Set<number>();
     try {
       const result = await runAgent({
-        ...(direct ? { call:createChatGPTPlanCall() } : nativeClaude ? { call:callClaudeCode } : {}),
+        ...(direct ? { call:createChatGPTPlanCall() } : nativeClaude ? { call:(prompt: Parameters<typeof callClaudeCode>[0], o?: Parameters<typeof callClaudeCode>[1]) => callClaudeCode(prompt, o, p => liveOutput.note("model", { tail:p.text.slice(-6000), thinking:p.thinkingTokens, chars:p.chars })) } : {}),
         history,
         signal,
         buildPrompt: (messages, { step }) => {
@@ -335,6 +337,7 @@ if (import.meta.main) {
               output, size:output.length, failed:!!isError });
             liveOutput.end(event.call.id);
           } else if (event.type === "model_end") {
+            liveOutput.note("model", null);
             const entry = trace.steps[step] ??= { index: step, capture: {} };
             if (entry.modelStartedMs != null) entry.modelMs = Date.now() - turnStarted - entry.modelStartedMs;
             const { response } = event;
@@ -345,6 +348,8 @@ if (import.meta.main) {
             }
             capturePayload(entry.capture, "response", response.raw ?? response);
             entry.responseText = response.text?.slice(0, 8000);
+            if (response.text?.trim() && response.toolCalls?.length)
+              record({ kind:"say", id:"say:" + step, step, at:new Date().toISOString(), text:response.text.trim().slice(0, 2000) });
             if (response.usage) entry.modelTokens = { thinkingTokens: 0, ...response.usage };
             if (cfg.provider === "codex" && !direct) recordCodexItems(response.raw, step, record);
           }

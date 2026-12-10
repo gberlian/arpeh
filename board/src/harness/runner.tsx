@@ -1,3 +1,4 @@
+import { applySubscriptionEnv } from "./subscriptions.ts";
 // @jsxImportSource jsx-ai
 /** The harness loop (SPEC "One step at a time, many tools at once"): per project, one turn at a time; a turn starts
  * from the board state plus everything the inbox collected, combined into one message; the model may call several
@@ -188,6 +189,7 @@ async function runTurnHere(raysRoot: string, ray: string): Promise<TurnRecord | 
   const captures: RuntimeCapture[] = [];
   try {
     const direct = usesChatGPTPlan(cfg);
+    applySubscriptionEnv();
     const nativeClaude = usesClaudeCode(cfg);
     const opts = callOptions(cfg); rec.model = String(opts.model);
     const board = boardContext(raysRoot, ray);   // fixed for the whole turn, so every step hits the cache

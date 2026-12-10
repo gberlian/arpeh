@@ -24,7 +24,7 @@ export function outputTail(text: string, lines = LIVE_LINES, chars = LIVE_CHARS)
   return tail.length > chars ? "…" + tail.slice(-chars) : tail;
 }
 
-export type LiveEntry = { tail: string; at: string };
+export type LiveEntry = { tail: string; at: string; thinking?: number; chars?: number };
 export type LiveMap = Record<string, LiveEntry>;
 
 /** Collects running commands' output and hands the board a fresh map at most every `everyMs`, plus once when a
@@ -33,6 +33,8 @@ export class LiveOutput {
   private readonly buffers = new Map<string, string>();
   private readonly shown = new Map<string, string>();
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private readonly notes = new Map<string, Omit<LiveEntry, "at">>();
+  private noteChanged = false;
   private last = 0;
   private readonly write: (map: LiveMap) => void;
   private readonly everyMs: number;
@@ -48,6 +50,12 @@ export class LiveOutput {
       this.buffers.set(id, next.length > 8_000 ? next.slice(-8_000) : next);
       this.schedule();
     };
+  }
+
+  /** A whole entry set by the caller (the model's progress while it thinks); null removes it. */
+  note(id: string, entry: Omit<LiveEntry, "at"> | null) {
+    if (!entry) { if (this.notes.delete(id)) this.flush(true); return; }
+    this.notes.set(id, entry); this.noteChanged = true; this.schedule();
   }
 
   end(id: string) {
@@ -68,12 +76,14 @@ export class LiveOutput {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     this.last = this.now();
     const map: LiveMap = {};
-    let changed = force;
+    let changed = force || this.noteChanged;
+    this.noteChanged = false;
     for (const [id, buffer] of this.buffers) {
       const tail = outputTail(buffer);
       if (this.shown.get(id) !== tail) { changed = true; this.shown.set(id, tail); }
       map[id] = { tail, at: new Date(this.now()).toISOString() };
     }
+    for (const [id, entry] of this.notes) map[id] = { ...entry, at: new Date(this.now()).toISOString() };
     if (changed) { try { this.write(map); } catch {} }
   }
 }

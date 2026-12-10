@@ -1,8 +1,9 @@
 {
-  "name": "apetown",
+  "name": "arpeh",
   "version": "0.1.1",
-  "description": "Apetown local project board",
+  "description": "ARPEH: a local board for leading agents to results",
   "bin": {
+    "arpeh": "bin/apetown.mjs",
     "apetown": "bin/apetown.mjs",
     "arpe": "bin/apetown.mjs"
   },

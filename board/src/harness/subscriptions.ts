@@ -1,0 +1,210 @@
+/**
+ * Owner 10 Dec: Claude and ChatGPT subscriptions are signed in from the board's settings (no terminal), several are kept
+ * side by side, and one per provider is in use. Each added subscription is its own profile folder (CLAUDE_CONFIG_DIR or
+ * CODEX_HOME) under the board's data folder; "own" is the sign-in this computer already has. Sign-in runs the provider's
+ * own command (fetched with bun x when it is not installed) and hands its sign-in page address to the board page.
+ */
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import { home, installDir } from "../config.ts";
+
+export type SubscriptionProvider = "claude" | "codex";
+type Saved = { id: string; provider: SubscriptionProvider; addedAt: string };
+type State = { accounts: Saved[]; active: Partial<Record<SubscriptionProvider, string>> };
+type Status = { signedIn: boolean; email?: string; plan?: string };
+export const OWN = "own";
+const PROVIDERS: SubscriptionProvider[] = ["claude", "codex"];
+const ENV = { claude: "CLAUDE_CONFIG_DIR", codex: "CODEX_HOME" } as const;
+const PACKAGE = { claude: "@anthropic-ai/claude-code", codex: "@openai/codex" } as const;
+const CREDENTIALS = "JSX_AI_CLAUDE_CREDENTIALS";
+const root = () => path.join(installDir(), "subscriptions");
+const stateFile = () => path.join(root(), "state.json");
+const accountDir = (account: Pick<Saved, "id" | "provider">) => path.join(root(), account.provider + "-" + account.id);
+const isProvider = (value: unknown): value is SubscriptionProvider => value === "claude" || value === "codex";
+const inside = (value: string | undefined) => !!value && path.resolve(value).startsWith(root() + path.sep);
+
+function readState(): State {
+  try {
+    const saved = JSON.parse(readFileSync(stateFile(), "utf8"));
+    return { accounts: Array.isArray(saved.accounts) ? saved.accounts.filter((a: Saved) => isProvider(a?.provider) && typeof a.id === "string") : [], active: saved.active ?? {} };
+  } catch { return { accounts: [], active: {} }; }
+}
+function saveState(state: State) {
+  mkdirSync(root(), { recursive: true, mode: 0o700 });
+  const tmp = stateFile() + "." + randomUUID();
+  writeFileSync(tmp, JSON.stringify(state, null, 2) + "\n", { mode: 0o600 });
+  renameSync(tmp, stateFile());
+}
+function activeId(state: State, provider: SubscriptionProvider) {
+  const id = state.active[provider];
+  return id && state.accounts.some(a => a.id === id && a.provider === provider) ? id : OWN;
+}
+function activeDir(provider: SubscriptionProvider) {
+  const state = readState(), id = activeId(state, provider);
+  return id === OWN ? undefined : accountDir({ id, provider });
+}
+
+/** The provider's command: the installed one, else fetched on demand. */
+export function subscriptionCli(provider: SubscriptionProvider): string[] {
+  const found = Bun.which(provider);
+  return found ? [found] : [process.execPath, "x", PACKAGE[provider]];
+}
+
+function setProfile(env: Record<string, string | undefined>, provider: SubscriptionProvider, dir: string | undefined) {
+  if (dir) env[ENV[provider]] = dir;
+  else if (inside(env[ENV[provider]])) delete env[ENV[provider]];
+  if (provider !== "claude") return;
+  const file = dir && path.join(dir, ".credentials.json");
+  if (file && existsSync(file)) env[CREDENTIALS] = file;
+  else if (inside(env[CREDENTIALS])) delete env[CREDENTIALS];
+}
+/** Points Claude and Codex at the subscriptions in use. Call before each model call: a switch applies to the next one. */
+export function applySubscriptionEnv<T extends Record<string, string | undefined>>(env: T = process.env as T): T {
+  for (const provider of PROVIDERS) setProfile(env, provider, activeDir(provider));
+  return env;
+}
+function envFor(provider: SubscriptionProvider, dir: string | undefined) {
+  const env: Record<string, string | undefined> = { ...process.env };
+  setProfile(env, provider, dir);
+  return env;
+}
+
+const statusCache = new Map<string, { at: number; status: Status }>();
+async function claudeStatus(dir: string | undefined): Promise<Status> {
+  try {
+    const child = Bun.spawn([...subscriptionCli("claude"), "auth", "status"], { env: envFor("claude", dir), stdin: "ignore", stdout: "pipe", stderr: "ignore", signal: AbortSignal.timeout(12_000) });
+    const out = await new Response(child.stdout).text();
+    await child.exited;
+    const info = JSON.parse(out.slice(out.indexOf("{")));
+    return { signedIn: !!info.loggedIn, email: typeof info.email === "string" ? info.email : undefined,
+      plan: typeof info.planTier === "string" ? info.planTier : typeof info.subscriptionType === "string" ? info.subscriptionType : undefined };
+  } catch { return { signedIn: false }; }
+}
+function codexStatus(dir: string | undefined): Status {
+  try {
+    const own = process.env.CODEX_HOME && !inside(process.env.CODEX_HOME) ? process.env.CODEX_HOME : path.join(home(), ".codex");
+    const auth = JSON.parse(readFileSync(path.join(dir ?? own, "auth.json"), "utf8"));
+    let claims: any = {};
+    try { claims = JSON.parse(Buffer.from(String(auth.tokens?.id_token).split(".")[1] ?? "", "base64url").toString("utf8")); } catch {}
+    const plan = claims["https://api.openai.com/auth"]?.chatgpt_plan_type;
+    return { signedIn: !!auth.tokens?.refresh_token || !!auth.OPENAI_API_KEY, email: typeof claims.email === "string" ? claims.email : undefined,
+      plan: typeof plan === "string" ? plan : undefined };
+  } catch { return { signedIn: false }; }
+}
+async function statusOf(provider: SubscriptionProvider, id: string): Promise<Status> {
+  const key = provider + ":" + id, held = statusCache.get(key);
+  if (held && Date.now() - held.at < 30_000) return held.status;
+  const dir = id === OWN ? undefined : accountDir({ id, provider });
+  const status = provider === "claude" ? await claudeStatus(dir) : codexStatus(dir);
+  statusCache.set(key, { at: Date.now(), status });
+  return status;
+}
+
+export async function listSubscriptions() {
+  const state = readState();
+  const rows = [...PROVIDERS.map(provider => ({ id: OWN, provider })), ...state.accounts];
+  const accounts = await Promise.all(rows.map(async row => {
+    const own = row.id === OWN, status = await statusOf(row.provider, row.id);
+    return { id: row.id, provider: row.provider, own, ...status, active: activeId(state, row.provider) === row.id,
+      label: status.email || (own ? "This computer's sign-in" : "New subscription") };
+  }));
+  return { accounts, signIn: PROVIDERS };
+}
+
+export function useSubscription(provider: unknown, id: unknown) {
+  const state = readState();
+  if (!isProvider(provider) || typeof id !== "string" || id !== OWN && !state.accounts.some(a => a.id === id && a.provider === provider)) throw Error("Subscription not found.");
+  state.active[provider] = id;
+  saveState(state);
+}
+export function removeSubscription(provider: unknown, id: unknown) {
+  const state = readState();
+  const account = isProvider(provider) && state.accounts.find(a => a.id === id && a.provider === provider);
+  if (!account) throw Error(id === OWN ? "This computer's own sign-in stays; sign out of it in its own app." : "Subscription not found.");
+  for (const attempt of attempts.values()) if (!attempt.done && attempt.account === account.id) stopAttempt(attempt, "Removed.");
+  state.accounts = state.accounts.filter(a => a !== account);
+  if (state.active[account.provider] === account.id) delete state.active[account.provider];
+  saveState(state);
+  if (inside(accountDir(account))) rmSync(accountDir(account), { recursive: true, force: true });
+  statusCache.delete(account.provider + ":" + account.id);
+}
+
+type Attempt = { id: string; provider: SubscriptionProvider; account: string; fresh: boolean; url?: string; output: string;
+  done?: { ok: boolean; detail: string }; child: ReturnType<typeof Bun.spawn>; timer: ReturnType<typeof setTimeout> };
+const attempts = new Map<string, Attempt>();
+function stopAttempt(attempt: Attempt, detail: string) {
+  attempt.done ??= { ok: false, detail };
+  try { attempt.child.kill(); } catch {}
+}
+
+/** Starts the provider's sign-in for a new subscription (no account) or an existing one, and returns its page address.
+ * `local` says the board page is open on the computer that runs the board, where the provider's command opens the
+ * browser itself and the page returns to it; elsewhere the owner opens the address and pastes the code it shows. */
+export async function startSubscriptionSignIn(provider: unknown, account: unknown, local: boolean) {
+  if (!isProvider(provider)) throw Error("Choose Claude or ChatGPT.");
+  if (provider === "codex" && !local) throw Error("Open the board on the computer that runs it to sign in to ChatGPT: its sign-in page returns to that computer.");
+  const state = readState();
+  let id: string, fresh = false;
+  if (account === undefined || account === null || account === "") {
+    id = randomUUID().slice(0, 8); fresh = true;
+    state.accounts.push({ id, provider, addedAt: new Date().toISOString() });
+    saveState(state);
+  } else if (account === OWN || state.accounts.some(a => a.id === account && a.provider === provider)) id = String(account);
+  else throw Error("Subscription not found.");
+  for (const other of attempts.values()) if (!other.done && other.provider === provider) stopAttempt(other, "Replaced by a newer sign-in.");
+  const dir = id === OWN ? undefined : accountDir({ id, provider });
+  if (dir) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const env = envFor(provider, dir);
+  if (!local && process.platform !== "win32") env.BROWSER = Bun.which("true") ?? "true";
+  const child = Bun.spawn([...subscriptionCli(provider), ...(provider === "claude" ? ["auth", "login"] : ["login"])],
+    { env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  const attempt: Attempt = { id: randomUUID(), provider, account: id, fresh, output: "", child,
+    timer: setTimeout(() => stopAttempt(attempt, "The sign-in was not finished within 10 minutes."), 600_000) };
+  attempts.set(attempt.id, attempt);
+  const pump = async (stream: ReadableStream<Uint8Array>) => {
+    const decoder = new TextDecoder();
+    for await (const chunk of stream) {
+      attempt.output = (attempt.output + decoder.decode(chunk, { stream: true })).slice(-8000);
+      attempt.url ??= /https:\/\/[^\s"'<>]+(?=\s)/.exec(attempt.output)?.[0];
+    }
+  };
+  void pump(child.stdout as ReadableStream<Uint8Array>).catch(() => {});
+  void pump(child.stderr as ReadableStream<Uint8Array>).catch(() => {});
+  void child.exited.then(async code => {
+    clearTimeout(attempt.timer);
+    statusCache.delete(provider + ":" + id);
+    const status = attempt.done ? { signedIn: false } : await statusOf(provider, id);
+    if (!attempt.done && code === 0 && status.signedIn) {
+      attempt.done = { ok: true, detail: "Signed in" + (status.email ? " as " + status.email : "") + ". Agents use this subscription from their next reply." };
+      try { useSubscription(provider, id); } catch {}
+    } else attempt.done ??= { ok: false, detail: "The sign-in did not finish. " + (attempt.output.trim().split("\n").at(-1) ?? "").slice(0, 200) };
+    if (!attempt.done.ok && fresh) try { removeSubscription(provider, id); } catch {}
+    setTimeout(() => attempts.delete(attempt.id), 600_000);
+  });
+  // The command prints the address within a second; fetching it first (not installed) takes longer.
+  for (let waited = 0; !attempt.url && !attempt.done && waited < 90_000; waited += 150) await Bun.sleep(150);
+  if (!attempt.url) {
+    stopAttempt(attempt, "The sign-in page did not open.");
+    throw Error("Could not start the " + (provider === "claude" ? "Claude" : "ChatGPT") + " sign-in. " + attempt.output.trim().split("\n").at(-1)?.slice(0, 200));
+  }
+  return { attempt: attempt.id, account: id, provider, url: attempt.url, opensHere: local, takesCode: provider === "claude" };
+}
+export function subscriptionSignInState(id: unknown) {
+  const attempt = typeof id === "string" ? attempts.get(id) : undefined;
+  if (!attempt) return { done: true, ok: false, detail: "This sign-in is no longer open." };
+  return { done: !!attempt.done, ok: !!attempt.done?.ok, detail: attempt.done?.detail ?? "", url: attempt.url, provider: attempt.provider };
+}
+/** The code the provider's page shows when it cannot return to this computer by itself. */
+export function submitSubscriptionCode(id: unknown, code: unknown) {
+  const attempt = typeof id === "string" ? attempts.get(id) : undefined;
+  if (!attempt || attempt.done) throw Error("This sign-in is no longer open. Start it again.");
+  if (typeof code !== "string" || !code.trim() || code.length > 4000) throw Error("Paste the code the sign-in page shows.");
+  const stdin = attempt.child.stdin as { write(text: string): unknown; flush?(): unknown };
+  stdin.write(code.trim() + "\n");
+  stdin.flush?.();
+}
+export function cancelSubscriptionSignIn(id: unknown) {
+  const attempt = typeof id === "string" ? attempts.get(id) : undefined;
+  if (attempt && !attempt.done) stopAttempt(attempt, "Cancelled.");
+}

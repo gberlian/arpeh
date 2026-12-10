@@ -216,7 +216,8 @@ dialog#new-chat-dialog { width:min(560px, calc(100vw - 32px)); padding:0; }
 .turn .trun .tout { max-height:7.2em; color:var(--dim); }
 .turn .trun .tout-label { margin:6px 0 2px; color:var(--mute); }
 .chat .jump-latest { align-self:center; position:relative; z-index:2; margin:-34px 0 8px; background:var(--row); }
-.turn .tsteps { max-height:140px; margin-top:3px; border-left:1px solid var(--rule); padding-left:5px; }
+.turn .tsay { margin:1px 6px 3px; color:var(--soft); white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.45; }
+.turn .tsteps { max-height:min(52vh, 460px); margin-top:3px; border-left:1px solid var(--rule); padding-left:5px; }
 .turn .tstep > .mute { display:block; padding:3px 6px; }
 .turn .trow { display:flex; align-items:baseline; width:100%; gap:8px; padding:4px 6px; white-space:nowrap; text-align:left; border:1px solid transparent; background:transparent; }
 .turn .trow:is(:hover,:focus-visible) { background:var(--hover); border-color:var(--rule); }
@@ -1804,6 +1805,7 @@ compose.onsubmit = async (e) => {
     state.retry = null;
     clearSentImages(state, images);
     if (state.text === text) state.text = "";
+    keepDraft(state.id, state.text);
     if (activeChat === id && chatText.value === text) chatText.value = "";
   } catch (err) {
     state.status = err.message;
@@ -1960,7 +1962,7 @@ function toolActivity(t, registry = chatTools) {
     n + (n === 1 ? ' tool' : ' tools') + ' · <span class="tool-names">' + esc(namesLabel) + '</span>' +
     (bad ? ' · <span class="bad">' + bad + ' failed</span>' : "") + '</div>' +
     '<div class="tsteps scroll-pane follow" tabindex="0" aria-label="Tool activity" data-scroll-key="' + esc(id) + '">' + rows + '</div>' +
-    (t.keepLatest ? runningTails(latestTool(steps.at(-1).tools), true) : runningTails(tools)) + '</section>';
+    '</section>';
 
 }
 // Owner 1 Dec: what a turn changed (cards, decisions, tasks, insights) shows under the answer, not as answer lines.
@@ -2819,7 +2821,7 @@ workspaceLibrary.addEventListener("click", (e) => {
 });
 rpm.addEventListener("click", (e) => { const a = e.target.closest("a[data-doc]"); if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); openDocument(a.dataset.doc); } });
 chatText.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); compose.requestSubmit(); } });
-chatText.addEventListener("input", () => { chatText.style.height = "auto"; chatText.style.height = chatText.scrollHeight + "px"; paintComposer(); });
+chatText.addEventListener("input", () => { chatText.style.height = "auto"; chatText.style.height = chatText.scrollHeight + "px"; const draft = composerState(); draft.text = chatText.value; keepDraft(draft.id, draft.text); paintComposer(); });
 // The shared places switch in place (no reload); the address follows, so Back and a pasted link work.
 const placeHref = (v) => v === "project"
   ? "/board/p/" + encodeURIComponent(RAY) + (TASK_BOARD ? "?tasks=1" : "")

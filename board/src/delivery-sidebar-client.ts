@@ -159,6 +159,14 @@ function documentReference(ref) {
   return url;
 }
 function openChatDocument(event, link) {
+  // Owner 10 Dec: a reply's link to a file of the project (docs/launch.md) opens in the document window, not a new tab.
+  const raw = link.getAttribute("href") || "", bare = raw.split("#")[0].split("?")[0], lower = bare.toLowerCase();
+  if (bare && !raw.includes(":") && !raw.startsWith("/") && !bare.startsWith("..") && selectedProject &&
+      [".md", ".markdown", ".txt", ".csv"].some(end => lower.endsWith(end))) {
+    event.preventDefault();
+    void openSourceInPanel("repo:" + selectedProject + "/" + (bare.startsWith("./") ? bare.slice(2) : bare));
+    return true;
+  }
   const url = new URL(link.href, location.href);
   const local = host => ["localhost", "127.0.0.1", "[::1]"].includes(host);
   if (url.origin !== location.origin && !(local(url.hostname) && local(location.hostname) &&

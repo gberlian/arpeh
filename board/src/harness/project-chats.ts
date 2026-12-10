@@ -45,7 +45,9 @@ export type ChatTrace = Pick<TurnRecord, "provider" | "auth" | "model"> & {
 };
 export type ChatEvent =
   | { kind: "start"; id: string; at?: string; name: string; input: unknown; step?: number; title?: string }
-  | { kind: "end"; id: string; at?: string; durationMs?: number; output: string; failed: boolean; /** full output length */ size?: number };
+  | { kind: "end"; id: string; at?: string; durationMs?: number; output: string; failed: boolean; /** full output length */ size?: number }
+  /** Owner 10 Dec: what the model said with a step that also called tools, shown above that step's tools in the chat. */
+  | { kind: "say"; id: string; at?: string; step?: number; text: string };
 
 export class ChatError extends Error {
   readonly status: number;

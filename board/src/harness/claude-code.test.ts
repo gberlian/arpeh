@@ -1,0 +1,41 @@
+import { expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { jsx } from "jsx-ai/jsx-runtime";
+import { callClaudeCode, partialText, type ModelProgress } from "./claude-code.ts";
+import { LiveOutput, type LiveMap } from "./turn-progress.ts";
+
+test("partialText reads the reply out of an unfinished answer", () => {
+  expect(partialText('{"text": "Hel')).toBe("Hel");
+  expect(partialText('{"text": "a\\nb\\')).toBe("a\nb");
+  expect(partialText('{"te')).toBe("");
+});
+
+test("while the model is thinking the chat gets its thinking tokens and the text written so far", async () => {
+  if (process.platform === "win32") return;
+  const bin = mkdtempSync(path.join(tmpdir(), "fake-claude-"));
+  const lines = [
+    { type:"system", subtype:"thinking_tokens", estimated_tokens:300, estimated_tokens_delta:300 },
+    { type:"stream_event", event:{ type:"content_block_delta", index:1, delta:{ type:"text_delta", text:"Hello " } } },
+    { type:"stream_event", event:{ type:"content_block_delta", index:1, delta:{ type:"text_delta", text:"there" } } },
+    { type:"result", subtype:"success", is_error:false, result:"Hello there" },
+  ];
+  writeFileSync(path.join(bin, "lines.jsonl"), lines.map(line => JSON.stringify(line)).join("\n") + "\n");
+  writeFileSync(path.join(bin, "claude"), "#!/bin/sh\ncat >/dev/null\ncat \"" + path.join(bin, "lines.jsonl") + "\"\n");
+  chmodSync(path.join(bin, "claude"), 0o755);
+  const before = process.env.PATH;
+  process.env.PATH = bin + path.delimiter + before;
+  try {
+    const seen: ModelProgress[] = [];
+    const maps: LiveMap[] = [];
+    const live = new LiveOutput(map => maps.push(map), 0);
+    const prompt = jsx("prompt", { children:[jsx("message", { role:"user", children:"hi" })] });
+    const reply = await callClaudeCode(prompt, {}, p => { seen.push({ ...p }); live.note("model", { tail:p.text, thinking:p.thinkingTokens, chars:p.chars }); });
+    expect(reply.text).toBe("Hello there");
+    expect(seen.at(-1)).toEqual({ thinkingTokens:300, chars:11, text:"Hello there" });
+    expect(maps.at(-1)?.model).toMatchObject({ tail:"Hello there", thinking:300, chars:11 });
+    live.note("model", null);
+    expect(maps.at(-1)).toEqual({});
+  } finally { process.env.PATH = before; }
+});

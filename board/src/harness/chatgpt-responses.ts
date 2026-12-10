@@ -8,10 +8,13 @@ const endpoint = OPENAI_RESOURCE + "/responses";
 const namespace = "apetown";
 
 function imageParts(images: readonly MessageAttachment[] | undefined, cwd: string): JsonObject[] {
-  return (images ?? []).map(image => {
+  return (images ?? []).flatMap((image): JsonObject[] => {
     const file = path.resolve(cwd, image.path);
-    if (statSync(file).size > 8 * 1024 * 1024) throw Error("The image is too large for the ChatGPT request.");
-    return { type:"input_image", detail:"auto", image_url:"data:" + (image.mimeType ?? "image/png") + ";base64," + readFileSync(file).toString("base64") };
+    // Owner 10 Dec: a viewed screenshot deleted later in the turn must not end the turn.
+    let size = -1; try { size = statSync(file).size; } catch {}
+    if (size < 0) return [];
+    if (size > 8 * 1024 * 1024) throw Error("The image is too large for the ChatGPT request.");
+    return [{ type:"input_image", detail:"auto", image_url:"data:" + (image.mimeType ?? "image/png") + ";base64," + readFileSync(file).toString("base64") }];
   });
 }
 

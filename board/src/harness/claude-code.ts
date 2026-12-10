@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { noteQuota } from "./subscription-usage.ts";
+import { applySubscriptionEnv } from "./subscriptions.ts";
 import { extract, type CallOptions, type JsonObject, type JsxAiNode, type LLMResponse, type ToolCall } from "jsx-ai";
 
 type CliUsage = {
@@ -8,13 +9,51 @@ type CliUsage = {
   output_tokens_details?: { thinking_tokens?: number };
 };
 
-async function runClaudeCode(input: string, args: string[], signal: AbortSignal, cwd?: string) {
-  const { ANTHROPIC_API_KEY: _apiKey, ANTHROPIC_AUTH_TOKEN: _authToken, ...env } = process.env;
+/** What the model has produced so far in one reply: the provider's estimate of thinking tokens and the text written. */
+export type ModelProgress = { thinkingTokens: number; chars: number; text: string };
+
+/** The reply text inside a still-incomplete {"text": "...", "calls": [...]} answer. */
+export function partialText(json: string): string {
+  const m = /"text"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(json);
+  if (!m) return "";
+  let body = m[1]!;
+  for (let i = 0; i < 6; i++) { try { return JSON.parse('"' + body + '"') as string; } catch { body = body.slice(0, -1); } }
+  return "";
+}
+
+// Owner 10 Dec ("Thinking · 5 min 26 s - how can i be sure its actually doing something"): the reply is read as it
+// streams, so the chat can show the thinking-token estimate and the text written so far.
+async function readOutput(stream: ReadableStream<Uint8Array>, onProgress?: (p: ModelProgress) => void) {
+  if (!onProgress) return new Response(stream).text();
+  const decoder = new TextDecoder();
+  let output = "", rest = "", json = "", text = "", thinking = 0;
+  for await (const chunk of stream as unknown as AsyncIterable<Uint8Array>) {
+    const piece = decoder.decode(chunk, { stream:true });
+    output += piece; rest += piece;
+    const lines = rest.split("\n"); rest = lines.pop() ?? "";
+    let changed = false;
+    for (const line of lines) {
+      if (!line.includes('"thinking_tokens"') && !line.includes('"content_block_delta"')) continue;
+      try {
+        const e = JSON.parse(line);
+        if (e.type === "system" && e.subtype === "thinking_tokens") { thinking = Number(e.estimated_tokens) || thinking; changed = true; }
+        const d = e.event?.delta;
+        if (d?.type === "text_delta") { text += d.text ?? ""; changed = true; }
+        else if (d?.type === "input_json_delta") { json += d.partial_json ?? ""; changed = true; }
+      } catch { /* Not a progress line. */ }
+    }
+    if (changed) { try { onProgress({ thinkingTokens:thinking, chars:text.length + json.length, text:text || partialText(json) }); } catch {} }
+  }
+  return output;
+}
+
+async function runClaudeCode(input: string, args: string[], signal: AbortSignal, cwd?: string, onProgress?: (p: ModelProgress) => void) {
+  const { ANTHROPIC_API_KEY: _apiKey, ANTHROPIC_AUTH_TOKEN: _authToken, ...env } = applySubscriptionEnv({ ...process.env });
   const child = Bun.spawn([
     "claude", "-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--strict-mcp-config",
-    "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", ...args,
+    "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", ...(onProgress ? ["--include-partial-messages"] : []), ...args,
   ], { cwd, env, stdin:Buffer.from(input), stdout:"pipe", stderr:"ignore", signal });
-  const [output, status] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+  const [output, status] = await Promise.all([readOutput(child.stdout, onProgress), child.exited]);
   if (signal.aborted) throw signal.reason;
   return { output, status };
 }
@@ -46,7 +85,7 @@ export async function claudeCodeModels() {
 }
 
 /** The signed-in Claude Code process proposes tool calls. jsx-ai still drives the conversation and Apetown runs tools. */
-export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {}): Promise<LLMResponse> {
+export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {}, onProgress?: (p: ModelProgress) => void): Promise<LLMResponse> {
   const prepared = extract(prompt), cwd = options.codex?.workingDirectory ?? process.cwd();
   const tools = prepared.tools.map(tool => ({ name:tool.name, description:tool.description, parameters:tool.parameters }));
   const args: string[] = [];
@@ -68,14 +107,17 @@ export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {
     content.push({ type:"text", text:role + ":\n" + message.content + calls });
     for (const image of message.attachments ?? []) {
       const file = path.resolve(cwd, image.path);
-      if (statSync(file).size > 8 * 1024 * 1024) throw Error("The image is too large for Claude Code.");
+      // Owner 10 Dec: two turns died because a viewed screenshot was deleted before a later step re-read it.
+      let size = -1; try { size = statSync(file).size; } catch {}
+      if (size < 0) { content.push({ type:"text", text:"(The image " + path.basename(file) + " was shown earlier and has since been deleted.)" }); continue; }
+      if (size > 8 * 1024 * 1024) throw Error("The image is too large for Claude Code.");
       content.push({ type:"image", source:{ type:"base64", media_type:image.mimeType ?? "image/png", data:readFileSync(file).toString("base64") } });
     }
   }
   const input = JSON.stringify({ type:"user", message:{ role:"user", content } }) + "\n";
   const timeout = AbortSignal.timeout(options.timeoutMs ?? 120_000);
   const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
-  const { output, status } = await runClaudeCode(input, args, signal, cwd).catch(error => {
+  const { output, status } = await runClaudeCode(input, args, signal, cwd, onProgress).catch(error => {
     if (signal.aborted) throw signal.reason;
     throw Error("Claude Code could not start. Make sure the claude command is installed on the board host.");
   });

@@ -31,6 +31,7 @@ import { handleDeliveryProjects, DELIVERY_ROUTE } from './delivery-project-route
 import { syncAllPlanCards } from './plan-cards.ts';
 import { resumeInterruptedTurns, runningTurns } from './harness/project-chats.ts';
 import { subscriptionUsage } from './harness/subscription-usage.ts';
+import { cancelSubscriptionSignIn, listSubscriptions, removeSubscription, startSubscriptionSignIn, submitSubscriptionCode, subscriptionSignInState, useSubscription } from './harness/subscriptions.ts';
 import { probeClaudeCodeQuota } from './harness/claude-code.ts';
 import { startTurnChecks } from './turn-checks.ts';
 import { handleTasksApi, handleTaskRecheck } from './harness/tasks-api.ts';
@@ -174,6 +175,19 @@ const server=createServer(async(req,res)=>{
       let quota=await subscriptionUsage(probeClaudeCodeQuota);
       if(quota&&u.searchParams.has('refresh')&&Date.now()-quota.at>60_000)quota=await subscriptionUsage(probeClaudeCodeQuota,true);
       r=Response.json(quota??{error:'Claude Code did not report the subscription quota. Check its sign-in on the board host.'},{headers:{'cache-control':'no-store'}});
+    } else if(p==='/api/board/subscriptions') {
+      // Owner 10 Dec: sign in to Claude or ChatGPT subscriptions from the board, keep several and choose the one agents use.
+      if(req.method==='GET') r=Response.json(u.searchParams.has('attempt')?subscriptionSignInState(u.searchParams.get('attempt')):await listSubscriptions(),{headers:{'cache-control':'no-store'}});
+      else if(req.method!=='POST'||req.headers.origin!==selfOrigin||!decisions.hasToken(String(req.headers['x-decision-token']||''))) r=Response.json({error:'Forbidden'},{status:403});
+      else try {
+        const b=await (await request(req)).json() as Record<string,unknown>;
+        if(b.action==='signin') r=Response.json(await startSubscriptionSignIn(b.provider,b.account,!tailnet));
+        else if(b.action==='code') { submitSubscriptionCode(b.attempt,b.code); r=Response.json({ok:true}); }
+        else if(b.action==='cancel') { cancelSubscriptionSignIn(b.attempt); r=Response.json({ok:true}); }
+        else if(b.action==='use') { useSubscription(b.provider,b.account); if(b.provider==='claude')void subscriptionUsage(probeClaudeCodeQuota,true).catch(()=>{}); r=Response.json(await listSubscriptions()); }
+        else if(b.action==='remove') { removeSubscription(b.provider,b.account); r=Response.json(await listSubscriptions()); }
+        else r=Response.json({error:'Unknown action.'},{status:400});
+      } catch(e) { r=Response.json({error:e instanceof Error?e.message:String(e)},{status:400}); }
     } else if(p==='/api/board/themes') {
       r=req.method==='GET'||req.headers.origin===selfOrigin?await handleThemes(await request(req),config):Response.json({error:'Forbidden'},{status:403});
     } else if(DELIVERY_ROUTE.test(p)) {

@@ -305,8 +305,13 @@ async function changeChatModel(keepEffort = false) {
 parallelModel.onchange = () => changeChatModel();
 parallelEffort.onchange = () => changeChatModel(true);
 
+// Owner 10 Dec: an unsent message stays with its chat in this browser, so it is still there after switching workspace
+// (a page load) and coming back. Sending or emptying the box removes it.
+const draftKey = id => "apetown-draft:" + RAY + ":" + id;
+function savedDraft(id) { try { return localStorage.getItem(draftKey(id)) || ""; } catch { return ""; } }
+function keepDraft(id, text) { try { if (text) localStorage.setItem(draftKey(id), text); else localStorage.removeItem(draftKey(id)); } catch {} }
 function composerState(id = activeChat || (!TASK_BOARD && selectedProject ? "project:" + selectedProject : "")) {
-  if (!composerStates.has(id)) composerStates.set(id, { text: "", status: "", error: false, sending: false, retry: null });
+  if (!composerStates.has(id)) composerStates.set(id, { id, text: savedDraft(id), status: "", error: false, sending: false, retry: null });
   return composerStates.get(id);
 }
 function paintComposer() {
@@ -498,15 +503,35 @@ function runningStep(data) {
   const open = events.filter(e => e.kind === "start" && !ended.has(e.id)).at(-1);
   if (open) return { label:"Step " + ((open.step ?? 0) + 1), since:open.at };
   const last = events.filter(e => e.kind === "end").at(-1);
-  return { label:"Thinking", since:last?.at || turn.at };
+  return { label:"Thinking", since:last?.at || turn.at, model:turn.live?.model };
 }
 function agentStateNode(data) {
   if (data.preparing) return h("span", { class:"working" }, preparingLine(data.preparing));
   const step = runningStep(data);
   if (!step) return null;
   const since = elapsedLabel(step.since);
-  return h("span", { class:"working" }, step.label, since ? " · " : null, since ? h("span", { "data-elapsed":step.since }, since) : null);
+  // Owner 10 Dec: while it thinks, the line shows the model is alive (thinking tokens and characters written keep growing)
+  // and opens what it has written so far.
+  const m = step.model, count = n => n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n);
+  const progress = m ? [m.thinking ? "thought " + count(m.thinking) + " tokens" : "", m.chars ? "wrote " + count(m.chars) + " characters" : ""].filter(Boolean).join(" · ") : "";
+  return h("span", { class:"working" }, step.label, since ? " · " : null, since ? h("span", { "data-elapsed":step.since }, since) : null,
+    progress ? " · " : null, progress ? h("button", { key:"live-model", type:"button", class:"quiet live-model", "data-live-model":"", title:"Read what it has written so far" }, progress) : null);
 }
+let liveModelSession = null, liveModelHost = null, liveModelData = null;
+function liveModelNode(m) {
+  return h("div", { class:"pcard" }, h("h2", null, "Written so far"),
+    h("p", { class:"mute" }, m ? "Thinking: about " + (m.thinking || 0) + " tokens (the provider does not reveal the thinking text) · " + (m.chars || 0) + " characters written" : "The model has finished this step."),
+    m && m.tail ? h("pre", { class:"source-lines", style:"white-space:pre-wrap" }, m.tail) : null);
+}
+function openLiveModel() {
+  liveModelSession = { liveModel:true };
+  beginPanel(liveModelSession);
+  liveModelHost = document.createElement("div");
+  pbody.replaceChildren(liveModelHost);
+  tradRender(liveModelNode(liveModelData), liveModelHost);
+  showPanel();
+}
+document.addEventListener("click", event => { if (event.target.closest && event.target.closest("[data-live-model]")) openLiveModel(); });
 setInterval(() => {
   for (const el of document.querySelectorAll("[data-elapsed]")) { const text = elapsedLabel(el.dataset.elapsed); if (el.textContent === text) continue;
     if (el.childNodes.length === 1 && el.firstChild.nodeType === 3) el.firstChild.nodeValue = text; else el.textContent = text; }
@@ -516,6 +541,8 @@ function drawAgentState(data) {
   if (!el) return;
   const node = TASK_BOARD || !data ? null : agentStateNode(data);
   tradRender(node, el);
+  liveModelData = TASK_BOARD || !data ? null : runningStep(data)?.model || null;
+  if (liveModelSession && panelCard === liveModelSession && liveModelHost?.isConnected) tradRender(liveModelNode(liveModelData), liveModelHost);
   el.hidden = !node;
   // Stop shows only while a turn runs (not while its working copy is prepared); it reads Stopping… until it ended.
   const stopping = !!data?.turns?.at(-1)?.stopping || stopTurnButton.dataset.chat === activeChat;
@@ -559,37 +586,25 @@ function toolRowNode(x, registry) {
     label && label !== tool ? h("span", { key:"label", class:"tt" }, label) : gist ? h("span", { key:"gist", class:"tg" }, gist) : null,
     status ? h("span", { key:"status", class:"tm2", "data-since":x.ok === null && x.startedAt ? x.startedAt : undefined }, status) : null);
 }
-function runningTailNodes(tools, keepResults = false) {
-  const running = tools.filter(x => (keepResults || x.ok === null) &&
-    (x.tail || typeof x.input?.command === "string" || keepResults && x.tool === "run" && x.result));
-  return running.map(x => {
-    const cmd = typeof x.input?.command === "string" ? x.input.command.trim() : "";
-    const key = "run:" + (x.id || x.startedAt || x.name);
-    const output = x.ok === null ? x.tail : x.result ?? x.tail;
-    return h("div", { key, class:"trun" },
-      running.length > 1 || !cmd ? h("div", { key:"name", class:"tout-label" }, x.name) : null,
-      cmd ? h("pre", { key:"cmd", class:"tcmd", tabindex:"0", "aria-label":"Command", "data-scroll-key":key + ":cmd" }, cmd) : null,
-      output ? h("div", { key:"out-label", class:"tout-label" }, "Output") : null,
-      output ? h("pre", { key:"out", class:"tout follow", "aria-live":"off", "data-scroll-key":key + ":out" }, String(output)) : null);
-  });
-}
+// Owner 10 Dec: a running turn shows the tree of its steps: what the agent said before each step, then that step's
+// tools. No command or output inline (several tools run at once); a tool's row opens its details.
 function toolActivityNode(t, registry) {
-  const steps = (t.steps || [{ tools: t.tools }]).filter(s => s.tools?.length);
+  const steps = (t.steps || [{ tools: t.tools }]).map(s => ({ ...s, tools:s.tools || [] })).filter(s => s.tools.length || s.say);
   const tools = steps.flatMap(s => s.tools);
-  if (!tools.length) return null;
+  if (!steps.length) return null;
   const names = [...new Set(tools.map(x => x.tool || x.name))];
   const namesLabel = names.slice(0, 3).join(", ") + (names.length > 3 ? " +" + (names.length - 3) : "");
   const n = tools.length, bad = tools.filter(x => x.ok === false).length, id = t.activityId || "tools:" + (t.turnId || t.at);
   const rows = steps.map(s => {
     const list = s.tools.map(x => toolRowNode(x, registry));
-    return steps.length === 1 ? list :
-      h("div", { key:"step:" + s.index, class:"tstep" }, h("span", { key:"step-label", class:"mute" }, s.label || "Step " + (s.index + 1)), list);
+    return steps.length === 1 && !s.say ? list :
+      h("div", { key:"step:" + s.index, class:"tstep" }, h("span", { key:"step-label", class:"mute" }, s.label || "Step " + (s.index + 1)),
+        s.say ? h("p", { key:"say", class:"tsay" }, s.say) : null, list);
   });
   return h("section", { key:"tools", class:"tool-activity" },
     h("div", { key:"summary" }, n + (n === 1 ? " tool" : " tools") + " · ", h("span", { key:"names", class:"tool-names" }, namesLabel),
       bad ? h("span", { key:"bad" }, " · ", h("span", { class:"bad" }, bad + " failed")) : null),
-    h("div", { key:"steps", class:"tsteps scroll-pane follow", tabindex:"0", "aria-label":"Tool activity", "data-scroll-key":id }, rows),
-    t.keepLatest ? runningTailNodes(latestTool(steps.at(-1).tools), true) : runningTailNodes(tools));
+    h("div", { key:"steps", class:"tsteps scroll-pane follow", tabindex:"0", "aria-label":"Tool activity", "data-scroll-key":id }, rows));
 }
 function chatTurnNode(data, turn, isLast) {
   const live = data.busy && isLast;
@@ -608,8 +623,10 @@ function chatTurnNode(data, turn, isLast) {
         durationMs:end?.durationMs ?? (end?.at && e.at ? Date.parse(end.at)-Date.parse(e.at) : null) });
       steps.set(index, list);
     }
-    tools = toolActivityNode({ activityId:"chat:" + turn.id, keepLatest:live, steps:[...steps].sort((a,b)=>a[0]-b[0]).map(([index,tools]) => ({
-      index, tools, label:direct ? "GPT response " + (index+1) :
+    const says = new Map(turn.events.filter(e => e.kind === "say" && e.text).map(e => [e.step ?? 0, e.text]));
+    for (const index of says.keys()) if (!steps.has(index)) steps.set(index, []);
+    tools = toolActivityNode({ activityId:"chat:" + turn.id, steps:[...steps].sort((a,b)=>a[0]-b[0]).map(([index,tools]) => ({
+      index, tools, say:says.get(index), label:direct ? "GPT response " + (index+1) :
         (turn.provider || data.provider) === "codex" ? (data.projectId ? "After Codex turn " : "Codex turn ") + (index+1) : "",
     })) }, parallelTools);
   }
