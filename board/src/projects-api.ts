@@ -9,7 +9,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync, statSync } from
 import { ledgerRay } from "./goals.ts";
 import os from "node:os";
 import path from "node:path";
-import { listProjects, projectDetail, projectRays, writeGoals, jobTexts, validRayName, validName, projectSlug, syncProject, type SessionInfo, type StepCard } from "./projects.ts";
+import { listProjects, projectDetail, projectRays, writeGoals, jobTexts, validRayName, validName, projectSlug, syncProject, type StepCard } from "./projects.ts";
 import { makeRayCard } from "./ray-goals-api.ts";
 import { EditError, newProjectFiles, setHeader, setWorkspaceTitle, setResultField, setStepText, setStepMark, addStep, addResult, reorderResults, type Mark, parseRpm, newestResults } from "./rpm.ts";
 import { artifactResponse, returnedArtifacts, localJobGuard, rescueJob, readFleetLimit, setFleetLimit, writeFloor, validLimit, validFleetLimit, safeArtifact, artifactHref, queueAttachments } from "./project-arpe.ts";
@@ -104,7 +104,7 @@ export function applyEdit(md: string, body: Record<string, unknown>): string {
 }
 
 export async function handleProjects(req: Request, config: BoardConfig, running: string[],
-  sessions: () => Promise<Record<string, SessionInfo>>, remoteAddress?: string, decisions = new DecisionService(config.raysRoot), checkService?: CheckService): Promise<Response | null> {
+  remoteAddress?: string, decisions = new DecisionService(config.raysRoot), checkService?: CheckService): Promise<Response | null> {
   const url = new URL(req.url), p = url.pathname;
   const throughServe = url.protocol === "https:" && remoteAddress !== undefined && tailnetOwner(url.hostname, req.headers, remoteAddress);
   const canEdit = editingEnabled(config) && (throughServe || (loopback(req) && (remoteAddress === undefined || [[127,0,0,1].join("."),"::1",("::ffff:" + [127,0,0,1].join("."))].includes(remoteAddress))));
@@ -213,7 +213,7 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
   }
   if (p === "/api/board/projects") {
     if (req.method === "GET")
-      return json({ projects: withRunningTurns(config.raysRoot, listProjects(config.raysRoot, running, await sessions(), Date.now(), url.searchParams.get("hidden") === "1")),
+      return json({ projects: withRunningTurns(config.raysRoot, listProjects(config.raysRoot, running, Date.now(), url.searchParams.get("hidden") === "1")),
         editEnabled: canEdit, fleetLimit });
     if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
     const denied = projectWriteGuard();
@@ -321,7 +321,7 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
   }
   if (api[2] === "artifact" && req.method === "GET") {
     const relative = url.searchParams.get("path") ?? "";
-    const detail = projectDetail(config.raysRoot, ray, [], undefined, [], null, false);
+    const detail = projectDetail(config.raysRoot, ray, [], [], null, false);
     const href = `/api/board/project/${encodeURIComponent(ray)}/artifact?path=${encodeURIComponent(relative)}`;
     const permitted = detail.results.some(r => r.cards.some(c => (c.proofLinks?.some(l => l.href === href) || c.modalTabs?.some(t => t.kind === "file" && t.href === href)))) ||
       /^\.docs\/chatgpt\/small\/zip-[\w.-]+\/files\//.test(relative) ||
@@ -400,7 +400,6 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     return json({ ...texts, attachments, appliedCommit, files: linkedFiles,
       overlayLink: files.length ? `/api/board/project/${encodeURIComponent(ray)}/job-diff/${encodeURIComponent(job)}` : null });
   }
-  const all = await sessions();
   const keeper = process.env.RAY_BOARD_KEEPER || config.integrations.ledger.path;
   const shelf = config.integrations.ledger.enabled && keeper && !keeper.endsWith(".json")
     ? await readShelf(config.raysRoot, Date.now(), keeper) : null;
@@ -408,7 +407,7 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
   // only its own project's decisions (listing every project's read each GOALS.md and decision on every build).
   await primeProjectFiles(config.raysRoot, ray);
   syncPlanCardsIfChanged(config.raysRoot, ray);
-  const detail = projectDetail(config.raysRoot, ray, running, all[ray], led.jobs, led.error, canEdit, fleetLimit, shelf?.rays[ray]?.floor ?? null, decisions.list([ray]));
+  const detail = projectDetail(config.raysRoot, ray, running, led.jobs, led.error, canEdit, fleetLimit, shelf?.rays[ray]?.floor ?? null, decisions.list([ray]));
   const checks = checkService ?? new CheckService(config.raysRoot, config.dataDir ?? path.join(config.raysRoot, ".checks-data"), Date.now,
     process.env.RAY_BOARD_DEMO === "1" || process.env.RAY_BOARD_DEMO === "true");
   const goals = readRayGoals(config.raysRoot, ray).goals;
@@ -473,12 +472,11 @@ export function startCardSync(config: BoardConfig, running: () => string[], ever
   return () => clearInterval(timer);
 }
 
-/** The workspace switcher's light: a workspace with an agent turn running right now (any project chat) shows as
- * "running", whatever the older terminal-session state says; `turns` is how many are running. */
-export function withRunningTurns<T extends { ray: string; session: SessionInfo["session"] }>(root: string, rows: T[]): (T & { turns: number })[] {
+/** The workspace switcher's light: `turns` is how many agent turns are running right now in the workspace (any project chat). */
+export function withRunningTurns<T extends { ray: string }>(root: string, rows: T[]): (T & { turns: number })[] {
   return rows.map(row => {
     let turns = 0;
     try { turns = runningTurns(root, row.ray).length; } catch {}
-    return { ...row, turns, session: turns ? "running" : row.session };
+    return { ...row, turns };
   });
 }

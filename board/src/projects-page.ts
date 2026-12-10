@@ -1086,8 +1086,8 @@ const pickBtn = document.getElementById("pick-btn"), pickMenu = document.getElem
 document.getElementById("pick-name").textContent = RAY;
 async function tabs() {
   const d = await (await fetch("/api/board/projects", { cache: "no-store" })).json();
-  const me = d.projects.find((p) => p.ray === RAY); if (me) document.getElementById("pick-dot").className = "dot " + me.session;
-  pickMenu.innerHTML = [...d.projects].sort((a, b) => (Number(b.lastActivity) || 0) - (Number(a.lastActivity) || 0)).map((p) => '<a href="/board/p/' + encodeURIComponent(p.ray) + '"' + (p.ray === RAY ? ' class="on"' : "") + ' title="' + esc(p.ray + (p.session === "running" ? " · agent responding" : " · idle")) + '"><span class="dot ' + p.session + '"></span>' + esc(p.name || p.ray) + '</a>').join("") +
+  const me = d.projects.find((p) => p.ray === RAY); if (me) document.getElementById("pick-dot").className = "dot" + (me.turns ? " running" : "");
+  pickMenu.innerHTML = [...d.projects].sort((a, b) => (Number(b.lastActivity) || 0) - (Number(a.lastActivity) || 0)).map((p) => '<a href="/board/p/' + encodeURIComponent(p.ray) + '"' + (p.ray === RAY ? ' class="on"' : "") + ' title="' + esc(p.ray + (p.turns ? " · agent responding" : " · no agent responding")) + '"><span class="dot' + (p.turns ? " running" : "") + '"></span>' + esc(p.name || p.ray) + '</a>').join("") +
     '<hr><a href="/board/projects">All workspaces</a>' + (d.editEnabled ? '<a href="/board/projects?new=1">+ New workspace</a>' : "") +
     (TASK_BOARD ? "" : (d.editEnabled ? '<div class="workspace-rename">' + inlineBrief("Rename workspace", "title", me?.name || RAY, "Rename workspace", true) + '</div>' : "") +
       '<a href="' + placeHref("settings") + '" data-app-settings>App settings</a>');

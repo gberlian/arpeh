@@ -85,7 +85,7 @@ test("plan lines become cards once; board_status and the projects list never cou
     // The projects list counts the cards, by their own check: a tick alone never counts as passing.
     const parts = boardTasks(root, ray, "1").find(t => t.text.startsWith("Parts"))!;
     saveBoardTask(root, ray, { ...parts, verdict: { at: new Date().toISOString(), exit: 0, output: "ok" } });
-    const rows = listProjects(root, [], {}, Date.now(), true);
+    const rows = listProjects(root, [], Date.now(), true);
     const result = rows.find(row => row.ray === ray)?.results[0];
     assert.equal(result?.passing, 1);
     assert.equal(result?.total, 4);

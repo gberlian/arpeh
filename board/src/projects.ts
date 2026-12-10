@@ -26,8 +26,7 @@ export const validRayName = (s: string) => /^[a-zA-Z0-9][\w.-]{0,63}$/.test(s);
 const mtime = (p: string) => { try { return statSync(p).mtimeMs; } catch { return 0; } };
 const isFile = (p: string) => { try { return statSync(p).isFile(); } catch { return false; } };
 
-export type SessionInfo = { session: "running" | "idle" | "stopped"; ago: number | null };
-export type ProjectRow = { ray: string; name: string; vision: string; running: boolean; session: SessionInfo["session"];
+export type ProjectRow = { ray: string; name: string; vision: string; running: boolean;
   lastActivity: number; created: number; results: { id: string; title: string; done: number; passing: number; total: number; now: boolean }[] };
 
 export function projectRays(root: string): string[] { return projectNames(root); }
@@ -51,17 +50,16 @@ export function isHiddenProject(root: string, ray: string): boolean { return isF
 
 /** results[].passing (and done) count the result's requirement cards whose check ran and passed (taskLane); total
  * counts its live cards. The cards are the one source: GOALS.md plan lines are synced to them first (plan-cards.ts). */
-export function listProjects(root: string, running: string[], sessions: Record<string, SessionInfo>, now = Date.now(), includeHidden = false): ProjectRow[] {
+export function listProjects(root: string, running: string[], now = Date.now(), includeHidden = false): ProjectRow[] {
   const live = new Set(running.map((r) => r.toLowerCase()));
   const rows = projectRays(root).filter((ray) => includeHidden || !isHiddenProject(root, ray)).map((ray) => {
     syncPlanCardsIfChanged(root, ray);
     const rpm = readRpm(root, ray);
-    const s = sessions[ray];
     const resume = newestResume(ray, root);
     const files = Math.max(mtime(path.join(root, ray, "GOALS.md")), mtime(path.join(root, ray, "README.md")), resume ? mtime(resume) : 0);
-    const lastActivity = Math.max(files, s?.ago != null ? now - s.ago : 0);
+    const lastActivity = files;
     let created = 0; try { const st = statSync(path.join(root, ray)); created = st.birthtimeMs || st.ctimeMs; } catch {}
-    return { ray, name: workspaceDisplayName(path.join(root, ray)) ?? rpm.name, vision: rpm.vision, running: live.has(ray.toLowerCase()), session: s?.session ?? "stopped", lastActivity, created,
+    return { ray, name: workspaceDisplayName(path.join(root, ray)) ?? rpm.name, vision: rpm.vision, running: live.has(ray.toLowerCase()), lastActivity, created,
       results: rpm.results.map((r) => {
         const cards = boardTasks(root, ray, r.id), passing = cards.filter((t) => taskLane(t) === "passing").length;
         return { id: r.id, title: r.title, done: passing, passing, total: cards.length, now: r.steps.some((x) => x.mark === "~") };
@@ -111,7 +109,7 @@ export const outcomeStep = (text: string) =>
   /\b(?:a (?:full )?(?:day|week|month|round)\b|for (?:a |one )?(?:full )?(?:day|week|month)|stays? (?:above|below|under)|no (?:\w+ ){0,2}(?:errors?|crash(?:es)?|misplaced)|tested\b|measures?\b|says? it|green on|wants? another|people (?:share|come back))/i.test(text);
 export type StepCard = Step & { column: Column; cause: CardCause; jobs: JobCard[]; proofLinks?: ReturnType<typeof proofLinks>; modalTabs?: CardTab[]; missingProof?: boolean; decisionItem?: InboxItem; pickedUpAt?: string };
 export type ProjectResult = Rpm["results"][number] & { cards: StepCard[] };
-export type ProjectDetail = Omit<Rpm, "results"> & { ray: string; running: boolean; session: SessionInfo;
+export type ProjectDetail = Omit<Rpm, "results"> & { ray: string; running: boolean;
   results: ProjectResult[]; docs: { label: string; href: string }[]; docTree: DocTree[]; library: Library; decisionInbox: InboxItem[]; repos: RepoRow[]; services: ServiceRow[]; editEnabled: boolean; ledgerError: string | null; floor?: number | null; activeJobs?: number; queuedJobs?: number; nextCard: Card | null; pickupStatus: string | null };
 
 /** Score how well a job matches a step: distinctive words of its name weigh most (the ray's own name
@@ -242,7 +240,7 @@ export function syncMarks(md: string, ray: string, results: Pick<ProjectResult, 
 
 /** One write-back pass for a ray: derive its cards, rewrite GOALS.md only when a mark changes. */
 export function syncProject(root: string, ray: string, jobs: LedgerJob[]): MarkChange[] {
-  const detail = projectDetail(root, ray, [], undefined, jobs, null, false, null, null, [], { lite: true });
+  const detail = projectDetail(root, ray, [], jobs, null, false, null, null, [], { lite: true });
   const file = path.join(root, ray, "GOALS.md");
   if (!isFile(file)) return [];
   let changes: MarkChange[] = [];
@@ -276,7 +274,7 @@ function memo<T>(key: string, build: () => T): T {
   return value;
 }
 
-export function projectDetail(root: string, ray: string, running: string[], session: SessionInfo | undefined,
+export function projectDetail(root: string, ray: string, running: string[],
   jobs: LedgerJob[], ledgerError: string | null, editEnabled: boolean, fleetLimit: number | null = null, effectiveFloor: number | null = null, decisions: InboxItem[] = [], opts: { lite?: boolean; privateEnabled?: boolean } = {}): ProjectDetail {
   const privateEnabled = opts.privateEnabled ?? false;
   const rpm = readRpm(root, ray);
@@ -333,7 +331,7 @@ export function projectDetail(root: string, ray: string, running: string[], sess
       finishedAt: j.finishedAt ?? null, failureReason: j.failureReason ?? null, appliedCommit: j.appliedCommit, supersede: j.supersedeReason ?? null }))
     .sort((x, y) => String(y.finishedAt ?? y.startedAt ?? "").localeCompare(String(x.finishedAt ?? x.startedAt ?? ""))).slice(0, 150)
     .map(({ appliedCommit, ...h }) => ({ ...h, applied: appliedCommit ?? appliedMarker(root, ray, h.name) ?? null }));
-  return { ...rpm, name: workspaceDisplayName(path.join(root, ray)) ?? rpm.name, ray, handoffs, running: live, session: session ?? { session: "stopped", ago: null }, results, docs, docTree: opts.lite ? { folders: [] } as unknown as DocTree : memo("tree|" + root + "|" + ray, () => projectDocTree(root, ray)), library: opts.lite ? {} as Library : memo("lib|" + root + "|" + ray, () => projectLibrary(root, ray)), decisionInbox: decisions.filter(d => d.ray === ray), repos: opts.lite ? [] : projectRepos(root, ray), services: opts.lite ? [] : projectServices(root, ray), editEnabled, ledgerError, floor, activeJobs, queuedJobs, nextCard: preview.nextCard, pickupStatus: preview.pickupStatus };
+  return { ...rpm, name: workspaceDisplayName(path.join(root, ray)) ?? rpm.name, ray, handoffs, running: live, results, docs, docTree: opts.lite ? { folders: [] } as unknown as DocTree : memo("tree|" + root + "|" + ray, () => projectDocTree(root, ray)), library: opts.lite ? {} as Library : memo("lib|" + root + "|" + ray, () => projectLibrary(root, ray)), decisionInbox: decisions.filter(d => d.ray === ray), repos: opts.lite ? [] : projectRepos(root, ray), services: opts.lite ? [] : projectServices(root, ray), editEnabled, ledgerError, floor, activeJobs, queuedJobs, nextCard: preview.nextCard, pickupStatus: preview.pickupStatus };
 }
 
 /** Full request and reply for the card panel (bounded). */

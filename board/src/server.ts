@@ -67,7 +67,7 @@ setTimeout(() => { for (const ray of projectNames(s.root)) { try { const resumed
 // Owner 6 Dec: every project's checks run after each agent turn; a failure starts the next turn.
 startTurnChecks(s.root,checks);
 }
-const routeCache=new RouteCache({dir:path.join(installDir(),'route-cache'),build:async(q,remote)=>(await handleProjects(q,config,[],async()=>({}),remote,decisions,checks))??new Response('not found',{status:404})});
+const routeCache=new RouteCache({dir:path.join(installDir(),'route-cache'),build:async(q,remote)=>(await handleProjects(q,config,[],remote,decisions,checks))??new Response('not found',{status:404})});
 if(process.env.NODE_ENV!=='test'){routeCache.preload();if(config.integrations.handoffQueues.enabled)startJobScanStore(installDir());setInterval(()=>void routeCache.warm(2*60_000),20_000).unref?.();}
 const companies=new Companies({root:s.root,dataDir:installDir(),actions:true,ownerToken:s.token,sharePort:s.sharePort,shareOrigin:s.shareOrigin});
 const publicPort=s.publicDecisions?.port;
@@ -205,7 +205,7 @@ const server=createServer(async(req,res)=>{
       // Board and project data answer at once from the last built answer (kept on disk) and are rebuilt in the background.
       r=req.method==='GET'&&/^\/api\/board(?:\/projects|\/project\/[^/]+)$/.test(p)&&process.env.NODE_ENV!=='test'
         ?await routeCache.get((tailnet?'tailnet:':'')+p+u.search,q,req.socket.remoteAddress)
-        :(await handleProjects(q,config,[],async()=>({}),req.socket.remoteAddress,decisions,checks))??new Response('not found',{status:404});
+        :(await handleProjects(q,config,[],req.socket.remoteAddress,decisions,checks))??new Response('not found',{status:404});
     } else if(p==='/board/stats' &&req.method==='GET')r=html((await stats.get()).html);
     else if((p==='/api/board/stats'||p==='/api/stats')&&req.method==='GET')r=new Response((await stats.get()).json,{headers:{'content-type':'application/json'}});
     else if(/^\/api\/board\/project\/[a-z][a-z0-9-]{0,63}\/usage$/.test(p)&&req.method==='GET'){const ray=p.split('/')[4]!;r=projectNames(s.root).includes(ray)?Response.json(config.integrations.usageProxy.enabled?await sessionUsage({...s,usageProxyDb:config.integrations.usageProxy.path},ray):null):new Response('not found',{status:404});}
@@ -220,9 +220,9 @@ const server=createServer(async(req,res)=>{
     } else if(req.method!=='GET') r=new Response('read only',{status:405});
     else if (['/','/board','/board/projects','/board/all'].includes(p)) {
       // Initial HTML also exposes the real project names before browser JS loads.
-      const initial=listProjects(s.root,[],{}).map(x=>`<div class="prow stopped"><a class="name" href="/board/p/${encodeURIComponent(x.ray)}">${esc(x.ray)}</a><span class="vision">${esc(x.vision)}</span></div>`).join('');
+      const initial=listProjects(s.root,[]).map(x=>`<div class="prow stopped"><a class="name" href="/board/p/${encodeURIComponent(x.ray)}">${esc(x.ray)}</a><span class="vision">${esc(x.vision)}</span></div>`).join('');
       r=html(projectsPage(decisions.issueToken()).replace('<main class="list" id="list"></main>',()=>`<main class="list" id="list">${initial}</main>`));
-    } else if(p==='/api/board') r=Response.json({projects:listProjects(s.root,[],{}),editEnabled:false});
+    } else if(p==='/api/board') r=Response.json({projects:listProjects(s.root,[]),editEnabled:false});
     else if(p==='/board/diff') r=u.searchParams.has('hash')?renderDiffPage(u,s.root):u.searchParams.has('base')?renderRangeDiff(u,s.root):new Response('Commit required',{status:400});
     else if(p==='/board/blob') r=serveBlob(u,s.root);
     else if(p==='/board/doc') r=renderDoc(s.root,u.searchParams.get('path')||'');

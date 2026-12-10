@@ -27,7 +27,7 @@ test("only the signed-in Serve owner can edit the board over its HTTPS origin", 
     const origin = "https://demo.example.ts.net";
     const url = origin + "/api/board/project/demo";
     const get = (user: string) => new Request(url, { headers: { "Tailscale-User-Login": user } });
-    const call = (req: Request, peer = "127.0.0.1") => handleProjects(req, config, [], async () => ({}), peer);
+    const call = (req: Request, peer = "127.0.0.1") => handleProjects(req, config, [], peer);
     const change = (headers: Record<string, string>) => new Request(url + "/edit", {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: origin, "Tailscale-User-Login": login, ...headers },
