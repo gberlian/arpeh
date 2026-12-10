@@ -262,6 +262,8 @@ export const DOC_RENDER_JS = `async function copyDocumentReference(href, button)
   }
   button.textContent = "Copied";
 }
+// The one place that puts ready-made HTML on a page: Markdown the board has rendered.
+function markdownInto(el, html) { el.innerHTML = html; }
 async function documentMarkdown() {
   const { default: MarkdownIt } = await import("/board/vendor/markdown-it.js");
   const md = new MarkdownIt({ html:false, linkify:true, typographer:true });
@@ -291,7 +293,7 @@ const dirOf = (p) => p.split("/").slice(0, -1).join("/");
 const join = (base, rel) => { const out = base.split("/"); for (const s of rel.split("/")) { if (s === "..") out.pop(); else if (s && s !== ".") out.push(s); } return out.join("/"); };
 for (const p of parts) {
   const div = document.createElement("div"); div.className = "part";
-  if (md) div.innerHTML = md.render(p.text); else { div.className += " raw"; div.textContent = p.text; }
+  if (md) markdownInto(div, md.render(p.text)); else { div.className += " raw"; div.textContent = p.text; }
   // Relative images and links resolve inside the rays root.
   for (const img of div.querySelectorAll("img[src]")) { const s = img.getAttribute("src"); if (!/^(https?:|data:|\\/)/.test(s)) img.src = docHref(join(dirOf(p.rel), s), true); }
   for (const a of div.querySelectorAll("a[href]")) { const h = a.getAttribute("href"); if (/\\.md(#.*)?$/i.test(h) && !/^(https?:|\\/)/.test(h)) { a.dataset.ref = h; a.href = docHref(join(dirOf(p.rel), h.replace(/#.*$/, "")), false); } }
@@ -312,7 +314,7 @@ async function renderEmbeds(container, from, ray, md, depth = 0) {
     const ref = p.dataset.docEmbed;
     const figure = document.createElement("figure");
     figure.className = "doc-embed";
-    figure.innerHTML = '<a class="doc-embed-source" href="#"></a><div class="doc-embed-body">…</div>';
+    figure.append(Object.assign(document.createElement("a"), { className:"doc-embed-source", href:"#" }), Object.assign(document.createElement("div"), { className:"doc-embed-body", textContent:"…" }));
     p.replaceWith(figure);
     const link = figure.firstChild, body = figure.lastChild;
     link.textContent = ref;
@@ -328,7 +330,7 @@ async function renderEmbeds(container, from, ray, md, depth = 0) {
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       if (e.kind === "md") {
-        body.innerHTML = md.render(e.text);
+        markdownInto(body, md.render(e.text));
         wireDocumentLinks(body, e.source, ray);
         if (depth < 2) await renderEmbeds(body, e.source, ray, md, depth + 1);
         else for (const nested of body.querySelectorAll("[data-doc-embed]")) nested.textContent = "![[" + nested.dataset.docEmbed + "]]";

@@ -753,6 +753,7 @@ ${PROJECT_JS}</script></body></html>`;
 }
 
 const PROJECT_JS = `
+const { h, render: tradRender, Fragment } = await import("/board/vendor/tradjs-render.js");
 let P = null, panelCard = null;
 let initialCard = typeof location !== "undefined" ? cardHash() : null;
 let initialDecision = typeof location !== "undefined" ? new URLSearchParams(location.search).get("decision") : null;
@@ -760,9 +761,8 @@ const API = "/api/board/project/" + encodeURIComponent(RAY);
 const rpm = document.getElementById("rpm");
 const editing = () => document.activeElement && document.activeElement.isContentEditable;
 let loading = false;
-function ed(op, extra, text, cls, tag) {
-  const attrs = P.editEnabled ? ' data-edit="' + esc(JSON.stringify(Object.assign({ op }, extra))) + '"' : "";
-  return '<' + (tag || "div") + ' class="' + cls + (P.editEnabled ? " editable" : "") + '"' + attrs + '>' + esc(text) + '</' + (tag || "div") + '>';
+function edNode(op, extra, text, cls, tag) {
+  return h(tag || 'div', { class:cls + (P.editEnabled ? ' editable' : ''), 'data-edit':P.editEnabled ? JSON.stringify(Object.assign({ op }, extra)) : undefined }, String(text ?? ''));
 }
 function answerText(item) {
   const a = item.answer;
@@ -788,20 +788,6 @@ function saveQuestionnaireDraft(ray, id, d, form) {
 function clearQuestionnaireDraft(ray, id) {
   try { localStorage.removeItem(questionnaireDraftKey(ray, id)); } catch {}
 }
-function questionnaireHtml(d, answer, ray, disabled, imageBase) {
-  return d.questions.map(q => {
-    const a = answer?.answers?.[q.key] || {};
-    const name = esc(q.key), required = q.required ? ' required' : '';
-    // Owner 1 Dec "looks terrible": options are plain rows, the chosen one marked; no "No option" row (click a
-    // chosen option again to clear it) and no "Answer" label (the note box says what it is).
-    const opts = (q.options || []).map(o => '<label class="question-option"><input type="radio" name="key-' + name + '" value="' + esc(o.key) + '"' + (a.key === o.key ? ' checked' : '') + (disabled ? ' disabled' : '') + '><span>' + esc(o.label) + (o.detail ? '<small>' + esc(o.detail) + '</small>' : '') + (o.images || []).map(img => '<img loading="lazy" alt="' + esc(o.label) + '" src="' + imageBase + encodeURIComponent(img) + '">').join('') + '</span></label>').join('');
-    const custom = q.options?.length ? customDecisionChoice("key-" + q.key, !a.key && !!a.note, disabled) : "";
-    const hint = q.options?.length ? (q.text ? "Note or your own answer" : "Write your own answer") : "Your answer";
-    const note = '<textarea name="note-' + name + '" maxlength="12000" rows="2" aria-label="' + hint + '" placeholder="' + hint + '"' +
-      (!q.options?.length ? required : '') + (!q.text && q.options?.length ? ' data-custom-answer' : '') + (disabled ? ' disabled' : '') + '>' + esc(a.note || '') + '</textarea>';
-    return '<fieldset class="questionnaire-question" data-question="' + name + '"' + (disabled ? ' disabled' : '') + '><legend>' + esc(q.question) + '</legend>' + opts + custom + note + '</fieldset>';
-  }).join('');
-}
 function questionnaireAnswers(d, form) {
   const data = new FormData(form);
   return Object.fromEntries(d.questions.flatMap(q => {
@@ -810,52 +796,61 @@ function questionnaireAnswers(d, form) {
     return key || note?.trim() ? [[q.key, {...(key ? {key} : {}), ...(note?.trim() ? {note} : {})}]] : [];
   }));
 }
-function customDecisionChoice(name, checked = false, disabled = false) {
-  return '<label class="question-option"><input type="radio" name="' + esc(name) +
-    '" value="" data-custom-choice' + (checked ? ' checked' : '') + (disabled ? ' disabled' : '') + '><span>Write my own answer</span></label>';
+function decisionOptionImages(o, src) { return (o.images || []).map(img => h('img', { loading:'lazy', alt:String(o.label), src:src(img) })); }
+function customDecisionChoiceNode(name, checked = false, disabled = false) {
+  return h('label', { class:'question-option' }, h('input', { type:'radio', name, value:'', 'data-custom-choice':'1', checked:checked ? true : undefined, disabled:disabled ? true : undefined }), h('span', null, 'Write my own answer'));
 }
-function decisionHtml(c) {
-  if (!c.decision) return "";
+function questionnaireNodes(d, answer, disabled, imageBase) {
+  return d.questions.map(q => {
+    const a = answer?.answers?.[q.key] || {};
+    // Owner 1 Dec: options are plain rows, the chosen one marked; no "No option" row (click a chosen option again to
+    // clear it) and no "Answer" label (the note box says what it is).
+    const opts = (q.options || []).map(o => h('label', { class:'question-option' },
+      h('input', { type:'radio', name:'key-' + q.key, value:o.key, checked:a.key === o.key ? true : undefined, disabled:disabled ? true : undefined }),
+      h('span', null, String(o.label), o.detail ? h('small', null, String(o.detail)) : null, decisionOptionImages(o, img => imageBase + encodeURIComponent(img)))));
+    const custom = q.options?.length ? customDecisionChoiceNode('key-' + q.key, !a.key && !!a.note, disabled) : null;
+    const hint = q.options?.length ? (q.text ? 'Note or your own answer' : 'Write your own answer') : 'Your answer';
+    const note = h('textarea', { name:'note-' + q.key, maxlength:'12000', rows:'2', 'aria-label':hint, placeholder:hint, required:!q.options?.length && q.required ? true : undefined,
+      'data-custom-answer':!q.text && q.options?.length ? '1' : undefined, disabled:disabled ? true : undefined, value:String(a.note || '') });
+    return h('fieldset', { class:'questionnaire-question', 'data-question':q.key, disabled:disabled ? true : undefined }, h('legend', null, String(q.question)), opts, custom, note);
+  });
+}
+function decisionNode(c) {
+  if (!c.decision) return null;
   const x = c.decisionItem, d = x?.decision;
-  if (!d || x.state === "error") return '<div class="card-decision">Decision unavailable: ' + esc(x?.error || c.decision) + '</div>';
-  // Owner 2 Dec ("all choices already made there I don't see button to confirm"): an answered decision is read-only
-  // text, each question with the answer chosen, never a form that looks unanswered.
+  if (!d || x.state === 'error') return h('div', { class:'card-decision' }, 'Decision unavailable: ' + (x?.error || c.decision));
+  const ray = c.decisionRay || RAY, locked = typeof P !== 'undefined' && P?.decisionEnabled === false;
+  const title = h('h3', null, String(d.title)), question = d.question ? h('p', null, String(d.question)) : null;
+  // Owner 2 Dec: an answered decision is read-only text, each question with the answer chosen, never a form that looks unanswered.
   if (x.answer) {
-    const when = x.answer.at ? " · " + new Date(x.answer.at).toLocaleString([], { month: "short", day: "numeric" }) : "";
-    const rows = d.questions ? d.questions.map(q => { const v = x.answer.answers?.[q.key]; return '<dt>' + esc(q.question) + '</dt><dd>' + (v ? esc([q.options?.find(o => o.key === v.key)?.label || v.key, v.note].filter(Boolean).join(" · ")) : "No answer") + '</dd>'; }).join("")
-      : '<dd>' + esc(x.answer.key === "dismissed" ? "Dismissed" : answerText(x)) + '</dd>';
-    const optionsHtml = options => '<ul>' + options.map(o => '<li>' + esc(o.label) + (o.detail ? ' · ' + esc(o.detail) : '') + '</li>').join("") + '</ul>';
-    const options = d.questions
-      ? d.questions.filter(q => q.options?.length > 1).map(q => '<h4>' + esc(q.question) + '</h4>' + optionsHtml(q.options)).join("")
-      : d.options.length > 1 ? optionsHtml(d.options) : "";
-    return '<section class="card-decision answered"><h3>' + esc(d.title) + '</h3>' + (d.question ? '<p>' + esc(d.question) + '</p>' : "") +
-      '<p class="decision-answer">Answered' + esc(when) + '</p><dl class="decision-chosen">' + rows + '</dl>' +
-      (options ? '<section class="decision-options content-group"><h3>Options considered</h3><div class="scroll-pane" tabindex="0" aria-label="Options considered">' + options + '</div></section>' : '') + '</section>';
+    const when = x.answer.at ? ' · ' + new Date(x.answer.at).toLocaleString([], { month: 'short', day: 'numeric' }) : '';
+    const rows = d.questions ? d.questions.flatMap(q => { const v = x.answer.answers?.[q.key]; return [h('dt', null, String(q.question)), h('dd', null, v ? [q.options?.find(o => o.key === v.key)?.label || v.key, v.note].filter(Boolean).join(' · ') : 'No answer')]; })
+      : [h('dd', null, x.answer.key === 'dismissed' ? 'Dismissed' : String(answerText(x)))];
+    const list = options => h('ul', null, options.map(o => h('li', null, o.label + (o.detail ? ' · ' + o.detail : ''))));
+    const options = d.questions ? d.questions.filter(q => q.options?.length > 1).flatMap(q => [h('h4', null, String(q.question)), list(q.options)]) : d.options.length > 1 ? [list(d.options)] : [];
+    return h('section', { class:'card-decision answered' }, title, question, h('p', { class:'decision-answer' }, 'Answered' + when), h('dl', { class:'decision-chosen' }, rows),
+      options.length ? h('section', { class:'decision-options content-group' }, h('h3', null, 'Options considered'), h('div', { class:'scroll-pane', tabindex:'0', 'aria-label':'Options considered' }, options)) : null);
   }
   if (d.questions) {
-    const disabled = (typeof P !== "undefined" && P?.decisionEnabled === false);
-    const ray = c.decisionRay || RAY;
-    const body = questionnaireHtml(d, x.answer || {answers:readQuestionnaireDraft(ray, c.decision)}, ray, disabled, '/api/board/project/' + encodeURIComponent(ray) + '/decision-image?path=');
-    const retry = x.applicationPending && !readOnly ? '<form id="card-decision-form" data-questionnaire="1" data-retry="1"><button type="submit">Retry saved answers</button><output aria-live="polite"></output></form>' : '';
-    const next = x.answer && !x.applicationPending && d.id === "project-onboarding-v1" ? '<p><a href="/board/p/' + encodeURIComponent(ray) + '?decision=domain-discovery-v1">Continue to domain discovery</a></p>' : '';
-    const done = x.answer && !x.applicationPending && d.id === "domain-discovery-v1" ? '<p>Plan saved, not started. To open an installed agent explicitly, run <code>arpe open ' + esc(ray) + '</code> in a terminal.</p><p><a href="/board/p/' + encodeURIComponent(ray) + '">View project plan</a></p>' : '';
-    return '<section class="card-decision"><h3>' + esc(d.title) + '</h3>' + (d.question ? '<p>' + esc(d.question) + '</p>' : '') + (x.answer ? '<p class="decision-answer">' + (x.applicationPending ? 'Answers saved; application incomplete.' : 'Answered') + '</p>' : '') + (disabled ? body + retry + next + done : '<form id="card-decision-form" data-questionnaire="1">' + body + '<div class="dec-bar"><output aria-live="polite"></output><button type="submit">Submit</button></div></form>') + '</section>';
+    const body = questionnaireNodes(d, { answers:readQuestionnaireDraft(ray, c.decision) }, locked, '/api/board/project/' + encodeURIComponent(ray) + '/decision-image?path=');
+    const retry = x.applicationPending && !readOnly ? h('form', { id:'card-decision-form', 'data-questionnaire':'1', 'data-retry':'1' }, h('button', { type:'submit' }, 'Retry saved answers'), h('output', { 'aria-live':'polite' })) : null;
+    return h('section', { class:'card-decision' }, title, question, ...(locked ? [...body, retry] :
+      [h('form', { id:'card-decision-form', 'data-questionnaire':'1' }, body, h('div', { class:'dec-bar' }, h('output', { 'aria-live':'polite' }), h('button', { type:'submit' }, 'Submit')))]));
   }
-  return '<section class="card-decision"><h3>' + esc(d.title) + '</h3>' + (d.question ? '<p>' + esc(d.question) + '</p>' : '') +
-    (x.answer ? '<p class="decision-answer">Answered: ' + esc(answerText(x)) + '</p>' :
-    (typeof P !== "undefined" && P?.decisionEnabled === false) ? d.options.map(o => '<p>' + esc(o.label) + (o.detail ? ' · ' + esc(o.detail) : '') + (o.images || []).map(img => '<img loading="lazy" alt="' + esc(o.label) + '" src="' + "/api/board/project/" + encodeURIComponent(c.decisionRay || RAY) + '/decision-image?path=' + encodeURIComponent(img) + '">').join("") + '</p>').join("") :
-    // One "write it in the note" option is not a choice: show only a text field (owner 26 Nov).
-    (d.options.length === 1 && d.allowNote && /note|reply/i.test(d.options[0].key + " " + d.options[0].label)) ?
-      '<form id="card-decision-form"><input type="hidden" name="key" value="' + esc(d.options[0].key) + '"><textarea name="note" maxlength="500" rows="3" required aria-label="Your answer" placeholder="Your answer"></textarea>' +
-      '<div class="dec-bar"><button type="button" class="dismiss" data-dismiss="1">Dismiss</button><output aria-live="polite"></output><button type="submit">Answer</button></div></form>' :
-      '<form id="card-decision-form"><fieldset class="questionnaire-question">' + d.options.map(o =>
-        '<label class="question-option"><input type="radio" name="key" value="' + esc(o.key) + '"><span>' + esc(o.label) +
-        (o.detail ? '<small>' + esc(o.detail) + '</small>' : "") + (o.images || []).map(img =>
-          '<img loading="lazy" alt="' + esc(o.label) + '" src="/api/decisions/image?ray=' + encodeURIComponent(c.decisionRay || RAY) + '&amp;path=' + encodeURIComponent(img) + '">').join("") + '</span></label>').join("") +
-      customDecisionChoice("key") +
-      '<textarea name="note" maxlength="500" rows="2" ' + (d.allowNote ? 'aria-label="Note or your own answer" placeholder="Note or your own answer"' :
-        'aria-label="Write your own answer" placeholder="Write your own answer" data-custom-answer') + '></textarea></fieldset>' +
-      '<div class="dec-bar"><button type="button" class="dismiss" data-dismiss="1">Dismiss</button><output aria-live="polite"></output><button type="submit">Answer</button></div></form>') + '</section>';
+  if (locked) return h('section', { class:'card-decision' }, title, question, d.options.map(o => h('p', null, o.label + (o.detail ? ' · ' + o.detail : ''),
+    decisionOptionImages(o, img => '/api/board/project/' + encodeURIComponent(ray) + '/decision-image?path=' + encodeURIComponent(img)))));
+  const bar = () => h('div', { class:'dec-bar' }, h('button', { type:'button', class:'dismiss', 'data-dismiss':'1' }, 'Dismiss'), h('output', { 'aria-live':'polite' }), h('button', { type:'submit' }, 'Answer'));
+  const hint = d.allowNote ? 'Note or your own answer' : 'Write your own answer';
+  // One "write it in the note" option is not a choice: show only a text field (owner 26 Nov).
+  const noteOnly = d.options.length === 1 && d.allowNote && /note|reply/i.test(d.options[0].key + ' ' + d.options[0].label);
+  return h('section', { class:'card-decision' }, title, question, noteOnly ?
+    h('form', { id:'card-decision-form' }, h('input', { type:'hidden', name:'key', value:d.options[0].key }),
+      h('textarea', { name:'note', maxlength:'500', rows:'3', required:true, 'aria-label':'Your answer', placeholder:'Your answer' }), bar()) :
+    h('form', { id:'card-decision-form' }, h('fieldset', { class:'questionnaire-question' },
+      d.options.map(o => h('label', { class:'question-option' }, h('input', { type:'radio', name:'key', value:o.key }),
+        h('span', null, String(o.label), o.detail ? h('small', null, String(o.detail)) : null, decisionOptionImages(o, img => '/api/decisions/image?ray=' + encodeURIComponent(ray) + '&path=' + encodeURIComponent(img))))),
+      customDecisionChoiceNode('key'),
+      h('textarea', { name:'note', maxlength:'500', rows:'2', 'aria-label':hint, placeholder:hint, 'data-custom-answer':d.allowNote ? undefined : '1' })), bar()));
 }
 function taskRecency(a, b) {
   return String(b.createdAt || "").localeCompare(String(a.createdAt || "")) || String(b.id).localeCompare(String(a.id));
@@ -889,33 +884,25 @@ function cardDecisionOpen(card) {
   const decision = P?.decisionInbox?.find(item => item.id === card.decision) || card.decisionItem;
   return decisionOpen(decision);
 }
-function cardHtml(r, c, state) {
-  const waitingForCheck = state === "planned" && c.acceptance && c.proof && !linkedTask(c);
-  return '<div class="card" data-id="' + esc(r.id) + '" data-i="' + c.index + '">' +
-    '<span class="t">' + esc(c.text) + '</span>' +
-    (waitingForCheck ? '<small class="card-note">Needs verification</small>' : state === "planned" && cardLaneWord(c) ? '<small class="card-note">' + esc(cardLaneWord(c)) + '</small>' : "") + '</div>';
+function cardNode(r, c, state) {
+  const waitingForCheck = state === 'planned' && c.acceptance && c.proof && !linkedTask(c);
+  return h('div', { class:'card', 'data-id':r.id, 'data-i':String(c.index) }, h('span', { class:'t' }, String(c.text)),
+    waitingForCheck ? h('small', { class:'card-note' }, 'Needs verification') : state === 'planned' && cardLaneWord(c) ? h('small', { class:'card-note' }, String(cardLaneWord(c))) : null);
 }
-function checkLight(r) {
-  const state = r.checkState === "pass" || r.checkState === "fail" ? r.checkState : "stale";
+function checkLightNode(r) {
+  const state = r.checkState === 'pass' || r.checkState === 'fail' ? r.checkState : 'stale';
   const at = r.checkResult?.at;
-  const tip = state.toUpperCase() + " · Last run: " + (at || "never") +
-    (!at && r.checkResult?.state === "manual" ? " (awaiting manual report)" : "");
-  return '<span class="check-light ' + state + '" role="img" aria-label="' + esc(tip) + '" title="' + esc(tip) + '"></span>';
+  const tip = state.toUpperCase() + ' · Last run: ' + (at || 'never') + (!at && r.checkResult?.state === 'manual' ? ' (awaiting manual report)' : '');
+  return h('span', { class:'check-light ' + state, role:'img', 'aria-label':tip, title:tip });
 }
 // Owner 29 Nov: any result or insight can be hidden; stored per project like collapsed results.
 let hiddenItems = new Set(); try { hiddenItems = new Set(JSON.parse(localStorage.getItem("board-hidden-" + RAY) || "[]")); } catch {}
 function itemKey(kind, id) { return kind + ":" + id; }
 // Owner 1 Dec: a result switched off is saved in GOALS.md ("- **Off:** yes"), so every browser sees it.
 function isHidden(kind, id) { return kind === "result" ? !!(P.results.find(r => r.id === id) || {}).off : hiddenItems.has(itemKey(kind, id)); }
-function hideButton(kind, id, restore = false) {
-  return '<button type="button" class="quiet hide-item" data-hide-key="' + esc(itemKey(kind, id)) + '" data-restore="' + (restore ? '1' : '0') + '">' + (restore ? 'Show' : 'Hide') + '</button>';
-}
-function raySwitch(id, on) {
-  return '<label class="sk ray-sw" data-hide-key="' + esc(itemKey("result", id)) + '" data-restore="' + (on ? '0' : '1') + '"><input type="checkbox"' + (on ? ' checked' : '') + (P.editEnabled ? '' : ' disabled') + ' aria-label="' + (on ? 'On' : 'Off') + '"></label>';
-}
-function hiddenRows(kind, items, id) {
-  const hidden = items.filter(x => isHidden(kind, id(x)));
-  return hidden.length ? '<div class="hidden-items">Hidden (' + hidden.length + ')' + hidden.map(x => '<div>' + (kind === 'insight' ? '<a data-doc="' + esc(x.path) + '" href="' + esc(docLink(x)) + '">' + esc(x.title) + '</a>' : esc(x.title)) + ' ' + hideButton(kind, id(x), true) + '</div>').join('') + '</div>' : '';
+function raySwitchNode(id, on) {
+  return h('label', { class:'sk ray-sw', 'data-hide-key':itemKey('result', id), 'data-restore':on ? '0' : '1' },
+    h('input', { type:'checkbox', checked:on ? true : undefined, disabled:P.editEnabled ? undefined : true, 'aria-label':on ? 'On' : 'Off' }));
 }
 function changeVisibility(e) {
   const b = e.target.closest("[data-hide-key]"); if (!b) return false;
@@ -936,17 +923,17 @@ const pdfLink = (x) => API + "/artifact?path=" + encodeURIComponent(x.pdf);
 const docUrl = (relative) => API + "/doc?path=" + encodeURIComponent(relative);
 const docLink = (x) => docUrl(x.path) + "&view=1";
 const docPdf = (x) => x.pdf ? pdfLink(x) : docUrl(x.path) + "&pdf=1";
-const modalLinks = (view, pdf) => '<div class="ctx"><a href="' + esc(view) + '" target="_blank" rel="noopener">Open in new tab</a> · <a href="' + esc(pdf) + '" target="_blank" rel="noopener">PDF</a></div>';
-function decisionLinks(ray, id) {
-  const url = "/api/board/project/" + encodeURIComponent(ray) + "/decision?id=" + encodeURIComponent(id);
-  return modalLinks("/board/p/" + encodeURIComponent(ray) + "?decision=" + encodeURIComponent(id), url + "&print=1");
+function modalLinksNode(view, pdf) { return h("div", { key:"links", class:"ctx" }, h("a", { href:view, target:"_blank", rel:"noopener" }, "Open in new tab"), " · ", h("a", { href:pdf, target:"_blank", rel:"noopener" }, "PDF")); }
+function decisionSharingNode(c) {
+  if (!c.decisionItem?.decision || P?.decisionEnabled === false) return null;
+  return h('section', { class:'decision-sharing' }, h('div', { class:'decision-share-actions' },
+      c.decisionItem.answer ? null : h('button', { type:'button', 'data-share-decision':'1' }, 'Share link'),
+      h('button', { type:'button', 'data-revoke-decision':'1', hidden:true }, 'Revoke link'), h('output', { role:'status' })),
+    h('input', { class:'decision-share-url', readonly:true, hidden:true, 'aria-label':'Decision share link' }), h('div', { 'data-decision-responses':'1' }));
 }
-function decisionSharingHtml(c) {
-  if (!c.decisionItem?.decision || P?.decisionEnabled === false) return "";
-  return '<section class="decision-sharing"><div class="decision-share-actions">' +
-    (c.decisionItem.answer ? "" : '<button type="button" data-share-decision>Share link</button>') +
-    '<button type="button" data-revoke-decision hidden>Revoke link</button><output role="status"></output></div>' +
-    '<input class="decision-share-url" readonly hidden aria-label="Decision share link"><div data-decision-responses></div></section>';
+function decisionLinksNode(ray, id) {
+  const url = '/api/board/project/' + encodeURIComponent(ray) + '/decision?id=' + encodeURIComponent(id);
+  return modalLinksNode('/board/p/' + encodeURIComponent(ray) + '?decision=' + encodeURIComponent(id), url + '&print=1');
 }
 function loadDecisionSharing(c, shareNow = false) {
   const section = pbody.querySelector(".decision-sharing");
@@ -964,9 +951,9 @@ function loadDecisionSharing(c, shareNow = false) {
       if (!result.ok) throw Error(data.error || "Could not share this decision.");
       if (share) share.textContent = data.linked ? "Copy share link" : "Share link";
       revoke.hidden = !data.linked;
-      responses.innerHTML = data.responses.length ? '<h3>Guest responses</h3><div class="scroll-pane" tabindex="0" aria-label="Guest responses">' +
-        data.responses.map(row => '<div class="decision-guest-response"><strong>' + esc(row.name) + '</strong><p>' +
-          esc(answerText({ decision:c.decisionItem.decision, answer:row.answer })) + '</p></div>').join("") + '</div>' : "";
+      tradInto(responses, data.responses.length ? h(Fragment, null, h("h3", { key:"title" }, "Guest responses"), h("div", { key:"pane", class:"scroll-pane", tabindex:"0", "aria-label":"Guest responses" },
+        data.responses.map((row, i) => h("div", { key:"r" + i, class:"decision-guest-response" }, h("strong", { key:"n" }, row.name),
+          h("p", { key:"a" }, answerText({ decision:c.decisionItem.decision, answer:row.answer })))))) : null);
       if (op === "create" && data.url) {
         url.value = data.url;
         url.hidden = false;
@@ -1001,34 +988,33 @@ function render() {
     return;
   }
   const pendingOnboarding = (P.decisionInbox || []).find(x => (x.id === "project-onboarding-v1" || x.id === "domain-discovery-v1") && (x.state === "pending" || x.applicationPending));
-  const onboardingLink = pendingOnboarding ? '<p><a href="/board/p/' + encodeURIComponent(RAY) + '?decision=' + encodeURIComponent(pendingOnboarding.id) + '">' + esc(pendingOnboarding.applicationPending ? "Finish saved questionnaire" : pendingOnboarding.decision.title) + '</a></p>' : '';
-  const head = '<a class="delivery-history" href="?">Back to projects</a><h1>' + esc(P.name) + '</h1>' + onboardingLink + ed("header", { key: "vision" }, P.vision, "vision") +
-    (P.purpose || P.editEnabled ? '<div class="meta"><b>purpose</b>' + ed("header", { key: "purpose" }, P.purpose, "", "span") + '</div>' : "") +
-    "";
-  const columns = [["failing", "Failing"], ["running", "Running"], ["done", "Passing"]];
+  const head = [h('a', { class:'delivery-history', href:'?' }, 'Back to projects'), h('h1', null, String(P.name)),
+    pendingOnboarding ? h('p', null, h('a', { href:'/board/p/' + encodeURIComponent(RAY) + '?decision=' + encodeURIComponent(pendingOnboarding.id) },
+      pendingOnboarding.applicationPending ? 'Finish saved questionnaire' : String(pendingOnboarding.decision.title))) : null,
+    edNode('header', { key: 'vision' }, P.vision, 'vision'),
+    P.purpose || P.editEnabled ? h('div', { class:'meta' }, h('b', null, 'purpose'), edNode('header', { key: 'purpose' }, P.purpose, '', 'span')) : null];
+  const columns = [['failing', 'Failing'], ['running', 'Running'], ['done', 'Passing']];
   // Owner 29 Nov: newest card date first; retain the result IDs from GOALS.md.
   const ordered = P.resultOrder ? P.resultOrder.map(id => P.results.find(r => r.id === id)).filter(Boolean) : [...P.results].reverse();
-  // Owner 2 Dec ("Hidden (8) ... Show Show Show — against all our design rules"): a ray is on/off with ONE switch, and
-  // an off ray stays in its place as a single row with its switch off, so flipping never moves the list.
+  // Owner 2 Dec: a ray is on/off with ONE switch, and an off ray stays in its place as a single row with its switch
+  // off, so flipping never moves the list.
   const results = ordered.map((r) => {
-    if (isHidden("result", r.id)) return '<div class="lrow sk ray-off"><span class="t"><span class="num">Result #' + esc(r.id) + '</span> ' + esc(r.title) + '</span>' + raySwitch(r.id, false) + '</div>';
+    if (isHidden('result', r.id)) return h('div', { class:'lrow sk ray-off' }, h('span', { class:'t' }, h('span', { class:'num' }, 'Result #' + r.id), ' ' + r.title), raySwitchNode(r.id, false));
     const lanes = { failing: [], running: [], done: [], waiting: [], planned: [] };
     // An archived card ([-], owner 7 Dec) stays out of the lanes.
-    for (const card of r.cards) if (card.mark !== "-") lanes[colOf(r.id, card)].push(card);
-    const backlog = [["waiting", "Needs you"], ["planned", "Not checked yet"]].map(([state, label]) => lanes[state].length
-      ? '<section class="card-backlog ' + state + '" aria-label="' + label + '"><h3>' + label + ' · ' + lanes[state].length + '</h3>' +
-        '<div class="backlog-list">' + lanes[state].map(c => cardHtml(r, c, state)).join("") + '</div></section>' : '').join("");
-    return '<details class="result" data-id="' + esc(r.id) + '"' + (closedResults.has(r.id) ? "" : " open") + '><summary class="rhead"><span class="num">Result #' + esc(r.id) + '</span>' +
-      '<span class="title">' + esc(r.title) + '</span>' + checkLight(r) +
-      '<span class="count">' + lanes.done.length + '/' + r.cards.length + '</span>' + raySwitch(r.id, true) + '</summary>' +
-      ed("result", { id: r.id, key: "result" }, r.result, "rtext") + ed("result", { id: r.id, key: "purpose" }, r.purpose, "rpurp") +
-      '<div class="kanban">' + columns.map(([k, title]) => {
-        const cards = lanes[k];
-        return '<div class="col ' + k + '" data-id="' + esc(r.id) + '"><h3><span>' + title + '</span><span>' + cards.length + '</span></h3>' +
-          cards.map(c => cardHtml(r, c, k)).join("") + '</div>';
-      }).join("") + '</div>' + backlog + (r.now ? '<div class="rnow"><b>Now:</b> ' + esc(r.now) + '</div>' : "") + '</details>';
-  }).join("");
-  rpm.innerHTML = head + results;
+    for (const card of r.cards) if (card.mark !== '-') lanes[colOf(r.id, card)].push(card);
+    const backlog = [['waiting', 'Needs you'], ['planned', 'Not checked yet']].map(([state, label]) => lanes[state].length
+      ? h('section', { class:'card-backlog ' + state, 'aria-label':label }, h('h3', null, label + ' · ' + lanes[state].length),
+        h('div', { class:'backlog-list' }, lanes[state].map(c => cardNode(r, c, state)))) : null);
+    return h('details', { class:'result', 'data-id':r.id, open:closedResults.has(r.id) ? undefined : true },
+      h('summary', { class:'rhead' }, h('span', { class:'num' }, 'Result #' + r.id), h('span', { class:'title' }, String(r.title)), checkLightNode(r),
+        h('span', { class:'count' }, lanes.done.length + '/' + r.cards.length), raySwitchNode(r.id, true)),
+      edNode('result', { id: r.id, key: 'result' }, r.result, 'rtext'), edNode('result', { id: r.id, key: 'purpose' }, r.purpose, 'rpurp'),
+      h('div', { class:'kanban' }, columns.map(([k, title]) => h('div', { class:'col ' + k, 'data-id':r.id },
+        h('h3', null, h('span', null, title), h('span', null, String(lanes[k].length))), lanes[k].map(c => cardNode(r, c, k))))),
+      backlog, r.now ? h('div', { class:'rnow' }, h('b', null, 'Now:'), ' ' + r.now) : null);
+  });
+  rpm.replaceChildren(...tradNodes(...head, ...results));
   document.getElementById("chat-compose").hidden = !P.editEnabled || P.deliveryWorkflow;
   if (P.deliveryWorkflow) document.getElementById("new-chat").hidden = true;
   openRequestedActivity();
@@ -1088,10 +1074,12 @@ document.getElementById("pick-name").textContent = RAY;
 async function tabs() {
   const d = await (await fetch("/api/board/projects", { cache: "no-store" })).json();
   const me = d.projects.find((p) => p.ray === RAY); if (me) document.getElementById("pick-dot").className = "dot" + (me.turns ? " running" : "");
-  pickMenu.innerHTML = [...d.projects].sort((a, b) => (Number(b.lastActivity) || 0) - (Number(a.lastActivity) || 0)).map((p) => '<a href="/board/p/' + encodeURIComponent(p.ray) + '"' + (p.ray === RAY ? ' class="on"' : "") + ' title="' + esc(p.ray + (p.turns ? " · agent responding" : " · no agent responding")) + '"><span class="dot' + (p.turns ? " running" : "") + '"></span>' + esc(p.name || p.ray) + '</a>').join("") +
-    '<hr><a href="/board/projects">All workspaces</a>' + (d.editEnabled ? '<a href="/board/projects?new=1">+ New workspace</a>' : "") +
-    (TASK_BOARD ? "" : (d.editEnabled ? '<div class="workspace-rename">' + inlineBrief("Rename workspace", "title", me?.name || RAY, "Rename workspace", true) + '</div>' : "") +
-      '<a href="' + placeHref("settings") + '" data-app-settings>App settings</a>');
+  pickMenu.replaceChildren(...tradNodes(
+    ...[...d.projects].sort((a, b) => (Number(b.lastActivity) || 0) - (Number(a.lastActivity) || 0)).map((p) => h("a", { key:"p:" + p.ray, href:"/board/p/" + encodeURIComponent(p.ray), class:p.ray === RAY ? "on" : undefined, title:p.ray + (p.turns ? " · agent responding" : " · no agent responding") }, h("span", { class:"dot" + (p.turns ? " running" : "") }), String(p.name || p.ray))),
+    h("hr", { key:"rule" }), h("a", { key:"all", href:"/board/projects" }, "All workspaces"),
+    d.editEnabled ? h("a", { key:"new", href:"/board/projects?new=1" }, "+ New workspace") : null,
+    !TASK_BOARD && d.editEnabled ? h("div", { key:"rename", class:"workspace-rename" }, inlineBriefNode("Rename workspace", "title", me?.name || RAY, "Rename workspace", true)) : null,
+    TASK_BOARD ? null : h("a", { key:"settings", href:placeHref("settings"), "data-app-settings":"1" }, "App settings")));
 }
 pickBtn.onclick = (e) => { e.stopPropagation(); pickMenu.hidden = !pickMenu.hidden; pickBtn.setAttribute("aria-expanded", String(!pickMenu.hidden)); };
 document.addEventListener("click", (e) => { if (!pickMenu.hidden && !e.target.closest(".pick")) { pickMenu.hidden = true; pickBtn.setAttribute("aria-expanded", "false"); } });
@@ -1173,11 +1161,13 @@ async function loadDefaults() {
     const r = await fetch("/api/board/defaults", { cache: "no-store" });
     const d = await r.json(); if (!r.ok) throw Error(d.error || "Defaults unavailable");
     DEFAULTS = d;
-  } catch (e) { if (!DEFAULTS) { box.innerHTML = '<p class="err">' + esc(e.message) + '</p>'; return; } }
+  } catch (e) { if (!DEFAULTS) { box.replaceChildren(...tradNodes(h("p", { class:"err" }, e.message))); return; } }
   const edit = !!P?.editEnabled;
-  box.innerHTML = '<h4>Roles</h4>' + Object.entries(DEFAULTS.roles || {}).map(([role, r]) => '<div class="lrow"><span class="t">' + esc(role) + '</span><select data-def-role="' + esc(role) + '" aria-label="Default model for ' + esc(role) + '"' + (edit ? '' : ' disabled') + '>' +
-    modelOptions(DEFAULTS.models, r.provider === "chatgpt" ? "chatgpt" : r.provider === "codex" && !String(r.model).startsWith("codex:") ? "codex:" + r.model : r.model) + '</select></div>').join("") +
-    '<p class="err" id="defaults-err"></p>';
+  const chosen = r => r.provider === "chatgpt" ? "chatgpt" : r.provider === "codex" && !String(r.model).startsWith("codex:") ? "codex:" + r.model : r.model;
+  box.replaceChildren(...tradNodes(h("h4", { key:"title" }, "Roles"), ...Object.entries(DEFAULTS.roles || {}).map(([role, r]) => h("div", { key:"role:" + role, class:"lrow" }, h("span", { class:"t" }, role),
+    h("select", { "data-def-role":role, "aria-label":"Default model for " + role }, modelOptionNodes(DEFAULTS.models, chosen(r))))),
+    h("p", { key:"err", class:"err", id:"defaults-err" })));
+  for (const select of box.querySelectorAll("select[data-def-role]")) { select.disabled = !edit; pickOption(select); }
 }
 async function saveDefaults(patch, control, undo) {
   const err = document.getElementById("defaults-err"); if (err) err.textContent = "";
@@ -1201,8 +1191,8 @@ const scopedProofHref = (href) => {
   }
   return href;
 };
-const linkHtml = (l) => '<a href="' + esc(scopedProofHref(l.href)) + '" target="_blank" rel="noopener">' + esc(l.label) + '</a>';
-const diffFrame = (url) => '<a class="difflink" href="' + esc(url) + '" target="_blank" rel="noopener">Open the change</a>';
+const linkNode = (l) => h("a", { href:scopedProofHref(l.href), target:"_blank", rel:"noopener" }, l.label);
+const diffFrameNode = (url) => h("a", { class:"difflink", href:url, target:"_blank", rel:"noopener" }, "Open the change");
 /** Proof shown in the modal itself (owner 26 Nov: "cant we just embed it there in modal"). */
 function fileLabel(l) {
   if (l.label.startsWith("commit ")) return "change " + l.label.slice(7, 14);
@@ -1218,22 +1208,25 @@ function cardHash() {
 // Owner 1 Dec: the running card shows the executor at work: what it says as it streams, each tool it calls, every
 // validation run and the final verdict. Polls the task's progress lines every 1.5 s while the window is open.
 function progressItem(x) {
-  if (x.kind === "text") return '<p>' + esc(x.text) + '</p>';
-  if (x.kind === "tool") return '<div class="tool">› ' + esc(x.text) + '</div>';
-  if (x.kind === "tool_end") return '<div class="out">' + esc(x.text) + '</div>';
-  if (x.kind === "validation") return '<pre class="' + (/^exit 0 /.test(x.text) ? "pass" : "fail") + '">' + esc(x.text) + '</pre>';
-  if (x.kind === "error") return '<p class="err">' + esc(x.text) + '</p>';
-  return '<div class="st">' + (x.n ? 'Attempt ' + x.n + ' · ' : '') + esc(x.text) + ' · ' + esc(new Date(x.at).toLocaleTimeString()) + '</div>';
+  if (x.kind === "text") return h("p", null, x.text);
+  if (x.kind === "tool") return h("div", { class:"tool" }, "› " + x.text);
+  if (x.kind === "tool_end") return h("div", { class:"out" }, x.text);
+  if (x.kind === "validation") return h("pre", { class:/^exit 0 /.test(x.text) ? "pass" : "fail" }, x.text);
+  if (x.kind === "error") return h("p", { class:"err" }, x.text);
+  return h("div", { class:"st" }, (x.n ? "Attempt " + x.n + " · " : "") + x.text + " · " + new Date(x.at).toLocaleTimeString());
 }
 function startProgress(session, el, initialView = "updates") {
   const current = () => panelCard === session;
   el.className = "worker-conversation";
-  el.innerHTML = '<p data-worker-status aria-live="polite">Loading activity…</p>' +
-    '<section class="content-group" data-worker-validation hidden><h3></h3><pre class="check-output scroll-pane" tabindex="0" aria-label="Validation output"></pre></section>' +
-    '<section class="content-group"><h3>Task brief</h3><pre class="check-output scroll-pane" tabindex="0" aria-label="Task brief" data-worker-brief>Loading…</pre></section>' +
-    '<div class="worker-view-switch" role="group" aria-label="Worker activity view"><button type="button" data-worker-view="updates" aria-pressed="true">Updates</button><button type="button" data-worker-view="tools" aria-pressed="false">Tools</button></div>' +
-    '<div class="worker-updates scroll-pane" data-worker-updates tabindex="0" aria-label="Worker updates"><p class="mute" data-progress-placeholder>No updates yet.</p></div>' +
-    '<div data-worker-tools hidden><div class="worker-tool-list scroll-pane" tabindex="0" aria-label="Worker tools"></div><section class="content-group" data-worker-diagnostics hidden><h3>Diagnostics</h3><div class="scroll-pane" tabindex="0" aria-label="Diagnostics"></div></section></div>';
+  el.replaceChildren(...tradNodes(
+    h("p", { key:"status", "data-worker-status":"1", "aria-live":"polite" }, "Loading activity…"),
+    h("section", { key:"validation", class:"content-group", "data-worker-validation":"1" }, h("h3", { key:"h" }), h("pre", { key:"p", class:"check-output scroll-pane", tabindex:"0", "aria-label":"Validation output" })),
+    h("section", { key:"brief", class:"content-group" }, h("h3", { key:"h" }, "Task brief"), h("pre", { key:"p", class:"check-output scroll-pane", tabindex:"0", "aria-label":"Task brief", "data-worker-brief":"1" }, "Loading…")),
+    h("div", { key:"switch", class:"worker-view-switch", role:"group", "aria-label":"Worker activity view" }, h("button", { key:"u", type:"button", "data-worker-view":"updates", "aria-pressed":"true" }, "Updates"), h("button", { key:"t", type:"button", "data-worker-view":"tools", "aria-pressed":"false" }, "Tools")),
+    h("div", { key:"updates", class:"worker-updates scroll-pane", "data-worker-updates":"1", tabindex:"0", "aria-label":"Worker updates" }, h("p", { class:"mute", "data-progress-placeholder":"1" }, "No updates yet.")),
+    h("div", { key:"tools", "data-worker-tools":"1" }, h("div", { key:"list", class:"worker-tool-list scroll-pane", tabindex:"0", "aria-label":"Worker tools" }),
+      h("section", { key:"diag", class:"content-group", "data-worker-diagnostics":"1" }, h("h3", { key:"h" }, "Diagnostics"), h("div", { key:"p", class:"scroll-pane", tabindex:"0", "aria-label":"Diagnostics" })))));
+  for (const part of el.querySelectorAll("[data-worker-validation],[data-worker-tools],[data-worker-diagnostics]")) part.hidden = true;
   const updates = el.querySelector("[data-worker-updates]"), tools = el.querySelector("[data-worker-tools]");
   const toolList = tools.querySelector(".worker-tool-list"), diagnostics = tools.querySelector("[data-worker-diagnostics]");
   const status = el.querySelector("[data-worker-status]"), verdict = el.querySelector("[data-worker-validation]");
@@ -1256,7 +1249,7 @@ function startProgress(session, el, initialView = "updates") {
   let from = 0, updateText = null, toolCount = 0;
   function addDiagnostic(item) {
     diagnostics.hidden = false;
-    diagnostics.querySelector(".scroll-pane").insertAdjacentHTML("beforeend", progressItem(item));
+    diagnostics.querySelector(".scroll-pane").append(...tradNodes(progressItem(item)));
   }
   function addTool(item) {
     const [legacyName, ...legacyArgs] = item.text.split(" ");
@@ -1343,12 +1336,19 @@ function startProgress(session, el, initialView = "updates") {
 // tabs. It shows the sentence, its state and its proof (files, pictures, commits); a worker's brief, live progress
 // and check when a worker task is on it; the question with its buttons when it waits on the owner. Nothing else.
 function checkLabel(exit) { return exit === 0 ? "Passed" : exit === 2 ? "Could not run" : "Failed"; }
-function taskSectionsHtml(task, ray = RAY) {
+function taskSectionNodes(task, ray = RAY) {
   const workerUrl = "/board/p/" + encodeURIComponent(ray) + "?worker=" + encodeURIComponent(task.id);
-  return '<section class="card-section"><div class="validation-heading"><h3>Validation</h3><button type="button" data-task-rerun disabled>Rerun validation</button></div><p data-task-notice aria-live="polite"></p><div data-task-check aria-live="polite"><p class="mute">Loading…</p></div></section>' +
-    '<section class="card-section"><div class="worker-heading"><h3 data-task-state>' + esc(task.role) + '</h3><a class="worker-link" href="' + esc(workerUrl) + '" data-worker-ray="' + esc(ray) +
-    '" data-worker-chat="' + esc(task.id) + '" data-worker-title="' + esc(task.title) + '">Worker activity</a></div><div data-task-outcome></div></section>' +
-    '<section class="card-section" data-task-brief hidden></section>';
+  return [h("section", { key:"task-validation", class:"card-section" }, h("div", { key:"head", class:"validation-heading" }, h("h3", { key:"h" }, "Validation"), h("button", { key:"b", type:"button", "data-task-rerun":"1" }, "Rerun validation")),
+      h("p", { key:"notice", "data-task-notice":"1", "aria-live":"polite" }), h("div", { key:"check", "data-task-check":"1", "aria-live":"polite" }, h("p", { class:"mute" }, "Loading…"))),
+    h("section", { key:"task-worker", class:"card-section" }, h("div", { key:"head", class:"worker-heading" }, h("h3", { key:"h", "data-task-state":"1" }, String(task.role)),
+      h("a", { key:"a", class:"worker-link", href:workerUrl, "data-worker-ray":ray, "data-worker-chat":task.id, "data-worker-title":task.title }, "Worker activity")), h("div", { key:"outcome", "data-task-outcome":"1" })),
+    h("section", { key:"task-brief", class:"card-section", "data-task-brief":"1" })];
+}
+// The brief stays hidden and Rerun disabled until the task's record has loaded.
+function armTaskSections() {
+  const brief = pbody.querySelector("[data-task-brief]"), rerun = pbody.querySelector("[data-task-rerun]");
+  if (brief) brief.hidden = true;
+  if (rerun) rerun.disabled = true;
 }
 async function fillTask(session) {
   const check = pbody.querySelector("[data-task-check]");
@@ -1378,16 +1378,15 @@ async function fillTask(session) {
         badge.hidden = !!last && (passed ? cardState === "done" : cardState === "failing");
       }
       pbody.querySelector("[data-task-outcome]").textContent = !recheck && attempt?.reply && attempt.reply !== "(no final text)" ? attempt.reply.trim() : "";
-      const scope = d.task.checks
-        ? '<p class="validation-scope"><strong>' + (last ? "What was checked" : "What the check will measure") + '</strong><br>' + esc(d.task.checks) + '</p>'
-        : "";
-      check.innerHTML = scope + (last ? '<p class="check-state ' + (passed ? "pass" : "fail") + '">' + (recheck ? "Recheck: " : "") + checkLabel(last.validation.exit) + (!recheck && last.n > 1 ? ' · attempt ' + esc(last.n) : '') + '</p>' : '<p class="mute">No verdict yet.</p>') +
-        (last?.log ? '<pre class="check-output validation-output" tabindex="0" aria-label="Validation output">' + esc(last.log.trim()) + '</pre>' : "");
+      tradInto(check, h(Fragment, null,
+        d.task.checks ? h("p", { key:"scope", class:"validation-scope" }, h("strong", null, last ? "What was checked" : "What the check will measure"), h("br", null), String(d.task.checks)) : null,
+        last ? h("p", { key:"state", class:"check-state " + (passed ? "pass" : "fail") }, (recheck ? "Recheck: " : "") + checkLabel(last.validation.exit) + (!recheck && last.n > 1 ? " · attempt " + last.n : "")) : h("p", { key:"state", class:"mute" }, "No verdict yet."),
+        last?.log ? h("pre", { key:"log", class:"check-output validation-output", tabindex:"0", "aria-label":"Validation output" }, last.log.trim()) : null));
       const brief = pbody.querySelector("[data-task-brief]");
       if (brief.hidden && (d.input || d.validate)) {
         brief.hidden = false;
-        brief.innerHTML = (d.input ? '<h3>Assignment</h3><pre class="check-output scroll-pane" tabindex="0" aria-label="Assignment">' + esc(d.input) + '</pre>' : '') +
-          (d.validate ? '<h3>Validation script</h3><pre class="check-output scroll-pane" tabindex="0" aria-label="Validation script">' + esc(d.validate) + '</pre>' : '');
+        tradInto(brief, h(Fragment, null, d.input ? h("h3", { key:"ih" }, "Assignment") : null, d.input ? h("pre", { key:"i", class:"check-output scroll-pane", tabindex:"0", "aria-label":"Assignment" }, d.input) : null,
+          d.validate ? h("h3", { key:"vh" }, "Validation script") : null, d.validate ? h("pre", { key:"v", class:"check-output scroll-pane", tabindex:"0", "aria-label":"Validation script" }, d.validate) : null));
       }
     }
     if (!["done", "applied", "failed"].includes(d.task.status)) setTimeout(() => { if (panelCard === session) fillTask(session); }, 3000);
@@ -1426,25 +1425,24 @@ function openTaskCard(task, ray) {
   const session = { taskUrl: "/api/rays/" + encodeURIComponent(ray || RAY) + "/tasks/" + encodeURIComponent(task.id) };
   beginPanel(session);
   panel.classList.toggle("card-modal", true);
-  pbody.innerHTML = '<article class="pcard card-detail"><header><h2>' + esc(task.title) + '</h2></header>' + taskSectionsHtml(task, ray || RAY) + '</article>';
+  panelRender(h("article", { class:"pcard card-detail" }, h("header", { key:"head" }, h("h2", null, String(task.title))), taskSectionNodes(task, ray || RAY))); armTaskSections();
   showPanel(); void fillTask(session);
 }
 // Proof: the files, pictures, commits and pages the card's proof names, plus each applied handoff's commit.
-function cardProofHtml(c) {
+function cardProofNodes(c) {
   const tabs = (c.modalTabs || (c.proofLinks || []).map(l => ({ ...l, kind: l.label.startsWith("commit ") ? "diff" : "file", label: fileLabel(l) })))
     .filter(t => t.kind !== "card" && t.kind !== "check" && t.kind !== "diff" && !t.href?.startsWith("/board/diff"));
   const pictures = tabs.filter(t => t.kind === "file" && t.preview === "image" && t.href);
-  const links = tabs.filter(t => !pictures.includes(t)).map(t => {
-    const label = t.label;
-    return t.href ? '<a href="' + esc(scopedProofHref(t.href)) + '" target="_blank" rel="noopener" title="' + esc(t.path || t.href) + '">' + esc(label) + '</a>' : '<span title="' + esc(t.path || "") + '">' + esc(label) + '</span>';
-  }).join("");
+  const links = tabs.filter(t => !pictures.includes(t)).map(t => t.href
+    ? h('a', { href:scopedProofHref(t.href), target:'_blank', rel:'noopener', title:t.path || t.href }, String(t.label))
+    : h('span', { title:t.path || '' }, String(t.label)));
   const entries = c.proofs?.length ? c.proofs : (c.proof ? [c.proof] : []);
   const latest = entries.at(-1), earlier = entries.slice(0, -1).reverse();
-  return (latest ? '<p class="card-proof-text">' + esc(latest) + '</p>' : "") +
-    (earlier.length ? '<div><h4>Earlier evidence (' + earlier.length + ')</h4><div class="scroll-pane" tabindex="0" aria-label="Earlier evidence">' +
-      earlier.map(text => '<p class="card-proof-text">' + esc(text) + '</p>').join("") + '</div></div>' : "") +
-    (links ? '<div class="card-files">' + links + '</div>' : "") +
-    pictures.map(t => '<a class="pview" href="' + esc(scopedProofHref(t.href)) + '" target="_blank" rel="noopener"><img loading="lazy" src="' + esc(scopedProofHref(t.href)) + '" alt="' + esc(t.label) + '"></a>').join("");
+  return [latest ? h('p', { class:'card-proof-text' }, String(latest)) : null,
+    earlier.length ? h('div', null, h('h4', null, 'Earlier evidence (' + earlier.length + ')'), h('div', { class:'scroll-pane', tabindex:'0', 'aria-label':'Earlier evidence' },
+      earlier.map(text => h('p', { class:'card-proof-text' }, String(text))))) : null,
+    links.length ? h('div', { class:'card-files' }, links) : null,
+    ...pictures.map(t => h('a', { class:'pview', href:scopedProofHref(t.href), target:'_blank', rel:'noopener' }, h('img', { loading:'lazy', src:scopedProofHref(t.href), alt:String(t.label) })))].filter(Boolean);
 }
 const cardStateLabel = state => ({planned:"Not checked yet", running:"Running", done:"Passing", failing:"Failing", waiting:"Waiting on you"})[state] || state;
 function openCard(id, i) {
@@ -1454,32 +1452,31 @@ function openCard(id, i) {
   const previous = linkedTasks(c).filter(candidate => candidate.id !== task?.id);
   const acceptance = (c.acceptance || "").split(String.fromCharCode(10)).filter(Boolean);
   const needsVerification = acceptance.length && c.proof && !task && state === "planned";
-  const criteria = acceptance.length ? '<section class="card-section card-acceptance"><h3>What counts as passing</h3><ul>' +
-    acceptance.map(line => '<li>' + esc(line) + '</li>').join("") + '</ul>' +
-    (!task && state !== "done" ? '<p class="mute">No check has verified these criteria yet.</p>' : '') + '</section>' : "";
-  const earlierTasks = !previous.length ? "" : '<section class="card-section task-history"><h3>Earlier tasks (' + previous.length + ')</h3>' +
-    '<div class="scroll-pane" tabindex="0" aria-label="Earlier tasks">' +
-    previous.map(t => '<a data-worker-chat="' + esc(t.id) + '" data-worker-title="' + esc(t.title) + '" href="/board/p/' +
-      encodeURIComponent(RAY) + '?worker=' + encodeURIComponent(t.id) + '">' + esc(t.title) + '</a>').join("") + '</div></section>';
+  const criteria = acceptance.length ? h('section', { key:'criteria', class:'card-section card-acceptance' }, h('h3', null, 'What counts as passing'),
+    h('ul', null, acceptance.map(line => h('li', null, line))), !task && state !== 'done' ? h('p', { class:'mute' }, 'No check has verified these criteria yet.') : null) : null;
+  const earlierTasks = !previous.length ? null : h('section', { key:'earlier', class:'card-section task-history' }, h('h3', null, 'Earlier tasks (' + previous.length + ')'),
+    h('div', { class:'scroll-pane', tabindex:'0', 'aria-label':'Earlier tasks' }, previous.map(t => h('a', { 'data-worker-chat':t.id, 'data-worker-title':t.title,
+      href:'/board/p/' + encodeURIComponent(RAY) + '?worker=' + encodeURIComponent(t.id) }, String(t.title)))));
   const session = { id, i, c, taskUrl: task ? "/api/rays/" + encodeURIComponent(RAY) + "/tasks/" + encodeURIComponent(task.id) : null };
   beginPanel(session);
   panel.classList.toggle("card-modal", true);
   const norm = String(c.text || "").trim().replace(/^\\*\\s*/, "").replace(/\\s*\\([^()]*\\)\\s*$/, "").trim();
   const handoff = (P.cardHandoffs || []).find(x => x.card === norm);
-  const proof = cardProofHtml(c);
-  const decision = c.decision || c.decisionItem ? decisionHtml(c) + decisionSharingHtml(c) : "";
-  const pendingChoice = decision && (!c.decisionItem || decisionOpen(c.decisionItem));
-  pbody.innerHTML = '<article class="pcard card-detail"><header><div class="card-result">' + esc(r.title) + '</div><h2>' + esc(norm || c.text) + '</h2>' +
-    '<span data-card-state class="card-state ' + esc(state) + '">' + esc(needsVerification ? "Needs verification" : cardStateLabel(state)) + '</span>' +
-    (handoff?.chip ? ' <span class="card-state">' + esc(handoff.chip) + '</span>' : "") + '</header>' +
-    criteria +
-    (pendingChoice ? '<section class="card-section">' + decision + '</section>' : "") +
-    (!task && c.cause?.kind === "failed" && c.cause.reason ? '<section class="card-section"><p>' + esc(c.cause.reason) + '</p></section>' : "") +
-    (proof ? '<section class="card-section"><h3>' + (acceptance.length && !task && state !== "done" ? "Previous evidence" : "Evidence") + '</h3>' + proof + '</section>' : "") +
-    (task ? taskSectionsHtml(task) : "") +
-    (decision && !pendingChoice ? '<section class="card-section">' + decision + '</section>' : "") +
-    earlierTasks + (P.editEnabled && !newChatButton.hidden ?
-      '<div class="card-chat-actions"><div data-card-chats></div><button type="button" data-card-new-chat>New chat for this card</button></div>' : "") + '</article>';
+  const proof = cardProofNodes(c);
+  const hasDecision = !!(c.decision || c.decisionItem);
+  const decision = key => h('section', { key, class:'card-section' }, decisionNode(c), decisionSharingNode(c));
+  const pendingChoice = hasDecision && (!c.decisionItem || decisionOpen(c.decisionItem));
+  panelRender(h('article', { class:'pcard card-detail' }, h('header', { key:'head' }, h('div', { class:'card-result' }, String(r.title)), h('h2', null, String(norm || c.text)),
+      h('span', { 'data-card-state':'1', class:'card-state ' + state }, needsVerification ? 'Needs verification' : String(cardStateLabel(state))),
+      handoff?.chip ? ' ' : null, handoff?.chip ? h('span', { class:'card-state' }, String(handoff.chip)) : null),
+    criteria, pendingChoice ? decision('choice') : null,
+    !task && c.cause?.kind === 'failed' && c.cause.reason ? h('section', { key:'cause', class:'card-section' }, h('p', null, String(c.cause.reason))) : null,
+    proof.length ? h('section', { key:'proof', class:'card-section' }, h('h3', null, acceptance.length && !task && state !== 'done' ? 'Previous evidence' : 'Evidence'), proof) : null,
+    task ? taskSectionNodes(task) : null,
+    hasDecision && !pendingChoice ? decision('decided') : null,
+    earlierTasks, P.editEnabled && !newChatButton.hidden ? h('div', { key:'chats', class:'card-chat-actions' }, h('div', { 'data-card-chats':'1' }),
+      h('button', { type:'button', 'data-card-new-chat':'1' }, 'New chat for this card')) : null));
+  if (task) armTaskSections();
   pbody.querySelector("[data-card-new-chat]")?.addEventListener("click", () => showNewChat({ result:id, index:i, title:c.text }));
   loadDecisionSharing(c);
   drawCardChats();
@@ -1501,16 +1498,16 @@ async function hydrateJob(el, recovered = false) {
     patchText(".req", t.prompt || "No recorded request");
     patchText(".rep", t.reply || "No recorded reply");
     const base = (a) => String(typeof a === "string" ? a : (a?.name || a?.path || "")).split(String.fromCharCode(92)).join("/").split("/").pop();
-    el.querySelector(".attachments").innerHTML = t.attachments?.length ? '<div class="lbl">Sent with the request</div><ul class="flist">' +
-      t.attachments.map(a => '<li>' + esc(base(a)) + '</li>').join("") + '</ul>' : "";
+    tradInto(el.querySelector(".attachments"), t.attachments?.length ? h(Fragment, null, h("div", { key:"lbl", class:"lbl" }, "Sent with the request"),
+      h("ul", { key:"list", class:"flist" }, t.attachments.map((a, i) => h("li", { key:"a" + i }, base(a))))) : null);
     const isImg = (f) => /[.](png|jpe?g|gif|webp|svg)$/i.test(decodeURIComponent(f.href) + " " + (f.label || "")) && f.href.includes("/board/doc-asset");
-    el.querySelector(".artifacts").innerHTML = t.files?.length ? '<div class="lbl">Returned files</div><ul class="flist">' + t.files.map(f =>
-      '<li>' + linkHtml(f) + (isImg(f) ? '<a class="thumb" href="' + esc(f.href) + '" target="_blank" rel="noopener"><img loading="lazy" src="' + esc(f.href) + '" alt=""></a>' : "") + '</li>').join("") + '</ul>' : "";
+    tradInto(el.querySelector(".artifacts"), t.files?.length ? h(Fragment, null, h("div", { key:"lbl", class:"lbl" }, "Returned files"), h("ul", { key:"list", class:"flist" }, t.files.map((f, i) =>
+      h("li", { key:"f" + i }, linkNode(f), isImg(f) ? h("a", { class:"thumb", href:f.href, target:"_blank", rel:"noopener" }, h("img", { loading:"lazy", src:f.href, alt:"" })) : null)))) : null);
     if (t.appliedCommit && (recovered || !el.querySelector(".diff a"))) {
       const url = "/board/diff?ray=" + encodeURIComponent(RAY) + "&hash=" + encodeURIComponent(t.appliedCommit);
       // The header line already links the applied commit; don't repeat it.
-      el.querySelector(".diff").innerHTML = /Applied commit/.test(el.querySelector(".links")?.textContent || "") ? "" : linkHtml({href:url,label:"Applied commit " + t.appliedCommit.slice(0,7)});
-    } else if (t.overlayLink && (recovered || !el.querySelector(".diff a"))) el.querySelector(".diff").innerHTML = diffFrame(t.overlayLink);
+      tradInto(el.querySelector(".diff"), /Applied commit/.test(el.querySelector(".links")?.textContent || "") ? null : linkNode({href:url,label:"Applied commit " + t.appliedCommit.slice(0,7)}));
+    } else if (t.overlayLink && (recovered || !el.querySelector(".diff a"))) tradInto(el.querySelector(".diff"), diffFrameNode(t.overlayLink));
   } catch (err) { if (el.isConnected) el.querySelector(".artifacts").textContent = err.message; }
 }
 pbody.addEventListener("click", e => {
@@ -1576,7 +1573,7 @@ pbody.addEventListener("submit", async e => {
     const saved = document.createElement("p"); saved.className = "decision-answer"; saved.textContent = "Answered: " + answerText(c.decisionItem);
     if (form.dataset.questionnaire) {
       clearQuestionnaireDraft(c.decisionRay || RAY, c.decision);
-      if (section) section.outerHTML = decisionHtml(c);
+      if (section) section.replaceWith(...tradNodes(decisionNode(c)));
     } else form.replaceWith(saved);
     refreshBoardActivity();
     document.dispatchEvent(new Event("decision-answered"));
@@ -1616,6 +1613,12 @@ function beginPanel(card) {
   if (typeof history !== "undefined" && !history.state?.boardModal) history.pushState({ ...history.state, boardModal: true }, "");
 }
 function showPanel() { panel.hidden = false; pveil.hidden = false; panel.scrollTop = 0; }
+// A part of a window drawn by the renderer; what was there before is dropped on its first draw.
+function tradInto(el, vnode) {
+  if (!el) return;
+  if (!el.tradOwned) { el.replaceChildren(); el.tradOwned = true; }
+  tradRender(vnode, el);
+}
 // Owner 10 Dec: a window's content is drawn with the TradJS renderer and then placed in the window as it is.
 function panelRender(vnode) {
   const host = document.createElement("div");
@@ -1627,6 +1630,11 @@ function tradNodes(...vnodes) {
   const host = document.createElement("div");
   tradRender(h("div", null, vnodes.filter(Boolean)), host);
   return [...host.firstElementChild.childNodes];
+}
+// What a list of drawn nodes says, to tell whether a part of the page needs drawing again.
+function nodesSignature(nodes) {
+  const serializer = new XMLSerializer();
+  return nodes.map(node => node.nodeType === 1 ? serializer.serializeToString(node) : node.textContent).join('');
 }
 function panelDocNode(title) {
   return h("div", { class:"pcard" }, h("h2", { key:"title" }, String(title ?? "")), h("div", { key:"doc", class:"board-document" }, "Loading…"));
@@ -1759,7 +1767,7 @@ async function openDecision(ray, id, shareNow = false) {
   const show = (x) => {
     const c = { text: x.decision.title, decision: id, decisionItem: x, decisionRay: ray, jobs: [] };
     if (panelCard?.decisionLoading === id) panelCard = { c }; else beginPanel({ c });
-    pbody.innerHTML = '<div class="pcard">' + decisionSharingHtml(c) + decisionHtml(c) + '<div class="dec-links">' + (ray === RAY ? "" : esc(ray) + " · ") + decisionLinks(ray, id) + '</div></div>';
+    panelRender(h('div', { class:'pcard' }, decisionSharingNode(c), decisionNode(c), h('div', { class:'dec-links' }, ray === RAY ? null : h('span', { key:'ray' }, ray + ' · '), decisionLinksNode(ray, id))));
     loadDecisionSharing(c, shareNow);
     showPanel();
   };
@@ -1853,13 +1861,12 @@ compose.onsubmit = async (e) => {
   }
 };
 // Owner 10 Dec: the board's pages draw with the TradJS renderer (h builds a node, tradRender patches a container).
-const { h, render: tradRender, Fragment } = await import("/board/vendor/tradjs-render.js");
 ${CHAT_MARKDOWN_JS}
 // Owner 28 Nov: tool input and output read as code blocks, one per input field, strings as written (real line breaks).
 function toolInputBlocks(input) {
-  const block = v => '<pre class="codeblock"><code>' + esc(typeof v === "string" ? v : JSON.stringify(v ?? null, null, 2)) + '</code></pre>';
-  if (!input || typeof input !== "object" || Array.isArray(input)) return block(input);
-  return Object.entries(input).map(([k, v]) => '<h4 class="codekey">' + esc(k) + '</h4>' + block(v)).join("");
+  const block = (v, key) => h("pre", { key, class:"codeblock" }, h("code", null, typeof v === "string" ? v : JSON.stringify(v ?? null, null, 2)));
+  if (!input || typeof input !== "object" || Array.isArray(input)) return [block(input, "input")];
+  return Object.entries(input).flatMap(([k, v]) => [h("h4", { key:"k:" + k, class:"codekey" }, k), block(v, "v:" + k)]);
 }
 const chatTools = new Map(), workerTools = new Map(); let chatToolSeq = 0;
 document.addEventListener("click", async e => {
@@ -1881,24 +1888,25 @@ document.addEventListener("click", async e => {
   }
   const status = tool.exitCode != null ? "Exit " + tool.exitCode : tool.ok === null ? "Running" : tool.ok === true ? "Completed" : tool.ok === false ? "Failed" : "";
   const timing = tool.startedAt ? plainTime(tool.startedAt) + (tool.endedAt ? " to " + plainTime(tool.endedAt) : "") : "";
-  pbody.innerHTML = '<div class="pcard pdoc">' + (activityBack ? '<button type="button" data-activity-back>Back to activity</button>' : "") +
-    '<h2>' + esc(tool.name) + '</h2><p class="tool-detail-meta"><code>' + esc(tool.tool || tool.location?.tool || tool.name || "Unknown") + '</code>' +
-    esc(status ? " · " + status : "") + '</p><h3>Input</h3>' + toolInputBlocks(tool.input) + '<h3>Output</h3><pre class="codeblock"><code>' +
-    esc(tool.result ?? (tool.ok === null ? "Waiting for output" : "No output recorded")) + '</code></pre><p>' +
-    esc([timing, spanMs(tool.durationMs)].filter(Boolean).join(" · ")) + '</p></div>';
+  panelRender(h("div", { class:"pcard pdoc" }, activityBack ? h("button", { key:"back", type:"button", "data-activity-back":"1" }, "Back to activity") : null,
+    h("h2", { key:"title" }, String(tool.name)), h("p", { key:"meta", class:"tool-detail-meta" }, h("code", null, String(tool.tool || tool.location?.tool || tool.name || "Unknown")), status ? " · " + status : null),
+    h("h3", { key:"in" }, "Input"), toolInputBlocks(tool.input), h("h3", { key:"out" }, "Output"),
+    h("pre", { key:"result", class:"codeblock" }, h("code", null, String(tool.result ?? (tool.ok === null ? "Waiting for output" : "No output recorded")))),
+    h("p", { key:"time" }, [timing, spanMs(tool.durationMs)].filter(Boolean).join(" · "))));
   panel.classList.toggle("wide", true); showPanel();
 });
 // Owner 27 Nov 16:40: at most two sentences show; the rest opens in the modal, "Read +N words" on the same line.
 function plainTime(iso) { if (!iso) return "unknown"; const d = new Date(iso); return isNaN(d) ? String(iso) : d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
 let chatTurns = [];
 const openMessages = new Set();
-function replaceScrollContent(root, html) {
+function replaceScrollNodes(root, ...vnodes) { keepScroll(root, () => root.replaceChildren(...tradNodes(...vnodes))); }
+function keepScroll(root, place) {
   // Owner 8 Dec: a pane marked follow (the steps list, a running command's output) keeps to its newest line, like a
   // terminal, unless the owner scrolled it up; a new one starts at its newest line.
   const atEnd = pane => pane.scrollHeight - pane.scrollTop - pane.clientHeight < 8;
   const positions = new Map([...root.querySelectorAll("[data-scroll-key]")].map(pane =>
     [pane.dataset.scrollKey, [pane.scrollTop, pane.scrollLeft, pane.classList.contains("follow") && atEnd(pane)]]));
-  root.innerHTML = html;
+  place();
   for (const pane of root.querySelectorAll("[data-scroll-key]")) {
     const pos = positions.get(pane.dataset.scrollKey);
     if (pane.classList.contains("follow") && (!pos || pos[2])) pane.scrollTop = pane.scrollHeight;
@@ -1913,20 +1921,20 @@ document.addEventListener("click", e => {
   msg.classList.add("open");
   if (msg.dataset.scrollKey) openMessages.add(msg.dataset.scrollKey);
 });
-function exchangesHtml() {
+function exchangeNodes() {
   const groups = []; let group = null;
   for (const t of chatTurns) {
-    if (t.role === "break") { groups.push({ breakTurn: t }); group = null; continue; }
-    if (t.role === "owner" || t.role === "peer" || !group) { group = { turns: [] }; groups.push(group); }
+    if (t.role === 'break') { groups.push({ breakTurn: t }); group = null; continue; }
+    if (t.role === 'owner' || t.role === 'peer' || !group) { group = { turns: [] }; groups.push(group); }
     group.turns.push(t);
   }
   return groups.map(entry => {
-    if (entry.breakTurn) return turnHtml(entry.breakTurn);
-    const body = entry.turns.map(turnHtml).join("");
-    return body ? '<div class="ex">' + body + '</div>' : "";
-  }).join("");
+    if (entry.breakTurn) return plannerTurnNode(entry.breakTurn);
+    const body = entry.turns.map(plannerTurnNode).filter(Boolean);
+    return body.length ? h('div', { class:'ex' }, body) : null;
+  }).filter(Boolean);
 }
-function drawChatLog() { chatTools.clear(); replaceScrollContent(log, exchangesHtml()); }
+function drawChatLog() { chatTools.clear(); replaceScrollNodes(log, ...exchangeNodes()); }
 // The first meaningful line of a tool's output, cut short, shown muted after its title.
 function toolGist(x) {
   const r = String(x.result == null ? "" : x.result);
@@ -1937,17 +1945,16 @@ function toolGist(x) {
   return first.length > 90 ? first.slice(0, 89) + "…" : first;
 }
 function spanMs(ms) { if (ms == null) return ""; if (ms < 1) return "<1 ms"; if (ms < 1000) return Math.round(ms) + " ms"; const s = ms / 1000; return s < 10 ? s.toFixed(1) + " s" : s < 60 ? Math.round(s) + " s" : Math.floor(s / 60) + " min " + Math.round(s % 60) + " s"; }
-function toolRow(x, registry = chatTools) {
-  const key = "t" + (++chatToolSeq); registry.set(key, x);
-  const label = rawCmd() && x.input && typeof x.input.command === "string" ? x.input.command.split(String.fromCharCode(10))[0].slice(0, 160) : x.name;
+function plannerToolRow(x, registry = chatTools) {
+  const key = 't' + (++chatToolSeq); registry.set(key, x);
+  const label = rawCmd() && x.input && typeof x.input.command === 'string' ? x.input.command.split(String.fromCharCode(10))[0].slice(0, 160) : x.name;
   const tool = x.tool || x.name;
   const gist = toolGist(x);
-  const status = x.ok === null ? runningLabel(x.startedAt) : x.ok === false ? "Failed" : spanMs(x.durationMs);
+  const status = x.ok === null ? runningLabel(x.startedAt) : x.ok === false ? 'Failed' : spanMs(x.durationMs);
   // Owner 7 Dec: a running tool's time ticks (tickRunning), so a long command never looks frozen.
-  const since = x.ok === null && x.startedAt ? ' data-since="' + esc(x.startedAt) + '"' : "";
-  return '<button type="button" class="trow' + (x.ok === false ? " bad" : "") + '" data-read-tool="' + key + '" title="' + esc(label) + '"><code>' + esc(tool) + '</code>' +
-    (label && label !== tool ? '<span class="tt">' + esc(label) + '</span>' : gist ? '<span class="tg">' + esc(gist) + '</span>' : '') +
-    (status ? '<span class="tm2"' + since + '>' + esc(status) + '</span>' : '') + '</button>';
+  return h('button', { type:'button', class:'trow' + (x.ok === false ? ' bad' : ''), 'data-read-tool':key, title:String(label ?? '') }, h('code', null, String(tool)),
+    label && label !== tool ? h('span', { class:'tt' }, String(label)) : gist ? h('span', { class:'tg' }, gist) : null,
+    status ? h('span', { class:'tm2', 'data-since':x.ok === null && x.startedAt ? x.startedAt : undefined }, String(status)) : null);
 }
 function runningLabel(at) {
   const t = Date.parse(at || "");
@@ -1965,57 +1972,38 @@ function tickRunning() {
 setInterval(tickRunning, 1000);
 // Owner 8 Dec: a running tool shows its whole command (heredocs included) in a block, and under it the last lines
 // of its output, labelled, in the same block style; the output block follows its newest line.
-function runningTails(tools, keepResults = false) {
-  const running = tools.filter(x => (keepResults || x.ok === null) &&
-    (x.tail || typeof x.input?.command === "string" || keepResults && x.tool === "run" && x.result));
-  return running.map(x => {
-    const cmd = typeof x.input?.command === "string" ? x.input.command.trim() : "";
-    const key = esc("run:" + (x.id || x.startedAt || x.name));
-    const output = x.ok === null ? x.tail : x.result ?? x.tail;
-    return '<div class="trun">' + (running.length > 1 || !cmd ? '<div class="tout-label">' + esc(x.name) + '</div>' : "") +
-      (cmd ? '<pre class="tcmd" tabindex="0" aria-label="Command" data-scroll-key="' + key + ':cmd">' + esc(cmd) + '</pre>' : "") +
-      (output ? '<div class="tout-label">Output</div><pre class="tout follow" aria-live="off" data-scroll-key="' + key + ':out">' + esc(output) + '</pre>' : "") + '</div>';
-  }).join("");
-}
 // Owner 10 Dec: a running turn shows one command and output, the tool running now (or the last one that finished),
 // not every tool of the step.
-function latestTool(list) {
-  const x = list.filter(item => item.ok === null).at(-1) || list.at(-1);
-  return x ? [x] : [];
-}
-function toolActivity(t, registry = chatTools) {
+function plannerToolActivity(t, registry = chatTools) {
   const steps = (t.steps || [{ tools: t.tools }]).filter(s => s.tools?.length);
   const tools = steps.flatMap(s => s.tools);
-  if (!tools.length) return "";
+  if (!tools.length) return null;
   const names = [...new Set(tools.map(x => x.tool || x.name))];
-  const namesLabel = names.slice(0, 3).join(", ") + (names.length > 3 ? " +" + (names.length - 3) : "");
-  const n = tools.length, bad = tools.filter(x => x.ok === false).length, id = t.activityId || "tools:" + (t.turnId || t.at);
-  const rows = steps.map(s => {
-    const list = s.tools.map(x => toolRow(x, registry)).join("");
-    if (steps.length === 1) return list;
-    return '<div class="tstep"><span class="mute">' + esc(s.label || "Step " + (s.index + 1)) + '</span>' + list + '</div>';
-  }).join("");
-  return '<section class="tool-activity"><div>' +
-    n + (n === 1 ? ' tool' : ' tools') + ' · <span class="tool-names">' + esc(namesLabel) + '</span>' +
-    (bad ? ' · <span class="bad">' + bad + ' failed</span>' : "") + '</div>' +
-    '<div class="tsteps scroll-pane follow" tabindex="0" aria-label="Tool activity" data-scroll-key="' + esc(id) + '">' + rows + '</div>' +
-    '</section>';
+  const namesLabel = names.slice(0, 3).join(', ') + (names.length > 3 ? ' +' + (names.length - 3) : '');
+  const n = tools.length, bad = tools.filter(x => x.ok === false).length, id = t.activityId || 'tools:' + (t.turnId || t.at);
+  const rows = steps.flatMap(s => {
+    const list = s.tools.map(x => plannerToolRow(x, registry));
+    return steps.length === 1 ? list : [h('div', { class:'tstep' }, h('span', { class:'mute' }, String(s.label || 'Step ' + (s.index + 1))), list)];
+  });
+  return h('section', { class:'tool-activity' }, h('div', null, n + (n === 1 ? ' tool' : ' tools') + ' · ', h('span', { class:'tool-names' }, namesLabel),
+      bad ? ' · ' : null, bad ? h('span', { class:'bad' }, bad + ' failed') : null),
+    h('div', { class:'tsteps scroll-pane follow', tabindex:'0', 'aria-label':'Tool activity', 'data-scroll-key':String(id) }, rows));
 
 }
 // Owner 1 Dec: what a turn changed (cards, decisions, tasks, insights) shows under the answer, not as answer lines.
-function factsHtml(facts) {
-  if (!facts || !facts.length) return "";
-  const verb = { "card-added": "added", "card-started": "started", "card-done": "done", "card-open": "reopened", "cards-edited": "", decision: "asked", task: "sent", insight: "insight" };
-  const decisions = facts.filter(f => f.kind === "decision");
-  const changes = facts.filter(f => f.kind !== "decision");
+function factsNodes(facts) {
+  if (!facts || !facts.length) return [];
+  const verb = { 'card-added': 'added', 'card-started': 'started', 'card-done': 'done', 'card-open': 'reopened', 'cards-edited': '', decision: 'asked', task: 'sent', insight: 'insight' };
+  const decisions = facts.filter(f => f.kind === 'decision');
+  const changes = facts.filter(f => f.kind !== 'decision');
   const row = f => {
-    const v = verb[f.kind] ? '<i>' + verb[f.kind] + '</i> ' : "";
-    if (f.kind === "decision" && f.ref) return '<a data-decision="' + esc(f.ref) + '" href="?decision=' + encodeURIComponent(f.ref) + '">' + v + esc(f.label || f.ref) + '</a>';
-    return '<span class="' + (f.kind === "card-done" ? "ok" : "") + '">' + v + esc(f.label) + '</span>';
+    const v = verb[f.kind] ? [h('i', null, verb[f.kind]), ' '] : [];
+    if (f.kind === 'decision' && f.ref) return h('a', { 'data-decision':f.ref, href:'?decision=' + encodeURIComponent(f.ref) }, v, String(f.label || f.ref));
+    return h('span', { class:f.kind === 'card-done' ? 'ok' : undefined }, v, String(f.label ?? ''));
   };
-  const visible = decisions.length ? '<div class="facts">' + decisions.map(row).join("") + '</div>' : "";
-  return visible + (changes.length ? '<section class="chat-changes"><div class="mute">Board changes</div><div class="facts scroll-pane" tabindex="0" aria-label="Board changes">' +
-    changes.map(row).join("") + '</div></section>' : "");
+  return [decisions.length ? h('div', { class:'facts' }, decisions.map(row)) : null,
+    changes.length ? h('section', { class:'chat-changes' }, h('div', { class:'mute' }, 'Board changes'),
+      h('div', { class:'facts scroll-pane', tabindex:'0', 'aria-label':'Board changes' }, changes.map(row))) : null].filter(Boolean);
 }
 let chatWaiting = [], chatDecisionTitles = {};
 const dqWait = document.getElementById("dq-wait");
@@ -2035,24 +2023,24 @@ function takeDecisions(page) {
   Object.assign(chatDecisionTitles, page?.decisions || {});
   drawWaiting();
 }
-function turnHtml(t) {
-  if (t.role === "system") return '<div class="turn system" hidden></div>';
-  if (t.role === "break") return '<div class="turn break"><span>new session' + (t.at ? " · " + esc(new Date(t.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })) : "") + '</span></div>';
+function plannerTurnNode(t) {
+  if (t.role === 'system') return h('div', { class:'turn system', hidden:true });
+  if (t.role === 'break') return h('div', { class:'turn break' }, h('span', null, 'new session' + (t.at ? ' · ' + new Date(t.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')));
   const who = t.role === "owner" ? "you" : t.role === "peer" ? (t.from || "peer") : t.role === "system" ? "system" : "session";
   const time = t.at ? new Date(t.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
-  const tools = toolActivity(t);
+  const tools = plannerToolActivity(t);
   // Owner 28 Nov: hook and system texts (wake-ups, reminders) never show; the work the session did after one
   // shows as the session's own tool lines, in the same place and style as every other turn.
-  if (t.role === "system") return tools ? '<div class="turn session">' + tools + '</div>' : "";
+  if (t.role === 'system') return tools ? h('div', { class:'turn session' }, tools) : null;
   // Owner 26 Nov: only the time, on the same line; colour tells you from the session. Peers keep their name.
   const label = t.role === "peer" ? who + " · " + time : t.role === "owner" && t.source && t.source !== "harness" ? t.source + " · " + time : time;
   const events = (t.events || []).filter(x => x.kind === "decision" || x.kind === "handoff" || x.kind === "peer");
-  const ev = events.length ? '<div class="ev">' + events.map((x) => '<span' + (/failed/.test(x.label) ? ' class="bad"' : '') + '>' + esc(x.label) + '</span>').join("") + '</div>' : "";
+  const ev = events.length ? h('div', { class:'ev' }, events.map(x => h('span', { class:/failed/.test(x.label) ? 'bad' : undefined }, String(x.label)))) : null;
   const ref = t.at ? "message in " + RAY + " at " + plainTime(t.at) + (t.text ? ' "' + String(t.text).split(String.fromCharCode(10)).join(" ").slice(0, 60) + '"' : "") : "";
   const inspect = ref && t.role === "session" && !t.live;
-  const tm = inspect ? '<button type="button" class="tm" title="Inspect this turn" data-at="' + esc(t.at) + '" data-turn-id="' + esc(t.turnId || "") + '" data-ref="' + esc(ref) + '">' + esc(label) + ' · Details</button>'
-    : '<span class="tm">' + esc(label) + '</span>';
-  const meta = label ? '<div class="turn-meta">' + tm + '</div>' : "";
+  const tm = inspect ? h('button', { type:'button', class:'tm', title:'Inspect this turn', 'data-at':t.at, 'data-turn-id':t.turnId || '', 'data-ref':ref }, label + ' · Details')
+    : h('span', { class:'tm' }, label);
+  const meta = label ? h('div', { class:'turn-meta' }, tm) : null;
   let body = t.text ? chatMd(t.text) : "";
   // Owner 1 Dec: a decision named in a message opens when clicked.
   body = body.split(/(<pre>[\\s\\S]*?<\\/pre>)/).map((part, i) => i % 2 ? part :
@@ -2068,8 +2056,8 @@ function turnHtml(t) {
         '" href="/board/p/' + encodeURIComponent(RAY) + '?worker=' + encodeURIComponent(id) + '">' + esc(task.title) + '</a>';
     })).join("");
   body += chatImagesHtml(t.images);
-  if (!body) return tools || ev || inspect ? '<div class="turn ' + t.role + '">' + meta + ev + tools + '</div>' : "";
-  return '<div class="turn ' + t.role + '">' + meta + ev + tools + '<div class="msg" data-scroll-key="message:' + esc(t.role + ':' + t.at) + '">' + body + '</div>' + factsHtml(t.facts) + '</div>';
+  if (!body) return tools || ev || inspect ? h('div', { class:'turn ' + t.role }, meta, ev, tools) : null;
+  return h('div', { class:'turn ' + t.role }, meta, ev, tools, h('div', { class:'msg', 'data-scroll-key':'message:' + t.role + ':' + t.at, ref:rawHtml(body) }), factsNodes(t.facts));
 }
 // Owner 28 Nov: one live line under the chat: what the session is doing, or a countdown to its next wake-up.
 let activity = null;
@@ -2091,9 +2079,8 @@ function firstOpenCard() {
   }
   return null;
 }
-function plannerCardLink({ result, card }, suffix = "") {
-  return '<a href="/board/p/' + encodeURIComponent(RAY) + '#card=' + esc(result.id) + '.' + esc(card.index) +
-    '" data-planner-result="' + esc(result.id) + '" data-planner-card="' + esc(card.index) + '">' + esc(card.text) + esc(suffix) + '</a>';
+function plannerCardLinkNode({ result, card }, suffix = '') {
+  return h('a', { href:'/board/p/' + encodeURIComponent(RAY) + '#card=' + result.id + '.' + card.index, 'data-planner-result':result.id, 'data-planner-card':String(card.index) }, card.text + suffix);
 }
 function drawNow() {
   const a = activity;
@@ -2101,8 +2088,8 @@ function drawNow() {
   if (a?.state === "worker") {
     const linked = findTaskCard(projectTask(a.taskId), RAY);
     label = ({ running:"In progress", validating:"Checking", fixing:"Retrying" })[a.status] || "In progress";
-    detail = linked ? plannerCardLink(linked) : '<a data-worker-chat="' + esc(a.taskId) + '" data-worker-title="' + esc(a.title) +
-      '" href="/board/p/' + encodeURIComponent(RAY) + '?worker=' + encodeURIComponent(a.taskId) + '">' + esc(a.title) + '</a>';
+    detail = linked ? plannerCardLinkNode(linked) : h('a', { 'data-worker-chat':a.taskId, 'data-worker-title':a.title,
+      href:'/board/p/' + encodeURIComponent(RAY) + '?worker=' + encodeURIComponent(a.taskId) }, String(a.title));
   } else if (a?.state === "running" || a?.state === "thinking" || a?.state === "looking") {
     label = "Agent";
     detail = "Working";
@@ -2110,15 +2097,14 @@ function drawNow() {
     const work = firstOpenCard();
     if (work) {
       label = "Open work";
-      detail = plannerCardLink(work, work.card.acceptance && !linkedTask(work.card) ? " · Needs verification" : "");
+      detail = plannerCardLinkNode(work, work.card.acceptance && !linkedTask(work.card) ? ' · Needs verification' : '');
     } else if (a?.paused) {
       label = "Agent";
       detail = "Paused";
     }
   }
-  const html = label ? '<span class="brief-label">' + esc(label) + '</span><span>' + detail + '</span>' : "";
-  if (nowEl.innerHTML !== html) nowEl.innerHTML = html;
-  nowEl.hidden = !html;
+  tradInto(nowEl, label ? h(Fragment, null, h('span', { key:'label', class:'brief-label' }, label), h('span', { key:'detail' }, detail)) : null);
+  nowEl.hidden = !label;
   pauseBtn.hidden = !a?.paused || !P?.editEnabled;
   pauseBtn.textContent = a?.paused ? "Resume automatic work" : "Pause automatic work";
 }
@@ -2401,8 +2387,7 @@ async function openDocument(relative, edit = false) {
   beginPanel(session);
   const request = docRequest;
   const item = ["documents", "notes", "plans", "insights", "decisions"].flatMap(key => P?.library?.[key] || []).find(x => x.path === relative) || { path: relative, title: relative.split("/").pop() };
-  pbody.innerHTML = '<div class="pcard pdoc"><h2>' + esc(item.title) + '</h2>' + modalLinks(docLink(item), docPdf(item)) +
-    '<div class="doc-body">Loading document…</div></div>';
+  panelRender(h("div", { class:"pcard pdoc" }, h("h2", { key:"title" }, String(item.title)), modalLinksNode(docLink(item), docPdf(item)), h("div", { key:"body", class:"doc-body" }, "Loading document…")));
   panel.classList.toggle("wide", true); showPanel();
   const docContent = pbody.querySelector(".doc-body");
   try {
@@ -2447,10 +2432,19 @@ function workerQueue(tasks) {
     return { task, earlier, inProgress: taskPriority(task) < 2, needsAttention: !earlier && taskFailed(task) };
   });
 }
-function modelOptions(models, sel) {
+function modelChoice(models, sel) {
   if (/^(?:codex:)?gpt-5\\.6(?:[-.]|$)/i.test(sel)) sel = models?.find(m => /^(?:codex:)?gpt-6\\.2-sol$/.test(m.id))?.id;
-  return (models || []).map(m => '<option value="' + esc(m.id) + '"' + (m.id === sel ? " selected" : "") + '>' + esc(m.name) + '</option>').join("") +
-    ((models || []).some(m => m.id === sel) || !sel ? "" : '<option value="' + esc(sel) + '" selected>' + esc(sel) + '</option>');
+  return sel;
+}
+function modelOptionNodes(models, sel) {
+  sel = modelChoice(models, sel);
+  const known = (models || []).some(m => m.id === sel);
+  return [...(models || []).map(m => h("option", { key:m.id, value:m.id, "data-picked":m.id === sel ? "1" : undefined }, m.name)), known || !sel ? null : h("option", { key:"own:" + sel, value:sel, "data-picked":"1" }, sel)];
+}
+// A drawn select shows the option marked as picked, and remembers it as the one to go back to.
+function pickOption(select) {
+  const picked = select.querySelector("option[data-picked]");
+  if (picked) { picked.selected = true; picked.defaultSelected = true; }
 }
 const canEdit = () => !P || !!P.editEnabled;
 var SHARED = {}, sharedBusy = {}, codeAgain = 0;
@@ -2488,16 +2482,12 @@ async function loadShared(place) {
   if (VIEW === place) renderShared();
 }
 // Code: each project's repos with their newest commits.
-function codeRows(d) {
-  return (d.projects || []).map(p => p.repos.map(r => '<div class="repo"><b>' + esc(r.name) + '</b> <small>' + esc(r.branch || "") + (r.dirty ? ' · ' + r.dirty + ' uncommitted' : '') + (r.error ? ' · ' + esc(r.error) : '') + '</small>' +
-    (r.commits || []).slice(0, 5).map(c => '<div class="lrow"><a class="t" title="' + esc(c.hash) + '" href="/board/diff?hash=' + encodeURIComponent(c.hash) + '&ray=' + encodeURIComponent(p.ray) + '&repo=' + encodeURIComponent(r.name) + '" data-commit>' + esc(c.subject) + '</a><time title="' + esc(c.hash) + '">' + esc(shortDate(c.at)) + '</time></div>').join("") + '</div>').join("")).join("");
-}
 // Services: address and up/down; the row opens the service with Restart.
 function serviceState(status) {
   return ({ running:"Running", stopped:"Stopped", starting:"Starting", crashed:"Crashed" })[status] || status;
 }
-function serviceRows(d) {
-  return (d.projects || []).map(p => p.services.map(x => {
+function serviceRowNodes(d) {
+  return (d.projects || []).flatMap(p => p.services.map(x => {
     const directory = (x.directory || "").split(String.fromCharCode(92)).join("/");
     const parts = directory.split("/");
     const workspacePart = parts.lastIndexOf(p.ray);
@@ -2505,13 +2495,13 @@ function serviceRows(d) {
     const cwd = workspacePart >= 0 ? (relative ? "./" + relative : ".") : directory;
     const address = x.address && x.address.replace("https://", "").replace("http://", "");
     const host = address?.endsWith("/") ? address.slice(0, -1) : address;
-    return '<div class="lrow srow' + (x.status === "running" ? ' up' : x.status === "crashed" ? ' bad' : '') + '">' +
-      '<button type="button" class="service-summary" data-svc="' + esc(x.name) + '" data-ray="' + esc(p.ray) + '">' +
-      // Board design: a service row is its name, address and state; the command, folder and PID are in the opened service.
-      '<span class="service-name" title="' + esc([x.command, cwd].filter(Boolean).join(" in ")) + '">' + esc(x.label || x.name) + '</span></button>' +
-      (x.address ? '<a class="addr" href="' + esc(x.address) + '" target="_blank" rel="noopener">' + esc(host) + '</a>' : '') +
-      '<span class="hs">' + esc(serviceState(x.status)) + '</span></div>';
-  }).join("")).join("");
+    // Board design: a service row is its name, address and state; the command, folder and PID are in the opened service.
+    return h("div", { key:p.ray + ":" + x.name, class:"lrow srow" + (x.status === "running" ? " up" : x.status === "crashed" ? " bad" : "") },
+      h("button", { key:"open", type:"button", class:"service-summary", "data-svc":x.name, "data-ray":p.ray },
+        h("span", { class:"service-name", title:[x.command, cwd].filter(Boolean).join(" in ") }, String(x.label || x.name))),
+      x.address ? h("a", { key:"addr", class:"addr", href:x.address, target:"_blank", rel:"noopener" }, String(host)) : null,
+      h("span", { key:"state", class:"hs" }, String(serviceState(x.status))));
+  }));
 }
 async function loadServiceLog(session) {
   if (panelCard !== session || session.loading) return;
@@ -2549,17 +2539,19 @@ function openService(ray, name, selected) {
   panel.classList.add("wide");
   const status = [serviceState(s.status), s.pid ? "PID " + s.pid : "", s.since ? "Started " + plainTime(s.since) : "", s.restarts ? s.restarts + (s.restarts === 1 ? " restart" : " restarts") : ""].filter(Boolean);
   const tabs = [["stdout", "stdout"], ["stderr", "stderr"], ["history", "History"]];
-  pbody.innerHTML = '<div class="pcard service-detail"><h2>' + esc(s.label || s.name) + '</h2><p class="ctx">' + esc(status.join(" · ")) + '</p>' +
-    (s.address ? '<p><a href="' + esc(s.address) + '" target="_blank" rel="noopener">' + esc(s.address) + '</a></p>' : '') +
-    (s.command ? '<pre class="codeblock service-command">' + esc(s.command) + '</pre>' : "") +
-    (s.directory ? '<p class="ctx"><code>' + esc(s.directory) + '</code></p>' : "") +
-    (s.lastExit ? '<p class="ctx">Last exit · ' + esc(s.lastExit) + '</p>' : "") +
-    '<div class="service-log-controls" role="group" aria-label="Log stream">' + tabs.map(([stream,label]) =>
-      '<button type="button" data-log-stream="' + stream + '" aria-pressed="' + (stream === session.stream) + '">' + label + '</button>').join("") +
-    '<button type="button" data-log-refresh>Refresh</button></div>' +
-    '<p class="service-log-notice" data-service-log-notice hidden></p><pre class="service-log" data-service-log tabindex="0" aria-label="Service log">Loading…</pre>' +
-    (s.managed ? '<div class="row"><output id="svc-out" aria-live="polite"></output><button type="button" id="svc-restart"' +
-      (canEdit() ? '' : ' disabled') + '>Restart</button></div>' : '') + '</div>';
+  panelRender(h("div", { class:"pcard service-detail" }, h("h2", { key:"title" }, String(s.label || s.name)), h("p", { key:"status", class:"ctx" }, status.join(" · ")),
+    s.address ? h("p", { key:"addr" }, h("a", { href:s.address, target:"_blank", rel:"noopener" }, s.address)) : null,
+    s.command ? h("pre", { key:"cmd", class:"codeblock service-command" }, s.command) : null,
+    s.directory ? h("p", { key:"dir", class:"ctx" }, h("code", null, s.directory)) : null,
+    s.lastExit ? h("p", { key:"exit", class:"ctx" }, "Last exit · " + s.lastExit) : null,
+    h("div", { key:"controls", class:"service-log-controls", role:"group", "aria-label":"Log stream" }, tabs.map(([stream, label]) =>
+      h("button", { key:stream, type:"button", "data-log-stream":stream, "aria-pressed":String(stream === session.stream) }, label)),
+      h("button", { key:"refresh", type:"button", "data-log-refresh":"1" }, "Refresh")),
+    h("p", { key:"notice", class:"service-log-notice", "data-service-log-notice":"1" }),
+    h("pre", { key:"log", class:"service-log", "data-service-log":"1", tabindex:"0", "aria-label":"Service log" }, "Loading…"),
+    s.managed ? h("div", { key:"row", class:"row" }, h("output", { key:"out", id:"svc-out", "aria-live":"polite" }), h("button", { key:"restart", type:"button", id:"svc-restart" }, "Restart")) : null));
+  pbody.querySelector("[data-service-log-notice]").hidden = true;
+  if (!canEdit()) pbody.querySelector("#svc-restart")?.setAttribute("disabled", "");
   showPanel();
   void loadServiceLog(session);
   if (s.managed) {
@@ -2601,27 +2593,6 @@ pbody.addEventListener("click", async e => {
 });
 // Workers: per project its roles (with the model each runs on), its tasks, live first, and today's ChatGPT jobs.
 const jobWord = (h) => h.applied ? "applied" : h.supersede ? "set aside" : handoffBad(h) ? "failed" : h.state === "done" ? "done" : /queue|wait|shelf|plan/.test(h.state) ? "planned" : h.state;
-function workerRows(d) {
-  const edit = canEdit();
-  const sections = (d.projects || []).map(p => {
-    const queue = workerQueue(p.tasks);
-    const roles = p.roles.map(r => '<div class="lrow"><span class="t">' + esc(r.role) + '</span>' +
-      '<select data-role="' + esc(r.role) + '" data-ray="' + esc(p.ray) + '" aria-label="Model for ' + esc(r.role) + '"' + (edit ? "" : " disabled") + '>' + modelOptions(d.models, r.model) + '</select></div>').join("");
-    const taskRow = ({ task:t, earlier, needsAttention }) => '<button type="button" class="lrow trow' + (needsAttention ? ' bad' : TASK_LIVE.includes(t.status) ? ' live' : '') +
-      '" data-task="' + esc(t.id) + '" data-ray="' + esc(p.ray) + '"' + (earlier ? ' data-earlier-task' : '') + '><span class="t">' +
-      esc(t.title) + '<small> · ' + esc(t.role) + '</small></span><span class="hs">' + esc(taskStatus(t)) + '</span></button>';
-    const active = queue.filter(x => x.inProgress || x.needsAttention);
-    const earlier = queue.filter(x => !x.inProgress && !x.needsAttention);
-    const jobs = p.handoffs.map(h => '<div class="lrow hrow' + (jobWord(h) === "failed" ? ' bad' : '') + '" data-job="' + esc(h.name) + '" data-ray="' + esc(p.ray) + '"><span class="t">' + esc(h.name) + '<small> · chatgpt</small></span><span class="hs" title="' + esc(h.failureReason || h.state) + '">' + esc(jobWord(h)) + (h.minutes ? ' · ' + Math.round(h.minutes) + 'm' : '') + '</span><time>' + esc(String(h.finishedAt || h.startedAt || "").slice(11, 16)) + '</time></div>').join("");
-    return (active.length ? active.map(taskRow).join("") : '<p class="empty">No active tasks.</p>') +
-      (earlier.length ? '<section class="worker-history content-group"><h3>Task history (' + earlier.length + ')</h3>' +
-        '<div class="scroll-pane" tabindex="0" aria-label="Task history" data-scroll-key="tasks:' + esc(p.ray) + '">' +
-        earlier.map(taskRow).join("") + '</div></section>' : '') + jobs +
-      (roles ? '<div class="roles"><h3>Worker models</h3>' + roles + '</div>' : '');
-  }).join("");
-  const add = edit && (d.projects || []).length ? '<form id="role-add" class="role-add"><input name="role" aria-label="Role name" placeholder="Role" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_-]*" required><button type="submit">Add</button></form>' : '';
-  return sections + add + '<p class="err" id="roles-err"></p>';
-}
 async function postRole(ray, body) {
   const err = document.getElementById("roles-err"); if (err) err.textContent = "";
   try {
@@ -2630,11 +2601,6 @@ async function postRole(ray, body) {
     const p = ((SHARED.workers || {}).projects || []).find(x => x.ray === ray); if (p) p.roles = d.roles || p.roles;
     return true;
   } catch (e) { if (err) err.textContent = e.message; return false; }
-}
-function skillRows(d) {
-  const edit = canEdit(), enabled = d.projects?.find(p => p.ray === RAY)?.on || {};
-  return '<div class="skills">' + (d.skills || []).map(s => '<label class="lrow sk"><span class="t">' + esc(s.name) + '<small>' + esc(s.description || (s.missing ? "Missing from the skills folder" : "")) + '</small></span>' +
-    '<input type="checkbox" data-skill="' + esc(s.name) + '"' + (enabled[s.name] ? " checked" : "") + (edit ? "" : " disabled") + ' aria-label="' + esc(s.name) + '"></label>').join("") + '</div><p class="err" id="skills-err"></p>';
 }
 async function flipSkill(c) {
   const name = c.dataset.skill, on = c.checked, err = document.getElementById("skills-err");
@@ -2648,17 +2614,56 @@ async function flipSkill(c) {
   } catch (x) { c.checked = !on; if (err) err.textContent = x.message; }
   finally { c.disabled = false; }
 }
-const SHARED_RENDER = { skills: skillRows, workers: workerRows, code: codeRows, services: serviceRows };
+function codeRowNodes(d) {
+  return (d.projects || []).flatMap(p => p.repos.map(r => h('div', { class:'repo' }, h('b', null, String(r.name)), ' ',
+    h('small', null, (r.branch || '') + (r.dirty ? ' · ' + r.dirty + ' uncommitted' : '') + (r.error ? ' · ' + r.error : '')),
+    (r.commits || []).slice(0, 5).map(c => h('div', { class:'lrow' },
+      h('a', { class:'t', title:c.hash, href:'/board/diff?hash=' + encodeURIComponent(c.hash) + '&ray=' + encodeURIComponent(p.ray) + '&repo=' + encodeURIComponent(r.name), 'data-commit':'1' }, String(c.subject)),
+      h('time', { title:c.hash }, String(shortDate(c.at))))))));
+}
+function workerRowNodes(d) {
+  const edit = canEdit();
+  const sections = (d.projects || []).flatMap(p => {
+    const queue = workerQueue(p.tasks);
+    const roles = p.roles.map(r => h('div', { class:'lrow' }, h('span', { class:'t' }, String(r.role)),
+      h('select', { 'data-role':r.role, 'data-ray':p.ray, 'aria-label':'Model for ' + r.role, disabled:edit ? undefined : true }, modelOptionNodes(d.models, r.model))));
+    const taskRow = ({ task:t, earlier, needsAttention }) => h('button', { type:'button', class:'lrow trow' + (needsAttention ? ' bad' : TASK_LIVE.includes(t.status) ? ' live' : ''),
+      'data-task':t.id, 'data-ray':p.ray, 'data-earlier-task':earlier ? '1' : undefined },
+      h('span', { class:'t' }, String(t.title), h('small', null, ' · ' + t.role)), h('span', { class:'hs' }, String(taskStatus(t))));
+    const active = queue.filter(x => x.inProgress || x.needsAttention);
+    const earlier = queue.filter(x => !x.inProgress && !x.needsAttention);
+    const jobs = p.handoffs.map(job => h('div', { class:'lrow hrow' + (jobWord(job) === 'failed' ? ' bad' : ''), 'data-job':job.name, 'data-ray':p.ray },
+      h('span', { class:'t' }, String(job.name), h('small', null, ' · chatgpt')),
+      h('span', { class:'hs', title:String(job.failureReason || job.state || '') }, jobWord(job) + (job.minutes ? ' · ' + Math.round(job.minutes) + 'm' : '')),
+      h('time', null, String(job.finishedAt || job.startedAt || '').slice(11, 16))));
+    return [...(active.length ? active.map(taskRow) : [h('p', { class:'empty' }, 'No active tasks.')]),
+      earlier.length ? h('section', { class:'worker-history content-group' }, h('h3', null, 'Task history (' + earlier.length + ')'),
+        h('div', { class:'scroll-pane', tabindex:'0', 'aria-label':'Task history', 'data-scroll-key':'tasks:' + p.ray }, earlier.map(taskRow))) : null,
+      ...jobs, roles.length ? h('div', { class:'roles' }, h('h3', null, 'Worker models'), roles) : null];
+  });
+  const add = edit && (d.projects || []).length ? h('form', { id:'role-add', class:'role-add' },
+    h('input', { name:'role', 'aria-label':'Role name', placeholder:'Role', maxlength:'40', pattern:'[A-Za-z0-9][A-Za-z0-9_-]*', required:true }), h('button', { type:'submit' }, 'Add')) : null;
+  return [...sections, add, h('p', { class:'err', id:'roles-err' })];
+}
+function skillRowNodes(d) {
+  const edit = canEdit(), enabled = d.projects?.find(p => p.ray === RAY)?.on || {};
+  return [h('div', { class:'skills' }, (d.skills || []).map(s => h('label', { class:'lrow sk' },
+      h('span', { class:'t' }, String(s.name), h('small', null, String(s.description || (s.missing ? 'Missing from the skills folder' : '')))),
+      h('input', { type:'checkbox', 'data-skill':s.name, checked:enabled[s.name] ? true : undefined, disabled:edit ? undefined : true, 'aria-label':s.name })))),
+    h('p', { class:'err', id:'skills-err' })];
+}
+const SHARED_RENDER = { skills: skillRowNodes, workers: workerRowNodes, code: codeRowNodes, services: serviceRowNodes };
 function renderShared() {
   const list = document.getElementById("shared-list"); if (!list || VIEW === "project") return;
   const d = SHARED[VIEW];
-  if (!d) { if (!list.dataset.view || list.dataset.view !== VIEW) list.innerHTML = '<p class="empty">Loading…</p>'; list.dataset.view = VIEW; return; }
+  if (!d) { if (!list.dataset.view || list.dataset.view !== VIEW) list.replaceChildren(...tradNodes(h("p", { class:"empty" }, "Loading…"))); list.dataset.view = VIEW; return; }
   // A model select the owner is using is not redrawn under them.
   if (list.dataset.view === VIEW && list.contains(document.activeElement) && document.activeElement.matches("select,input")) return;
   const top = list.scrollTop;
-  const content = SHARED_RENDER[VIEW]?.(d);
-  replaceScrollContent(list, (d.error ? '<p class="err">' + esc(d.error) + '</p>' : "") +
-    (content || (d.error ? "" : '<p class="empty">' + ({ services:"No services", code:"No repositories", workers:"No workers" })[VIEW] + '</p>')));
+  const content = (SHARED_RENDER[VIEW]?.(d) || []).filter(Boolean);
+  replaceScrollNodes(list, d.error ? h('p', { class:'err' }, String(d.error)) : null,
+    ...(content.length ? content : d.error ? [] : [h('p', { class:'empty' }, String(({ services:'No services', code:'No repositories', workers:'No workers' })[VIEW] || ''))]));
+  for (const select of list.querySelectorAll('select')) pickOption(select);
   if (list.dataset.view === VIEW) list.scrollTop = top;
   list.dataset.view = VIEW;
 }
@@ -2729,45 +2734,46 @@ const itemTime = (x) => x.mtime != null ? x.mtime : (Date.parse(x.date) || 0);
 const newest = (items) => [...items].sort((a, b) => itemTime(b) - itemTime(a) || String(b.path).localeCompare(String(a.path)));
 const KIND_WORD = { note: "note", plan: "plan", insight: "insight" };
 const dayOf = (x) => x.mtime != null ? shortDate(x.mtime) : /^\\d{4}-\\d{2}-\\d{2}$/.test(x.date || "") ? shortDate(x.date + "T12:00:00") : x.date || "";
-function foldRow(x, preview, kind) {
-  return '<a class="fold" data-doc="' + esc(x.path) + '" href="' + esc(docLink(x)) + '"><span class="ft">' + esc(x.title) + (kind ? '<i>' + esc(kind) + '</i>' : '') + '</span><time>' + esc(dayOf(x)) + '</time>' +
-    (preview ? '<p>' + esc(preview) + '</p>' : '') + '</a>';
-}
-function docRow(x) { return foldRow(x, String(x.text || "").replace(/\\s+/g, " ").trim(), ""); }
-function docsRows(items) {
-  return items.slice(0, docsShown).map(x => foldRow(x, x.preview, KIND_WORD[x.kind] || "")).join("") +
-    (items.length > docsShown ? '<button type="button" class="quiet more" data-more="docs">More</button>' : '');
-}
+function docRowNode(x) { return foldRowNode(x, String(x.text || "").replace(/\\s+/g, " ").trim(), ""); }
 const decisionOpen = (x) => !!x?.decision && (x.applicationPending || x.state === "pending" && !x.answer);
-function decisionRows(resultId, decisions, records) {
+function foldRowNode(x, preview, kind) {
+  return h('a', { class:'fold', 'data-doc':x.path, href:docLink(x) }, h('span', { class:'ft' }, String(x.title), kind ? h('i', null, String(kind)) : null),
+    h('time', null, String(dayOf(x))), preview ? h('p', null, String(preview)) : null);
+}
+function docsRowNodes(items) {
+  return [...items.slice(0, docsShown).map(x => foldRowNode(x, x.preview, KIND_WORD[x.kind] || '')),
+    items.length > docsShown ? h('button', { type:'button', class:'quiet more', 'data-more':'docs' }, 'More') : null];
+}
+function decisionRowNodes(resultId, decisions, records) {
   const row = (x) => {
     const answer = x.answer;
-    const label = (options, value) => options?.find(o => o.key === value?.key)?.label || value?.note || value?.key || "";
-    const summary = !answer || decisionOpen(x) ? "" : answer.key === "dismissed" ? "Dismissed" : answer.answers
-      ? (x.decision?.questions || []).map(q => label(q.options, answer.answers[q.key])).filter(Boolean).join(" · ")
+    const label = (options, value) => options?.find(o => o.key === value?.key)?.label || value?.note || value?.key || '';
+    const summary = !answer || decisionOpen(x) ? '' : answer.key === 'dismissed' ? 'Dismissed' : answer.answers
+      ? (x.decision?.questions || []).map(q => label(q.options, answer.answers[q.key])).filter(Boolean).join(' · ')
       : label(x.decision?.options, answer);
-    return '<a class="decision-row" data-decision="' + esc(x.id) +
-      '" href="' + placeHref("decisions") + '&amp;decision=' + encodeURIComponent(x.id) + '">' +
-      '<span class="decision-title">' + esc(x.decision?.title || "Unavailable decision") + '</span>' +
-      (summary ? '<span class="decision-choice" title="' + esc(summary) + '">' + esc(summary) + '</span>' : '') + '</a>';
+    return h('a', { class:'decision-row', 'data-decision':x.id, href:placeHref('decisions') + '&decision=' + encodeURIComponent(x.id) },
+      h('span', { class:'decision-title' }, String(x.decision?.title || 'Unavailable decision')),
+      summary ? h('span', { class:'decision-choice', title:String(summary) }, String(summary)) : null);
   };
   const open = decisions.filter(decisionOpen), done = decisions.filter(x => !decisionOpen(x));
-  return (open.length ? '<h3>Decisions to answer</h3><div class="scroll-pane" tabindex="0" aria-label="Decisions to answer" data-scroll-key="pending:' + esc(resultId) + '">' + open.map(row).join("") + '</div>' : '') +
-    (done.length || records.length ? '<section class="decision-history"><h3>Decision history (' + (done.length + records.length) + ')</h3>' +
-      '<div class="scroll-pane" tabindex="0" aria-label="Decision history" data-decision-history="' + esc(resultId) + '" data-scroll-key="decisions:' + esc(resultId) + '">' +
-      done.map(row).join("") + records.map(docRow).join("") + '</div></section>' : '');
+  return [open.length ? h('h3', null, 'Decisions to answer') : null,
+    open.length ? h('div', { class:'scroll-pane', tabindex:'0', 'aria-label':'Decisions to answer', 'data-scroll-key':'pending:' + resultId }, open.map(row)) : null,
+    done.length || records.length ? h('section', { class:'decision-history' }, h('h3', null, 'Decision history (' + (done.length + records.length) + ')'),
+      h('div', { class:'scroll-pane', tabindex:'0', 'aria-label':'Decision history', 'data-decision-history':resultId, 'data-scroll-key':'decisions:' + resultId },
+        done.map(row), records.map(docRowNode))) : null];
 }
 function renderLibrary() {
   const showDocs = VIEW === "docs";
   if (!showDocs && VIEW !== "decisions") return;
-  const update = (html) => {
-    if (workspaceLibrary.rendered !== html) {
-      replaceScrollContent(workspaceLibrary, html);
-      workspaceLibrary.rendered = html;
+  const update = (...vnodes) => {
+    const nodes = tradNodes(...vnodes), drawn = nodesSignature(nodes);
+    if (workspaceLibrary.rendered !== drawn) {
+      keepScroll(workspaceLibrary, () => workspaceLibrary.replaceChildren(...nodes));
+      workspaceLibrary.rendered = drawn;
     }
   };
-  if (!P || (showDocs && !DOCS)) return update('<p class="empty">Loading…</p>');
-  if (showDocs && DOCS.error) return update('<p class="err">' + esc(DOCS.error) + '</p>');
+  if (!P || (showDocs && !DOCS)) return update(h('p', { class:'empty' }, 'Loading…'));
+  if (showDocs && DOCS.error) return update(h('p', { class:'err' }, String(DOCS.error)));
   const results = P.results || [];
   const groups = !showDocs && !TASK_BOARD
     ? (deliveryData?.projects || results)
@@ -2787,15 +2793,13 @@ function renderLibrary() {
   const decisions = P.decisionInbox || [];
   const records = newest(P.library?.decisions || []);
   const content = groups.map(({ id, title }) => {
-    const rows = showDocs
-      ? docsRows(docs.filter(x => (docOwners.get(x.path) ?? primary) === id))
-      : decisionRows(String(id), decisions.filter(x => ownerOf(x) === String(id)),
-        id === primary ? records : []);
-    if (!rows) return "";
-    return '<section class="library-group">' + (title ? '<h2>' + esc(title) + '</h2>' : '') +
-      '<div class="' + (showDocs ? 'library-strip' : 'decision-list') + '">' + rows + '</div></section>';
-  }).join("");
-  update(content || '<p class="empty">' + (showDocs ? "No documents yet." : "No decisions yet.") + '</p>');
+    const rows = (showDocs
+      ? docsRowNodes(docs.filter(x => (docOwners.get(x.path) ?? primary) === id))
+      : decisionRowNodes(String(id), decisions.filter(x => ownerOf(x) === String(id)), id === primary ? records : [])).filter(Boolean);
+    if (!rows.length) return null;
+    return h('section', { class:'library-group' }, title ? h('h2', null, String(title)) : null, h('div', { class:showDocs ? 'library-strip' : 'decision-list' }, rows));
+  }).filter(Boolean);
+  update(...(content.length ? content : [h('p', { class:'empty' }, showDocs ? 'No documents yet.' : 'No decisions yet.')]));
 }
 // Owner 27 Nov: the chat column is resizable; the width is remembered per browser.
 (function () {
@@ -2830,10 +2834,9 @@ function openWorkerActivity(id, ray = RAY, title = "", view = "updates") {
   panel.classList.add("wide");
   workerTools.clear();
   const linked = findTaskCard(task, ray);
-  const cardLink = linked ? '<button type="button" class="quiet" data-activity-card="' + esc(linked.result.id) +
-    '" data-card-index="' + esc(linked.card.index) + '">View board card</button>' : "";
-  pbody.innerHTML = '<article class="pcard worker-activity">' +
-    '<h2>' + esc(task?.title || title || "Worker activity") + '</h2>' + cardLink + '<div id="worker-progress"></div></article>';
+  panelRender(h("article", { class:"pcard worker-activity" }, h("h2", { key:"title" }, String(task?.title || title || "Worker activity")),
+    linked ? h("button", { key:"card", type:"button", class:"quiet", "data-activity-card":linked.result.id, "data-card-index":String(linked.card.index) }, "View board card") : null,
+    h("div", { key:"progress", id:"worker-progress" })));
   showPanel();
   startProgress(session, document.getElementById("worker-progress"), view);
 }
@@ -2856,12 +2859,15 @@ document.addEventListener("click", e => {
   openWorkerActivity(link.dataset.workerChat, link.dataset.workerRay || RAY, link.dataset.workerTitle);
 });
 function openJob(name, ray, job) {
-  const h = job || (P.handoffs || []).find(x => x.name === name); if (!h) return;
+  const hand = job || (P.handoffs || []).find(x => x.name === name); if (!hand) return;
   beginPanel({ job: name });
-  pbody.innerHTML = '<div class="pcard"><h2>' + esc(name) + '</h2><div class="ctx">' + esc(h.state) + (h.minutes ? ' · ' + Math.round(h.minutes) + ' min' : '') +
-    (h.failureReason ? ' · ' + esc(h.failureReason) : '') + (h.applied ? ' · applied ' + esc(String(h.applied).slice(0, 7)) : '') + '</div>' +
-    '<div class="job" data-job="' + esc(name) + '"' + (ray && ray !== RAY ? ' data-ray="' + esc(ray) + '"' : '') + '><div class="lbl">Request</div><pre class="req">Loading request…</pre><div class="attachments"></div>' +
-    '<div class="lbl">Reply</div><pre class="rep"></pre><div class="artifacts"></div><div class="diff"></div>' + (h.state === "done-zip-missing" && P?.editEnabled ? '<button class="rescue">Retry download</button><output class="rescue-status"></output>' : "") + '</div></div>';
+  const rescue = hand.state === "done-zip-missing" && P?.editEnabled;
+  panelRender(h("div", { class:"pcard" }, h("h2", { key:"title" }, String(name)),
+    h("div", { key:"ctx", class:"ctx" }, hand.state + (hand.minutes ? " · " + Math.round(hand.minutes) + " min" : "") + (hand.failureReason ? " · " + hand.failureReason : "") + (hand.applied ? " · applied " + String(hand.applied).slice(0, 7) : "")),
+    h("div", { key:"job", class:"job", "data-job":name, "data-ray":ray && ray !== RAY ? ray : undefined },
+      h("div", { key:"l1", class:"lbl" }, "Request"), h("pre", { key:"req", class:"req" }, "Loading request…"), h("div", { key:"att", class:"attachments" }),
+      h("div", { key:"l2", class:"lbl" }, "Reply"), h("pre", { key:"rep", class:"rep" }), h("div", { key:"art", class:"artifacts" }), h("div", { key:"diff", class:"diff" }),
+      rescue ? h("button", { key:"rescue", class:"rescue" }, "Retry download") : null, rescue ? h("output", { key:"rs", class:"rescue-status" }) : null)));
   showPanel();
   hydrateJob(pbody.querySelector(".job"));
 }

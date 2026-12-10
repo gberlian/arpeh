@@ -125,3 +125,40 @@ test("the turn details, context and subscription usage windows open with their c
     console.log("windows:", JSON.stringify({ trace, context, quota }));
   });
 }, 90000);
+
+test("the requirement board draws its lanes and cards, and a card opens its window with the check and its output", async () => {
+  await withPage(false, async (page, _browser, reopen) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e: any) => errors.push(String(e?.message || e)));
+    await reopen();
+    await page.waitForSelector(".board-task-card", { timeout:15000 });
+    const board = await page.evaluate(() => ({
+      cards:document.querySelectorAll(".board-task-card").length,
+      lanes:[...document.querySelectorAll(".task-lane h3, .task-inbox > .task-heading h3")].map(x => x.textContent),
+      tabs:document.querySelectorAll("[data-board-project]").length,
+      title:document.querySelector(".delivery-heading h1")?.textContent || "",
+      preview:!!document.querySelector(".delivery-preview"),
+      menu:document.querySelectorAll("#pick-menu a").length,
+    }));
+    await page.click(".task-lane.passing .board-task-card .task-card-title");
+    await page.waitForSelector(".task-detail [data-run-output] .check-log", { timeout:8000 });
+    const detail = await page.evaluate(() => ({
+      title:document.querySelector(".task-detail h2")?.textContent || "",
+      state:document.querySelector(".task-detail .task-result strong")?.textContent || "",
+      coloured:document.querySelectorAll('.task-detail [data-scroll-key="task-script"].hl span[class^="hljs-"]').length,
+      output:(document.querySelector(".task-detail [data-run-output] .check-log")?.textContent || "").length,
+      runs:document.querySelectorAll(".task-detail [data-run-index]").length,
+    }));
+    console.log("board:", JSON.stringify(board), "card window:", JSON.stringify(detail), "errors:", JSON.stringify(errors.slice(0, 4)));
+    expect(errors).toEqual([]);
+    expect(board.cards).toBeGreaterThan(5);
+    expect(board.lanes).toEqual(["Inbox", "Failing", "Passing"]);
+    expect(board.tabs).toBeGreaterThan(0);
+    expect(board.title.length).toBeGreaterThan(0);
+    expect(board.preview).toBe(true);
+    expect(detail.title.length).toBeGreaterThan(10);
+    expect(detail.state).toBe("Passing");
+    expect(detail.coloured).toBeGreaterThan(0);
+    expect(detail.output).toBeGreaterThan(0);
+  });
+}, 60000);

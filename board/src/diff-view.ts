@@ -5,7 +5,7 @@
  * rendered as Markdown with added and removed blocks marked (toggle to the raw diff).
  * Highlighting is the board's own (code-highlight.ts, bash-highlight.ts), embedded in the page by file language;
  * Markdown renders with the board's markdown-it (/board/vendor/markdown-it.js). No CDN. */
-import { highlightBashHtml } from "./bash-highlight.ts";
+import { bashTokens, highlightBashHtml } from "./bash-highlight.ts";
 import { codeLanguageOf, highlightCodeHtml } from "./code-highlight.ts";
 
 export type DiffLine = { t: " " | "+" | "-"; s: string; o: number | null; n: number | null };
@@ -100,6 +100,7 @@ const files = JSON.parse(document.getElementById("diff-data").textContent);
 let md = null;
 try { const { default: MarkdownIt } = await import("/board/vendor/markdown-it.js"); md = new MarkdownIt({ html: false, linkify: true }); } catch {}
 ${highlightCodeHtml.toString()}
+${bashTokens.toString()}
 ${highlightBashHtml.toString()}
 ${codeLanguageOf.toString()}
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);

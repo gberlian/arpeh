@@ -137,8 +137,7 @@ document.addEventListener("click", event => {
   event.preventDefault();
   beginPanel({ chatImage:image.href });
   panel.classList.add("wide");
-  pbody.innerHTML = '<div class="pcard"><h2>' + esc(image.dataset.chatImage) + '</h2>' +
-    '<img class="chat-image-full" src="' + esc(image.href) + '" alt="' + esc(image.dataset.chatImage) + '"></div>';
+  panelRender(h("div", { class:"pcard" }, h("h2", { key:"title" }, String(image.dataset.chatImage)), h("img", { key:"image", class:"chat-image-full", src:image.href, alt:String(image.dataset.chatImage) })));
   showPanel();
 });
 `;

@@ -55,7 +55,7 @@ async function inspectArtifact(id) {
 function projectDecisions(project) {
   return (P?.decisionInbox || []).filter(item => (item.decision?.project || item.card?.result) === project.id);
 }
-function projectDecisionsHtml(project) {
+function projectDecisionsNodes(project) {
   const choice = item => {
     if (decisionOpen(item)) return "Needs your answer";
     const answer = item.answer;
@@ -66,13 +66,11 @@ function projectDecisionsHtml(project) {
     }).filter(Boolean).join(" · ") : answer?.note) || "Answered";
   };
   const rows = projectDecisions(project).sort((a,b) => Number(decisionOpen(b)) - Number(decisionOpen(a))).map(item =>
-    '<div class="decision-entry"><button type="button" class="decision-row" data-project-decision="' + esc(item.id) + '">' +
-    '<span class="decision-title">' + esc(item.decision?.title || "Unavailable decision") + '</span><span class="decision-choice"' +
-    (decisionOpen(item) ? ' data-pending' : '') + '>' + esc(choice(item)) + '</span></button>' +
-    (P?.editEnabled && decisionOpen(item) && !item.answer ? '<button type="button" class="quiet" data-project-share="' + esc(item.id) +
-      '" aria-label="Share ' + esc(item.decision.title) + '">Share</button>' : "") + '</div>').join("");
-  return projectDetailAction("decision", "New decision") +
-    (rows ? '<div class="project-records">' + rows + '</div>' : (P?.editEnabled ? "" : '<p class="mute">No decisions yet.</p>'));
+    h('div', { class:'decision-entry' }, h('button', { type:'button', class:'decision-row', 'data-project-decision':item.id },
+        h('span', { class:'decision-title' }, String(item.decision?.title || 'Unavailable decision')),
+        h('span', { class:'decision-choice', 'data-pending':decisionOpen(item) ? '1' : undefined }, String(choice(item)))),
+      P?.editEnabled && decisionOpen(item) && !item.answer ? h('button', { type:'button', class:'quiet', 'data-project-share':item.id, 'aria-label':'Share ' + item.decision.title }, 'Share') : null));
+  return [projectDetailActionNode('decision', 'New decision'), rows.length ? h('div', { class:'project-records' }, rows) : P?.editEnabled ? null : h('p', { class:'mute' }, 'No decisions yet.')];
 }
 function projectDocuments(project) {
   const documents = previewOptions(project).filter(file => /\\.(md|markdown|txt|csv)$/i.test(file.name) && !file.repeat);
@@ -87,17 +85,17 @@ function projectDocuments(project) {
   }
   return documents;
 }
-function projectDetailAction(kind, title) {
-  return P?.editEnabled ? '<div class="project-detail-actions"><button type="button" data-project-create="' + kind + '">' + title + '</button></div>' : "";
+function projectDetailActionNode(kind, title) {
+  return P?.editEnabled ? h('div', { class:'project-detail-actions' }, h('button', { type:'button', 'data-project-create':kind }, title)) : null;
 }
-function projectDocumentsHtml(project) {
+function projectDocumentsNodes(project) {
   const documents = projectDocuments(project);
   const files = project.artifacts.filter(item => item.kind !== "note" && !documents.some(doc => doc.name === item.source));
-  const rows = documents.map(doc => '<button type="button" class="project-document-row" data-project-document="' + esc(doc.key) + '" data-document-source="' + esc(doc.href) + '"><strong>' +
-    esc(documentTitle(doc)) + '</strong><span class="project-document-excerpt">' + esc(doc.text === undefined ? "" : excerpt(doc.text)) + '</span></button>').join("");
-  const otherFiles = files.length ? '<ul class="delivery-artifacts">' + files.map(file => artifactHtml(project, file)).join("") + '</ul>' : "";
-  return projectDetailAction("note", "Add note") + rows + otherFiles +
-    (!documents.length && !files.length ? (P?.editEnabled ? "" : '<p class="mute">No documents yet.</p>') : "");
+  const rows = documents.map(doc => h('button', { type:'button', class:'project-document-row', 'data-project-document':doc.key, 'data-document-source':String(doc.href ?? '') },
+    h('strong', null, String(documentTitle(doc))), h('span', { class:'project-document-excerpt' }, doc.text === undefined ? '' : excerpt(doc.text))));
+  return [projectDetailActionNode('note', 'Add note'), ...rows,
+    files.length ? h('ul', { class:'delivery-artifacts' }, files.map(file => artifactNode(project, file))) : null,
+    !documents.length && !files.length && !P?.editEnabled ? h('p', { class:'mute' }, 'No documents yet.') : null];
 }
 // A document row is titled by its own H1, else its file name without folders or extension (never a path).
 function documentTitle(doc) {
@@ -388,38 +386,32 @@ async function openSourceInPanel(source, start, edit = false) {
     addDocumentControls(session, area, source, () => openSourceInPanel(source, start), { edit, parts:doc.editable ? [{ ref:source }] : [] });
   } catch (error) { if (panelCard === session) area.textContent = error.message; }
 }
-function projectCodeHtml(project, repo) {
-  if (!repo) return '<p class="mute">No repository for this project.</p>';
+function projectCodeNodes(project, repo) {
+  if (!repo) return [h('p', { class:'mute' }, 'No repository for this project.')];
   // The Repo tab (owner 6 Dec): where the repository is, its remote, branch, last commit and uncommitted changes.
   const last = repo.commits[0];
-  const fact = (label, value) => '<div class="repo-fact"><span>' + label + '</span><code title="' + esc(value) + '">' + esc(value) + '</code></div>';
-  const facts = '<div class="repo-facts">' + fact("Folder", repo.path) + (repo.remote ? fact("Remote", repo.remote) : "") +
-    (repo.branch ? fact("Branch", repo.branch) : "") +
-    (last ? fact("Last commit", last.subject + " · " + shortDate(last.at)) : "") +
-    fact("Changes", repo.dirty ? repo.dirty + " uncommitted file" + (repo.dirty === 1 ? "" : "s") : "None uncommitted") + '</div>';
-  return facts +
-    (repo.error ? '<p class="bad">' + esc(repo.error) + '</p>' : "") +
-    (repo.commits.length ? '<ul class="detail-list">' + repo.commits.map(commit =>
-      '<li class="detail-row"><a data-project-commit title="' + esc(commit.hash) + '" href="/board/diff?' +
-      esc(new URLSearchParams({ ray:RAY, project:project.id, hash:commit.hash }).toString()) +
-      '">' + esc(commit.subject) + '</a><small title="' + esc(commit.hash) + '">' + esc(shortDate(commit.at)) + '</small></li>').join("") + '</ul>' +
-      // Owner 7 Dec: the whole history, 50 commits at a time.
-      (repo.more ? '<button type="button" class="quiet" data-more-commits>' + (repo.loading ? "Loading…" : "Load more") + '</button>' : "") :
-      '<p class="mute">No commits yet.</p>');
+  const fact = (label, value) => h('div', { class:'repo-fact' }, h('span', null, label), h('code', { title:String(value) }, String(value)));
+  return [h('div', { class:'repo-facts' }, fact('Folder', repo.path), repo.remote ? fact('Remote', repo.remote) : null, repo.branch ? fact('Branch', repo.branch) : null,
+      last ? fact('Last commit', last.subject + ' · ' + shortDate(last.at)) : null,
+      fact('Changes', repo.dirty ? repo.dirty + ' uncommitted file' + (repo.dirty === 1 ? '' : 's') : 'None uncommitted')),
+    repo.error ? h('p', { class:'bad' }, String(repo.error)) : null,
+    repo.commits.length ? h('ul', { class:'detail-list' }, repo.commits.map(commit => h('li', { class:'detail-row' },
+      h('a', { 'data-project-commit':'1', title:commit.hash, href:'/board/diff?' + new URLSearchParams({ ray:RAY, project:project.id, hash:commit.hash }).toString() }, String(commit.subject)),
+      h('small', { title:commit.hash }, String(shortDate(commit.at)))))) : h('p', { class:'mute' }, 'No commits yet.'),
+    // Owner 7 Dec: the whole history, 50 commits at a time.
+    repo.commits.length && repo.more ? h('button', { type:'button', class:'quiet', 'data-more-commits':'1' }, repo.loading ? 'Loading…' : 'Load more') : null];
 }
-function projectSkillsHtml(skills) {
+function projectSkillsNodes(skills) {
   // Every installed skill, switched off unless switched on for this project (owner 6 Dec). One switch and one ⋯ menu
   // (Archive, Delete) per row; the row itself opens the skill. Flipping a switch changes only that switch.
   const edit = !!P?.editEnabled;
-  return (edit ? projectDetailAction("skill", "Add skill") : "") + '<div class="skill-rows">' + (skills || []).map(skill =>
-    '<div class="lrow sk skill-row" data-skill-row="' + esc(skill.name) + '"><button type="button" class="t" data-project-skill="' + esc(skill.name) + '">' +
-    esc(skill.name) + '<small>' + esc(skill.description) + '</small></button>' +
-    '<input type="checkbox" data-skill-switch="' + esc(skill.name) + '"' + (skill.on ? " checked" : "") + (edit && !skill.local ? "" : " disabled") +
-    ' aria-label="' + esc(skill.name) + ' for this project">' +
-    (edit ? '<details class="row-menu"><summary aria-label="Actions for ' + esc(skill.name) + '">⋯</summary><div>' +
-      '<button type="button" data-skill-archive="' + esc(skill.name) + '">Archive</button>' +
-      '<button type="button" data-skill-delete="' + esc(skill.name) + '">Delete</button><output></output></div></details>' : "") +
-    '</div>').join("") + '</div><p class="bad" id="project-skills-error" role="status"></p>';
+  return [edit ? projectDetailActionNode('skill', 'Add skill') : null, h('div', { class:'skill-rows' }, (skills || []).map(skill =>
+    h('div', { class:'lrow sk skill-row', 'data-skill-row':skill.name },
+      h('button', { type:'button', class:'t', 'data-project-skill':skill.name }, String(skill.name), h('small', null, String(skill.description ?? ''))),
+      h('input', { type:'checkbox', 'data-skill-switch':skill.name, checked:skill.on ? true : undefined, disabled:edit && !skill.local ? undefined : true, 'aria-label':skill.name + ' for this project' }),
+      edit ? h('details', { class:'row-menu' }, h('summary', { 'aria-label':'Actions for ' + skill.name }, '⋯'), h('div', null,
+        h('button', { type:'button', 'data-skill-archive':skill.name }, 'Archive'), h('button', { type:'button', 'data-skill-delete':skill.name }, 'Delete'), h('output', null))) : null))),
+    h('p', { class:'bad', id:'project-skills-error', role:'status' })];
 }
 function renderProjectDetails() {
   if (TASK_BOARD) return;
@@ -438,14 +430,15 @@ function renderProjectDetails() {
   projectDetails.closest(".chat").classList.toggle("has-project-details", show);
   if (!show) return;
   const data = detailCache.get(project.id + ":" + projectDetail);
-  const html = projectDetail === "decisions" ? projectDecisionsHtml(project)
-    : projectDetail === "documents" ? projectDocumentsHtml(project)
-    : !data ? '<p class="mute">Loading…</p>'
-    : data.error ? '<p class="bad" role="status">' + esc(data.error) + '</p>'
-    : projectDetail === "code" ? projectCodeHtml(project, data.repo) : projectSkillsHtml(data.skills);
-  if (projectDetails.rendered !== html) {
-    projectDetails.innerHTML = html;
-    projectDetails.rendered = html;
+  const nodes = tradNodes(...(projectDetail === 'decisions' ? projectDecisionsNodes(project)
+    : projectDetail === 'documents' ? projectDocumentsNodes(project)
+    : !data ? [h('p', { class:'mute' }, 'Loading…')]
+    : data.error ? [h('p', { class:'bad', role:'status' }, String(data.error))]
+    : projectDetail === 'code' ? projectCodeNodes(project, data.repo) : projectSkillsNodes(data.skills)));
+  const drawn = nodesSignature(nodes);
+  if (projectDetails.rendered !== drawn) {
+    projectDetails.replaceChildren(...nodes);
+    projectDetails.rendered = drawn;
   }
   if (projectDetail === "documents") loadSidebarDocuments(project);
 }

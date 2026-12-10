@@ -1,4 +1,4 @@
-import { highlightBashHtml } from "./bash-highlight.ts";
+import { bashTokens } from "./bash-highlight.ts";
 export const DELIVERY_BOARD_CSS = `
 .delivery-layout .main-pane .rpm { padding:0 !important; }
 .delivery-layout, #delivery-dialog { --board-control-size:max(16px,calc(16px * var(--font-scale))); font-size:var(--board-control-size); }
@@ -511,13 +511,13 @@ deliveryForm.onsubmit = async e => {
   } catch (error) { output.textContent = error.message; }
   finally { controls.forEach(control => control.disabled = false); }
 };
-function artifactHtml(project, artifact) {
-  const title = esc(artifact.title);
-  if (artifact.kind === "note" || artifact.kind === "file" && /\\.(png|jpe?g|gif|webp|md|txt|csv)$/i.test(artifact.filename)) {
-    return '<li><button type="button" data-open-artifact="' + esc(artifact.id) + '">' + title + '</button></li>';
+function artifactNode(project, artifact) {
+  const title = String(artifact.title ?? '');
+  if (artifact.kind === 'note' || artifact.kind === 'file' && /[.](png|jpe?g|gif|webp|md|txt|csv)$/i.test(artifact.filename)) {
+    return h('li', null, h('button', { type:'button', 'data-open-artifact':artifact.id }, title));
   }
-  const href = artifact.kind === "link" ? artifact.url : deliveryUrl + "/" + project.id + "/artifacts/" + artifact.id;
-  return '<li><a href="' + esc(href) + '"' + (artifact.kind === "link" ? ' target="_blank" rel="noopener noreferrer"' : " download") + '>' + title + '</a></li>';
+  const href = artifact.kind === 'link' ? artifact.url : deliveryUrl + '/' + project.id + '/artifacts/' + artifact.id;
+  return h('li', null, h('a', artifact.kind === 'link' ? { href, target:'_blank', rel:'noopener noreferrer' } : { href, download:'' }, title));
 }
 function previewOptions(project) {
   const url = deliveryUrl + "/" + project.id;
@@ -550,32 +550,28 @@ function projectPreview(project) {
   const options = previewOptions(project);
   return options.find(preview => preview.key === OUTCOME_KEY) || options[0];
 }
-function previewHtml(preview, project) {
-  if (!preview) return '<section class="delivery-preview" data-preview-key=""></section>';
-  const label = esc(preview.title), href = esc(preview.href || "");
-  const website = /\\.html$/i.test(preview.name), image = /\\.(png|jpe?g|gif|webp)$/i.test(preview.name);
-  const microphone = preview.key === "live" && preview.microphone && new URL(preview.href).origin !== location.origin;
+function previewNode(preview, project) {
+  if (!preview) return h('section', { class:'delivery-preview', 'data-preview-key':'' });
+  const label = String(preview.title ?? ''), href = String(preview.href || '');
+  const website = /[.]html$/i.test(preview.name), image = /[.](png|jpe?g|gif|webp)$/i.test(preview.name);
+  const microphone = preview.key === 'live' && preview.microphone && new URL(preview.href).origin !== location.origin;
   const summary = preview.key === OUTCOME_KEY;
-  return '<section class="delivery-preview" data-preview-key="' + esc(preview.href || preview.key) + (microphone ? ' microphone' : '') + '"' + (summary ? ' data-summary' : '') + '>' +
-    '<div class="delivery-artifact-caption"><span>' + (preview.key === "live" ? label : preview.key === OUTCOME_KEY ? "Result" : esc(preview.name)) + '</span>' +
-    // Owner 7 Dec: the summary is not a site, so no "Open site" label: one icon button, its name in the tooltip.
-    // Owner 7 Dec: the owner edits the summary page too; Edit sits beside Open, the same icon button.
-    // Owner 8 Dec ("Result - do we have refresh button there?"): reloads the result's frame, so its live data is fetched again.
-    (summary && website ? '<button type="button" class="open-tab" data-refresh-preview aria-label="Refresh the result page" title="Refresh">↻</button>' : '') +
-    (summary && project && P?.editEnabled ? '<button type="button" class="open-tab" data-edit-summary="' + esc(project.id) + '" aria-label="Edit the result page" title="Edit">✎</button>' : '') +
-    // Owner 7 Dec: the summary opens in the board's reader too, at full size.
-    (summary ? '<button type="button" class="open-tab" data-open-summary="' + esc(project?.id || "") + '" aria-label="Open the result page" title="Open">⤢</button>' : '') +
-    (website || image ? '<a class="open-tab"href="' + href + '" target="_blank" rel="noopener noreferrer" aria-label="Open in a new tab" title="Open in a new tab">↗</a>' :
-      '') + '</div>' +
-    (website ? '<div class="delivery-site"><iframe title="' + label + '" src="' + href + '" sandbox="allow-scripts allow-forms' +
-      // An address the owner named runs as itself (its own origin, its own data requests).
-      (microphone ? ' allow-same-origin" allow="microphone"' : preview.named ? ' allow-same-origin allow-popups"' :
-        // The summary page runs no scripts (its own policy), so it is framed as the board's origin: a site that allows
-        // only the board as its parent still loads in it. Its file links open in a new tab.
-        preview.key === OUTCOME_KEY ? ' allow-same-origin allow-popups allow-popups-to-escape-sandbox"' : '"') + '></iframe></div>' :
-      image ? '<img alt="' + label + '" src="' + href + '">' :
-      '<div class="preview-document board-document" data-document-preview data-document-src="' + href + '"' +
-      (project && preview.key.startsWith("repo:") ? ' data-document-ref="' + esc("repo:" + project.id + "/" + preview.name) + '"' : '') + ' tabindex="0" aria-label="' + label + '">Loading preview…</div>') + '</section>';
+  // An address the owner named runs as itself (its own origin, its own data requests). The summary page runs no scripts
+  // (its own policy), so it is framed as the board's origin: a site that allows only the board as its parent still
+  // loads in it, and its file links open in a new tab.
+  const sandbox = 'allow-scripts allow-forms' + (microphone ? ' allow-same-origin' : preview.named ? ' allow-same-origin allow-popups' :
+    summary ? ' allow-same-origin allow-popups allow-popups-to-escape-sandbox' : '');
+  return h('section', { class:'delivery-preview', 'data-preview-key':String(preview.href || preview.key) + (microphone ? ' microphone' : ''), 'data-summary':summary ? '1' : undefined },
+    h('div', { class:'delivery-artifact-caption' }, h('span', null, preview.key === 'live' ? label : summary ? 'Result' : String(preview.name)),
+      // Owner 7 and 8 Dec: the result page has Refresh, Edit and Open as icon buttons, each named in its tooltip.
+      summary && website ? h('button', { type:'button', class:'open-tab', 'data-refresh-preview':'1', 'aria-label':'Refresh the result page', title:'Refresh' }, '↻') : null,
+      summary && project && P?.editEnabled ? h('button', { type:'button', class:'open-tab', 'data-edit-summary':project.id, 'aria-label':'Edit the result page', title:'Edit' }, '✎') : null,
+      summary ? h('button', { type:'button', class:'open-tab', 'data-open-summary':project?.id || '', 'aria-label':'Open the result page', title:'Open' }, '⤢') : null,
+      website || image ? h('a', { class:'open-tab', href, target:'_blank', rel:'noopener noreferrer', 'aria-label':'Open in a new tab', title:'Open in a new tab' }, '↗') : null),
+    website ? h('div', { class:'delivery-site' }, h('iframe', { title:label, sandbox, allow:microphone ? 'microphone' : undefined, src:href })) :
+      image ? h('img', { alt:label, src:href }) :
+      h('div', { class:'preview-document board-document', 'data-document-preview':'1', 'data-document-src':href,
+        'data-document-ref':project && preview.key.startsWith('repo:') ? 'repo:' + project.id + '/' + preview.name : undefined, tabindex:'0', 'aria-label':label }, 'Loading preview…'));
 }
 /** Refresh on the Result panel: reloads only its frame (the board page stays), disabled until the frame has loaded. */
 function refreshPreviewFrame(button) {
@@ -591,7 +587,7 @@ async function renderProjectMarkdown(element, text, from) {
   try {
     const md = await documentMarkdown();
     // Raw HTML stays off; a line that is only an HTML tag (a README's centred logo) is dropped instead of shown as text.
-    element.innerHTML = md.render(text.replace(/^[ \\t]*<\\/?[a-z][^>]*>[ \\t]*$/gim, ""));
+    markdownInto(element, md.render(text.replace(/^[ \\t]*<\\/?[a-z][^>]*>[ \\t]*$/gim, "")));
     // Embeds show their source's live text; from names the document they are relative to.
     // A repository document's own figures (chapters/img/...) come from its repository's preview.
     const repo = /^repo:([^/]+)\\/(.*)$/.exec(from || "");
@@ -619,7 +615,7 @@ async function loadPreviewDocument(preview = rpm.querySelector("[data-document-p
     await renderProjectMarkdown(preview, await response.text(), preview.dataset.documentRef || undefined);
   } catch (error) { preview.textContent = error.message; }
 }
-function taskHtml(task) {
+function taskNode(task) {
   const writing = task.checking || writingChecks.has(task.id);
   // Owner 8 Dec ("bun test v1.4.3 … after each passing card"): the card shows checkLine's one telling line of its last run
   // (a test count when it passed, the first error when it failed), never the first line of the output.
@@ -628,17 +624,17 @@ function taskHtml(task) {
   // Owner 8 Dec: no per-card Write check button, and no words that repeat the lane (an Inbox card has no check). A failing
   // card's line is one muted red line cut with "…"; the whole output is in the card's window.
   const bad = !writing && task.verdict?.exit === 1;
-  return '<div role="button" tabindex="0" class="board-task-card" data-task-id="' + esc(task.id) + '" data-task-project="' + esc(task.project) + '">' +
-    cardMenu(' data-task-ref="' + esc(task.id) + '" data-task-project="' + esc(task.project) + '"', task.text) +
-    '<span class="task-card-title">' + esc(task.text) + '</span>' + (info ? '<small' + (bad ? ' class="bad"' : '') + (writing ? ' data-writing' : '') + '>' + esc(info) + '</small>' : '') + '</div>';
+  return h('div', { role:'button', tabindex:'0', class:'board-task-card', 'data-task-id':task.id, 'data-task-project':task.project },
+    cardMenuNode({ 'data-task-ref':task.id, 'data-task-project':task.project }, task.text),
+    h('span', { class:'task-card-title' }, String(task.text)), info ? h('small', { class:bad ? 'bad' : undefined, 'data-writing':writing ? '1' : undefined }, String(info)) : null);
 }
 const writingChecks = new Set();
 // Every card has one ⋯ menu (owner 7 Dec: "how do i delete it?"). Owner 8 Dec: Delete acts at once, no confirmation, and
 // cards have no Archive.
-function cardMenu(attrs, title) {
-  if (!P?.editEnabled) return "";
-  return '<details class="row-menu card-menu"><summary aria-label="Actions for ' + esc(title.slice(0, 80)) + '">⋯</summary><div>' +
-    '<button type="button" data-card-action="delete"' + attrs + '>Delete</button></div></details>';
+function cardMenuNode(attrs, title) {
+  if (!P?.editEnabled) return null;
+  return h('details', { class:'row-menu card-menu' }, h('summary', { 'aria-label':'Actions for ' + title.slice(0, 80) }, '⋯'),
+    h('div', null, h('button', { type:'button', 'data-card-action':'delete', ...attrs }, 'Delete')));
 }
 async function cardAction(button) {
   const { taskRef, taskProject } = button.dataset;
@@ -665,7 +661,7 @@ function openBoardServices() {
   const session = { allServices:true };
   beginPanel(session);
   panel.classList.add("wide");
-  pbody.innerHTML = '<div class="pcard"><h2>Services</h2><div data-all-services>Loading…</div></div>';
+  panelRender(h("div", { class:"pcard" }, h("h2", { key:"title" }, "Services"), h("div", { key:"list", "data-all-services":"1" }, "Loading…")));
   showPanel();
   const list = pbody.querySelector("[data-all-services]");
   void fetch("/api/board/shared/services" + (RAY ? "?project=" + encodeURIComponent(RAY) : ""), { cache:"no-store", signal:AbortSignal.timeout(8000) }).then(async response => {
@@ -675,8 +671,8 @@ function openBoardServices() {
     // Services the board runs, plus others while they run; stopped leftovers are left out, and so is an empty project.
     data.projects = data.projects.map(group => ({ ...group, services:group.services.filter(item => item.managed || item.status !== "stopped") }))
       .filter(group => group.services.length);
-    list.innerHTML = data.projects.map(group => '<section class="board-service-group"><h3>' + esc(group.ray) + '</h3>' +
-      serviceRows({ projects:[group] }) + '</section>').join("") || '<p class="mute">No services.</p>';
+    list.replaceChildren(...tradNodes(...(data.projects.length ? data.projects.map(group => h("section", { key:"g:" + group.ray, class:"board-service-group" },
+      h("h3", { key:"title" }, String(group.ray)), serviceRowNodes({ projects:[group] }))) : [h("p", { class:"mute" }, "No services.")])));
     list.onclick = e => {
       const row = e.target.closest("[data-svc]");
       if (!row) return;
@@ -686,39 +682,46 @@ function openBoardServices() {
     };
   }).catch(error => { if (panelCard === session) list.textContent = error.message; });
 }
-function projectTasksHtml(project) {
+function projectTasksNodes(project) {
   const tasks = project.tasks || [];
   // Lanes come from taskLane (card-lane.ts), the server's own rule: Passing only when the card's check ran and passed.
   const live = tasks.filter(task => !task.archived);
-  const laneOf = lane => live.filter(task => taskLane(task) === lane).map(taskHtml);
-  const inbox = laneOf("inbox"), failing = laneOf("failing"), passing = laneOf("passing");
-  const heading = (title, count, extra = "") => '<div class="task-heading"><h3>' + title + '</h3>' + extra + '<span class="task-count">' + (count || "") + '</span></div>';
+  const laneOf = lane => live.filter(task => taskLane(task) === lane).map(taskNode);
+  const inbox = laneOf('inbox'), failing = laneOf('failing'), passing = laneOf('passing');
+  const heading = (title, count, extra = null) => h('div', { class:'task-heading' }, h('h3', null, title), extra, h('span', { class:'task-count' }, String(count || '')));
   // One project-level action for every card without a check (owner 8 Dec): the board's check writer for each, a few at
   // a time, never a chat turn. While any is written it reads "Writing checks…" and is disabled; the server's state says
   // so, so it holds across a refresh.
   const missing = live.filter(task => !task.script).length;
   const busy = missingChecksBusy(project);
-  const writeAll = P?.editEnabled && (missing || busy) ? '<button type="button" class="quiet" data-write-missing="' + esc(project.id) + '"' + (busy ? " disabled" : "") + '>' +
-    (busy ? "Writing checks…" : "Write missing checks") + '</button>' : "";
+  const writeAll = P?.editEnabled && (missing || busy) ? h('button', { type:'button', class:'quiet', 'data-write-missing':project.id, disabled:busy ? true : undefined },
+    busy ? 'Writing checks…' : 'Write missing checks') : null;
   // Owner 7 Dec: Inbox, Failing and Passing are three columns side by side; an empty lane keeps its heading there (no
   // "None" text) and is left out on a narrow screen, where the lanes stack.
-  const lane = (title, list) => '<section class="task-lane ' + title.toLowerCase() + (list.length ? '' : ' empty') + '">' + heading(title, list.length) +
-    '<div class="task-items">' + list.join("") + '</div></section>';
+  const lane = (title, list) => h('section', { class:'task-lane ' + title.toLowerCase() + (list.length ? '' : ' empty') }, heading(title, list.length), h('div', { class:'task-items' }, list));
   const error = taskErrors.get(project.id);
-  return '<section class="task-inbox" aria-label="Requirements">' + heading("Inbox", inbox.length, writeAll) +
-    (P?.editEnabled ? '<form class="task-add" data-add-task="' + esc(project.id) +
-      '"><textarea rows="1" name="text" maxlength="4000" required aria-label="New requirement" placeholder="Describe a requirement…">' +
-      esc(taskDrafts.get(project.id)?.text || "") + '</textarea></form>' : "") +
-    '<p class="delivery-error task-add-error" role="alert">' + esc(error || "") + '</p>' +
-    '<div class="task-items">' + inbox.join("") + '</div></section><div class="task-lanes">' +
-    lane("Failing", failing) + lane("Passing", passing) + '</div>';
+  return [h('section', { class:'task-inbox', 'aria-label':'Requirements' }, heading('Inbox', inbox.length, writeAll),
+      P?.editEnabled ? h('form', { class:'task-add', 'data-add-task':project.id },
+        h('textarea', { rows:'1', name:'text', maxlength:'4000', required:true, 'aria-label':'New requirement', placeholder:'Describe a requirement…', value:taskDrafts.get(project.id)?.text || '' })) : null,
+      h('p', { class:'delivery-error task-add-error', role:'alert' }, String(error || '')),
+      h('div', { class:'task-items' }, inbox)),
+    h('div', { class:'task-lanes' }, lane('Failing', failing), lane('Passing', passing))];
 }
 /** A check is a bash command (owner 7 Dec): shown and edited with bash highlighting (bash-highlight.ts). */
-${highlightBashHtml.toString()}
+${bashTokens.toString()}
+function bashNodes(text) {
+  return bashTokens(text).map(([kind, part]) => {
+    if (!kind) return document.createTextNode(part);
+    const span = document.createElement('span');
+    span.className = 'hljs-' + kind;
+    span.textContent = part;
+    return span;
+  });
+}
 function highlightBash(pre) {
   if (!pre) return;
-  pre.innerHTML = highlightBashHtml(pre.textContent);
-  pre.classList.add("hl");
+  pre.replaceChildren(...bashNodes(pre.textContent));
+  pre.classList.add('hl');
 }
 /** The Edit check box: a textarea over a highlighted copy of its text, kept in step as the owner types and scrolls. */
 function bashEditor(textarea) {
@@ -728,7 +731,7 @@ function bashEditor(textarea) {
   shadow.setAttribute("aria-hidden", "true");
   textarea.replaceWith(wrap);
   wrap.append(shadow, textarea);
-  const paint = () => { shadow.innerHTML = highlightBashHtml(textarea.value) + String.fromCharCode(10); };
+  const paint = () => { shadow.replaceChildren(...bashNodes(textarea.value), document.createTextNode(String.fromCharCode(10))); };
   const follow = () => { shadow.scrollTop = textarea.scrollTop; shadow.scrollLeft = textarea.scrollLeft; };
   textarea.addEventListener("input", () => { paint(); follow(); });
   textarea.addEventListener("scroll", follow);
@@ -768,24 +771,27 @@ async function writeMissingChecks(button) {
   }
 }
 function renderProjectNav(projects, project) {
-  const info = P ? briefField("Vision", "vision", P.vision) + briefField("Purpose", "purpose", P.purpose) : "";
-  if (!workspaceBrief.querySelector(".inline-input") && workspaceBrief.rendered !== info) {
-    workspaceBrief.innerHTML = info;
-    workspaceBrief.rendered = info;
+  const info = P ? [briefFieldNode("Vision", "vision", P.vision), briefFieldNode("Purpose", "purpose", P.purpose)].filter(Boolean) : [];
+  const infoKey = JSON.stringify([!!P, P?.vision, P?.purpose, P?.editEnabled]);
+  if (!workspaceBrief.querySelector(".inline-input") && workspaceBrief.rendered !== infoKey) {
+    workspaceBrief.replaceChildren(...tradNodes(...info));
+    workspaceBrief.rendered = infoKey;
   }
-  workspaceIntro.hidden = !info;
+  workspaceIntro.hidden = !info.length;
   if (P?.name) document.getElementById("pick-name").textContent = P.name;
-  const navigation = projects.length ? '<nav class="delivery-project-nav" aria-label="Projects">' + projects.map(item =>
-    '<button type="button" title="' + esc(item.title) + '" data-board-project="' + esc(item.id) + '" aria-pressed="' + (item.id === project?.id) +
-    '">' + esc(item.title) + '</button>').join("") + '</nav><select class="delivery-project-select" aria-label="Project" id="delivery-project-select">' +
-    projects.map(item => '<option value="' + esc(item.id) + '"' + (item.id === project?.id ? " selected" : "") + '>' + esc(item.title) + '</option>').join("") + '</select>' : "";
-  const html = navigation + '<div class="delivery-nav-actions">' +
-    (P?.editEnabled ? '<button type="button" data-new-delivery aria-label="New project" title="New project">+</button>' : "") + '</div>';
-  if (deliveryTabs.rendered !== html) {
+  const navKey = JSON.stringify([projects.map(item => [item.id, item.title]), project?.id, P?.editEnabled]);
+  if (deliveryTabs.rendered !== navKey) {
     const scroll = deliveryTabs.querySelector("nav")?.scrollLeft;
-    deliveryTabs.innerHTML = html;
-    deliveryTabs.rendered = html;
-    if (scroll && navigation) deliveryTabs.querySelector("nav").scrollLeft = scroll;
+    deliveryTabs.replaceChildren(...tradNodes(
+      projects.length ? h("nav", { key:"nav", class:"delivery-project-nav", "aria-label":"Projects" }, projects.map(item =>
+        h("button", { key:item.id, type:"button", title:item.title, "data-board-project":item.id, "aria-pressed":String(item.id === project?.id) }, String(item.title)))) : null,
+      projects.length ? h("select", { key:"select", class:"delivery-project-select", "aria-label":"Project", id:"delivery-project-select" }, projects.map(item =>
+        h("option", { key:item.id, value:item.id, "data-picked":item.id === project?.id ? "1" : undefined }, String(item.title)))) : null,
+      h("div", { key:"actions", class:"delivery-nav-actions" }, P?.editEnabled ? h("button", { type:"button", "data-new-delivery":"1", "aria-label":"New project", title:"New project" }, "+") : null)));
+    const projectSelect = deliveryTabs.querySelector("select");
+    if (projectSelect) pickOption(projectSelect);
+    deliveryTabs.rendered = navKey;
+    if (scroll && projects.length) deliveryTabs.querySelector("nav").scrollLeft = scroll;
   }
   deliveryNav.hidden = !P;
 }
@@ -802,29 +808,29 @@ function renderDeliveryBoard() {
   deliverySignature = signature;
 
   const preview = project && projectPreview(project);
-  const context = project ? '<div class="project-context">' +
-    briefField("Objective", "expectations", project.expectations.join(String.fromCharCode(10))) +
-    briefField("Purpose", "purpose", project.purpose) + '</div>' : "";
-  const selected = project ? '<article class="delivery-project" id="delivery-' + esc(project.id) + '">' +
-    // Owner 7 Dec: the brief and the summary page share the top row, each its own column; the requirement lanes
-    // (Inbox, Failing, Passing) fill three columns under it, each list in full.
-    '<div class="project-lead"><div class="project-brief"><div class="delivery-heading"><h1>' + inlineBrief("Edit project name", "title", project.title) + '</h1></div>' + context + '</div>' +
-    previewHtml(preview, project) + '</div><div class="project-work">' + projectTasksHtml(project) + '</div></article>' :
-    data ? '<p class="delivery-empty">Create a project to add its first requirement.</p>' : "";
-  const html = '<section class="delivery-board"><p class="delivery-error" role="alert">' + esc(deliveryError) + '</p>' + selected + '</section>';
-  if (project && rpm.querySelector(".delivery-project")?.id === "delivery-" + project.id) {
-    const template = document.createElement("template");
-    template.innerHTML = html;
+  const context = project ? h('div', { class:'project-context' },
+    briefFieldNode('Objective', 'expectations', project.expectations.join(String.fromCharCode(10))), briefFieldNode('Purpose', 'purpose', project.purpose)) : null;
+  // Owner 7 Dec: the brief and the summary page share the top row, each its own column; the requirement lanes
+  // (Inbox, Failing, Passing) fill three columns under it, each list in full.
+  const selected = project ? h('article', { class:'delivery-project', id:'delivery-' + project.id },
+      h('div', { class:'project-lead' }, h('div', { class:'project-brief' }, h('div', { class:'delivery-heading' }, h('h1', null, inlineBriefNode('Edit project name', 'title', project.title))), context),
+        previewNode(preview, project)),
+      h('div', { class:'project-work' }, projectTasksNodes(project))) :
+    data ? h('p', { class:'delivery-empty' }, 'Create a project to add its first requirement.') : null;
+  // The board is drawn aside first; only the parts that changed are swapped in, so an open menu or a box being typed in stays.
+  const next = document.createElement('div');
+  tradRender(h('section', { class:'delivery-board' }, h('p', { class:'delivery-error', role:'alert' }, String(deliveryError || '')), selected), next);
+  if (project && rpm.querySelector('.delivery-project')?.id === 'delivery-' + project.id) {
     const update = selector => {
-      const current = rpm.querySelector(selector), next = template.content.querySelector(selector);
-      if (current && next && !current.querySelector(".inline-input,.row-menu[open]") && current.outerHTML !== next.outerHTML) current.replaceWith(next);
+      const current = rpm.querySelector(selector), fresh = next.querySelector(selector);
+      if (current && fresh && !current.querySelector('.inline-input,.row-menu[open]') && !current.isEqualNode(fresh)) current.replaceWith(fresh);
     };
-    for (const selector of [".delivery-heading",".project-context",".delivery-board > .delivery-error",".task-lanes"]) update(selector);
+    for (const selector of ['.delivery-heading','.project-context','.delivery-board > .delivery-error','.task-lanes']) update(selector);
     if (editing && P?.editEnabled) {
-      for (const selector of [".task-inbox .task-heading",".task-add-error",".task-inbox .task-items"]) update(selector);
-    } else update(".task-inbox");
-    if (rpm.querySelector(".delivery-preview").dataset.previewKey !== template.content.querySelector(".delivery-preview").dataset.previewKey) update(".delivery-preview");
-  } else rpm.innerHTML = html;
+      for (const selector of ['.task-inbox .task-heading','.task-add-error','.task-inbox .task-items']) update(selector);
+    } else update('.task-inbox');
+    if (rpm.querySelector('.delivery-preview').dataset.previewKey !== next.querySelector('.delivery-preview').dataset.previewKey) update('.delivery-preview');
+  } else rpm.replaceChildren(...next.childNodes);
   growTaskBox(rpm.querySelector(".task-add textarea"));
   void loadPreviewDocument();
 }
@@ -904,6 +910,16 @@ appSettingsDialog.onclose = () => {
   settings.hidden = VIEW !== "settings";
   rpm.parentElement.append(settings);
 };
+function inlineBriefNode(label, field, value, caption = value, editable = P?.editEnabled, attrs = {}) {
+  if (!editable) return String(value ?? "");
+  return h("span", { class:"inline-brief" }, h("button", { key:"value", type:"button", ...attrs, "data-brief-field":field, "data-value":String(value ?? ""), class:"inline-value", "aria-label":label, "data-empty":value ? undefined : "1" }, String(caption ?? "")),
+    h("output", { key:"note", class:"bad", role:"status" }));
+}
+function briefFieldNode(label, field, value) {
+  if (!value && !P?.editEnabled) return null;
+  return h("div", { key:"brief:" + field, class:"brief-field" }, h("span", { key:"label", class:"brief-field-label" }, label),
+    inlineBriefNode("Edit " + label.toLowerCase(), field, value, value || "Add " + label.toLowerCase()));
+}
 function briefField(label, field, value) {
   if (!value && !P?.editEnabled) return "";
   return '<div class="brief-field"><span class="brief-field-label">' + label + '</span>' +
@@ -1068,11 +1084,11 @@ function runAge(at) {
   const s = Math.max(0, Math.round((Date.now() - t) / 1000));
   return s < 45 ? "just now" : s < 3600 ? Math.max(1, Math.round(s / 60)) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : plainTime(at);
 }
-function checkOutputHtml(output, exit, ms, heading = "Check output", key = "task-output", at = "") {
-  const meta = [Number.isInteger(exit) ? '<span' + (exit === 0 ? "" : ' class="fail"') + '>Exit ' + exit + '</span>' : "", esc(checkDuration(ms)), esc(runAge(at))].filter(Boolean).join(" · ");
+function checkOutputNodes(output, exit, ms, heading = "Check output", key = "task-output", at = "") {
+  const meta = [Number.isInteger(exit) ? h("span", { class:exit === 0 ? undefined : "fail" }, "Exit " + exit) : null, String(checkDuration(ms) || ""), String(runAge(at) || "")].filter(Boolean);
   const text = plainCheckOutput(output);
-  return '<div class="check-run"><h3>' + esc(heading) + '</h3>' + (meta ? '<span class="check-run-meta">' + meta + '</span>' : "") + '</div>' +
-    '<pre class="check-log" tabindex="0" data-scroll-key="' + esc(key) + '" aria-label="' + esc(heading) + '">' + esc(text || "No output") + '</pre>';
+  return [h("div", { key:"run", class:"check-run" }, h("h3", { key:"h" }, String(heading)), meta.length ? h("span", { key:"meta", class:"check-run-meta" }, meta.flatMap((part, i) => i ? [" · ", part] : [part])) : null),
+    h("pre", { key:"log", class:"check-log", tabindex:"0", "data-scroll-key":key, "aria-label":String(heading) }, String(text || "No output"))];
 }
 function taskRuns(task) {
   if (task.runs?.length) return task.runs;
@@ -1085,11 +1101,11 @@ function taskRuns(task) {
 /** One line of a card's error (owner 8 Dec): older cards kept a whole run's output as their error; its last line says why. */
 const errorLine = text => String(text || "").trim().split(String.fromCharCode(10)).at(-1).trim();
 const runWord = exit => exit === 0 ? "Passed" : exit === 1 ? "Failed" : "Could not run";
-function runRowsHtml(runs, selected) {
+function runRowNodes(runs, selected) {
   return runs.map((run, index) => ({ run, index })).reverse().map(({ run, index }) =>
-    '<button type="button" class="check-run-row" data-run-index="' + index + '" aria-pressed="' + (index === selected) + '"><span class="' +
-    (run.exit === 0 ? "pass" : "fail") + '">' + runWord(run.exit) + '</span><span class="mute">' + esc(checkDuration(run.ms)) + '</span><time datetime="' +
-    esc(run.at) + '">' + esc(plainTime(run.at)) + '</time></button>').join("");
+    h("button", { key:"run:" + index, type:"button", class:"check-run-row", "data-run-index":String(index), "aria-pressed":String(index === selected) },
+      h("span", { key:"word", class:run.exit === 0 ? "pass" : "fail" }, runWord(run.exit)), h("span", { key:"ms", class:"mute" }, String(checkDuration(run.ms) || "")),
+      h("time", { key:"at", datetime:String(run.at || "") }, String(plainTime(run.at)))));
 }
 function inspectBoardTask(task, reopen = false) {
   if (!reopen) beginPanel({ boardTask: task.id, project: task.project });
@@ -1104,38 +1120,38 @@ function inspectBoardTask(task, reopen = false) {
   const status = verdict ? (verdict.exit === 0 ? "Passing" : "Failing") : task.checking ? "Writing check" : task.question ? "Needs detail to write a check" : task.error ? (task.script ? "Check could not run" : "Check could not be written") : taskWord(task) || "Inbox";
   // Owner 8 Dec ("Workspace checkout / Ran at 636184c - dont need to say that"): the state word alone; the run's age is in
   // its output heading.
-  const result = '<div class="task-result"><strong class="' + (verdict ? status.toLowerCase() : task.error && !task.question ? "failing" : "") + '">' + status + '</strong></div>';
-  const rerun = P?.editEnabled && (task.script || task.error && !task.question) ? '<button type="button" data-rerun-board-task' +
-    (task.checking ? " disabled" : "") + '>' + (task.checking ? "Checking…" : task.script ? "Run check" : "Retry") + '</button>' : "";
+  const result = h("div", { key:"result", class:"task-result" }, h("strong", { class:verdict ? status.toLowerCase() : task.error && !task.question ? "failing" : undefined }, status));
+  const rerun = P?.editEnabled && (task.script || task.error && !task.question) ? h("button", { type:"button", "data-rerun-board-task":"1", disabled:task.checking ? true : undefined },
+    task.checking ? "Checking…" : task.script ? "Run check" : "Retry") : null;
   // The check writer could not guess what to measure: its one question and a box for the answer, never a wall of text.
-  const needsDetail = task.question && !task.checking ? '<section class="task-needs-detail"><p>' + esc(task.question) + '</p>' +
-    (P?.editEnabled ? '<form data-task-detail><textarea name="detail" rows="2" maxlength="2000" required aria-label="Add detail" placeholder="Add detail"></textarea>' +
-      '<div class="task-detail-actions"><button type="submit">Add detail</button></div></form>' : "") + '</section>' : "";
-  const scriptActions = P?.editEnabled && !task.checking && (task.script || !task.question) ? '<span class="task-detail-actions">' +
-    (task.script ? '<button type="button" class="quiet" data-edit-check>Edit</button>' : '') +
-    (task.question ? '' : '<button type="button" class="quiet" data-regenerate-check>' + (task.script ? "Regenerate" : "Write check") + '</button>') + '</span>' : '';
+  const needsDetail = task.question && !task.checking ? h("section", { key:"detail", class:"task-needs-detail" }, h("p", { key:"q" }, String(task.question)),
+    P?.editEnabled ? h("form", { key:"form", "data-task-detail":"1" }, h("textarea", { key:"box", name:"detail", rows:"2", maxlength:"2000", required:true, "aria-label":"Add detail", placeholder:"Add detail" }),
+      h("div", { key:"actions", class:"task-detail-actions" }, h("button", { type:"submit" }, "Add detail"))) : null) : null;
+  const scriptActions = P?.editEnabled && !task.checking && (task.script || !task.question) ? h("span", { key:"actions", class:"task-detail-actions" },
+    task.script ? h("button", { key:"edit", type:"button", class:"quiet", "data-edit-check":"1" }, "Edit") : null,
+    task.question ? null : h("button", { key:"regen", type:"button", class:"quiet", "data-regenerate-check":"1" }, task.script ? "Regenerate" : "Write check")) : null;
   const run = runs[session.run];
   // Owner 8 Dec: while a check is written the Check column stays in place and says so, so the output column never moves.
   const writingCheck = task.checking && !task.script;
-  const scriptColumn = task.script || scriptActions || task.checking ? '<div class="check-col"><div class="task-heading"><h3>Check</h3>' + scriptActions + '</div>' +
-    (task.script ? '<pre class="check-log" tabindex="0" data-scroll-key="task-script" aria-label="Check command">' + esc(task.script) + '</pre>' :
-      writingCheck ? '<pre class="check-log mute" aria-label="Check command">Writing check…</pre>' : "") + '</div>' : "";
-  const outputColumn = run ? '<div class="check-col" data-run-output>' + checkOutputHtml(run.output, run.exit, run.ms,
-    session.run === runs.length - 1 ? "Latest output" : "Output of " + plainTime(run.at), undefined, run.at) + '</div>' : "";
-  replaceScrollContent(pbody, '<div class="pcard task-detail">' +
-    (project ? '<p class="mute">' + esc(project.title) + '</p>' : "") + '<h2>' + inlineBrief("Edit task", "title", task.text, task.text, P?.editEnabled && !task.checking,
-      ' data-brief-task="' + esc(task.id) + '" data-brief-project="' + esc(task.project) + '"') + '</h2>' +
-    (task.details ? '<p class="task-details">' + esc(task.details) + '</p>' : "") +
-    result + (rerun ? '<div class="task-detail-actions">' + rerun + '</div>' : "") +
-    '<output class="delivery-error task-error-line" role="status">' + esc(task.question ? "" : errorLine(task.error)) + '</output>' + needsDetail +
-    (scriptColumn || outputColumn ? '<div class="check-grid">' + scriptColumn + outputColumn + '</div>' : "") +
-    (runs.length > 1 ? '<h3>Runs</h3><div class="check-runs">' + runRowsHtml(runs, session.run) + '</div>' : "") + '</div>');
+  const scriptColumn = task.script || scriptActions || task.checking ? h("div", { key:"script", class:"check-col" }, h("div", { key:"head", class:"task-heading" }, h("h3", { key:"h" }, "Check"), scriptActions),
+    task.script ? h("pre", { key:"cmd", class:"check-log", tabindex:"0", "data-scroll-key":"task-script", "aria-label":"Check command" }, String(task.script)) :
+      writingCheck ? h("pre", { key:"cmd", class:"check-log mute", "aria-label":"Check command" }, "Writing check…") : null) : null;
+  const outputLabel = index => index === runs.length - 1 ? "Latest output" : "Output of " + plainTime(runs[index].at);
+  const outputColumn = run ? h("div", { key:"output", class:"check-col", "data-run-output":"1" }, checkOutputNodes(run.output, run.exit, run.ms, outputLabel(session.run), undefined, run.at)) : null;
+  replaceScrollNodes(pbody, h("div", { class:"pcard task-detail" },
+    project ? h("p", { key:"project", class:"mute" }, String(project.title)) : null,
+    h("h2", { key:"title" }, inlineBriefNode("Edit task", "title", task.text, task.text, P?.editEnabled && !task.checking, { "data-brief-task":task.id, "data-brief-project":task.project })),
+    task.details ? h("p", { key:"details", class:"task-details" }, String(task.details)) : null,
+    result, rerun ? h("div", { key:"rerun", class:"task-detail-actions" }, rerun) : null,
+    h("output", { key:"error", class:"delivery-error task-error-line", role:"status" }, task.question ? "" : errorLine(task.error)), needsDetail,
+    scriptColumn || outputColumn ? h("div", { key:"grid", class:"check-grid" }, scriptColumn, outputColumn) : null,
+    runs.length > 1 ? h("h3", { key:"runs-title" }, "Runs") : null,
+    runs.length > 1 ? h("div", { key:"runs", class:"check-runs" }, runRowNodes(runs, session.run)) : null));
   highlightBash(pbody.querySelector('[data-scroll-key="task-script"]'));
   for (const row of pbody.querySelectorAll("[data-run-index]")) row.addEventListener("click", () => {
     session.run = Number(row.dataset.runIndex);
     const chosen = runs[session.run], column = pbody.querySelector("[data-run-output]");
-    if (column) column.innerHTML = checkOutputHtml(chosen.output, chosen.exit, chosen.ms,
-      session.run === runs.length - 1 ? "Latest output" : "Output of " + plainTime(chosen.at), undefined, chosen.at);
+    if (column) column.replaceChildren(...tradNodes(...checkOutputNodes(chosen.output, chosen.exit, chosen.ms, outputLabel(session.run), undefined, chosen.at)));
     for (const other of pbody.querySelectorAll("[data-run-index]")) other.setAttribute("aria-pressed", String(other === row));
   });
   pbody.querySelector("[data-task-detail]")?.addEventListener("submit", async e => {
@@ -1162,8 +1178,8 @@ function inspectBoardTask(task, reopen = false) {
     pre.closest(".check-grid")?.classList.add("editing");
     const form = document.createElement("form");
     form.className = "task-edit";
-    form.innerHTML = '<textarea name="script" rows="3" maxlength="24000" required aria-label="Check command" spellcheck="false" class="check-editor"></textarea>' +
-      '<div class="task-detail-actions"><button type="submit">Save and run</button><button type="button" class="quiet" data-cancel>Cancel</button></div>';
+    form.replaceChildren(...tradNodes(h("textarea", { key:"box", name:"script", rows:"3", maxlength:"24000", required:true, "aria-label":"Check command", spellcheck:"false", class:"check-editor" }),
+      h("div", { key:"actions", class:"task-detail-actions" }, h("button", { key:"save", type:"submit" }, "Save and run"), h("button", { key:"cancel", type:"button", class:"quiet", "data-cancel":"1" }, "Cancel"))));
     pre.replaceWith(form);
     pbody.querySelector("[data-edit-check]").parentElement.hidden = true;
     form.elements.script.value = task.script;

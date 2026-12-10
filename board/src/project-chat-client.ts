@@ -557,7 +557,7 @@ function drawAgentState(data) {
 // Owner 10 Dec: the chat log is drawn with the TradJS renderer. Each turn is a keyed row, so a refresh patches only what
 // changed: rows, scroll positions, text selections and opened messages stay as they are.
 // Markdown arrives as HTML; it is set on its element only when it changed.
-const rawHtml = html => el => { if (el && el.__html !== html) { el.innerHTML = html; el.__html = html; } };
+function rawHtml(html) { return el => { if (el && el.__html !== html) { markdownInto(el, html); el.__html = html; } }; }
 const chatHtmlCache = new Map();
 function cachedChatHtml(key, source, make) {
   const held = chatHtmlCache.get(key);
