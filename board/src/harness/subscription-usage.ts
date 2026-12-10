@@ -10,8 +10,9 @@ export type SubscriptionUsage = {
 
 const LABELS: Record<string, string> = { five_hour: "5-hour", seven_day: "Weekly", seven_day_opus: "Weekly, Opus", seven_day_sonnet: "Weekly, Sonnet" };
 const STALE_MS = 30 * 60_000;
-let latest: SubscriptionUsage | null = null;
-let pending: Promise<unknown> | null = null;
+// One reading per subscription (owner 10 Dec: each workspace can use its own).
+const latest = new Map<string, SubscriptionUsage>();
+const pending = new Map<string, Promise<unknown>>();
 
 /** The newest quota report in a Claude Code stream-json output, or null when it has none. */
 export function parseQuota(output: string, at = Date.now()): SubscriptionUsage | null {
@@ -36,19 +37,26 @@ export function parseQuota(output: string, at = Date.now()): SubscriptionUsage |
   return found;
 }
 
-/** Keep the quota report from a Claude Code reply, if it has one. */
-export function noteQuota(output: string, at = Date.now()): SubscriptionUsage | null {
+/** Keep the quota report from a Claude Code reply, if it has one, for the subscription that made it. */
+export function noteQuota(output: string, at = Date.now(), account = ""): SubscriptionUsage | null {
   const found = parseQuota(output, at);
-  if (found) latest = found;
+  if (found) latest.set(account, found);
   return found;
 }
 
-/** The newest reading. Asks Claude Code for one (probe) when there is none, it is over 30 minutes old, or refresh is set. */
-export async function subscriptionUsage(probe: () => Promise<unknown>, refresh = false, now = Date.now()): Promise<SubscriptionUsage | null> {
-  if (refresh || !latest || now - latest.at > STALE_MS) {
-    pending ??= probe().catch(() => null).finally(() => { pending = null; });
-    await pending;
+/** The newest reading of one subscription. Asks Claude Code for one (probe) when there is none, it is over 30 minutes old, or refresh is set. */
+export async function subscriptionUsage(probe: () => Promise<unknown>, refresh = false, now = Date.now(), account = ""): Promise<SubscriptionUsage | null> {
+  const held = latest.get(account);
+  if (refresh || !held || now - held.at > STALE_MS) {
+    let ask = pending.get(account);
+    if (!ask) {
+      const started: Promise<unknown> = probe().catch(() => null).finally(() => { if (pending.get(account) === started) pending.delete(account); });
+      pending.set(account, ask = started);
+    }
+    await ask;
   }
-  return latest;
+  return latest.get(account) ?? null;
 }
-export const forgetQuota = () => { latest = null; pending = null; };
+export const forgetQuota = (account?: string) => {
+  if (account === undefined) { latest.clear(); pending.clear(); } else { latest.delete(account); pending.delete(account); }
+};

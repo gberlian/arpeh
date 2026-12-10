@@ -14,7 +14,9 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 </section>
 <section aria-labelledby="board-subscriptions-heading">
   <h3 id="board-subscriptions-heading">Subscriptions</h3>
-  <p class="mute">Shared by every workspace on this computer.</p>
+  <p class="mute">The subscription this workspace sends its requests through. Board default follows the choice on the home page.</p>
+  <div id="workspace-subscriptions"></div>
+  <output id="workspace-subscriptions-status" role="status"></output>
   <button type="button" class="quiet" data-open-subscriptions>Manage subscriptions</button>
 </section>
 <form id="workspace-chat-settings">
@@ -31,10 +33,24 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 </form>
 </dialog>
 <dialog id="subscriptions-dialog" aria-labelledby="subscriptions-heading">
-<header class="workspace-settings-header"><div><h2 id="subscriptions-heading">Subscriptions</h2><p>Shared by every workspace on this computer. Agents use the one marked In use from their next reply.</p></div><button type="button" data-close aria-label="Close subscriptions">\u00D7</button></header>
+<header class="workspace-settings-header"><div><h2 id="subscriptions-heading">Subscriptions</h2><p>Every workspace uses the one marked Board default, unless it picked its own in its settings.</p></div><button type="button" data-close aria-label="Close subscriptions">\u00D7</button></header>
 <div id="board-subscriptions"></div>
 <output id="board-subscriptions-status" role="status"></output>
 </dialog>`;
+
+export const SUBSCRIPTIONS_CSS = `.subscription-group { display:grid; gap:5px; margin:0 0 12px; }
+.subscription-group > button { justify-self:start; }
+.subscription-row { display:flex; gap:8px; align-items:center; border:1px solid var(--rule); border-radius:6px; padding:7px 10px; }
+.subscription-row.active { background:var(--row); border-color:var(--mute); }
+.subscription-label { flex:1; min-width:0; overflow-wrap:anywhere; }
+.subscription-label small { color:var(--mute); }
+.subscription-in-use { color:var(--done); font-weight:600; }
+.subscription-signin { display:grid; gap:7px; justify-items:start; border:1px dashed var(--rule); border-radius:6px; padding:9px 11px; }
+.subscription-signin p { margin:0; color:var(--mute); }
+.subscription-signin form { display:flex; gap:6px; width:100%; }
+.subscription-signin input { flex:1; min-width:0; }
+#board-subscriptions-status.bad { color:var(--bad, #d66); }
+`;
 
 export const WORKSPACE_SETTINGS_CSS = `
 #subscriptions-dialog { width:min(510px,calc(100vw - 24px)); max-height:calc(100dvh - 30px); box-sizing:border-box; padding:22px; overflow:auto; }
@@ -71,18 +87,9 @@ nav.top #open-workspace-settings:hover { color:var(--text); }
 #workspace-chat-settings input { width:8.5ch; padding:4px; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; }
 #workspace-chat-settings input[name=foldTokens] { width:10ch; }
 #workspace-chat-settings label > span:last-child { color:var(--mute); }
-.subscription-group { display:grid; gap:5px; margin:0 0 12px; }
-.subscription-group > button { justify-self:start; }
-.subscription-row { display:flex; gap:8px; align-items:center; border:1px solid var(--rule); border-radius:6px; padding:7px 10px; }
-.subscription-row.active { background:var(--row); border-color:var(--mute); }
-.subscription-label { flex:1; min-width:0; overflow-wrap:anywhere; }
-.subscription-label small { color:var(--mute); }
-.subscription-in-use { color:var(--done); font-weight:600; }
-.subscription-signin { display:grid; gap:7px; justify-items:start; border:1px dashed var(--rule); border-radius:6px; padding:9px 11px; }
-.subscription-signin p { margin:0; color:var(--mute); }
-.subscription-signin form { display:flex; gap:6px; width:100%; }
-.subscription-signin input { flex:1; min-width:0; }
-#board-subscriptions-status.bad { color:var(--bad, #d66); }
+${SUBSCRIPTIONS_CSS}.workspace-subscription-list label { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:6px 0; border-top:1px solid var(--rule); }
+.workspace-subscription-list select { max-width:65%; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; padding:3px 6px; }
+#workspace-subscriptions + output + button { margin-top:8px; }
 @media (max-width:480px) {
   #workspace-settings-dialog { padding:16px; }
   .workspace-toolbar { gap:4px; }
@@ -91,7 +98,7 @@ nav.top #open-workspace-settings:hover { color:var(--text); }
 }
 `;
 
-export const WORKSPACE_SETTINGS_CLIENT = `
+const WORKSPACE_SETTINGS_HEAD = `
 const workspaceSettingsButton = document.getElementById("open-workspace-settings");
 const workspaceSettingsDialog = document.getElementById("workspace-settings-dialog");
 const workspaceProvider = document.getElementById("workspace-provider");
@@ -137,6 +144,50 @@ function renderWorkspaceConnection() {
       option("direct", "Direct GPT", "Apetown runs tools and shows each model request.")),
     h("div", { key:"action", class:"workspace-connection-action" }, action)), workspaceProvider);
 }
+// Owner 10 Dec: each workspace picks the subscription its agents use; without a pick it follows the board default.
+const workspaceSubscriptions = document.getElementById("workspace-subscriptions");
+const workspaceSubscriptionsStatus = document.getElementById("workspace-subscriptions-status");
+const workspaceSubscriptionNames = { claude:"Claude", codex:"ChatGPT" };
+let workspaceSubscriptionData = null;
+function workspaceSubscriptionsNote(text, error = false) {
+  workspaceSubscriptionsStatus.textContent = text;
+  workspaceSubscriptionsStatus.classList.toggle("bad", error);
+}
+function drawWorkspaceSubscriptions() {
+  const d = workspaceSubscriptionData;
+  if (!d) { tradRender(h("p", { class:"mute" }, "Loading subscriptions…"), workspaceSubscriptions); return; }
+  const choice = d.choice || {};
+  tradRender(h("div", { class:"workspace-subscription-list" }, (d.signIn || []).map(provider => {
+    const name = workspaceSubscriptionNames[provider] || provider;
+    const rows = (d.accounts || []).filter(a => a.provider === provider);
+    const base = rows.find(a => a.active), own = choice[provider] || "";
+    return h("label", { key:provider }, h("span", { key:"name" }, name),
+      h("select", { key:"pick", "data-workspace-subscription":provider, "aria-label":name + " subscription for this workspace", disabled:typeof P !== "undefined" && P?.editEnabled === false ? true : undefined },
+        h("option", { key:"default", value:"" }, "Board default" + (base ? " (" + base.label + ")" : "")),
+        rows.filter(a => a.signedIn || a.id === own).map(a => h("option", { key:"account:" + a.id, value:a.id }, a.label + (a.plan ? " · " + a.plan : "")))));
+  })), workspaceSubscriptions);
+  for (const select of workspaceSubscriptions.querySelectorAll("select")) select.value = choice[select.dataset.workspaceSubscription] || "";
+}
+async function loadWorkspaceSubscriptions() {
+  try {
+    const r = await fetch("/api/board/subscriptions?workspace=" + encodeURIComponent(RAY), { cache:"no-store" });
+    if (!r.ok) throw Error("Could not load the subscriptions.");
+    workspaceSubscriptionData = await r.json();
+    drawWorkspaceSubscriptions();
+  } catch (error) { tradRender(null, workspaceSubscriptions); workspaceSubscriptionsNote("Could not load the subscriptions.", true); }
+}
+workspaceSubscriptions.addEventListener("change", async e => {
+  const select = e.target.closest && e.target.closest("select[data-workspace-subscription]");
+  if (!select) return;
+  const account = select.value;
+  select.disabled = true; workspaceSubscriptionsNote("Saving…");
+  try {
+    workspaceSubscriptionData = await subscriptionPost({ action:"use", provider:select.dataset.workspaceSubscription, account, workspace:RAY });
+    workspaceSubscriptionsNote(account ? "This workspace's agents use it from their next reply." : "This workspace follows the board default.");
+    if (typeof refreshSubscriptionQuota === "function") refreshSubscriptionQuota();
+  } catch (error) { workspaceSubscriptionsNote(error.message, true); }
+  finally { select.disabled = false; drawWorkspaceSubscriptions(); }
+});
 function openWorkspaceSettings(outcome) {
   if (workspaceSettingsDialog.open) return;
   document.getElementById("workspace-settings-name").textContent = document.getElementById("pick-name").textContent || RAY;
@@ -149,6 +200,7 @@ function openWorkspaceSettings(outcome) {
   feedback.textContent = "";
   feedback.classList.remove("bad");
   workspaceSettingsDialog.showModal();
+  workspaceSubscriptionData = null; drawWorkspaceSubscriptions(); workspaceSubscriptionsNote(""); void loadWorkspaceSubscriptions();
   fetch(workspaceApi + "/chatgpt-plan", { cache:"no-store" }).then(async r => {
     if (!r.ok) throw Error(r.status === 403 ? "Open the board on the computer running Apetown to change the model connection." : "Could not load the model connection.");
     if (!workspaceSettingsDialog.open) return;
@@ -176,6 +228,10 @@ function restoreWorkspaceSettings() {
   history.replaceState(history.state, "", url);
   openWorkspaceSettings(outcome);
 }
+`;
+
+/** The subscriptions list with sign-in: needs h, tradRender, withPageToken and the #board-subscriptions elements. */
+export const SUBSCRIPTIONS_CLIENT = `
 // Owner 10 Dec: sign in to Claude or ChatGPT subscriptions from the board (no terminal), keep several side by side,
 // and choose the one the agents use. Drawn with the TradJS renderer.
 const subscriptionsBox = document.getElementById("board-subscriptions");
@@ -205,8 +261,8 @@ function drawSubscriptions() {
           a.plan ? h("small", { key:"plan" }, " · " + a.plan) : null,
           a.signedIn ? null : h("small", { key:"out" }, " · signed out")),
         !a.signedIn ? h("button", { key:"signin", type:"button", class:"quiet", disabled:off, onClick:() => beginSubscriptionSignIn(provider, a.id) }, "Sign in") :
-          a.active ? h("span", { key:"use", class:"subscription-in-use" }, "In use") :
-          h("button", { key:"use", type:"button", class:"quiet", disabled:off, onClick:() => subscriptionAction({ action:"use", provider, account:a.id }, "Agents use " + a.label + " from their next reply.") }, "Use"),
+          a.active ? h("span", { key:"use", class:"subscription-in-use" }, "Board default") :
+          h("button", { key:"use", type:"button", class:"quiet", disabled:off, onClick:() => subscriptionAction({ action:"use", provider, account:a.id }, a.label + " is now the board default.") }, "Make default"),
         a.own ? null : h("button", { key:"remove", type:"button", class:"quiet", disabled:off, onClick:() => subscriptionAction({ action:"remove", provider, account:a.id }, "Removed " + a.label + ".") }, "Remove"))),
       h("button", { key:"add", type:"button", class:"quiet", disabled:off, onClick:() => beginSubscriptionSignIn(provider, "") }, "Add a " + name + " subscription"),
       signIn && signIn.provider === provider ? h("div", { key:"signin", class:"subscription-signin" },
@@ -265,6 +321,9 @@ function watchSubscriptionSignIn() {
     } catch (error) {}
   }, 2000);
 }
+`;
+
+const WORKSPACE_SETTINGS_REST = `
 workspaceSettingsButton.onclick = () => openWorkspaceSettings();
 // Owner 10 Dec: subscriptions have their own window, opened from the app settings and from a workspace's settings.
 const subscriptionsDialog = document.getElementById("subscriptions-dialog");
@@ -273,6 +332,7 @@ function openSubscriptions() {
   if (!subscriptionsDialog.open) subscriptionsDialog.showModal();
 }
 subscriptionsDialog.querySelector("[data-close]").onclick = () => subscriptionsDialog.close();
+subscriptionsDialog.addEventListener("close", () => { if (workspaceSettingsDialog.open) void loadWorkspaceSubscriptions(); });
 document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-open-subscriptions]")) { e.preventDefault(); openSubscriptions(); } });
 workspaceSettingsDialog.querySelector("[data-close]").onclick = () => workspaceSettingsDialog.close();
 workspaceProvider.addEventListener("change", () => { workspaceStatus(""); drawWorkspaceConnectionAction(); });
@@ -330,3 +390,5 @@ workspaceChatSettings.onchange = async e => {
   finally { input.disabled = false; }
 };
 `;
+
+export const WORKSPACE_SETTINGS_CLIENT = WORKSPACE_SETTINGS_HEAD + SUBSCRIPTIONS_CLIENT + WORKSPACE_SETTINGS_REST;

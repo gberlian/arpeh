@@ -11,7 +11,9 @@ import { home, installDir } from "../config.ts";
 
 export type SubscriptionProvider = "claude" | "codex";
 type Saved = { id: string; provider: SubscriptionProvider; addedAt: string };
-type State = { accounts: Saved[]; active: Partial<Record<SubscriptionProvider, string>> };
+type Choice = Partial<Record<SubscriptionProvider, string>>;
+/** active is the board default; workspaces holds each workspace's own choice (owner 10 Dec: each workspace picks its own). */
+type State = { accounts: Saved[]; active: Choice; workspaces?: Record<string, Choice> };
 type Status = { signedIn: boolean; email?: string; plan?: string };
 export const OWN = "own";
 const PROVIDERS: SubscriptionProvider[] = ["claude", "codex"];
@@ -27,7 +29,7 @@ const inside = (value: string | undefined) => !!value && path.resolve(value).sta
 function readState(): State {
   try {
     const saved = JSON.parse(readFileSync(stateFile(), "utf8"));
-    return { accounts: Array.isArray(saved.accounts) ? saved.accounts.filter((a: Saved) => isProvider(a?.provider) && typeof a.id === "string") : [], active: saved.active ?? {} };
+    return { accounts: Array.isArray(saved.accounts) ? saved.accounts.filter((a: Saved) => isProvider(a?.provider) && typeof a.id === "string") : [], active: saved.active ?? {}, ...(saved.workspaces && typeof saved.workspaces === "object" ? { workspaces: saved.workspaces } : {}) };
   } catch { return { accounts: [], active: {} }; }
 }
 function saveState(state: State) {
@@ -36,12 +38,26 @@ function saveState(state: State) {
   writeFileSync(tmp, JSON.stringify(state, null, 2) + "\n", { mode: 0o600 });
   renameSync(tmp, stateFile());
 }
+const known = (state: State, provider: SubscriptionProvider, id: string) => id === OWN || state.accounts.some(a => a.id === id && a.provider === provider);
+/** The board default. */
 function activeId(state: State, provider: SubscriptionProvider) {
   const id = state.active[provider];
-  return id && state.accounts.some(a => a.id === id && a.provider === provider) ? id : OWN;
+  return id && known(state, provider, id) ? id : OWN;
 }
-function activeDir(provider: SubscriptionProvider) {
-  const state = readState(), id = activeId(state, provider);
+/** The workspace's own choice, or null when it follows the board default. */
+function chosenId(state: State, provider: SubscriptionProvider, workspace?: string) {
+  const id = workspace ? state.workspaces?.[workspace]?.[provider] : undefined;
+  return id && known(state, provider, id) ? id : null;
+}
+const usedId = (state: State, provider: SubscriptionProvider, workspace?: string) => chosenId(state, provider, workspace) ?? activeId(state, provider);
+/** The subscription a workspace's agents use: its own choice, else the board default. */
+export const subscriptionInUse = (provider: SubscriptionProvider, workspace?: string) => usedId(readState(), provider, workspace);
+/** The workspace a folder belongs to (an agent's checkout lives under <workspace>/.board/). */
+export function workspaceOfFolder(folder?: string) {
+  return folder ? /[\\/]([a-z0-9][a-z0-9-]{0,63})[\\/]\.board(?:[\\/]|$)/.exec(path.resolve(folder))?.[1] : undefined;
+}
+function activeDir(provider: SubscriptionProvider, workspace?: string) {
+  const state = readState(), id = usedId(state, provider, workspace);
   return id === OWN ? undefined : accountDir({ id, provider });
 }
 
@@ -60,8 +76,8 @@ function setProfile(env: Record<string, string | undefined>, provider: Subscript
   else if (inside(env[CREDENTIALS])) delete env[CREDENTIALS];
 }
 /** Points Claude and Codex at the subscriptions in use. Call before each model call: a switch applies to the next one. */
-export function applySubscriptionEnv<T extends Record<string, string | undefined>>(env: T = process.env as T): T {
-  for (const provider of PROVIDERS) setProfile(env, provider, activeDir(provider));
+export function applySubscriptionEnv<T extends Record<string, string | undefined>>(env: T = process.env as T, workspace?: string): T {
+  for (const provider of PROVIDERS) setProfile(env, provider, activeDir(provider, workspace));
   return env;
 }
 function envFor(provider: SubscriptionProvider, dir: string | undefined) {
@@ -101,21 +117,28 @@ async function statusOf(provider: SubscriptionProvider, id: string): Promise<Sta
   return status;
 }
 
-export async function listSubscriptions() {
+export async function listSubscriptions(workspace?: string) {
   const state = readState();
   const rows = [...PROVIDERS.map(provider => ({ id: OWN, provider })), ...state.accounts];
   const accounts = await Promise.all(rows.map(async row => {
     const own = row.id === OWN, status = await statusOf(row.provider, row.id);
-    return { id: row.id, provider: row.provider, own, ...status, active: activeId(state, row.provider) === row.id,
+    return { id: row.id, provider: row.provider, own, ...status, active: activeId(state, row.provider) === row.id, inUse: usedId(state, row.provider, workspace) === row.id,
       label: status.email || (own ? "This computer's sign-in" : "New subscription") };
   }));
-  return { accounts, signIn: PROVIDERS };
+  return { accounts, signIn: PROVIDERS, ...(workspace ? { workspace, choice: Object.fromEntries(PROVIDERS.map(p => [p, chosenId(state, p, workspace)])) } : {}) };
 }
 
-export function useSubscription(provider: unknown, id: unknown) {
+/** Sets the board default, or with a workspace that workspace's own choice (an empty id: back to the board default). */
+export function useSubscription(provider: unknown, id: unknown, workspace?: string) {
   const state = readState();
+  if (workspace && isProvider(provider) && (id === "" || id == null)) {
+    const own = state.workspaces?.[workspace];
+    if (own) { delete own[provider]; if (!Object.keys(own).length) delete state.workspaces![workspace]; if (!Object.keys(state.workspaces!).length) delete state.workspaces; }
+    saveState(state);
+    return;
+  }
   if (!isProvider(provider) || typeof id !== "string" || id !== OWN && !state.accounts.some(a => a.id === id && a.provider === provider)) throw Error("Subscription not found.");
-  state.active[provider] = id;
+  if (workspace) ((state.workspaces ??= {})[workspace] ??= {})[provider] = id; else state.active[provider] = id;
   saveState(state);
 }
 export function removeSubscription(provider: unknown, id: unknown) {

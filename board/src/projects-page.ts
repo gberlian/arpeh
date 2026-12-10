@@ -8,7 +8,7 @@ import { CARD_LANE_JS } from "./card-lane.ts";
 import { ROW_MENU_CSS, ROW_MENU_JS } from "./row-menu.ts";
 import { CHAT_IMAGE_BUTTON, CHAT_IMAGE_HTML, CHAT_IMAGE_CLIENT, CHAT_IMAGE_CSS } from "./chat-image-client.ts";
 import { CHAT_DICTATION_BUTTON, CHAT_DICTATION_STATUS, CHAT_DICTATION_CLIENT, CHAT_DICTATION_CSS, chatDictationLanguage } from "./chat-dictation-client.ts";
-import { WORKSPACE_SETTINGS_BUTTON, WORKSPACE_SETTINGS_DIALOG, WORKSPACE_SETTINGS_CSS, WORKSPACE_SETTINGS_CLIENT } from "./workspace-settings-client.ts";
+import { WORKSPACE_SETTINGS_BUTTON, WORKSPACE_SETTINGS_DIALOG, WORKSPACE_SETTINGS_CSS, WORKSPACE_SETTINGS_CLIENT, SUBSCRIPTIONS_CLIENT, SUBSCRIPTIONS_CSS } from "./workspace-settings-client.ts";
 import { NOTIFY_BELL, NOTIFY_CLIENT, NOTIFY_CSS, appHead } from "./turn-notify-client.ts";
 /** HTML for /board/projects and /board/p/<ray>. Same palette and type as /board: dense, few words. */
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
@@ -621,8 +621,24 @@ async function post(url, body, headers = {}) {
 export function projectsPage(token = ""): string {
   return `${HEAD("Workspaces")}<body>
 <nav class="top"><a href="/board/projects" aria-current="page">Workspaces</a><a href="/board/sharing">Sharing</a><a href="/board/stats">Stats</a><span class="grow"></span><button id="new" hidden>New workspace</button></nav>
+<style>${SUBSCRIPTIONS_CSS}
+.home-section { max-width:1400px; margin:0 auto; }
+.home-section > h2 { margin:26px 18px 8px; font-size:calc(18px * var(--font-scale)); font-weight:600; }
+.home-section > .home-note { margin:0 18px 10px; color:var(--mute); }
+#home-settings .settings-page { max-width:640px; margin:0; padding:0 18px; }
+#home-subscriptions { padding-bottom:48px; }
+#home-subscriptions > :is(div, output) { display:block; max-width:604px; margin:0 18px; }
+#home-subscriptions .subscription-signin input { background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; padding:5px; font:inherit; }
+#board-subscriptions-status { color:var(--mute); margin-top:6px; }
+</style>
+<section class="home-section" id="home-workspaces"><h2>Workspaces</h2>
 <main class="list" id="list"></main>
-<section style="padding:0 18px"><div id="connected-companies"></div></section>
+<div style="padding:0 18px" id="connected-companies"></div></section>
+<section class="home-section" id="home-settings"><h2>Board settings</h2><p class="home-note">These apply to every workspace on this computer.</p>
+<section id="settings" class="settings-page"><form id="floor-form"><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label hidden>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label hidden>Workspaces folder <input type="text" name="raysRoot" spellcheck="false" required><output id="workspace-folder-status" aria-live="polite"></output></label><label hidden>New project repositories <input type="text" name="codeRoot" spellcheck="false" required></label></div></form></section></section>
+<section class="home-section" id="home-subscriptions"><h2>Default subscriptions</h2><p class="home-note">Every workspace sends its requests through the one marked Board default, unless it picked its own in its settings.</p>
+<div id="board-subscriptions"></div>
+<output id="board-subscriptions-status" role="status"></output></section>
 <dialog id="dlg"></dialog>
 <section class="onb" id="onb" hidden><form id="form" autocomplete="off">
 <h1>Create a workspace</h1>
@@ -649,6 +665,7 @@ async function load() {
   const d = await (await fetch("/api/board/projects", { cache: "no-store" })).json();
   document.getElementById("new").hidden = !d.editEnabled;
   taken = new Set(d.projects.map((p) => p.ray));
+  homeBoard(d);
   // Owner 2 Dec: a board with no projects opens on the new-project screen itself.
   if (!d.projects.length && d.editEnabled) { tradRender(null, list); if (onb.hidden || onb.classList.contains("in-dlg")) showOnboard(false); return; }
   if (!onb.classList.contains("in-dlg") && !onb.hidden) { onb.hidden = true; }
@@ -709,6 +726,88 @@ form.addEventListener("submit", async (e) => {
   for (const el of form.elements) el.disabled = true;
   try { const out = await projectPost("/api/projects/create", body); location.href = out.href; }
   catch (e2) { for (const el of form.elements) el.disabled = false; creating = false; onb.classList.remove("busy"); ready(); err.textContent = e2.message; }
+});
+// Owner 10 Dec: a real home page: the workspaces, the board-wide settings and the default subscriptions on the page itself.
+const HOME_TOKEN = ${JSON.stringify(token)};
+async function withPageToken(url, body, signal) { return fetch(url, { method:"POST", signal, body, headers:{ "content-type":"application/json", "x-decision-token":HOME_TOKEN } }); }
+${SUBSCRIPTIONS_CLIENT}
+const floorForm = document.getElementById("floor-form"), workspaceFolderStatus = document.getElementById("workspace-folder-status");
+const HOME_FIELDS = ["fleet", "raysRoot", "codeRoot"];
+const folderStatus = f => f.raysRoot === f.activeRaysRoot ? "" : "Restart to use this folder. The board is using " + f.activeRaysRoot + ".";
+let homeEdit = false, homeStarted = false, DEFAULTS = null;
+// Theme and language controls are added by their own scripts; they sit first under Board.
+function placeHomeControls() {
+  const board = document.getElementById("settings-board");
+  for (const el of [floorForm.querySelector(".theme-controls"), floorForm.querySelector("[data-language]")]) if (el && el.parentElement !== board) board.prepend(el);
+}
+placeHomeControls(); addEventListener("load", placeHomeControls); setTimeout(placeHomeControls, 600);
+function homeBoard(d) {
+  homeEdit = !!d.editEnabled;
+  const fleet = floorForm.elements.fleet;
+  if (document.activeElement !== fleet) fleet.value = d.fleetLimit ?? "";
+  fleet.closest("label").hidden = d.fleetLimit == null;
+  for (const name of HOME_FIELDS) floorForm.elements[name].disabled = !homeEdit;
+  for (const select of floorForm.querySelectorAll("select[data-def-role]")) select.disabled = !homeEdit;
+  placeHomeControls();
+  if (homeStarted) return;
+  homeStarted = true;
+  fetch("/api/board/folders", { cache:"no-store" }).then(r => r.json()).then(f => {
+    if (!f || !f.raysRoot) return;
+    floorForm.elements.raysRoot.value = f.raysRoot; floorForm.elements.codeRoot.value = f.codeRoot;
+    workspaceFolderStatus.textContent = folderStatus(f);
+    floorForm.elements.raysRoot.closest("label").hidden = false; floorForm.elements.codeRoot.closest("label").hidden = false;
+  }).catch(() => {});
+  loadDefaults(); loadSubscriptions();
+}
+async function loadDefaults() {
+  const box = document.getElementById("settings-defaults");
+  try {
+    const r = await fetch("/api/board/defaults", { cache:"no-store" });
+    const d = await r.json(); if (!r.ok) throw Error(d.error || "Defaults unavailable");
+    DEFAULTS = d;
+  } catch (e) { tradRender(h("p", { class:"err" }, e.message), box); return; }
+  const models = DEFAULTS.models || [];
+  const chosen = r => r.provider === "chatgpt" ? "chatgpt" : r.provider === "codex" && !String(r.model).startsWith("codex:") ? "codex:" + r.model : r.model;
+  tradRender(h("div", null, h("h4", { key:"title" }, "Roles"), Object.entries(DEFAULTS.roles || {}).map(([role, r]) => {
+    const sel = chosen(r) || "";
+    return h("div", { key:"role:" + role, class:"lrow" }, h("span", { class:"t" }, role),
+      h("select", { "data-def-role":role, "data-picked":sel, "aria-label":"Default model for " + role, disabled:homeEdit ? undefined : true },
+        models.map(m => h("option", { key:m.id, value:m.id }, m.name)),
+        models.some(m => m.id === sel) || !sel ? null : h("option", { key:"own:" + sel, value:sel }, sel)));
+  }), h("p", { key:"err", class:"err", id:"defaults-err" })), box);
+  for (const select of box.querySelectorAll("select[data-def-role]")) select.value = select.dataset.picked;
+}
+async function saveDefault(select) {
+  const err = document.getElementById("defaults-err"); if (err) err.textContent = "";
+  const before = select.dataset.picked;
+  try {
+    const r = await fetch("/api/board/defaults", { method:"PUT", headers:{ "content-type":"application/json" }, body:JSON.stringify({ roles:{ [select.dataset.defRole]:{ model:select.value } } }) });
+    const d = await r.json(); if (!r.ok) throw Error(d.error || "Not saved");
+    DEFAULTS = d; select.dataset.picked = select.value;
+  } catch (e) { select.value = before; if (err) err.textContent = e.message; }
+}
+floorForm.addEventListener("submit", (e) => e.preventDefault());
+floorForm.addEventListener("change", async (e) => {
+  const input = e.target;
+  if (input.matches && input.matches("select[data-def-role]")) { saveDefault(input); return; }
+  if (!HOME_FIELDS.includes(input.name) || input.disabled) return;
+  let output = input.parentElement.querySelector("output");
+  if (!output) { output = document.createElement("output"); output.setAttribute("aria-live", "polite"); input.parentElement.append(output); }
+  if (!input.reportValidity()) return;
+  input.disabled = true; output.textContent = "Saving…";
+  try {
+    if (input.name === "fleet") await post("/api/board/fleet/jobs", { limit:Number(input.value) });
+    else {
+      const response = await withPageToken("/api/board/folders", JSON.stringify({ [input.name]:input.value.trim() }));
+      const saved = await response.json();
+      if (!response.ok) throw new Error(saved.error || "Could not save folder.");
+      input.value = saved[input.name];
+      workspaceFolderStatus.textContent = folderStatus(saved);
+      if (input.name === "raysRoot" && workspaceFolderStatus.textContent) return;
+    }
+    output.textContent = "Saved";
+  } catch (err) { output.textContent = "Save failed: " + err.message; }
+  finally { input.disabled = false; }
 });
 async function loadConnections(){try{const r=await fetch('/api/companies/connections',{cache:'no-store'});if(!r.ok)return;const d=await r.json();const parent=document.getElementById('connected-companies');parent.replaceChildren();for(const c of d.cards){const row=document.createElement('div');row.className='result';const a=document.createElement('a');a.href='/api/companies/connections/'+encodeURIComponent(c.id)+'/open';a.textContent=c.name+' · connected';row.append(a);const p=document.createElement('p');p.textContent=c.error||c.vision;row.append(p);parent.append(row)}}catch{}}loadConnections();setInterval(loadConnections,30000);
 load().then(() => { if (new URLSearchParams(location.search).get("new") && !document.getElementById("new").hidden) document.getElementById("new").click(); }); setInterval(() => { if (document.visibilityState !== "hidden") load(); }, 15000);

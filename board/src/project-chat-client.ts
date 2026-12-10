@@ -52,7 +52,7 @@ function drawQuotaButton() {
 }
 async function loadQuota(refresh) {
   try {
-    const response = await fetch("/api/board/subscription-usage" + (refresh ? "?refresh=1" : ""), { cache: "no-store" });
+    const response = await fetch("/api/board/subscription-usage?workspace=" + encodeURIComponent(RAY) + (refresh ? "&refresh=1" : ""), { cache: "no-store" });
     quotaData = await response.json();
   } catch { if (quotaData && quotaData.pending) { quotaData = null; drawQuotaButton(); } return quotaData; }
   drawQuotaButton();

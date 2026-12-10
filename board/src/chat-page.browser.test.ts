@@ -259,11 +259,36 @@ test("switching the subscription clears the quota above the chat, then shows the
       await page.waitForFunction(label + '.includes("5h 47%")', { timeout:15000 });
       await openWorkspaceSettings(page);
       await openSubscriptions(page, "workspace-settings-dialog");
-      await page.waitForFunction('[...document.querySelectorAll("#board-subscriptions .subscription-row button")].some(b => b.textContent === "Use")', { timeout:15000 });
-      await page.evaluate('[...document.querySelectorAll("#board-subscriptions .subscription-row button")].find(b => b.textContent === "Use").click()');
+      await page.waitForFunction('[...document.querySelectorAll("#board-subscriptions .subscription-row button")].some(b => b.textContent === "Make default")', { timeout:15000 });
+      await page.evaluate('[...document.querySelectorAll("#board-subscriptions .subscription-row button")].find(b => b.textContent === "Make default").click()');
       await page.waitForFunction(label + ' === "5h \u2026 \u00B7 week \u2026"', { timeout:8000 });
       await page.waitForFunction(label + '.includes("5h 3%")', { timeout:15000 });
       expect(await page.evaluate(label)).not.toContain("47%");
+    });
+  } finally { intercept = null; }
+}, 120000);
+
+test("a workspace's settings offer its own subscription per provider, with the board default first", async () => {
+  let own = "", sent: any = null;
+  const account = (id: string, email: string, active: boolean) => ({ id, provider:"claude", own:id === "own", signedIn:true, email, label:email, active, inUse:own ? id === own : active });
+  const list = () => JSON.stringify({ accounts:[account("own", "first@example.test", true), account("second", "second@example.test", false)], signIn:["claude"], workspace:RAY, choice:{ claude:own || null } });
+  intercept = async (r, u) => {
+    if (u.includes("/api/board/subscription-usage") || !u.includes("/api/board/subscriptions")) return false;
+    if (r.method() === "POST") { sent = JSON.parse(r.postData() || "{}"); own = sent.account; }
+    r.respond({ status:200, contentType:"application/json", body:list() });
+    return true;
+  };
+  try {
+    await withPage(false, async (page) => {
+      await openWorkspaceSettings(page);
+      const pick = "document.querySelector('#workspace-subscriptions select[data-workspace-subscription=claude]')";
+      await page.waitForFunction(pick + " !== null", { timeout:15000 });
+      expect(await page.evaluate("[..." + pick + ".options].map(o => o.textContent)")).toEqual(["Board default (first@example.test)", "first@example.test", "second@example.test"]);
+      expect(await page.evaluate(pick + ".value")).toBe("");
+      await page.evaluate("(() => { const s = " + pick + "; s.value = 'second'; s.dispatchEvent(new Event('change', { bubbles:true })); })()");
+      await page.waitForFunction("document.getElementById('workspace-subscriptions-status').textContent.includes('from their next reply')", { timeout:8000 });
+      expect(sent).toEqual({ action:"use", provider:"claude", account:"second", workspace:RAY });
+      expect(await page.evaluate(pick + ".value")).toBe("second");
     });
   } finally { intercept = null; }
 }, 120000);

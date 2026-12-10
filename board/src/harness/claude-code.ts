@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { noteQuota } from "./subscription-usage.ts";
-import { applySubscriptionEnv } from "./subscriptions.ts";
+import { applySubscriptionEnv, subscriptionInUse, workspaceOfFolder } from "./subscriptions.ts";
 import { extract, type CallOptions, type JsonObject, type JsxAiNode, type LLMResponse, type ToolCall } from "jsx-ai";
 
 type CliUsage = {
@@ -47,8 +47,9 @@ async function readOutput(stream: ReadableStream<Uint8Array>, onProgress?: (p: M
   return output;
 }
 
-async function runClaudeCode(input: string, args: string[], signal: AbortSignal, cwd?: string, onProgress?: (p: ModelProgress) => void) {
-  const { ANTHROPIC_API_KEY: _apiKey, ANTHROPIC_AUTH_TOKEN: _authToken, ...env } = applySubscriptionEnv({ ...process.env });
+async function runClaudeCode(input: string, args: string[], signal: AbortSignal, cwd?: string, onProgress?: (p: ModelProgress) => void, workspace = workspaceOfFolder(cwd)) {
+  // The workspace's own subscription, else the board default (owner 10 Dec).
+  const { ANTHROPIC_API_KEY: _apiKey, ANTHROPIC_AUTH_TOKEN: _authToken, ...env } = applySubscriptionEnv({ ...process.env }, workspace);
   const child = Bun.spawn([
     "claude", "-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--strict-mcp-config",
     "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", ...(onProgress ? ["--include-partial-messages"] : []), ...args,
@@ -121,7 +122,7 @@ export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {
     if (signal.aborted) throw signal.reason;
     throw Error("Claude Code could not start. Make sure the claude command is installed on the board host.");
   });
-  noteQuota(output);
+  noteQuota(output, undefined, subscriptionInUse("claude", workspaceOfFolder(cwd)));
   const result = output.split("\n").reverse().find(line => line.includes('"type":"result"'));
   if (!result) throw Error("Claude Code exited before returning a reply. Check its local sign-in.");
   const raw = JSON.parse(result);
@@ -146,10 +147,10 @@ export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {
 }
 
 /** A one-word reply from the smallest model: Claude Code reports the subscription quota with every reply. */
-export async function probeClaudeCodeQuota() {
+export async function probeClaudeCodeQuota(workspace?: string) {
   const input = JSON.stringify({ type:"user", message:{ role:"user", content:[{ type:"text", text:"Reply with the single word ok." }] } }) + "\n";
   try {
-    const { output } = await runClaudeCode(input, ["--model", "claude-haiku-5-5"], AbortSignal.timeout(15000));
-    return noteQuota(output);
+    const { output } = await runClaudeCode(input, ["--model", "claude-haiku-5-5"], AbortSignal.timeout(15000), undefined, undefined, workspace);
+    return noteQuota(output, undefined, subscriptionInUse("claude", workspace));
   } catch { return null; }
 }

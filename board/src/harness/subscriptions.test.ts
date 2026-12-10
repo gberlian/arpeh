@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { applySubscriptionEnv, listSubscriptions, removeSubscription, useSubscription } from "./subscriptions.ts";
+import { applySubscriptionEnv, listSubscriptions, removeSubscription, subscriptionInUse, useSubscription, workspaceOfFolder } from "./subscriptions.ts";
 
 const dir = mkdtempSync(path.join(tmpdir(), "apetown-subscriptions-"));
 const before = { home: process.env.APETOWN_HOME, userHome: process.env.HOME };
@@ -38,4 +38,34 @@ test("a second ChatGPT subscription is listed, switched to, and removed", async 
   removeSubscription("codex", "b2");
   expect(JSON.parse(readFileSync(path.join(root, "state.json"), "utf8"))).toEqual({ accounts: [], active: {} });
   expect((await codex()).map(a => [a.id, a.active])).toEqual([["own", true]]);
+});
+
+test("a workspace uses the subscription it picked, and the board default when it has not picked one", async () => {
+  const root = path.join(dir, "subscriptions"), third = path.join(root, "codex-c3");
+  mkdirSync(third, { recursive: true });
+  writeFileSync(path.join(third, "auth.json"), JSON.stringify({ tokens: { refresh_token: "r", id_token: token({ email: "third@example.com" }) } }));
+  writeFileSync(path.join(root, "state.json"), JSON.stringify({ accounts: [{ id: "c3", provider: "codex", addedAt: "2026-12-10T00:00:00Z" }], active: {} }));
+  const home = (workspace?: string) => { const env: Record<string, string | undefined> = {}; return applySubscriptionEnv(env, workspace).CODEX_HOME; };
+
+  useSubscription("codex", "c3", "alpha");
+  expect(home("alpha")).toBe(third);
+  expect(home("beta")).toBeUndefined();
+  expect(home()).toBeUndefined();
+  expect(subscriptionInUse("codex", "alpha")).toBe("c3");
+  const listed = await listSubscriptions("alpha") as any;
+  expect(listed.workspace).toBe("alpha");
+  expect(listed.choice).toEqual({ claude: null, codex: "c3" });
+  expect(listed.accounts.filter((a: any) => a.provider === "codex").map((a: any) => [a.id, a.active, a.inUse])).toEqual([["own", true, false], ["c3", false, true]]);
+  expect(((await listSubscriptions()) as any).choice).toBeUndefined();
+
+  useSubscription("codex", "c3");
+  useSubscription("codex", "own", "alpha");
+  expect(home("alpha")).toBeUndefined();
+  expect(home("beta")).toBe(third);
+
+  useSubscription("codex", "", "alpha");
+  expect(home("alpha")).toBe(third);
+  expect(JSON.parse(readFileSync(path.join(root, "state.json"), "utf8")).workspaces).toBeUndefined();
+  expect(workspaceOfFolder("/x/Workspaces/alpha/.board/harness/chats/1/checkout")).toBe("alpha");
+  expect(workspaceOfFolder("/x/Projects/repo")).toBeUndefined();
 });

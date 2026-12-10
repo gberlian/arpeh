@@ -31,7 +31,7 @@ import { handleDeliveryProjects, DELIVERY_ROUTE } from './delivery-project-route
 import { syncAllPlanCards } from './plan-cards.ts';
 import { resumeInterruptedTurns, runningTurns } from './harness/project-chats.ts';
 import { forgetQuota, subscriptionUsage } from './harness/subscription-usage.ts';
-import { cancelSubscriptionSignIn, listSubscriptions, removeSubscription, startSubscriptionSignIn, submitSubscriptionCode, subscriptionSignInState, useSubscription } from './harness/subscriptions.ts';
+import { cancelSubscriptionSignIn, listSubscriptions, removeSubscription, startSubscriptionSignIn, submitSubscriptionCode, subscriptionInUse, subscriptionSignInState, useSubscription } from './harness/subscriptions.ts';
 import { probeClaudeCodeQuota } from './harness/claude-code.ts';
 import { startTurnChecks } from './turn-checks.ts';
 import { handleTasksApi, handleTaskRecheck } from './harness/tasks-api.ts';
@@ -172,20 +172,24 @@ const server=createServer(async(req,res)=>{
       r=Response.json({turns:projectNames(s.root).flatMap(ray=>{try{return runningTurns(s.root,ray);}catch{return [];}})},{headers:{'cache-control':'no-store'}});
     } else if(p==='/api/board/subscription-usage'&&req.method==='GET') {
       // Owner 10 Dec: the Claude subscription's 5-hour and weekly quota above the chat. ?refresh asks Claude Code again, at most once a minute.
-      let quota=await subscriptionUsage(probeClaudeCodeQuota);
-      if(quota&&u.searchParams.has('refresh')&&Date.now()-quota.at>60_000)quota=await subscriptionUsage(probeClaudeCodeQuota,true);
+      // ?workspace reads the subscription that workspace uses; without it, the board default.
+      const quotaWs=projectNames(s.root).find(n=>n===u.searchParams.get('workspace')),quotaOf=subscriptionInUse('claude',quotaWs),askQuota=()=>probeClaudeCodeQuota(quotaWs);
+      let quota=await subscriptionUsage(askQuota,false,Date.now(),quotaOf);
+      if(quota&&u.searchParams.has('refresh')&&Date.now()-quota.at>60_000)quota=await subscriptionUsage(askQuota,true,Date.now(),quotaOf);
       r=Response.json(quota??{error:'Claude Code did not report the subscription quota. Check its sign-in on the board host.'},{headers:{'cache-control':'no-store'}});
     } else if(p==='/api/board/subscriptions') {
       // Owner 10 Dec: sign in to Claude or ChatGPT subscriptions from the board, keep several and choose the one agents use.
-      if(req.method==='GET') r=Response.json(u.searchParams.has('attempt')?subscriptionSignInState(u.searchParams.get('attempt')):await listSubscriptions(),{headers:{'cache-control':'no-store'}});
+      // With a workspace: that workspace's own choice; without: the board default.
+      const wsOf=(v:unknown)=>projectNames(s.root).find(n=>n===v);
+      if(req.method==='GET') r=Response.json(u.searchParams.has('attempt')?subscriptionSignInState(u.searchParams.get('attempt')):await listSubscriptions(wsOf(u.searchParams.get('workspace'))),{headers:{'cache-control':'no-store'}});
       else if(req.method!=='POST'||req.headers.origin!==selfOrigin||!decisions.hasToken(String(req.headers['x-decision-token']||''))) r=Response.json({error:'Forbidden'},{status:403});
       else try {
         const b=await (await request(req)).json() as Record<string,unknown>;
         if(b.action==='signin') r=Response.json(await startSubscriptionSignIn(b.provider,b.account,!tailnet));
         else if(b.action==='code') { submitSubscriptionCode(b.attempt,b.code); r=Response.json({ok:true}); }
         else if(b.action==='cancel') { cancelSubscriptionSignIn(b.attempt); r=Response.json({ok:true}); }
-        else if(b.action==='use') { useSubscription(b.provider,b.account); forgetQuota(); if(b.provider==='claude')void subscriptionUsage(probeClaudeCodeQuota,true).catch(()=>{}); r=Response.json(await listSubscriptions()); }
-        else if(b.action==='remove') { removeSubscription(b.provider,b.account); forgetQuota(); r=Response.json(await listSubscriptions()); }
+        else if(b.action==='use') { const ws=wsOf(b.workspace); if(b.workspace!=null&&!ws)throw Error('Workspace not found.'); useSubscription(b.provider,b.account,ws); if(b.provider==='claude')void subscriptionUsage(()=>probeClaudeCodeQuota(ws),true,Date.now(),subscriptionInUse('claude',ws)).catch(()=>{}); r=Response.json(await listSubscriptions(ws)); }
+        else if(b.action==='remove') { removeSubscription(b.provider,b.account); forgetQuota(); r=Response.json(await listSubscriptions(wsOf(b.workspace))); }
         else r=Response.json({error:'Unknown action.'},{status:400});
       } catch(e) { r=Response.json({error:e instanceof Error?e.message:String(e)},{status:400}); }
     } else if(p==='/api/board/themes') {
