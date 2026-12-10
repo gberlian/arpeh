@@ -115,10 +115,12 @@ const publicGuest=publicPort===undefined?null:createServer(async(req,res)=>{
 // so the board treats it exactly like a Tailscale Funnel request (a person of one workspace, or refused).
 const PUBLIC_VIA_HOST='public.arpeh.ts.net';
 const publicBoard=s.publicBoard&&Number.isInteger(s.publicBoard.port)&&s.publicBoard.port!==s.port&&/^[a-z0-9.-]+$/i.test(s.publicBoard.host||'')?s.publicBoard:null;
+/** The landing page lives in its own project; read it on each visit so its updates show without a board change, built-in page if missing. */
+const publicLanding=()=>{const f=(publicBoard as any)?.landingFile;if(typeof f==='string'&&f){try{return readFileSync(f,'utf8');}catch{}}return landingPage();};
 if(publicBoard&&process.env.NODE_ENV!=='test')createServer((req,res)=>{
   if(req.headers.host!==publicBoard.host||!req.url?.startsWith('/')||req.url.startsWith('//')){res.writeHead(404).end();return;}
   if(req.method==='GET'&&req.url.split('?')[0]==='/'&&!/(?:^|; ?)arpeh_member=/.test(req.headers.cookie||'')){
-    res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=300','x-content-type-options':'nosniff'}).end(landingPage());return;
+    res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=300','x-content-type-options':'nosniff'}).end(publicLanding());return;
   }
   const headers:Record<string,string|string[]>={};
   for(const [k,v] of Object.entries(req.headers))if(v!==undefined&&!/^(tailscale-|x-forwarded-|forwarded$|cf-|cdn-loop$|x-arpeh-|host$|connection$)/i.test(k))headers[k]=v;
