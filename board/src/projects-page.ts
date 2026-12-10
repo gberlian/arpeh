@@ -641,17 +641,21 @@ ${Object.entries(REPLY_LANGUAGES).map(([code, label]) => `<option value="${code}
 </form></section>
 <script>${SHARED_JS}
 const list = document.getElementById("list");
+// Owner 10 Dec: this page draws its lists with the TradJS renderer too.
+let h, tradRender, Fragment;
+const tradReady = import("/board/vendor/tradjs-render.js").then((m) => { h = m.h; tradRender = m.render; Fragment = m.Fragment; });
 async function load() {
+  await tradReady;
   const d = await (await fetch("/api/board/projects", { cache: "no-store" })).json();
   document.getElementById("new").hidden = !d.editEnabled;
   taken = new Set(d.projects.map((p) => p.ray));
   // Owner 2 Dec: a board with no projects opens on the new-project screen itself.
-  if (!d.projects.length && d.editEnabled) { list.innerHTML = ""; if (onb.hidden || onb.classList.contains("in-dlg")) showOnboard(false); return; }
+  if (!d.projects.length && d.editEnabled) { tradRender(null, list); if (onb.hidden || onb.classList.contains("in-dlg")) showOnboard(false); return; }
   if (!onb.classList.contains("in-dlg") && !onb.hidden) { onb.hidden = true; }
-  list.innerHTML = d.projects.map(p => '<a class="prow" href="/board/p/' + encodeURIComponent(p.ray) + '">' +
-    '<span class="name">' + esc(p.ray) + '</span>' +
-    '<span class="vision" title="' + esc(p.vision) + '">' + esc(p.vision) + '</span>' +
-    '<span class="ago">' + ago(p.lastActivity) + '</span></a>').join("");
+  tradRender(h(Fragment, null, d.projects.map(p => h("a", { class: "prow", key: p.ray, href: "/board/p/" + encodeURIComponent(p.ray) },
+    h("span", { class: "name" }, p.ray),
+    h("span", { class: "vision", title: p.vision }, p.vision),
+    h("span", { class: "ago" }, ago(p.lastActivity))))), list);
 }
 const dlg = document.getElementById("dlg"), form = document.getElementById("form"), onb = document.getElementById("onb");
 const create = document.getElementById("create"), err = document.getElementById("err"), provEl = document.getElementById("onb-prov"), fixEl = document.getElementById("onb-fix");
@@ -671,15 +675,14 @@ missionEl.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shift
 nameEl.addEventListener("input", () => { nameTouched = !!nameEl.value; err.textContent = ""; ready(); });
 form.addEventListener("input", ready);
 function drawProviders() {
-  if (!providers) { provEl.innerHTML = '<span>Claude<i>…</i></span><span>Codex<i>…</i></span>'; fixEl.hidden = true; return; }
+  if (!providers) { tradRender(h(Fragment, null, h("span", { key: "claude" }, "Claude", h("i", null, "…")), h("span", { key: "codex" }, "Codex", h("i", null, "…"))), provEl); fixEl.hidden = true; return; }
   const shown = providers.length ? providers : [{ provider: "claude", ok: false, detail: err.textContent }, { provider: "codex", ok: false, detail: err.textContent }];
-  provEl.innerHTML = shown.map((p, i) => '<button type="button"' + (p.ok ? ' data-pick="' + i + '" aria-pressed="' + (pick === p) + '"' : ' disabled') +
-    ' title="' + esc(p.ok ? p.model : p.detail) + '">' + (p.provider === "claude" ? "Claude" : "Codex") + '</button>').join("");
+  tradRender(h(Fragment, null, shown.map((p, i) => h("button", { type: "button", key: p.provider, "data-pick": p.ok ? String(i) : undefined, "aria-pressed": p.ok ? String(pick === p) : undefined, disabled: p.ok ? undefined : true, title: (p.ok ? p.model : p.detail) || undefined }, p.provider === "claude" ? "Claude" : "Codex"))), provEl);
   fixEl.hidden = providers.some((p) => p.ok);
 }
 provEl.addEventListener("click", (e) => { const s = e.target.closest("[data-pick]"); if (!s) return; pick = providers[Number(s.dataset.pick)]; drawProviders(); provEl.querySelector('[data-pick="' + s.dataset.pick + '"]')?.focus(); ready(); });
 async function probe() {
-  if (probing) return; probing = true; providers = null; pick = null; drawProviders(); ready();
+  if (probing) return; probing = true; await tradReady; providers = null; pick = null; drawProviders(); ready();
   try { const out = await projectPost("/api/projects/providers", {}); providers = out.providers || []; pick = providers.find((p) => p.ok) || null; }
   catch (e) { providers = []; err.textContent = e.message; } finally { probing = false; drawProviders(); ready(); }
 }
