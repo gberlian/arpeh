@@ -28,6 +28,7 @@ import { taskLane } from "./card-lane.ts";
 import { normalisePlanText, syncPlanCardsIfChanged } from "./plan-cards.ts";
 import { EDIT_LOG, type OwnerEdit } from "./edits-summary.ts";
 import { DeliveryError, hasDeliveryProjects } from "./delivery-projects.ts";
+import { runningTurns } from "./harness/project-chats.ts";
 import { listRepositoryFolders } from "./project-repository.ts";
 import { readConfig } from "./harness/provider.ts";
 
@@ -212,7 +213,7 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
   }
   if (p === "/api/board/projects") {
     if (req.method === "GET")
-      return json({ projects: listProjects(config.raysRoot, running, await sessions(), Date.now(), url.searchParams.get("hidden") === "1"),
+      return json({ projects: withRunningTurns(config.raysRoot, listProjects(config.raysRoot, running, await sessions(), Date.now(), url.searchParams.get("hidden") === "1")),
         editEnabled: canEdit, fleetLimit });
     if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
     const denied = projectWriteGuard();
@@ -470,4 +471,14 @@ export function startCardSync(config: BoardConfig, running: () => string[], ever
   timer.unref?.();
   setTimeout(tick, 5_000).unref?.();
   return () => clearInterval(timer);
+}
+
+/** The workspace switcher's light: a workspace with an agent turn running right now (any project chat) shows as
+ * "running", whatever the older terminal-session state says; `turns` is how many are running. */
+export function withRunningTurns<T extends { ray: string; session: SessionInfo["session"] }>(root: string, rows: T[]): (T & { turns: number })[] {
+  return rows.map(row => {
+    let turns = 0;
+    try { turns = runningTurns(root, row.ray).length; } catch {}
+    return { ...row, turns, session: turns ? "running" : row.session };
+  });
 }

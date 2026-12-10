@@ -1087,7 +1087,7 @@ document.getElementById("pick-name").textContent = RAY;
 async function tabs() {
   const d = await (await fetch("/api/board/projects", { cache: "no-store" })).json();
   const me = d.projects.find((p) => p.ray === RAY); if (me) document.getElementById("pick-dot").className = "dot " + me.session;
-  pickMenu.innerHTML = [...d.projects].sort((a, b) => (Number(b.lastActivity) || 0) - (Number(a.lastActivity) || 0)).map((p) => '<a href="/board/p/' + encodeURIComponent(p.ray) + '"' + (p.ray === RAY ? ' class="on"' : "") + ' title="' + esc(p.ray) + '"><span class="dot ' + p.session + '"></span>' + esc(p.name || p.ray) + '</a>').join("") +
+  pickMenu.innerHTML = [...d.projects].sort((a, b) => (Number(b.lastActivity) || 0) - (Number(a.lastActivity) || 0)).map((p) => '<a href="/board/p/' + encodeURIComponent(p.ray) + '"' + (p.ray === RAY ? ' class="on"' : "") + ' title="' + esc(p.ray + (p.session === "running" ? " · agent responding" : " · idle")) + '"><span class="dot ' + p.session + '"></span>' + esc(p.name || p.ray) + '</a>').join("") +
     '<hr><a href="/board/projects">All workspaces</a>' + (d.editEnabled ? '<a href="/board/projects?new=1">+ New workspace</a>' : "") +
     (TASK_BOARD ? "" : (d.editEnabled ? '<div class="workspace-rename">' + inlineBrief("Rename workspace", "title", me?.name || RAY, "Rename workspace", true) + '</div>' : "") +
       '<a href="' + placeHref("settings") + '" data-app-settings>App settings</a>');
@@ -2884,6 +2884,8 @@ setInterval(whenShown(load), 15000);
 setInterval(whenShown(loadDeliveryBoard), 2000);
 setInterval(whenShown(loadParallelChat), 2000);
 setInterval(whenShown(loadParallelChats), 5000);
+// The switcher light follows running turns in every workspace; a rename being typed in the menu is left alone.
+setInterval(whenShown(() => { if (!pickMenu.contains(document.activeElement)) tabs().catch(() => {}); }), 5000);
 if (TASK_BOARD) setInterval(whenShown(() => loadShared("workers")), 5000);
 setInterval(whenShown(() => { if (VIEW === "code" || VIEW === "services") loadShared(VIEW); else if (VIEW === "skills") loadShared(VIEW); }), 30000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { load(); loadDeliveryBoard(); if (TASK_BOARD) { loadChat(); loadShared("workers"); } if (["services", "code", "skills"].includes(VIEW)) loadShared(VIEW); } });
