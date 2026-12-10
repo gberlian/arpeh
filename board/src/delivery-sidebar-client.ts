@@ -201,9 +201,9 @@ function addDocumentControls(session, area, ref, reopen, { parts = [], edit = fa
   const card = pbody.querySelector(".pcard"), actions = document.createElement("div");
   actions.className = "document-actions";
   const editable = parts.length > 0 && P?.editEnabled !== false;
-  actions.innerHTML = (editable ? '<label class="sk document-source-switch">' +
-    '<input type="checkbox" role="switch" data-doc-source><span>Markdown source</span></label>' : "") +
-    '<button type="button" class="quiet" data-copy-document>Copy reference</button>';
+  actions.append(...tradNodes(
+    editable ? h("label", { key:"switch", class:"sk document-source-switch" }, h("input", { key:"input", type:"checkbox", role:"switch", "data-doc-source":"1" }), h("span", { key:"text" }, "Markdown source")) : null,
+    h("button", { key:"copy", type:"button", class:"quiet", "data-copy-document":"1" }, "Copy reference")));
   card.querySelector("h2").after(actions);
   const copy = actions.querySelector("[data-copy-document]");
   copy.onclick = () => copyDocumentReference(documentReference(ref).href, copy);
@@ -246,8 +246,10 @@ function addDocumentControls(session, area, ref, reopen, { parts = [], edit = fa
       if (panelCard !== session) return;
       form = document.createElement("form");
       form.className = "task-edit document-edit";
-      form.innerHTML = '<textarea name="text" rows="24" wrap="soft" spellcheck="false" aria-label="Markdown source" class="check-editor"></textarea>' +
-        '<div class="task-detail-actions"><button type="submit">Save</button></div><output class="bad" role="status"></output>';
+      form.append(...tradNodes(
+        h("textarea", { key:"text", name:"text", rows:"24", wrap:"soft", spellcheck:"false", "aria-label":"Markdown source", class:"check-editor" }),
+        h("div", { key:"actions", class:"task-detail-actions" }, h("button", { key:"save", type:"submit" }, "Save")),
+        h("output", { key:"out", class:"bad", role:"status" })));
       form.elements.text.value = doc.text;
       editArea.replaceChildren(form);
       if (!editArea.hidden) form.elements.text.focus();
@@ -282,7 +284,7 @@ async function openSummaryEditor(projectId) {
   const session = { summary:projectId };
   beginPanel(session);
   panel.classList.add("wide");
-  pbody.innerHTML = '<div class="pcard"><h2>Result</h2><div class="board-document">Loading…</div></div>';
+  panelRender(panelDocNode("Result"));
   showPanel();
   const card = pbody.querySelector(".pcard"), url = deliveryUrl + "/" + encodeURIComponent(projectId) + "/summary";
   try {
@@ -297,9 +299,11 @@ async function openSummaryEditor(projectId) {
     session.editing = true;
     const form = document.createElement("form");
     form.className = "task-edit document-edit";
-    form.innerHTML = '<label>Source <select name="source"><option value="tsx">index.tsx</option><option value="html">index.html</option></select></label>' +
-      '<textarea name="text" rows="24" wrap="soft" spellcheck="false" aria-label="Result source" class="check-editor"></textarea>' +
-      '<div class="task-detail-actions"><button type="submit">Save</button><button type="button" class="quiet" data-cancel>Cancel</button></div><output class="bad" role="status"></output>';
+    form.append(...tradNodes(
+      h("label", { key:"source" }, "Source ", h("select", { key:"select", name:"source" }, h("option", { key:"tsx", value:"tsx" }, "index.tsx"), h("option", { key:"html", value:"html" }, "index.html"))),
+      h("textarea", { key:"text", name:"text", rows:"24", wrap:"soft", spellcheck:"false", "aria-label":"Result source", class:"check-editor" }),
+      h("div", { key:"actions", class:"task-detail-actions" }, h("button", { key:"save", type:"submit" }, "Save"), h("button", { key:"cancel", type:"button", class:"quiet", "data-cancel":"1" }, "Cancel")),
+      h("output", { key:"out", class:"bad", role:"status" })));
     const input = form.elements.text, select = form.elements.source, out = form.querySelector("output");
     const drafts = new Map([[page.source, page.text]]);
     let selected = page.source;
@@ -346,9 +350,9 @@ function openSummaryReader(projectId) {
   beginPanel(session);
   panel.classList.add("wide");
   const title = deliveryData?.projects.find(item => item.id === projectId)?.title || "Result";
-  pbody.innerHTML = '<div class="pcard summary-reader"><h2>' + esc(title) + '</h2><iframe title="' + esc(title) + '" src="' + esc(frame.src) +
-    '" sandbox="' + esc(frame.getAttribute("sandbox") || "") + '"></iframe>' +
-    (P?.editEnabled ? '<div class="task-detail-actions"><button type="button" class="quiet" data-edit-summary="' + esc(projectId) + '">Edit</button></div>' : '') + '</div>';
+  panelRender(h("div", { class:"pcard summary-reader" }, h("h2", { key:"title" }, title),
+    h("iframe", { key:"frame", title, src:frame.src, sandbox:frame.getAttribute("sandbox") || "" }),
+    P?.editEnabled ? h("div", { key:"actions", class:"task-detail-actions" }, h("button", { key:"edit", type:"button", class:"quiet", "data-edit-summary":projectId }, "Edit")) : null));
   pbody.querySelector("[data-edit-summary]")?.addEventListener("click", () => void openSummaryEditor(projectId));
   showPanel();
 }
@@ -357,7 +361,7 @@ async function openSourceInPanel(source, start, edit = false) {
   const session = { source };
   beginPanel(session);
   panel.classList.add("wide");
-  pbody.innerHTML = '<div class="pcard"><h2>' + esc(source.replace(/^\\w+:/, "").split("/").at(-1)) + '</h2><div class="board-document">Loading…</div></div>';
+  panelRender(panelDocNode(source.replace(/^\\w+:/, "").split("/").at(-1)));
   showPanel();
   const area = pbody.querySelector(".board-document");
   try {
@@ -483,7 +487,7 @@ async function openProjectText(title, url, read) {
   const session = { projectText:url };
   beginPanel(session);
   panel.classList.add("wide");
-  pbody.innerHTML = '<div class="pcard"><h2>' + esc(title) + '</h2><div class="board-document">Loading…</div></div>';
+  panelRender(panelDocNode(title));
   showPanel();
   const area = pbody.querySelector(".board-document");
   try {
@@ -576,11 +580,12 @@ function openProjectRecordForm(project, kind) {
   if (!spec) return;
   const session = { project, kind };
   beginPanel(session);
-  const fields = spec.fields.map(([name,label,max,rows]) => '<label for="record-' + name + '">' + label + '</label>' +
-    (rows ? '<textarea id="record-' + name + '" name="' + name + '" rows="' + rows + '" maxlength="' + max + '" required></textarea>' :
-      '<input id="record-' + name + '" name="' + name + '" maxlength="' + max + '" required>')).join("");
-  pbody.innerHTML = '<div class="pcard"><h2>' + spec.title + '</h2><form class="task-edit">' + fields +
-    '<div class="task-detail-actions"><button type="submit">Save</button></div><output class="bad" role="status"></output></form></div>';
+  panelRender(h("div", { class:"pcard" }, h("h2", { key:"title" }, spec.title), h("form", { key:"form", class:"task-edit" },
+    spec.fields.flatMap(([name,label,max,rows]) => [h("label", { key:"label:" + name, for:"record-" + name }, label),
+      rows ? h("textarea", { key:"field:" + name, id:"record-" + name, name, rows:String(rows), maxlength:String(max), required:true }) :
+        h("input", { key:"field:" + name, id:"record-" + name, name, maxlength:String(max), required:true })]),
+    h("div", { key:"actions", class:"task-detail-actions" }, h("button", { key:"save", type:"submit" }, "Save")),
+    h("output", { key:"out", class:"bad", role:"status" }))));
   showPanel();
   const form = pbody.querySelector("form");
   form.elements[0].focus();

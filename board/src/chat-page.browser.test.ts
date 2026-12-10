@@ -35,7 +35,7 @@ async function withPage(running: boolean, work: (page: any, browser: any, reopen
       try {
         const u = r.url().split("#")[0];
         if (r.isNavigationRequest() && u.split("?")[0] === url) return r.respond({ status:200, contentType:"text/html; charset=utf-8", body:projectPage(RAY, token) });
-        if (r.method() !== "GET" && r.method() !== "HEAD" && !/\/(source|doc|turns)\b/.test(u) && !u.includes("token")) return r.respond({ status:400, contentType:"application/json", body:'{"error":"test: nothing is sent"}' });
+        if (r.method() !== "GET" && r.method() !== "HEAD" && !/\/(source|doc|turns)\b/.test(u) && !(/\/context$/.test(u) && (r.postData() || "{}") === "{}") && !u.includes("token")) return r.respond({ status:400, contentType:"application/json", body:'{"error":"test: nothing is sent"}' });
         if (running && r.method() === "GET" && /\/chats\/[^/?]+(\?|$)/.test(u)) {
           const res = await fetch(u, { headers:r.headers() });
           let body = await res.text();
@@ -104,3 +104,24 @@ test("while the model thinks, the status line shows growing progress and opens w
     expect(await page.evaluate('document.getElementById("pbody").textContent')).toContain("PROBE written so far");
   });
 }, 60000);
+
+test("the turn details, context and subscription usage windows open with their content and their switches work", async () => {
+  await withPage(false, async (page) => {
+    await page.evaluate('document.querySelector("#parallel-log button[data-chat-turn]").click()');
+    await page.waitForFunction('!!document.querySelector("#pbody .pcard.trace #copy-ref")', { timeout:15000 });
+    const trace = await page.evaluate('(() => { const b = document.getElementById("pbody"); const sw = b.querySelector("[data-trace-switch]"); const raw = b.querySelector("[data-trace-raw]"); const before = raw ? raw.hidden : null; if (sw) sw.click(); return { title:b.querySelector("h2").textContent, input:!!b.querySelector(".trace-payload"), before, after:raw ? raw.hidden : null }; })()') as any;
+    expect(trace.title).toBe("Turn details");
+    expect(trace.input).toBe(true);
+    if (trace.before !== null) { expect(trace.before).toBe(true); expect(trace.after).toBe(false); }
+    await page.evaluate('document.getElementById("parallel-context").click()');
+    await page.waitForFunction('(document.querySelector("#pbody [data-context-rendered]")?.textContent || "").length > 100', { timeout:20000 });
+    const context = await page.evaluate('(() => { const b = document.getElementById("pbody"); const tab = b.querySelector("[data-request-tab=tools]"); if (!tab) return null; tab.click(); return { tools:b.querySelector("[data-request-part=tools]").hidden, context:b.querySelector("[data-request-part=context]").hidden, defs:b.querySelectorAll(".tool-defs details").length, area:b.querySelector("textarea[name=context]").value.length }; })()') as any;
+    if (context) { expect(context.tools).toBe(false); expect(context.context).toBe(true); expect(context.defs).toBeGreaterThan(5); expect(context.area).toBeGreaterThan(100); }
+    const quota = await page.evaluate('(() => { const q = document.getElementById("subscription-quota"); if (!q || q.hidden) return false; q.click(); return true; })()');
+    if (quota) {
+      await page.waitForFunction('!!document.querySelector("#pbody .pcard.usage [data-quota-refresh]")', { timeout:20000 });
+      expect(await page.evaluate('document.getElementById("pbody").textContent')).toContain("% used");
+    }
+    console.log("windows:", JSON.stringify({ trace, context, quota }));
+  });
+}, 90000);

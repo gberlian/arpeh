@@ -1616,48 +1616,87 @@ function beginPanel(card) {
   if (typeof history !== "undefined" && !history.state?.boardModal) history.pushState({ ...history.state, boardModal: true }, "");
 }
 function showPanel() { panel.hidden = false; pveil.hidden = false; panel.scrollTop = 0; }
+// Owner 10 Dec: a window's content is drawn with the TradJS renderer and then placed in the window as it is.
+function panelRender(vnode) {
+  const host = document.createElement("div");
+  tradRender(vnode, host);
+  pbody.replaceChildren(...host.childNodes);
+}
+// Nodes drawn by the renderer, handed over to be placed by the caller (a form's fields, a row of buttons).
+function tradNodes(...vnodes) {
+  const host = document.createElement("div");
+  tradRender(h("div", null, vnodes.filter(Boolean)), host);
+  return [...host.firstElementChild.childNodes];
+}
+function panelDocNode(title) {
+  return h("div", { class:"pcard" }, h("h2", { key:"title" }, String(title ?? "")), h("div", { key:"doc", class:"board-document" }, "Loading…"));
+}
+function tableNode(key, head, rows) {
+  return h("table", { key }, h("tbody", { key:"body" }, h("tr", { key:"head" }, head.map((text, i) => h("th", { key:"h" + i }, text))),
+    rows.map((row, i) => h("tr", { key:"r" + i, class:row.miss ? "miss" : undefined }, row.cells.map((cell, j) => h("td", { key:"c" + j }, String(cell ?? "")))))));
+}
+function panelNoteNode(title, text, kind) {
+  return h("div", { class:"pcard " + (kind || "trace") }, h("h2", { key:"title" }, title), h("p", { key:"note", class:"mute" }, text));
+}
 // Owner 27 Nov: see the context the session sends with every call, and what it costs; from the usage proxy's records.
 const kTok = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(n);
 const usd = (n) => "$" + (n >= 10 ? n.toFixed(0) : n.toFixed(2));
 const WHY = { normal_growth: "only the new messages were new", ttl_expired: "cache expired (idle over an hour)", system_changed: "instructions changed (rules, tools or memory)", history_rewritten: "earlier messages changed", model_changed: "model changed", first_call: "first call of the session" };
+function usageTabsNode(start) {
+  return h("div", { key:"tabs", class:"card-tabs ctx-tabs" },
+    h("button", { key:"now", type:"button", "aria-selected":start ? undefined : "true", "data-ctx-now":start ? "1" : undefined }, "Now"),
+    h("button", { key:"start", type:"button", "aria-selected":start ? "true" : undefined, "data-start-ctx":start ? undefined : "1" }, "At start"));
+}
 async function usageModal(kind) {
-  beginPanel({ usage: kind }); pbody.innerHTML = '<div class="pcard usage"><p>Loading…</p></div>'; showPanel();
+  const request = { usage: kind };
+  const note = text => panelRender(h("div", { class:"pcard usage" }, h("p", { key:"note" }, text)));
+  beginPanel(request); note("Loading…"); showPanel();
   let u; try { u = await (await fetch("/api/rays/" + encodeURIComponent(RAY) + "/usage", { cache: "no-store" })).json(); } catch { u = null; }
-  const box = pbody.querySelector(".usage"); if (!box) return;
-  if (!u || u.error) { box.innerHTML = "<p>No usage records" + (u?.error ? ": " + esc(u.error) : "") + "</p>"; return; }
+  if (panelCard !== request) return;
+  if (!u || u.error) { note("No usage records" + (u?.error ? ": " + u.error : "")); return; }
   if (kind === "context") {
-    const l = u.last; if (!l) { box.innerHTML = "<p>No calls recorded for the live session.</p>"; return; }
-    const total = l.sysChars + l.toolsChars + l.msgsChars || 1, part = (n, c) => '<i style="width:' + (100 * n / total).toFixed(1) + '%;background:' + c + '"></i>';
-    box.dataset.view = "now"; box.innerHTML = '<div class="card-tabs ctx-tabs"><button type="button" aria-selected="true">Now</button><button type="button" data-start-ctx>At start</button></div><h2>Context</h2><div class="big">'  + kTok(l.contextTokens) + ' tokens</div><p>sent with every call · ' + l.msgCount + ' messages · ' + l.toolCount + ' tools · ' + esc(l.model) + '</p>' +
-      '<div class="ctxbar">' + part(l.sysChars, "var(--busy)") + part(l.toolsChars, "var(--mute)") + part(l.msgsChars, "var(--done)") + '</div>' +
-      '<table><tr><th>Part</th><th>Characters</th><th>Share</th></tr>' + [["Instructions", l.sysChars], ["Tools", l.toolsChars], ["Conversation", l.msgsChars]].map(([n, c]) => '<tr><td>' + n + '</td><td>' + kTok(c) + '</td><td>' + (100 * c / total).toFixed(0) + '%</td></tr>').join("") + '</table>' +
-      '<h3>Last calls</h3><table><tr><th>Time</th><th>From cache</th><th>Written</th><th>Why</th><th>Cost</th></tr>' + u.calls.slice(0, 15).map(c => '<tr' + (c.reason && c.reason !== "normal_growth" ? ' class="miss"' : '') + '><td>' + new Date(c.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + '</td><td>' + kTok(c.cacheRead) + '</td><td>' + kTok(c.cacheWrite + c.uncached) + '</td><td>' + esc(WHY[c.reason] || c.reason) + '</td><td>' + usd(c.usd) + '</td></tr>').join("") + '</table>';
+    const l = u.last; if (!l) { note("No calls recorded for the live session."); return; }
+    const total = l.sysChars + l.toolsChars + l.msgsChars || 1;
+    const part = (key, n, c) => h("i", { key, style:"width:" + (100 * n / total).toFixed(1) + "%;background:" + c });
+    panelRender(h("div", { class:"pcard usage", "data-view":"now" }, usageTabsNode(false), h("h2", { key:"title" }, "Context"),
+      h("div", { key:"big", class:"big" }, kTok(l.contextTokens) + " tokens"),
+      h("p", { key:"about" }, "sent with every call · " + l.msgCount + " messages · " + l.toolCount + " tools · " + l.model),
+      h("div", { key:"bar", class:"ctxbar" }, part("sys", l.sysChars, "var(--busy)"), part("tools", l.toolsChars, "var(--mute)"), part("msgs", l.msgsChars, "var(--done)")),
+      tableNode("parts", ["Part", "Characters", "Share"], [["Instructions", l.sysChars], ["Tools", l.toolsChars], ["Conversation", l.msgsChars]].map(([n, c]) => ({ cells:[n, kTok(c), (100 * c / total).toFixed(0) + "%"] }))),
+      h("h3", { key:"calls" }, "Last calls"),
+      tableNode("last", ["Time", "From cache", "Written", "Why", "Cost"], u.calls.slice(0, 15).map(c => ({ miss:!!c.reason && c.reason !== "normal_growth",
+        cells:[new Date(c.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), kTok(c.cacheRead), kTok(c.cacheWrite + c.uncached), WHY[c.reason] || c.reason, usd(c.usd)] })))));
   } else {
     const s = u.session24h, r = u.ray24h;
-    box.innerHTML = '<h2>Spend, last 24 hours</h2><div class="big">' + usd(r.usd) + '</div><p>' + r.calls + ' calls for this project at API prices · this session ' + usd(s.usd) + ' in ' + s.calls + ' calls</p>' +
-      '<table><tr><th></th><th>This session</th></tr><tr><td>Read from cache</td><td>' + kTok(s.cacheRead) + ' tokens</td></tr><tr><td>Written to cache</td><td>' + kTok(s.cacheWrite) + ' tokens</td></tr></table>' +
-      '<h3>Cache misses, whole project</h3>' + (u.misses.length ? '<table><tr><th>Why</th><th>Calls</th><th>Tokens rebuilt</th></tr>' + u.misses.map(m => '<tr><td>' + esc(WHY[m.reason] || m.reason) + '</td><td>' + m.calls + '</td><td>' + kTok(m.wasted) + '</td></tr>').join("") + '</table>' : '<p>None.</p>');
+    panelRender(h("div", { class:"pcard usage" }, h("h2", { key:"title" }, "Spend, last 24 hours"), h("div", { key:"big", class:"big" }, usd(r.usd)),
+      h("p", { key:"about" }, r.calls + " calls for this project at API prices · this session " + usd(s.usd) + " in " + s.calls + " calls"),
+      tableNode("session", ["", "This session"], [{ cells:["Read from cache", kTok(s.cacheRead) + " tokens"] }, { cells:["Written to cache", kTok(s.cacheWrite) + " tokens"] }]),
+      h("h3", { key:"misses" }, "Cache misses, whole project"),
+      u.misses.length ? tableNode("missed", ["Why", "Calls", "Tokens rebuilt"], u.misses.map(m => ({ cells:[WHY[m.reason] || m.reason, m.calls, kTok(m.wasted)] }))) : h("p", { key:"none" }, "None.")));
   }
 }
 // Owner 28 Nov: the exact context the session started with, and the tools it has.
 document.addEventListener("click", async (e) => {
   const b = e.target.closest && e.target.closest("[data-start-ctx]"); if (!b) return;
-  const box = pbody.querySelector(".usage"); if (!box) return;
-  box.innerHTML = '<div class="card-tabs ctx-tabs"><button type="button" data-ctx-now>Now</button><button type="button" aria-selected="true">At start</button></div><p>Loading…</p>';
+  if (!pbody.querySelector(".usage")) return;
+  const request = panelCard;
+  const draw = (...children) => { if (panelCard === request) panelRender(h("div", { class:"pcard usage" }, usageTabsNode(true), children)); };
+  draw(h("p", { key:"note" }, "Loading…"));
   let c; try { c = await (await fetch("/api/rays/" + encodeURIComponent(RAY) + "/start-context", { cache: "no-store" })).json(); } catch { c = null; }
-  if (!c || c.error || !c.at) { box.lastElementChild.textContent = "The start of this session is not in the records."; return; }
-  box.innerHTML = '<div class="card-tabs ctx-tabs"><button type="button" data-ctx-now>Now</button><button type="button" aria-selected="true">At start</button></div>' +
-    '<h2>At start</h2><p>' + esc(new Date(c.at).toLocaleString()) + ' · ' + esc(c.model) + '</p>' +
-    '<h3>Tools (' + c.tools.length + ')</h3><p>' + c.tools.map(t => '<code title="' + esc(t.description) + '">' + esc(t.name) + '</code>').join(" ") + '</p>' +
-    c.system.map((t, i) => tracePayload("Instructions " + (i + 1) + " · " + t.length + " characters", t)).join("") +
-    tracePayload("First message", c.firstMessage);
+  if (!c || c.error || !c.at) { draw(h("p", { key:"note" }, "The start of this session is not in the records.")); return; }
+  draw(h("h2", { key:"title" }, "At start"), h("p", { key:"when" }, new Date(c.at).toLocaleString() + " · " + c.model),
+    h("h3", { key:"tools" }, "Tools (" + c.tools.length + ")"),
+    h("p", { key:"names" }, c.tools.flatMap((t, i) => [i ? " " : null, h("code", { key:"tool:" + i, title:t.description }, t.name)])),
+    c.system.map((t, i) => tracePayloadNode("system:" + i, "Instructions " + (i + 1) + " · " + t.length + " characters", t)),
+    tracePayloadNode("first", "First message", c.firstMessage));
 });
 document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-ctx-now]")) usageModal("context"); });
 // Owner 1 Dec: on a harness project, Context shows exactly what the model reads each turn, section by section.
 async function harnessContext() {
   const session = { usage: "harness-context" };
   beginPanel(session);
-  pbody.innerHTML = '<article class="pcard planner-context"><h2>What the agent can see</h2><p class="mute">Loading…</p></article>';
+  const draw = (...children) => panelRender(h("article", { class:"pcard planner-context" }, h("h2", { key:"title" }, "What the agent can see"), children));
+  draw(h("p", { key:"note", class:"mute" }, "Loading…"));
   showPanel();
   let d;
   try {
@@ -1666,24 +1705,22 @@ async function harnessContext() {
     else if (response.status === 404 && panelCard === session) return usageModal("context");
   } catch {}
   if (panelCard !== session) return;
-  const box = pbody.querySelector(".planner-context");
-  if (!d) { box.querySelector("p").textContent = "The agent's context is unavailable. Reopen it to retry."; return; }
+  if (!d) { draw(h("p", { key:"note", class:"mute" }, "The agent's context is unavailable. Reopen it to retry.")); return; }
   const sources = [
     ["This board", "The project goal, cards, acceptance criteria, and recorded evidence.", "GOALS.md"],
     ["Your input", "New messages and decisions awaiting an answer.", "Next message"],
     ["Worker progress", "Task status and validation results. The planner can open the detailed logs when needed.", "Worker tasks"],
     ["Project notes", "The project README, the latest resume note, and the status saved from earlier turns.", "README.md"],
   ].filter(([, , title]) => d.sections.some(section => section.title === title));
-  const usage = Number.isSafeInteger(lastUsage?.todayTokens)
-    ? '<p>' + fmtN(lastUsage.todayTokens) + ' tokens across agent turns today (UTC), including cached input.</p>' : "";
-  const automation = P?.editEnabled && activity?.state === "idle"
-    ? '<button type="button" data-context-automation>' + (activity.paused ? "Resume automatic work" : "Pause automatic work") + '</button><output data-automation-status aria-live="polite"></output>'
-    : "";
-  box.innerHTML = '<h2>What the agent can see</h2><p class="mute">A snapshot for its next turn. Open Details on a reply to inspect that past turn.</p>' +
-    '<dl class="context-summary">' + sources.map(([title, explanation]) =>
-      '<div><dt>' + esc(title) + '</dt><dd>' + esc(explanation) + '</dd></div>').join("") + '</dl>' +
-    '<section class="context-technical"><h3>Prompt details and usage</h3>' + usage +
-    d.sections.map(section => tracePayload(section.title, section.text)).join("") + '</section>' + automation;
+  const automation = P?.editEnabled && activity?.state === "idle";
+  draw(h("p", { key:"note", class:"mute" }, "A snapshot for its next turn. Open Details on a reply to inspect that past turn."),
+    h("dl", { key:"summary", class:"context-summary" }, sources.map(([title, explanation]) =>
+      h("div", { key:title }, h("dt", { key:"title" }, title), h("dd", { key:"about" }, explanation)))),
+    h("section", { key:"technical", class:"context-technical" }, h("h3", { key:"title" }, "Prompt details and usage"),
+      Number.isSafeInteger(lastUsage?.todayTokens) ? h("p", { key:"usage" }, fmtN(lastUsage.todayTokens) + " tokens across agent turns today (UTC), including cached input.") : null,
+      d.sections.map((section, i) => tracePayloadNode("section:" + i, section.title, section.text))),
+    automation ? h("button", { key:"automation", type:"button", "data-context-automation":"1" }, activity.paused ? "Resume automatic work" : "Pause automatic work") : null,
+    automation ? h("output", { key:"status", "data-automation-status":"1", "aria-live":"polite" }) : null);
 }
 
 document.addEventListener("board-layer-replaced", () => {
@@ -1730,14 +1767,14 @@ async function openDecision(ray, id, shareNow = false) {
   if (P?.decisionEnabled === false) return;
   beginPanel({ decisionLoading: id });
   const request = docRequest;
-  pbody.innerHTML = '<div class="pcard"><p class="mute">Loading…</p></div>'; showPanel();
+  panelRender(h("div", { class:"pcard" }, h("p", { class:"mute" }, "Loading…"))); showPanel();
   let x = null;
   try {
     const r = await fetch("/api/board/project/" + encodeURIComponent(ray) + "/decision?format=json&id=" + encodeURIComponent(id), { cache: "no-store" });
     if (r.ok) x = await r.json();
   } catch {}
   if (request !== docRequest || panelCard?.decisionLoading !== id) return;
-  if (!x?.decision) { pbody.innerHTML = '<div class="pcard"><p>' + esc(id) + ' not found</p></div>'; return; }
+  if (!x?.decision) { panelRender(h("div", { class:"pcard" }, h("p", null, id + " not found"))); return; }
   show(x);
 }
 window.__openDecision = openDecision;
@@ -2175,7 +2212,12 @@ function tracePayload(label, text, fallback) {
     (text != null ? '<pre class="scroll-pane" tabindex="0" aria-label="' + esc(label) + '">' + esc(text) + '</pre>' :
       '<p class="mute">' + esc(fallback || "Unavailable") + '</p>') + '</section>';
 }
-function turnTraceHtml(t) {
+function tracePayloadNode(key, label, text, fallback) {
+  return h("section", { key, class:"trace-payload" }, h("h4", { key:"label" }, label),
+    text != null ? h("pre", { key:"text", class:"scroll-pane", tabindex:"0", "aria-label":label }, String(text)) :
+      h("p", { key:"none", class:"mute" }, fallback || "Unavailable"));
+}
+function turnTraceNode(t) {
   const direct = t.auth === "chatgpt-plan";
   const native = t.provider === "codex" && !direct;
   const diagnostics = t.error && t.errorSummary && t.error !== t.errorSummary;
@@ -2188,10 +2230,11 @@ function turnTraceHtml(t) {
     ...(t.reasoning ? [[native ? "Of which reasoning" : "Reasoning tokens", fmtN(t.reasoning)]] : []),
     ...(billing ? [["Billing", billing]] : []),
     ...(estimate ? [["API price estimate", estimate]] : !billing ? [["API pricing", "No rate configured for " + (t.model || "this model")]] : [])] : [];
-  // Owner 7 Dec: each step heads "Step N \u00B7 K tool calls \u00B7 duration \u00B7 cost" with its elapsed time once, its tokens on the
+  // Owner 7 Dec: each step heads "Step N · K tool calls · duration · cost" with its elapsed time once, its tokens on the
   // line under it, and the tools that ran at the same time in one group.
   let elapsed = 0;
-  const steps = (t.steps || []).map((step, i) => {
+  const all = t.steps || [];
+  const steps = all.map((step, i) => {
     const runs = (step.tools || []).filter(t => !["context_fold", "no_progress"].includes(t.name));
     const notes = (step.tools || []).filter(t => ["context_fold", "no_progress"].includes(t.name));
     const count = runs.length;
@@ -2201,20 +2244,22 @@ function turnTraceHtml(t) {
     elapsed = Math.max(elapsed, at) + (step.ms || 0);
     const k = step.tokens;
     const modelTime = step.modelMs == null ? "" : spanMs(step.modelMs) + " model";
-    const caption = native ? "Codex App Server turn " + (i + 1) + " \u00B7 " + calls +
+    const caption = native ? "Codex App Server turn " + (i + 1) + " · " + calls +
       (count && t.toolExecution === "after-runtime-response" ? " after the turn" : count && t.toolExecution === "inside-codex-turn" ? " during the turn" : "") +
-      (step.ms ? " \u00B7 " + spanMs(step.ms) : "") :
-      [(direct ? "GPT response " : "Step ") + (i + 1), calls, modelTime || (step.ms ? spanMs(step.ms) : ""), k?.estimate ? k.estimate.map(money).join("\u2013") : "",
-        direct ? (step.modelStartedMs != null ? "+" + spanMs(step.modelStartedMs) : "") : (at ? "+" + spanMs(at) : "")].filter(Boolean).join(" \u00B7 ");
-    const tokenLine = k ? '<p class="trace-meta trace-tokens">' + esc(["Read from cache " + fmtN(k.cached), "written to cache " + fmtN(k.written),
-      "input " + fmtN(k.fresh), "output " + fmtN(k.output)].join(" \u00B7 ")) + '</p>' : "";
-    const toolHtml = tool => {
+      (step.ms ? " · " + spanMs(step.ms) : "") :
+      [(direct ? "GPT response " : "Step ") + (i + 1), calls, modelTime || (step.ms ? spanMs(step.ms) : ""), k?.estimate ? k.estimate.map(money).join("–") : "",
+        direct ? (step.modelStartedMs != null ? "+" + spanMs(step.modelStartedMs) : "") : (at ? "+" + spanMs(at) : "")].filter(Boolean).join(" · ");
+    const tokenLine = k ? h("p", { key:"tokens", class:"trace-meta trace-tokens" }, ["Read from cache " + fmtN(k.cached), "written to cache " + fmtN(k.written),
+      "input " + fmtN(k.fresh), "output " + fmtN(k.output)].join(" · ")) : null;
+    const toolNode = (tool, n) => {
       const shell = typeof tool.command === "string";
-      return '<div class="trace-tool"><h4><code>' + esc(tool.name) + '</code>' +
-        (tool.title ? ' ' + esc(tool.title) : '') + '<small>' + esc([tool.error ? "Failed" : "", direct && tool.startedMs != null ? "+" + spanMs(tool.startedMs) : "",
-          tool.ms != null ? spanMs(tool.ms) : ""].filter(Boolean).join(" \u00B7 ")) + '</small></h4>' +
-        '<div class="trace-pair"><div><h5>' + (shell ? "Command" : "Input") + '</h5><pre>' + esc(shell ? tool.command : tool.args || "Unavailable") + '</pre></div>' +
-        '<div><h5>Output</h5><pre>' + esc(tool.out ?? "Unavailable") + '</pre></div></div></div>';
+      return h("div", { key:"tool:" + n, class:"trace-tool" },
+        h("h4", { key:"head" }, h("code", { key:"name" }, tool.name), tool.title ? " " + tool.title : null,
+          h("small", { key:"meta" }, [tool.error ? "Failed" : "", direct && tool.startedMs != null ? "+" + spanMs(tool.startedMs) : "",
+            tool.ms != null ? spanMs(tool.ms) : ""].filter(Boolean).join(" · "))),
+        h("div", { key:"pair", class:"trace-pair" },
+          h("div", { key:"in" }, h("h5", { key:"label" }, shell ? "Command" : "Input"), h("pre", { key:"text" }, String(shell ? tool.command : tool.args || "Unavailable"))),
+          h("div", { key:"out" }, h("h5", { key:"label" }, "Output"), h("pre", { key:"text" }, String(tool.out ?? "Unavailable")))));
     };
     // Tools whose run times overlap ran together: one box per group.
     const groups = [];
@@ -2224,34 +2269,37 @@ function turnTraceHtml(t) {
       if (last && start != null && last.end != null && start < last.end) { last.tools.push(tool); last.end = Math.max(last.end, end); }
       else groups.push({ tools: [tool], end });
     }
-    const tools = groups.map(g => '<div class="trace-tools">' +
-      (direct && g.tools.length > 1 ? '<p class="trace-meta">Overlapping tool runs</p>' : "") + g.tools.map(toolHtml).join("") + '</div>').join("");
+    const tools = groups.map((g, n) => h("div", { key:"group:" + n, class:"trace-tools" },
+      direct && g.tools.length > 1 ? h("p", { key:"overlap", class:"trace-meta" }, "Overlapping tool runs") : null, g.tools.map(toolNode)));
     const capture = step.capture;
     // Owner 7 Dec: each step shows its own text (the last one is the final reply) and Raw replaces the formatted parts.
-    const said = step.responseText || (i === t.steps.length - 1 ? t.reply : "");
-    const reply = said ? '<div class="trace-said msg" data-trace-formatted>' + chatMd(said) + '</div>' : "";
-    return '<section class="trace-step"><h3>' + esc(caption) + '</h3>' + tokenLine +
-      notes.map(note => '<p class="trace-meta" data-trace-formatted>' + esc(note.title || note.out || note.name) + '</p>').join("") +
-      (direct && count ? reply : "") +
-      (tools ? '<div class="trace-groups" data-trace-formatted>' + tools + '</div>' : "") +
-      (!direct || !count ? reply : "") + '<div class="trace-pair" data-trace-raw hidden>' +
-      tracePayload(direct ? "Responses API request" : native && capture?.runtimeRequest ? "Codex App Server input" : native ? "Apetown prompt" : "Runtime input", capture?.request,
-        capture?.requestOmitted ? "Capture exceeded the size limit or could not be serialized." : "Input was not captured.") +
-      tracePayload(direct ? "Responses API response" : native ? "Codex App Server output" : "Runtime output", capture?.response,
-        capture?.responseOmitted ? "Capture exceeded the size limit or could not be serialized." : "Output was not captured.") + '</div></section>';
-  }).join("");
+    const said = step.responseText || (i === all.length - 1 ? t.reply : "");
+    const reply = said ? h("div", { key:"reply", class:"trace-said msg", "data-trace-formatted":"1", ref:rawHtml(chatMd(said)) }) : null;
+    return h("section", { key:"step:" + i, class:"trace-step" }, h("h3", { key:"caption" }, caption), tokenLine,
+      notes.map((note, n) => h("p", { key:"note:" + n, class:"trace-meta", "data-trace-formatted":"1" }, String(note.title || note.out || note.name))),
+      direct && count ? reply : null,
+      tools.length ? h("div", { key:"groups", class:"trace-groups", "data-trace-formatted":"1" }, tools) : null,
+      !direct || !count ? reply : null,
+      h("div", { key:"raw", class:"trace-pair", "data-trace-raw":"1", hidden:true },
+        tracePayloadNode("request", direct ? "Responses API request" : native && capture?.runtimeRequest ? "Codex App Server input" : native ? "Apetown prompt" : "Runtime input", capture?.request,
+          capture?.requestOmitted ? "Capture exceeded the size limit or could not be serialized." : "Input was not captured."),
+        tracePayloadNode("response", direct ? "Responses API response" : native ? "Codex App Server output" : "Runtime output", capture?.response,
+          capture?.responseOmitted ? "Capture exceeded the size limit or could not be serialized." : "Output was not captured.")));
+  });
   // Owner 6 Dec: Copy reference comes first; the formatted view is the default and the runtime payloads show only in Raw.
-  return '<div class="pcard trace"><h2>Turn details</h2><button class="trace-copy" type="button" id="copy-ref">Copy reference</button><p class="trace-meta">' +
-    esc([t.model, new Date(t.at).toLocaleTimeString(), spanMs(t.ms), t.estimate ? t.estimate.map(money).join("–") : ""].filter(Boolean).join(" · ")) + '</p>' +
-    (steps || diagnostics ? '<label class="sk trace-switch">Raw <input type="checkbox" role="switch" data-trace-switch aria-label="Show raw turn details"></label>' : '') +
-    (native && steps ? '<p class="trace-meta">Codex reports aggregate usage for each turn. Its internal model request count is unavailable. Tool times measure local execution.</p>' : '') +
-    (stats.length ? '<dl>' + stats.map(([label, value]) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></div>').join("") + '</dl>' : '') +
-    (billing && estimate ? '<p class="mute">The estimate uses API list prices.</p>' : '') +
-    '<div data-trace-formatted>' + tracePayload("Recorded input message", t.inputMessage) + '</div>' +
-    (steps || (t.reply ? '<section class="trace-step"><h3>Reply</h3><div class="trace-said msg">' + chatMd(t.reply) + '</div></section>' :
-      '<p class="mute">' + (t.busy ? "Turn in progress." : "No tool calls were recorded.") + '</p>')) +
-    (t.error ? '<p class="bad">' + esc(t.errorSummary || t.error) + '</p>' : "") +
-    (diagnostics ? '<div data-trace-raw hidden>' + tracePayload("Error diagnostics", t.error) + '</div>' : "") + '</div>';
+  return h("div", { class:"pcard trace" }, h("h2", { key:"title" }, "Turn details"),
+    h("button", { key:"copy", class:"trace-copy", type:"button", id:"copy-ref" }, "Copy reference"),
+    h("p", { key:"meta", class:"trace-meta" }, [t.model, new Date(t.at).toLocaleTimeString(), spanMs(t.ms), t.estimate ? t.estimate.map(money).join("–") : ""].filter(Boolean).join(" · ")),
+    steps.length || diagnostics ? h("label", { key:"switch", class:"sk trace-switch" }, "Raw ",
+      h("input", { key:"input", type:"checkbox", role:"switch", "data-trace-switch":"1", "aria-label":"Show raw turn details" })) : null,
+    native && steps.length ? h("p", { key:"native", class:"trace-meta" }, "Codex reports aggregate usage for each turn. Its internal model request count is unavailable. Tool times measure local execution.") : null,
+    stats.length ? h("dl", { key:"stats" }, stats.map(([label, value]) => h("div", { key:label }, h("dt", { key:"label" }, label), h("dd", { key:"value" }, String(value))))) : null,
+    billing && estimate ? h("p", { key:"prices", class:"mute" }, "The estimate uses API list prices.") : null,
+    h("div", { key:"input", "data-trace-formatted":"1" }, tracePayloadNode("payload", "Recorded input message", t.inputMessage)),
+    steps.length ? steps : t.reply ? h("section", { key:"reply", class:"trace-step" }, h("h3", { key:"caption" }, "Reply"), h("div", { key:"said", class:"trace-said msg", ref:rawHtml(chatMd(t.reply)) })) :
+      h("p", { key:"none", class:"mute" }, t.busy ? "Turn in progress." : "No tool calls were recorded."),
+    t.error ? h("p", { key:"error", class:"bad" }, String(t.errorSummary || t.error)) : null,
+    diagnostics ? h("div", { key:"diagnostics", "data-trace-raw":"1", hidden:true }, tracePayloadNode("payload", "Error diagnostics", t.error)) : null);
 }
 function wireCopyReference(ref) {
   const raw = pbody.querySelector("[data-trace-switch]");
@@ -2268,17 +2316,17 @@ document.addEventListener("click", async e => {
   if (el.dataset.turnId) {
     const request = { req: el.dataset.turnId };
     beginPanel(request);
-    pbody.innerHTML = '<div class="pcard trace"><h2>Turn details</h2><p>Loading…</p></div>';
+    panelRender(panelNoteNode("Turn details", "Loading…"));
     showPanel();
     try {
       const response = await withPageToken("/api/rays/" + encodeURIComponent(RAY) + "/requests", JSON.stringify({ turnId:request.req }));
       const { turn, error } = await response.json();
       if (!response.ok) throw Error(error || "Turn unavailable");
       if (panelCard !== request) return;
-      pbody.innerHTML = turnTraceHtml(turn);
+      panelRender(turnTraceNode(turn));
       wireCopyReference(el.dataset.ref);
     } catch (error) {
-      if (panelCard === request) pbody.innerHTML = '<div class="pcard trace"><h2>Turn details</h2><p>' + esc(error.message) + '</p></div>';
+      if (panelCard === request) panelRender(panelNoteNode("Turn details", error.message));
     }
     return;
   }
@@ -2286,21 +2334,27 @@ document.addEventListener("click", async e => {
   const all = [...log.querySelectorAll(".tm[data-at]")], next = all[all.indexOf(el) + 1];
   const q = "from=" + encodeURIComponent(el.dataset.at) + (next ? "&to=" + encodeURIComponent(next.dataset.at) : "");
   beginPanel({ req: el.dataset.at });
-  pbody.innerHTML = '<div class="pcard reqs"><p class="mute">Loading…</p></div>'; panel.classList.toggle("wide", true); showPanel();
+  panelRender(h("div", { class:"pcard reqs" }, h("p", { class:"mute" }, "Loading…"))); panel.classList.toggle("wide", true); showPanel();
   let rows = [];
   try { rows = (await (await fetch("/api/rays/" + encodeURIComponent(RAY) + "/requests?" + q, { cache: "no-store" })).json()).requests || []; } catch {}
   const sum = (k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
   const total = sum("total"), cached = sum("cacheRead");
   const money = (v, known) => known === false ? "price unknown" : "$" + (v < 0.01 ? v.toFixed(4) : v.toFixed(2));
-  const head = '<h3>' + rows.length + (rows.length === 1 ? " request" : " requests") + ' · ' + money(sum("price"), rows.every(r => r.priceKnown !== false)) + '</h3><p class="mute">' + fmtN(total) + ' tokens sent in all, ' +
-    (total ? Math.round(100 * cached / total) : 0) + '% read from the cache · ' + fmtN(sum("output")) + ' tokens back · list prices</p>';
-  const table = rows.length ? '<table class="req-table"><thead><tr><th>Time</th><th>Sent</th><th>From cache</th><th>New to cache</th><th>Fresh</th><th>Back</th><th>Price</th><th>Ran</th></tr></thead><tbody>' +
-    rows.map((r) => '<tr><td>' + esc(new Date(r.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })) + '</td><td>' + fmtN(r.total) + '</td><td>' + fmtN(r.cacheRead) + '</td><td>' + fmtN(r.cacheWrite) + '</td><td>' + fmtN(r.input) + '</td><td>' + fmtN(r.output) + '</td><td>' + esc(money(r.price || 0, r.priceKnown)) + '</td><td>' +
-      esc(r.tools.length ? r.tools.join(", ") : r.text ? "reply" : "") + '</td></tr>' +
-      ((r.reply || (r.toolInputs || []).length) ? '<tr class="req-detail"><td colspan="8">' + (r.reply ? '<div class="req-reply">' + esc(r.reply) + '</div>' : '') +
-        (r.toolInputs || []).map(x => '<div class="req-tool"><b>' + esc(x.name) + '</b> ' + esc(x.summary) + '</div>').join("") + '</td></tr>' : '')).join("") + '</tbody></table>' : '<p class="mute">No requests recorded for this message.</p>';
-  pbody.innerHTML = '<div class="pcard reqs">' + head + table + '<p><button type="button" id="copy-ref">Copy reference</button></p></div>';
-  pbody.querySelector("#copy-ref").onclick = async (ev) => {
+  panelRender(h("div", { class:"pcard reqs" },
+    h("h3", { key:"head" }, rows.length + (rows.length === 1 ? " request" : " requests") + " · " + money(sum("price"), rows.every(r => r.priceKnown !== false))),
+    h("p", { key:"sum", class:"mute" }, fmtN(total) + " tokens sent in all, " + (total ? Math.round(100 * cached / total) : 0) + "% read from the cache · " + fmtN(sum("output")) + " tokens back · list prices"),
+    rows.length ? h("table", { key:"table", class:"req-table" },
+      h("thead", { key:"head" }, h("tr", { key:"row" }, ["Time", "Sent", "From cache", "New to cache", "Fresh", "Back", "Price", "Ran"].map(text => h("th", { key:text }, text)))),
+      h("tbody", { key:"body" }, rows.flatMap((r, i) => [
+        h("tr", { key:"r" + i }, [new Date(r.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }), fmtN(r.total), fmtN(r.cacheRead), fmtN(r.cacheWrite), fmtN(r.input), fmtN(r.output),
+          money(r.price || 0, r.priceKnown), r.tools.length ? r.tools.join(", ") : r.text ? "reply" : ""].map((cell, j) => h("td", { key:"c" + j }, cell))),
+        (r.reply || (r.toolInputs || []).length) ? h("tr", { key:"d" + i, class:"req-detail" }, h("td", { key:"cell", colspan:"8" },
+          r.reply ? h("div", { key:"reply", class:"req-reply" }, String(r.reply)) : null,
+          (r.toolInputs || []).map((x, j) => h("div", { key:"tool" + j, class:"req-tool" }, h("b", { key:"name" }, x.name), " " + String(x.summary ?? ""))))) : null]))) :
+      h("p", { key:"none", class:"mute" }, "No requests recorded for this message."),
+    h("p", { key:"copy" }, h("button", { key:"button", type:"button", id:"copy-ref" }, "Copy reference"))));
+  
+pbody.querySelector("#copy-ref").onclick = async (ev) => {
     try { await navigator.clipboard.writeText(el.dataset.ref); ev.target.textContent = "Copied"; } catch { ev.target.textContent = "Copy failed"; }
   };
 });

@@ -96,40 +96,38 @@ function workspaceStatus(text, error = false) {
   workspaceProviderStatus.textContent = text;
   workspaceProviderStatus.classList.toggle("bad", error);
 }
+let workspaceConnectionChoice = "";
 function drawWorkspaceConnection(connection) {
   workspaceConnection = connection;
   workspaceModelTools.hidden = !connection.provider;
-  if (!connection.provider) {
-    workspaceProvider.innerHTML = '<a href="/board/connect">Connect an AI account</a>';
-    return;
-  }
-  workspaceProvider.innerHTML = '<fieldset class="workspace-connection-options" aria-label="Workspace model connection">' +
-    '<label class="workspace-connection-choice"><input type="radio" name="workspace-connection" value="claude"' + (connection.provider === "claude" ? ' checked' : '') + '>' +
-    '<span><strong>Claude</strong><small>' + (connection.provider === "claude" ? "Current connection" : "Uses the Claude Code sign-in on this computer.") + '</small></span></label>' +
-    '<label class="workspace-connection-choice"><input type="radio" name="workspace-connection" value="codex"' + (connection.provider === "codex" && !connection.active ? ' checked' : '') + '>' +
-    '<span><strong>Codex</strong><small>Uses the Codex sign-in on this computer.</small></span></label>' +
-    '<label class="workspace-connection-choice"><input type="radio" name="workspace-connection" value="direct"' + (connection.active ? ' checked' : '') + '>' +
-    '<span><strong>Direct GPT</strong><small>Apetown runs tools and shows each model request.</small></span></label>' +
-    '</fieldset><div class="workspace-connection-action"></div>';
-  drawWorkspaceConnectionAction();
+  workspaceConnectionChoice = !connection.provider ? "" : connection.active ? "direct" : connection.provider;
+  renderWorkspaceConnection();
 }
 function drawWorkspaceConnectionAction() {
-  const choice = workspaceProvider.querySelector('input:checked')?.value;
-  const action = workspaceProvider.querySelector(".workspace-connection-action");
+  workspaceConnectionChoice = workspaceProvider.querySelector('input:checked')?.value || workspaceConnectionChoice;
+  renderWorkspaceConnection();
+}
+function renderWorkspaceConnection() {
   const { active, connected, email, provider, local } = workspaceConnection;
-  if (choice === "claude") {
-    action.innerHTML = provider === "claude" ? '' : '<button type="button" class="primary" data-connection-action="claude">Switch to Claude</button>';
-  } else if (choice === "codex") {
-    action.innerHTML = provider !== "codex" || active ? '<button type="button" class="primary" data-connection-action="codex">Switch to Codex</button>' : '';
-  } else {
-    const description = connected && email ? "Authorized as " + email + "." :
-      "Authorize Apetown once to use your existing ChatGPT plan.";
-    action.innerHTML = '<p>' + esc(description) + '</p>' +
-      (active ? (local ? '<button type="button" class="quiet" data-connection-action="connect">Reauthorize</button>' : '') :
-        !connected && !local ? '<p>Open the board on the host computer to authorize Direct GPT.</p>' :
-        '<button type="button" class="primary" data-connection-action="' + (connected ? 'direct' : 'connect') + '">' +
-        (connected ? "Switch to Direct GPT" : "Authorize Apetown") + '</button>');
-  }
+  if (!provider) { tradRender(h("a", { href:"/board/connect" }, "Connect an AI account"), workspaceProvider); return; }
+  const choice = workspaceConnectionChoice;
+  const option = (value, name, note) => h("label", { key:value, class:"workspace-connection-choice" },
+    h("input", { key:"input", type:"radio", name:"workspace-connection", value, checked:choice === value }),
+    h("span", { key:"text" }, h("strong", { key:"name" }, name), h("small", { key:"note" }, note)));
+  const button = (action, label, quiet) => h("button", { key:"action:" + action, type:"button", class:quiet ? "quiet" : "primary", "data-connection-action":action }, label);
+  let action = [];
+  if (choice === "claude") action = provider === "claude" ? [] : [button("claude", "Switch to Claude")];
+  else if (choice === "codex") action = provider !== "codex" || active ? [button("codex", "Switch to Codex")] : [];
+  else action = [h("p", { key:"about" }, connected && email ? "Authorized as " + email + "." : "Authorize Apetown once to use your existing ChatGPT plan."),
+    active ? (local ? button("connect", "Reauthorize", true) : null) :
+      !connected && !local ? h("p", { key:"host" }, "Open the board on the host computer to authorize Direct GPT.") :
+      button(connected ? "direct" : "connect", connected ? "Switch to Direct GPT" : "Authorize Apetown")];
+  tradRender(h("div", { style:"display:contents" },
+    h("fieldset", { key:"options", class:"workspace-connection-options", "aria-label":"Workspace model connection" },
+      option("claude", "Claude", provider === "claude" ? "Current connection" : "Uses the Claude Code sign-in on this computer."),
+      option("codex", "Codex", "Uses the Codex sign-in on this computer."),
+      option("direct", "Direct GPT", "Apetown runs tools and shows each model request.")),
+    h("div", { key:"action", class:"workspace-connection-action" }, action)), workspaceProvider);
 }
 function openWorkspaceSettings(outcome) {
   if (workspaceSettingsDialog.open) return;
@@ -155,7 +153,7 @@ function openWorkspaceSettings(outcome) {
     } else if (outcome === "direct") workspaceStatus("Direct GPT is active in this workspace.");
     else if (outcome === "codex") workspaceStatus("This workspace is using the Codex sign-in.");
     else if (outcome === "claude") workspaceStatus("Claude is active in this workspace.");
-  }).catch(error => { workspaceProvider.textContent = ""; workspaceStatus(error.message, true); });
+  }).catch(error => { tradRender(null, workspaceProvider); workspaceStatus(error.message, true); });
   fetch(workspaceApi + "/settings", { cache:"no-store" }).then(async r => {
     const data = await r.json();
     if (!r.ok) throw Error(data.error || "Could not load the chat limits.");

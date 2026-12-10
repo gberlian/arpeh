@@ -57,32 +57,34 @@ async function loadQuota(refresh) {
   drawQuotaButton();
   return quotaData;
 }
-function quotaHtml(q) {
-  if (!q || q.error) return '<div class="pcard usage"><h2>Subscription usage</h2><p>' + esc(q?.error || "Could not read the subscription usage.") + '</p></div>';
-  const rows = (q.windows || []).map(w => {
+function quotaNode(q, loading, busy, refresh) {
+  const title = h("h2", { key:"title" }, "Subscription usage");
+  if (loading && !q) return h("div", { class:"pcard usage" }, title, h("p", { key:"loading", class:"mute" }, "Loading…"));
+  if (!q || q.error) return h("div", { class:"pcard usage" }, title, h("p", { key:"error" }, q?.error || "Could not read the subscription usage."));
+  const rows = (q.windows || []).flatMap((w, i) => {
     const p = quotaNow(w);
-    return '<h3>' + esc(w.label) + '</h3><div class="big">' + p + '% used</div>' +
-      '<div class="ctxbar"><i style="width:' + Math.min(100, p) + '%;background:var(' + (p >= 80 ? "--busy" : "--done") + ')"></i></div>' +
-      '<p class="mute">' + esc(quotaReset(w.resetsAt)) + (w.status && w.status !== "allowed" ? " · " + esc(w.status.replace(/_/g, " ")) : "") + '</p>';
-  }).join("");
+    return [h("h3", { key:"name:" + i }, w.label), h("div", { key:"used:" + i, class:"big" }, p + "% used"),
+      h("div", { key:"bar:" + i, class:"ctxbar" }, h("i", { key:"fill", style:"width:" + Math.min(100, p) + "%;background:var(" + (p >= 80 ? "--busy" : "--done") + ")" })),
+      h("p", { key:"reset:" + i, class:"mute" }, quotaReset(w.resetsAt) + (w.status && w.status !== "allowed" ? " · " + w.status.replace(/_/g, " ") : ""))];
+  });
   const extra = q.extraUsage?.inUse ? "Extra usage beyond the plan is being used."
     : q.extraUsage?.status === "allowed" ? "Extra usage beyond the plan is available."
     : "Extra usage beyond the plan is off" + (q.extraUsage?.reason === "org_level_disabled" ? " (disabled for the organisation)." : ".");
   const at = new Date(q.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return '<div class="pcard usage"><h2>Subscription usage</h2><p class="mute">The Claude subscription signed in on the board host. Every workspace and agent on it shares these limits.</p>' + rows +
-    '<p>' + esc(extra) + '</p><p class="mute">Reported by Claude at ' + esc(at) + '. It updates with every agent reply.</p>' +
-    '<p><button type="button" data-quota-refresh>Refresh</button></p></div>';
+  return h("div", { class:"pcard usage" }, title,
+    h("p", { key:"about", class:"mute" }, "The Claude subscription signed in on the board host. Every workspace and agent on it shares these limits."), rows,
+    h("p", { key:"extra" }, extra), h("p", { key:"at", class:"mute" }, "Reported by Claude at " + at + ". It updates with every agent reply."),
+    h("p", { key:"refresh" }, h("button", { key:"button", type:"button", "data-quota-refresh":"1", disabled:busy, onClick:refresh }, busy ? "Refreshing…" : "Refresh")));
 }
 quotaButton.onclick = async () => {
   const request = { quota: true };
   beginPanel(request);
-  const draw = q => {
+  let busy = false;
+  const draw = (q, loading) => {
     if (panelCard !== request) return;
-    pbody.innerHTML = quotaHtml(q);
-    const again = pbody.querySelector("[data-quota-refresh]");
-    if (again) again.onclick = async () => { again.disabled = true; again.textContent = "Refreshing…"; draw(await loadQuota(true)); };
+    panelRender(quotaNode(q, loading, busy, async () => { busy = true; draw(q); const next = await loadQuota(true); busy = false; draw(next); }));
   };
-  pbody.innerHTML = quotaData ? quotaHtml(quotaData) : '<div class="pcard usage"><h2>Subscription usage</h2><p class="mute">Loading…</p></div>';
+  draw(quotaData, true);
   showPanel();
   draw(await loadQuota(true));
 };
@@ -744,7 +746,7 @@ async function openChatInspection(title, url, draw) {
   const request = { inspection: url };
   beginPanel(request);
   panel.classList.add("wide");
-  pbody.innerHTML = '<div class="pcard trace"><h2>' + esc(title) + '</h2><p class="mute">Loading…</p></div>';
+  panelRender(panelNoteNode(title, "Loading…"));
   showPanel();
   try {
     const response = await withPageToken(url, "{}", AbortSignal.timeout(10000));
@@ -752,7 +754,7 @@ async function openChatInspection(title, url, draw) {
     if (!response.ok) throw Error(data.error || "Could not load details.");
     if (panelCard === request) draw(data);
   } catch (error) {
-    if (panelCard === request) pbody.querySelector("p").textContent = error.message;
+    if (panelCard === request) panelRender(panelNoteNode(title, error.message));
   }
 }
 parallelLog.onclick = e => {
@@ -760,7 +762,7 @@ parallelLog.onclick = e => {
   if (!button) return;
   const id = activeChat, turn = button.dataset.chatTurn;
   openChatInspection("Turn details", thisChatUrl(id) + "/turns/" + encodeURIComponent(turn), data => {
-    pbody.innerHTML = turnTraceHtml(data);
+    panelRender(turnTraceNode(data));
     wireCopyReference(location.origin + location.pathname + location.search + "#turn-" + turn);
   });
 };
@@ -810,28 +812,35 @@ function schemaType(schema) {
   const type = [].concat(schema.type || (schema.properties ? "object" : "")).join(" | ");
   return type === "array" && schema.items ? "array of " + schemaType(schema.items) : type;
 }
-function toolParamsHtml(schema) {
+function toolParamsNode(schema, key) {
   const props = schema?.properties || {}, required = new Set(schema?.required || []), names = Object.keys(props);
-  if (!names.length) return '<p class="mute">No parameters.</p>';
-  return '<ul class="tool-params">' + names.map(name => {
+  if (!names.length) return h("p", { key, class:"mute" }, "No parameters.");
+  return h("ul", { key, class:"tool-params" }, names.map(name => {
     const prop = props[name] || {};
-    return '<li><code>' + esc(name) + '</code> <span class="mute">' + esc([schemaType(prop), required.has(name) ? "required" : ""].filter(Boolean).join(" · ")) + '</span>' +
-      (prop.description ? '<div>' + esc(prop.description) + '</div>' : "") + (prop.properties ? toolParamsHtml(prop) : "") + '</li>';
-  }).join("") + '</ul>';
+    return h("li", { key:"param:" + name }, h("code", { key:"name" }, name), " ",
+      h("span", { key:"type", class:"mute" }, [schemaType(prop), required.has(name) ? "required" : ""].filter(Boolean).join(" · ")),
+      prop.description ? h("div", { key:"about" }, String(prop.description)) : null, prop.properties ? toolParamsNode(prop, "props") : null);
+  }));
 }
-function requestPartsHtml(req) {
+function requestPartNodes(req) {
   // jsx-ai adds the Claude Code line itself for that login (never for an API key or Codex); the tab shows it as sent.
-  const added = (req.added || []).map(a => '<p class="mute">Opening line added by jsx-ai for the ' + esc(a.reason) + ': ' + esc(a.text) + '</p>').join("");
-  return '<div data-request-part="instructions" hidden>' + added + '<pre class="request-text" tabindex="0" aria-label="Instructions">' + esc(req.system) + '</pre></div>' +
-    '<div data-request-part="tools" hidden><label class="sk trace-switch">JSON <input type="checkbox" role="switch" data-tools-json aria-label="Show each tool' + "'" + 's JSON definition"></label>' +
-    // Owner 7 Dec: JSON swaps the readable list for the raw tool schemas, all of them at once (inside folded rows the
-    // switch changed nothing visible).
-    '<div class="ctx-rows tool-defs" data-tool-view="read">' + req.tools.map(tool =>
-      '<details><summary><code>' + esc(tool.name) + '</code><span class="tool-line">' + esc(tool.description.split(String.fromCharCode(10))[0]) + '</span><span class="n">' + esc(kTokens1(tool.tokens)) + '</span></summary>' +
-      '<div><p>' + esc(tool.description) + '</p>' + toolParamsHtml(tool.schema) + '</div></details>').join("") +
-      '<p class="tool-total"><span>' + req.tools.length + (req.tools.length === 1 ? " tool" : " tools") + '</span><span class="n">' + esc(kTokens1(req.tokens.tools)) + '</span></p></div>' +
-    '<pre class="request-text" data-tool-view="json" tabindex="0" aria-label="Tool definitions as JSON" hidden>' +
-      esc(JSON.stringify(req.tools.map(tool => ({ name:tool.name, description:tool.description, input_schema:tool.schema })), null, 2)) + '</pre></div>';
+  // Owner 7 Dec: JSON swaps the readable list for the raw tool schemas, all of them at once.
+  return [
+    h("div", { key:"instructions", "data-request-part":"instructions", hidden:true },
+      (req.added || []).map((a, i) => h("p", { key:"added:" + i, class:"mute" }, "Opening line added by jsx-ai for the " + a.reason + ": " + a.text)),
+      h("pre", { key:"text", class:"request-text", tabindex:"0", "aria-label":"Instructions" }, String(req.system ?? ""))),
+    h("div", { key:"tools", "data-request-part":"tools", hidden:true },
+      h("label", { key:"switch", class:"sk trace-switch" }, "JSON ", h("input", { key:"input", type:"checkbox", role:"switch", "data-tools-json":"1", "aria-label":"Show each tool's JSON definition" })),
+      h("div", { key:"read", class:"ctx-rows tool-defs", "data-tool-view":"read" },
+        req.tools.map((tool, i) => h("details", { key:"tool:" + i },
+          h("summary", { key:"summary" }, h("code", { key:"name" }, tool.name),
+            h("span", { key:"line", class:"tool-line" }, String(tool.description || "").split(String.fromCharCode(10))[0]),
+            h("span", { key:"n", class:"n" }, kTokens1(tool.tokens))),
+          h("div", { key:"body" }, h("p", { key:"about" }, String(tool.description || "")), toolParamsNode(tool.schema, "params")))),
+        h("p", { key:"total", class:"tool-total" }, h("span", { key:"count" }, req.tools.length + (req.tools.length === 1 ? " tool" : " tools")),
+          h("span", { key:"n", class:"n" }, kTokens1(req.tokens.tools)))),
+      h("pre", { key:"json", class:"request-text", "data-tool-view":"json", tabindex:"0", "aria-label":"Tool definitions as JSON", hidden:true },
+        JSON.stringify(req.tools.map(tool => ({ name:tool.name, description:tool.description, input_schema:tool.schema })), null, 2)))];
 }
 function wireRequestTabs() {
   const tabs = pbody.querySelectorAll("[data-request-tab]");
@@ -853,28 +862,28 @@ contextButton.onclick = async () => {
     const last = data.lastRequest;
     const when = last ? new Date(last.at).toLocaleString([], { day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" }) : "";
     const req = data.request, split = req?.tokens;
-    pbody.innerHTML = '<div class="pcard trace"><h2>Context</h2><p class="trace-meta">' +
-      esc([data.model, ...(split ? ["context " + kTokens1(split.context), "instructions " + kTokens1(split.instructions), "tools " + kTokens1(split.tools),
-        kTokens1(split.total) + " tokens"] : [data.turnRecords + (data.turnRecords === 1 ? " turn" : " turns"), Math.round(data.chars / 1000) + "k characters"])].join(" · ")) + '</p>' +
-      (req ? '<div class="card-tabs" role="tablist" aria-label="Request parts">' + [["context", "Context"], ["instructions", "Instructions"], ["tools", "Tools"]].map(([key, label], i) =>
-        '<button type="button" role="tab" data-request-tab="' + key + '" aria-selected="' + (i === 0) + '">' + label + '</button>').join("") + '</div>' : "") +
-      '<div data-request-part="context">' +
-      '<label class="sk trace-switch">Source <input type="checkbox" role="switch" data-context-switch aria-label="Show the context file' + "'" + 's Markdown source"></label>' +
-      '<div class="trace-said msg context-rendered" data-context-rendered>' + contextMd(data.context) + '</div>' +
-      '<form data-context-form hidden><textarea name="context" aria-label="Context" spellcheck="false" maxlength="400000"' + (P?.editEnabled ? "" : " readonly") +
-      ' style="display:block;width:100%;box-sizing:border-box;min-height:52vh;resize:vertical;background:var(--ink);color:var(--text);border:1px solid var(--rule);border-radius:8px;padding:10px 12px;font:13px/1.5 ui-monospace,Consolas,monospace">' +
-      esc(data.context) + '</textarea>' +
-      (P?.editEnabled ? '<div class="compose-bar"><output class="mute" aria-live="polite"></output><button type="submit" disabled>Save</button></div>' : "") + '</form>' +
-      '<details><summary>' + (last ? "Last request as sent · " + esc(when) : "Next request") + '</summary>' +
-      tracePayload("JSON", last ? last.json : JSON.stringify(data.raw, null, 2)) + '</details></div>' +
-      (req ? requestPartsHtml(req) : "") + '</div>';
+    panelRender(h("div", { class:"pcard trace" }, h("h2", { key:"title" }, "Context"),
+      h("p", { key:"meta", class:"trace-meta" }, [data.model, ...(split ? ["context " + kTokens1(split.context), "instructions " + kTokens1(split.instructions), "tools " + kTokens1(split.tools),
+        kTokens1(split.total) + " tokens"] : [data.turnRecords + (data.turnRecords === 1 ? " turn" : " turns"), Math.round(data.chars / 1000) + "k characters"])].join(" · ")),
+      req ? h("div", { key:"tabs", class:"card-tabs", role:"tablist", "aria-label":"Request parts" }, [["context", "Context"], ["instructions", "Instructions"], ["tools", "Tools"]].map(([key, label], i) =>
+        h("button", { key, type:"button", role:"tab", "data-request-tab":key, "aria-selected":String(i === 0) }, label))) : null,
+      h("div", { key:"context", "data-request-part":"context" },
+        h("label", { key:"switch", class:"sk trace-switch" }, "Source ", h("input", { key:"input", type:"checkbox", role:"switch", "data-context-switch":"1", "aria-label":"Show the context file's Markdown source" })),
+        h("div", { key:"rendered", class:"trace-said msg context-rendered", "data-context-rendered":"1", ref:rawHtml(contextMd(data.context)) }),
+        h("form", { key:"form", "data-context-form":"1", hidden:true },
+          h("textarea", { key:"area", name:"context", "aria-label":"Context", spellcheck:"false", maxlength:"400000", readonly:!P?.editEnabled, value:String(data.context ?? ""),
+            style:"display:block;width:100%;box-sizing:border-box;min-height:52vh;resize:vertical;background:var(--ink);color:var(--text);border:1px solid var(--rule);border-radius:8px;padding:10px 12px;font:13px/1.5 ui-monospace,Consolas,monospace" }),
+          P?.editEnabled ? h("div", { key:"bar", class:"compose-bar" }, h("output", { key:"out", class:"mute", "aria-live":"polite" }), h("button", { key:"save", type:"submit", disabled:true }, "Save")) : null),
+        h("details", { key:"last" }, h("summary", { key:"summary" }, last ? "Last request as sent · " + when : "Next request"),
+          tracePayloadNode("json", "JSON", last ? last.json : JSON.stringify(data.raw, null, 2)))),
+      req ? requestPartNodes(req) : null));
     wireRequestTabs();
     const form = pbody.querySelector("[data-context-form]");
     const area = form.elements.context, save = form.querySelector("button"), out = form.querySelector("output");
     const rendered = pbody.querySelector("[data-context-rendered]"), toggle = pbody.querySelector("[data-context-switch]");
     toggle.onchange = () => {
       form.hidden = !toggle.checked; rendered.hidden = toggle.checked;
-      if (!toggle.checked) rendered.innerHTML = contextMd(area.value);
+      if (!toggle.checked) rawHtml(contextMd(area.value))(rendered);
     };
     if (!save) return;
     let saved = area.value;
