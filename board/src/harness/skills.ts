@@ -111,7 +111,7 @@ export function readDeliverySkill(root: string, ray: string, project: string, na
 /** Owner 10 Dec: these skills are on for every project in every workspace unless a project switched one off, and they
  * ship with the board (bundled-skills/), so a new user has them too: at start the board copies each one that is not yet
  * in the machine's skills folder. */
-export const DEFAULT_ON_SKILLS: readonly string[] = ["bgrun", "tradjs"];
+export const DEFAULT_ON_SKILLS: readonly string[] = ["bgrun", "tradjs", "jsx-ai"];
 const bundledSkillsDir = () => fileURLToPath(new URL("../bundled-skills/", import.meta.url));
 export function seedBundledSkills(dir = skillsRoot()): string[] {
   const added: string[] = [];

@@ -215,7 +215,7 @@ dialog#new-chat-dialog { width:min(560px, calc(100vw - 32px)); padding:0; }
 .turn .trun pre { margin:0; padding:6px 8px; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.4; border:1px solid var(--rule); border-radius:6px; background:var(--ink); color:var(--soft); max-height:12.5em; overflow:auto; overscroll-behavior:contain; }
 .turn .trun .tout { max-height:7.2em; color:var(--dim); }
 .turn .trun .tout-label { margin:6px 0 2px; color:var(--mute); }
-.chat .jump-latest { align-self:center; position:relative; z-index:2; margin:-34px 0 8px; background:var(--row); }
+.chat .jump-latest { align-self:center; position:relative; z-index:2; margin:-34px 0 8px; background:var(--row); } .chat.has-project-details .jump-latest { display:none; }
 .turn .tsay { margin:1px 6px 3px; color:var(--soft); white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.45; }
 .turn .tsteps { max-height:min(52vh, 460px); margin-top:3px; border-left:1px solid var(--rule); padding-left:5px; }
 .turn .tstep > .mute { display:block; padding:3px 6px; }
