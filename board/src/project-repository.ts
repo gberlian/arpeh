@@ -9,10 +9,11 @@
  * project's project.json as `repository` (delivery-projects.ts projectRepository reads it). */
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { DeliveryError, deliveryProjectFolder, deliveryStore, projectCodeRepository } from "./delivery-projects.ts";
 import { projectNames } from "./projects.ts";
-import { configuredRepoRoot } from "./config.ts";
+import { configuredRepoRoot, home } from "./config.ts";
 
 export type RepositoryChoice = { kind: "new" } | { kind: "folder"; path: string } | { kind: "github"; url: string };
 
@@ -23,9 +24,39 @@ export function parseRepositoryChoice(raw: unknown): RepositoryChoice {
   const r = raw as Record<string, unknown>;
   if (typeof raw !== "object" || Array.isArray(raw)) throw new DeliveryError("Choose where the project's code lives.");
   if (r.kind === "new") return { kind: "new" };
-  if (r.kind === "folder" && typeof r.path === "string" && r.path.trim() && r.path.length < 500 && !r.path.includes("\0")) return { kind: "folder", path: r.path.trim() };
+  if (r.kind === "folder" && typeof r.path === "string" && r.path.length <= 4096 && !r.path.includes("\0")) return { kind: "folder", path: path.isAbsolute(r.path) ? r.path : r.path.trim() };
   if (r.kind === "github" && typeof r.url === "string") return { kind: "github", url: githubUrl(r.url) };
   throw new DeliveryError("Choose a new repository, an existing folder, or a GitHub repository.");
+}
+
+/** Lists folders on the board host. Browsing and selecting a path never initializes a repository. */
+export async function listRepositoryFolders(root: string, requested?: unknown) {
+  const repoRoot = configuredRepoRoot();
+  const folder = requested ?? (repoRoot && existsSync(repoRoot) ? repoRoot : home());
+  if (typeof folder !== "string" || !path.isAbsolute(folder) || folder.length > 4096 || folder.includes("\0")) {
+    throw new DeliveryError("Enter the full path to a folder on the board host.");
+  }
+  try {
+    const current = await realpath(folder);
+    const folders = (await readdir(current, { withFileTypes:true })).filter(entry => !entry.name.startsWith("."));
+    const directories = await Promise.all(folders.map(async entry => {
+      const child = path.join(current, entry.name);
+      if (!entry.isDirectory() && !(entry.isSymbolicLink() && await stat(child).then(info => info.isDirectory(), () => false))) return null;
+      return { name:entry.name, path:child };
+    }));
+    const parent = path.dirname(current);
+    return {
+      path:current,
+      parent:parent === current ? null : parent,
+      folders:directories.filter(entry => entry !== null).sort((a,b) => a.name.localeCompare(b.name)),
+      unavailable:repositoryFolderIssue(root, current, usedRepositories(root)),
+    };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") throw new DeliveryError("That folder does not exist.", 404);
+    if (code === "EACCES" || code === "EPERM") throw new DeliveryError("Apetown cannot read this folder.", 403);
+    throw error;
+  }
 }
 
 /** https://github.com/owner/name, github.com/owner/name(.git), git@github.com:owner/name.git or owner/name. */
@@ -74,6 +105,16 @@ function freeFolder(parent: string, name: string) {
   }
   throw new DeliveryError("Could not find a free folder name for the repository.", 409);
 }
+
+function repositoryFolderIssue(root: string, dir: string, used: Map<string, string>) {
+  const location = key(dir), workspaceRoot = key(root);
+  const relative = path.relative(location, workspaceRoot);
+  if (!relative || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep))) {
+    return "Choose a folder that does not contain the workspaces folder.";
+  }
+  const owner = used.get(location);
+  return owner ? "Another project already uses this repository (" + owner + "). Each project has its own." : undefined;
+}
 function clone(url: string, dir: string, timeoutMs = 180_000) {
   return new Promise<void>((resolve, reject) => {
     const child = spawn("git", ["clone", "--quiet", url, dir], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
@@ -106,11 +147,11 @@ export async function provisionRepository(root: string, ray: string, id: string,
     return dir;
   }
   if (choice.kind === "folder") {
-    if (!path.isAbsolute(choice.path)) throw new DeliveryError("Enter the folder's full path, for example C:\\Code\\my-app.");
+    if (!path.isAbsolute(choice.path)) throw new DeliveryError("Choose a folder using its full path on the board host.");
     const dir = path.resolve(choice.path);
     if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new DeliveryError("That folder does not exist.", 404);
-    if (key(dir) === key(root) || key(root).startsWith(key(dir) + path.sep)) throw new DeliveryError("Choose a folder outside the workspaces folder.");
-    refuseUsed(dir);
+    const issue = repositoryFolderIssue(root, dir, used);
+    if (issue) throw new DeliveryError(issue, used.has(key(dir)) ? 409 : 400);
     if (!existsSync(path.join(dir, ".git"))) initRepository(dir);
     return dir;
   }

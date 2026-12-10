@@ -222,6 +222,23 @@ dialog#delivery-dialog { width:min(480px, calc(100vw - 32px)); padding:0; }
 #delivery-dialog :is(input,textarea) { border:1px solid var(--rule); border-radius:6px; background:var(--ink); color:var(--text); font:inherit; padding:8px; }
 #delivery-dialog textarea { resize:vertical; min-height:90px; }
 #delivery-dialog .delivery-actions { justify-content:flex-end; }
+.repo-folder-field { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.repo-folder-field > div { display:grid; gap:4px; min-width:0; color:var(--mute); }
+.repo-folder-field code { color:var(--text); overflow-wrap:anywhere; }
+.repo-folder-field > button { flex:none; min-height:34px; }
+#repo-folder-dialog { width:min(530px,calc(100vw - 24px)); padding:16px; }
+#repo-folder-dialog h2 { margin:0 0 14px; font-size:1.2em; }
+.repo-folder-location { display:flex; gap:6px; }
+.repo-folder-location input { min-width:0; }
+.repo-folder-location button { flex:none; min-height:36px; }
+.repo-folder-list { list-style:none; margin:10px 0; padding:0; height:min(32dvh,280px); overflow:auto; border:1px solid var(--rule); border-radius:6px; }
+.repo-folder-list button { display:flex; justify-content:space-between; align-items:center; gap:8px; width:100%; min-height:39px; padding:6px 10px; border:0; border-bottom:1px solid var(--rule); border-radius:0; text-align:left; overflow-wrap:anywhere; }
+.repo-folder-list li:last-child button { border-bottom:0; }
+.repo-folder-list p { margin:10px; color:var(--mute); }
+.repo-folder-message { display:block; min-height:1.35em; margin-bottom:8px; color:var(--mute); }
+.repo-folder-message.bad { color:var(--hot); }
+#repo-folder-dialog .delivery-actions { justify-content:flex-end; }
+#repo-folder-dialog [data-use-folder] { background:var(--done); color:var(--ink); border-color:transparent; font-weight:600; }
 .delivery-artifact-note { max-height:55vh; overflow:auto; overflow-wrap:anywhere; }
 .delivery-artifact-image { display:block; max-width:100%; max-height:65vh; object-fit:contain; margin:12px 0; }
 .mobile-panes { display:none; }
@@ -302,16 +319,35 @@ export const DELIVERY_DIALOG = `<dialog id="delivery-dialog" aria-labelledby="de
 <label>Objective<textarea name="expectations" rows="2" maxlength="8000" required placeholder="What should this project deliver?"></textarea></label>
 <label>Purpose <small>Optional</small><textarea name="purpose" rows="2" maxlength="4000" placeholder="Why does this project matter?"></textarea></label>
 <label>Repository<select name="repoKind"><option value="new" selected>New repository</option><option value="folder">Existing folder</option><option value="github">GitHub repository</option></select></label>
-<label data-repo-field="folder" hidden>Folder<input name="repoPath" placeholder="C:/Code/my-app"></label>
+<div class="repo-folder-field" data-repo-field="folder" hidden>
+<div><span>Folder</span><code id="chosen-repo-folder" data-no-translate hidden></code></div>
+<input type="hidden" name="repoPath"><button type="button" id="choose-repo-folder" aria-haspopup="dialog">Choose folder…</button></div>
 <label data-repo-field="github" hidden>GitHub<input name="repoUrl" placeholder="owner/name"></label>
 <output class="delivery-error" aria-live="polite"></output>
 <div class="delivery-actions"><button type="button" data-cancel>Cancel</button><button type="submit">Create project</button></div>
-</form></dialog>`;
+</form></dialog>
+<dialog id="repo-folder-dialog" aria-labelledby="repo-folder-title">
+<h2 id="repo-folder-title" tabindex="-1" autofocus>Choose a folder on the board host</h2>
+<form class="repo-folder-location"><button type="button" data-folder-up disabled aria-label="Parent folder" title="Parent folder">↑</button><input name="folderLocation" aria-label="Folder path" spellcheck="false" autocomplete="off" data-no-translate><button type="submit">Go</button></form>
+<ul class="repo-folder-list" aria-label="Folders" tabindex="-1"></ul>
+<output class="repo-folder-message" aria-live="polite"></output>
+<div class="delivery-actions"><button type="button" data-cancel-folder>Cancel</button><button type="button" data-use-folder disabled>Use this folder</button></div>
+</dialog>`;
 
 export const DELIVERY_BOARD_CLIENT = `
 const deliveryUrl = "/api/rays/" + encodeURIComponent(RAY) + "/projects";
 const deliveryDialog = document.getElementById("delivery-dialog");
 const deliveryForm = deliveryDialog.querySelector("form");
+const repoFolderDialog = document.getElementById("repo-folder-dialog");
+const repoFolderForm = repoFolderDialog.querySelector("form");
+const repoFolderPath = repoFolderForm.elements.folderLocation;
+const repoFolderList = repoFolderDialog.querySelector("ul");
+const repoFolderMessage = repoFolderDialog.querySelector("output");
+const repoFolderUp = repoFolderDialog.querySelector("[data-folder-up]");
+const repoFolderUse = repoFolderDialog.querySelector("[data-use-folder]");
+const chooseRepoFolder = document.getElementById("choose-repo-folder");
+const chosenRepoFolder = document.getElementById("chosen-repo-folder");
+let repoFolderRequest, repoFolderView;
 const deliveryNav = document.getElementById("delivery-nav");
 const deliveryTabs = document.getElementById("delivery-tabs");
 const workspaceIntro = document.getElementById("workspace-intro");
@@ -340,12 +376,95 @@ function syncRepoFields() {
   const kind = deliveryForm.elements.repoKind.value;
   for (const field of deliveryForm.querySelectorAll("[data-repo-field]")) {
     field.hidden = field.dataset.repoField !== kind;
-    field.querySelector("input").required = !field.hidden;
+    const text = field.querySelector("input:not([type=hidden])");
+    if (text) text.required = !field.hidden;
   }
+  const selected = deliveryForm.elements.repoPath.value;
+  chosenRepoFolder.textContent = selected;
+  chosenRepoFolder.hidden = !selected;
+  chooseRepoFolder.textContent = selected ? "Change folder…" : "Choose folder…";
 }
 deliveryForm.elements.repoKind.onchange = syncRepoFields;
+async function browseRepoFolder(path) {
+  repoFolderRequest?.abort();
+  const request = new AbortController();
+  repoFolderRequest = request;
+  repoFolderView = undefined;
+  repoFolderUp.disabled = repoFolderUse.disabled = true;
+  repoFolderList.replaceChildren();
+  repoFolderList.setAttribute("aria-busy", "true");
+  repoFolderMessage.classList.remove("bad");
+  repoFolderMessage.textContent = "Loading folders…";
+  if (path) repoFolderPath.value = path;
+  try {
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(10000)]);
+    const response = await withPageToken("/api/board/repository-folders", JSON.stringify({path}), signal);
+    const folder = await response.json();
+    if (request.signal.aborted) return;
+    if (!response.ok) throw Error(folder.error || "Could not open this folder.");
+    repoFolderView = folder;
+    repoFolderPath.value = folder.path;
+    repoFolderUp.disabled = !folder.parent;
+    repoFolderUse.disabled = !!folder.unavailable;
+    repoFolderMessage.textContent = folder.unavailable || "";
+    const rows = folder.folders.map(item => {
+      const row = document.createElement("li"), button = document.createElement("button"), arrow = document.createElement("span");
+      button.type = "button";
+      button.dataset.repositoryFolder = item.path;
+      button.setAttribute("data-no-translate", "");
+      button.textContent = item.name;
+      arrow.textContent = "›";
+      arrow.setAttribute("aria-hidden", "true");
+      button.append(arrow);
+      row.append(button);
+      return row;
+    });
+    if (!rows.length) {
+      const empty = document.createElement("li"), label = document.createElement("p");
+      label.textContent = "No subfolders";
+      empty.append(label);
+      rows.push(empty);
+    }
+    repoFolderList.replaceChildren(...rows);
+    repoFolderList.scrollTop = 0;
+  } catch (error) {
+    if (request.signal.aborted) return;
+    repoFolderMessage.classList.add("bad");
+    repoFolderMessage.textContent = error.name === "TimeoutError" ? "This folder took too long to open." : error.message;
+  } finally {
+    if (!request.signal.aborted) repoFolderList.removeAttribute("aria-busy");
+  }
+}
+chooseRepoFolder.onclick = () => {
+  repoFolderPath.value = deliveryForm.elements.repoPath.value;
+  repoFolderDialog.showModal();
+  void browseRepoFolder(repoFolderPath.value || undefined);
+};
+repoFolderForm.onsubmit = e => {
+  e.preventDefault();
+  if (repoFolderPath.value) void browseRepoFolder(repoFolderPath.value);
+};
+repoFolderPath.oninput = () => { repoFolderUse.disabled = !repoFolderView || !!repoFolderView.unavailable || repoFolderView.path !== repoFolderPath.value; };
+repoFolderUp.onclick = () => { if (repoFolderView?.parent) void browseRepoFolder(repoFolderView.parent); };
+repoFolderList.onclick = e => {
+  const row = e.target.closest("[data-repository-folder]");
+  if (row) {
+    if (e.detail === 0) repoFolderList.focus();
+    void browseRepoFolder(row.dataset.repositoryFolder);
+  }
+};
+repoFolderUse.onclick = () => {
+  if (!repoFolderView || repoFolderView.unavailable || repoFolderView.path !== repoFolderPath.value) return;
+  deliveryForm.elements.repoPath.value = repoFolderView.path;
+  syncRepoFields();
+  deliveryForm.querySelector("output").textContent = "";
+  repoFolderDialog.close();
+};
+repoFolderDialog.querySelector("[data-cancel-folder]").onclick = () => repoFolderDialog.close();
+repoFolderDialog.onclose = () => repoFolderRequest?.abort();
 function showDeliveryForm() {
   deliveryForm.reset();
+  deliveryForm.elements.repoPath.value = "";
   syncRepoFields();
   deliveryDraft = crypto.randomUUID();
   deliveryForm.querySelector("output").textContent = "";
@@ -364,12 +483,16 @@ async function projectAction(url, data) {
 deliveryForm.onsubmit = async e => {
   e.preventDefault();
   const form = new FormData(deliveryForm);
-  const controls = [...deliveryForm.elements];
-  controls.forEach(control => control.disabled = true);
   const output = deliveryForm.querySelector("output");
   output.textContent = "";
+  const kind = form.get("repoKind") || "new";
+  if (kind === "folder" && !form.get("repoPath")) {
+    chooseRepoFolder.click();
+    return;
+  }
+  const controls = [...deliveryForm.elements];
+  controls.forEach(control => control.disabled = true);
   try {
-    const kind = form.get("repoKind") || "new";
     const repository = kind === "folder" ? { kind, path:form.get("repoPath") } : kind === "github" ? { kind, url:form.get("repoUrl") } : { kind:"new" };
     const fields = { title:form.get("title"), expectations:form.get("expectations"), purpose:form.get("purpose"), repository };
     const project = await projectAction(deliveryUrl, { id:deliveryDraft, ...fields });

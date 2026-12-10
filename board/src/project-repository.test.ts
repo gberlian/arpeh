@@ -2,12 +2,12 @@
 // GitHub repository is taken only when no other project uses it.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { createDeliveryProject, projectCodeRepository } from "./delivery-projects.ts";
-import { githubUrl, parseRepositoryChoice, provisionRepository } from "./project-repository.ts";
+import { githubUrl, listRepositoryFolders, parseRepositoryChoice, provisionRepository } from "./project-repository.ts";
 
 const id = (n: number) => `0000000${n}-0000-4000-8000-000000000000`;
 
@@ -37,6 +37,19 @@ test("new, folder and GitHub repositories are provisioned once and never shared"
     await assert.rejects(provisionRepository(root, "museum", id(3), "Again", { kind: "folder", path: mine }, { folder: code }), /already uses/);
     await assert.rejects(provisionRepository(root, "museum", id(3), "Again", { kind: "folder", path: fresh! }, { folder: code }), /already uses/);
     await assert.rejects(provisionRepository(root, "museum", id(3), "Rel", { kind: "folder", path: "relative/dir" }, { folder: code }), /full path/);
+
+    mkdirSync(path.join(code, "A folder with spaces"));
+    mkdirSync(path.join(code, ".hidden"));
+    writeFileSync(path.join(code, "note.txt"), "hello");
+    const listing = await listRepositoryFolders(root, code);
+    assert.equal(listing.path, realpathSync(code));
+    assert.equal(listing.parent, realpathSync(base));
+    assert.deepEqual(listing.folders.map(folder => folder.name), ["A folder with spaces", "welcome-sign"]);
+    assert.match((await listRepositoryFolders(root, fresh)).unavailable ?? "", /already uses/);
+    assert.match((await listRepositoryFolders(root, base)).unavailable ?? "", /workspaces folder/);
+    await assert.rejects(listRepositoryFolders(root, "relative/dir"), /full path/);
+    await assert.rejects(listRepositoryFolders(root, path.join(code, "note.txt")), /does not exist/);
+    assert.ok(!existsSync(path.join(code, "A folder with spaces", ".git")));
 
     // GitHub: cloned into the Settings folder; the same remote twice is refused.
     const cloned: string[] = [];

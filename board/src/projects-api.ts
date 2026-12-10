@@ -27,7 +27,8 @@ import { boardTasks } from "./board-tasks.ts";
 import { taskLane } from "./card-lane.ts";
 import { normalisePlanText, syncPlanCardsIfChanged } from "./plan-cards.ts";
 import { EDIT_LOG, type OwnerEdit } from "./edits-summary.ts";
-import { hasDeliveryProjects } from "./delivery-projects.ts";
+import { DeliveryError, hasDeliveryProjects } from "./delivery-projects.ts";
+import { listRepositoryFolders } from "./project-repository.ts";
 import { readConfig } from "./harness/provider.ts";
 
 const noStore = { "cache-control": "no-store" };
@@ -113,6 +114,17 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
   const fleetLimit = config.integrations.ledger.enabled ? readFleetLimit(config) : null;
   if (!config.integrations.ledger.enabled && (/^\/api\/board\/fleet\//.test(p) || /^\/api\/board\/project\/[^/]+\/(job|floor|job-diff|rescue)(?:\/|$)/.test(p))) return json({error:"integration_disabled"},404);
   if (!config.integrations.restarter.enabled && p === "/api/board/restarter/context") return json({error:"integration_disabled"},404);
+  if (p === "/api/board/repository-folders") {
+    if (req.method !== "POST") return json({ error:"Method not allowed" }, 405);
+    const denied = projectWriteGuard(); if (denied) return denied;
+    if (!authorizeDecisionPost(req, url, decisions, config.host)) return json({ error:"Reload the page and try again." }, 403);
+    const input = await req.json().catch(() => null);
+    if (!input || typeof input !== "object" || Array.isArray(input)) return json({ error:"Invalid folder request." }, 400);
+    try { return json(await listRepositoryFolders(config.raysRoot, input.path)); }
+    catch (error) {
+      return error instanceof DeliveryError ? json({ error:error.message }, error.status) : json({ error:"Could not read this folder." }, 500);
+    }
+  }
   // Owner 26 Nov: "why dont we have context size in board settings": the context size at which the restarter
   // hands a session over to a fresh one, stored in the restarter's own config (read on every pass).
   if (p === "/api/board/restarter/context") {
@@ -400,7 +412,7 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     process.env.RAY_BOARD_DEMO === "1" || process.env.RAY_BOARD_DEMO === "true");
   const goals = readRayGoals(config.raysRoot, ray).goals;
   const deliveryWorkflow = readConfig(config.raysRoot, ray)?.workflow === "delivery" || hasDeliveryProjects(config.raysRoot, ray);
-  return json({ ...detail, deliveryWorkflow, usageEnabled:config.integrations.usageProxy.enabled, resultOrder: newestResults(detail.results).map(r => r.id), results: detail.results.map(r => {
+  return json({ ...detail, workspacePath:canEdit ? path.join(config.raysRoot, ray) : undefined, deliveryWorkflow, usageEnabled:config.integrations.usageProxy.enabled, resultOrder: newestResults(detail.results).map(r => r.id), results: detail.results.map(r => {
     const goal = goals.find(g => g.id === r.id);
     const checkResult = goal ? checks.light(ray, goal) : null;
     const checkState = checkResult?.state === "pass" || checkResult?.state === "fail" ? checkResult.state : "stale";

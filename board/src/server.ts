@@ -117,7 +117,7 @@ const server=createServer(async(req,res)=>{
     const u=new URL(req.url || '/',`http://${host}`); const p=u.pathname;
     const image=CHAT_IMAGE_ROUTE.exec(p);
     const began=performance.now();let sent=0;res.once('finish',()=>noteRequest(req.method||'GET',p,performance.now()-began,res.statusCode,sent));
-    if(req.method!=='GET'&&req.method!=='HEAD'){clearFolderMemo();clearAnswers();if(!/\/(?:chat|model|wake|page-token)$/.test(p))routeCache.invalidate();}
+    if(req.method!=='GET'&&req.method!=='HEAD'&&p!=='/api/board/repository-folders'){clearFolderMemo();clearAnswers();if(!/\/(?:chat|model|wake|page-token)$/.test(p))routeCache.invalidate();}
     // The board listens on loopback only (Host checked above); a write must also come from a page it served.
     const owner=()=>req.method==='GET'||req.method==='HEAD'||req.headers.origin===selfOrigin;
     let r:Response; let harness:Response|null=null;
@@ -200,7 +200,7 @@ const server=createServer(async(req,res)=>{
       r=(await handleServicesApi(await request(req),s.root,activeServices(),owner))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/docs$/.test(p)) {
       r=handleDocsList(await request(req),s.root)??new Response('not found',{status:404});
-    } else if((p==='/api/projects/test-connection'||p==='/api/projects/create'||p==='/api/projects/providers'||p==='/board/connect'||/^\/board\/(?:skills|workers|code|services|docs|decisions|settings)$/.test(p)||p==='/api/board/projects'||p==='/api/board/folders'||p.startsWith('/api/board/project/')||p.startsWith('/board/p/'))&&!/\/chat$|\/usage$/.test(p)) {
+    } else if((p==='/api/projects/test-connection'||p==='/api/projects/create'||p==='/api/projects/providers'||p==='/board/connect'||/^\/board\/(?:skills|workers|code|services|docs|decisions|settings)$/.test(p)||p==='/api/board/projects'||p==='/api/board/folders'||p==='/api/board/repository-folders'||p.startsWith('/api/board/project/')||p.startsWith('/board/p/'))&&!/\/chat$|\/usage$/.test(p)) {
       const q=await request(req,tailnet?'https':'http');
       // Board and project data answer at once from the last built answer (kept on disk) and are rebuilt in the background.
       r=req.method==='GET'&&/^\/api\/board(?:\/projects|\/project\/[^/]+)$/.test(p)&&process.env.NODE_ENV!=='test'

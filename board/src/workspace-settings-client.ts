@@ -5,7 +5,7 @@ import { RUN_DEFAULT_S, RUN_MAX_S } from "./harness/tool-execution.ts";
 export const WORKSPACE_SETTINGS_BUTTON = '<button type="button" id="open-workspace-settings" aria-label="Workspace settings" title="Workspace settings" aria-haspopup="dialog"><span aria-hidden="true">⚙</span></button>';
 
 export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog" aria-labelledby="workspace-settings-heading">
-<header class="workspace-settings-header"><div><h2 id="workspace-settings-heading">Workspace settings</h2><p id="workspace-settings-name" data-no-translate></p></div><button type="button" data-close aria-label="Close workspace settings">×</button></header>
+<header class="workspace-settings-header"><div><h2 id="workspace-settings-heading">Workspace settings</h2><p id="workspace-settings-name" data-no-translate></p><code id="workspace-settings-location" aria-label="Workspace folder" data-no-translate hidden></code></div><button type="button" data-close aria-label="Close workspace settings">×</button></header>
 <section aria-labelledby="workspace-model-heading">
   <h3 id="workspace-model-heading">Model connection</h3>
   <div id="workspace-provider"></div>
@@ -27,7 +27,10 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 </dialog>`;
 
 export const WORKSPACE_SETTINGS_CSS = `
-.workspace-toolbar { display:flex; gap:6px; align-items:center; margin-inline-start:auto; }
+.workspace-toolbar { display:flex; flex:none; gap:6px; align-items:center; margin-inline-start:auto; }
+.workspace-location { min-width:0; margin-inline-start:auto; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.workspace-location, #workspace-settings-location { color:var(--mute); font-size:calc(12px * var(--font-scale)); }
+.project-top:has(.workspace-location:not([hidden])) .workspace-toolbar { margin-inline-start:0; }
 nav.top .workspace-toolbar .notify-bell { margin:0; }
 nav.top #open-workspace-settings { display:grid; place-items:center; flex:none; width:30px; height:30px; padding:0; line-height:1; font-size:19px; }
 nav.top #open-workspace-settings:hover { color:var(--text); }
@@ -35,6 +38,7 @@ nav.top #open-workspace-settings:hover { color:var(--text); }
 .workspace-settings-header { display:flex; justify-content:space-between; align-items:start; gap:12px; }
 .workspace-settings-header h2 { margin:0; }
 .workspace-settings-header p { margin:3px 0 0; color:var(--mute); overflow-wrap:anywhere; }
+#workspace-settings-location { display:block; margin-block-start:4px; overflow-wrap:anywhere; }
 .workspace-settings-header button { font-size:20px; padding:0 8px; line-height:1.25; flex:none; }
 #workspace-settings-dialog h3 { margin:20px 0 8px; font-size:calc(15px * var(--font-scale)); }
 .workspace-connection-options { display:grid; gap:6px; padding:0; margin:0; border:0; }
@@ -56,6 +60,8 @@ nav.top #open-workspace-settings:hover { color:var(--text); }
 @media (max-width:480px) {
   #workspace-settings-dialog { padding:16px; }
   .workspace-toolbar { gap:4px; }
+  nav.project-top:has(.workspace-location:not([hidden])) { flex-wrap:wrap; row-gap:4px; }
+  .workspace-location { order:1; flex:1 0 100%; margin:0; }
 }
 `;
 
