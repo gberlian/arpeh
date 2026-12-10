@@ -11,6 +11,8 @@ import type { CallOptions } from "jsx-ai";
 
 export const THINKING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] as const;
 export type ThinkingEffort = typeof THINKING_EFFORTS[number];
+/** The levels Claude Code accepts (claude --effort). */
+export const CLAUDE_CODE_EFFORTS: ThinkingEffort[] = ["low", "medium", "high", "xhigh", "max"];
 export const isThinkingEffort = (value: unknown): value is ThinkingEffort => THINKING_EFFORTS.some(effort => effort === value);
 export type HarnessConfig = { provider: "claude" | "codex"; auth: "relay" | "oauth" | "apikey" | "chatgpt-plan"; model: string; effort?: ThinkingEffort; codexModelBeforePlan?: string; wakeMinutes?: number; replyLanguage?: ReplyLanguage; workflow?: "delivery" };
 export const usesChatGPTPlan = (cfg: Pick<HarnessConfig, "provider" | "auth">) => cfg.provider === "codex" && cfg.auth === "chatgpt-plan";
@@ -68,7 +70,8 @@ export function callOptions(cfg: HarnessConfig): CallOptions {
     return { model: cfg.model || CLAUDE_DEFAULT, apiKey: process.env.ANTHROPIC_API_KEY ?? "", maxTokens: MAX_OUT }; }
   process.env.JSX_AI_ANTHROPIC_AUTH = "claude-code";
   if (cfg.auth === "relay" && RELAY) process.env.JSX_AI_ANTHROPIC_BASE_URL = RELAY; else delete process.env.JSX_AI_ANTHROPIC_BASE_URL;
-  return { model: cfg.model || CLAUDE_DEFAULT, apiKey: "claude-code-login", maxTokens: MAX_OUT };
+  return { model: cfg.model || CLAUDE_DEFAULT, apiKey: "claude-code-login", maxTokens: MAX_OUT,
+    ...(cfg.effort && CLAUDE_CODE_EFFORTS.includes(cfg.effort) ? { codex:{ modelReasoningEffort:cfg.effort as NonNullable<CallOptions["codex"]>["modelReasoningEffort"] } } : {}) };
 }
 
 export async function testConnection(cfg: HarnessConfig, timeoutMs?: number): Promise<Connection> {

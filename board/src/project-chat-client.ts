@@ -642,7 +642,7 @@ function chatTurnNode(data, turn, isLast) {
   const start = data.projectId && turn.id === data.projectId;
   const folds = (turn.events || []).filter(e => e.kind === "start" && e.name === "context_fold" && e.title);
   return h("div", { key:turn.id, class:"ex", id:"turn-" + turn.id, "data-agent-turn":turn.id },
-    start ? null : h("div", { key:"asked", class:"turn " + (turn.source ? "board-event" : "owner") }, message("owner", incoming())),
+    start ? null : h("div", { key:"asked", class:"turn " + (turn.source ? "board-event" : "owner") }, turn.by ? h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, turn.by) : null, message("owner", incoming())),
     h("div", { key:"session", class:"turn session" },
       h("div", { key:"meta", class:"agent-turn-activity" }, h("button", { type:"button", "data-chat-turn":turn.id },
         facts.join(" · ") + (facts.length ? " · " : ""), h("time", { datetime:at }, stamp))),

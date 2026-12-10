@@ -73,7 +73,7 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
     }
     const last = turns(root, ray).reverse().find(t => typeof t.model === "string" && t.model && providerOfModel(t.model) === cfg.provider)?.model ?? null;
     const saved = workspaceModel(cfg);
-    return json({ live:last, defaultModel, saved, effort:cfg.model === saved ? cfg.effort : undefined, models:list, harness:true, provider:cfg.provider, auth:cfg.auth });
+    return json({ live:last, defaultModel, saved, effort:cfg.model === saved ? cfg.effort : undefined, models:[...list.slice(0, 4), ...list.slice(4).filter(m => m.id === saved)], harness:true, provider:cfg.provider, auth:cfg.auth });
   }
   if (route === "harness-context") {
     // Exactly what the project's model reads on its next turn, section by section.

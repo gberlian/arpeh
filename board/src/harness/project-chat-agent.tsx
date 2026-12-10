@@ -184,7 +184,7 @@ if (import.meta.main) {
     const saved = readConfig(root, ray);
     if (!saved) throw Error("Connect an AI account for this workspace first.");
     const selected = configForModel(saved, model);
-    const cfg = { ...selected, effort:selected.provider === "codex" && selected.model === model ? effort : selected.effort };
+    const cfg = { ...selected, effort:selected.model === model ? effort : selected.effort };
     const chat = getProjectChat(root, ray, id);
     // A project's agent (one per project) runs its tools after each model response, in the board's own scheduler.
     const projectAgent = !!chat.projectId;

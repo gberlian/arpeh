@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { codexModels } from "./codex-models.ts";
 import { claudeCodeModels } from "./claude-code.ts";
-import { CLAUDE_DEFAULT, CODEX_DEFAULT, RELAY, legacyGPT, responsesEfforts, usesChatGPTPlan, usesClaudeCode, type HarnessConfig, type ThinkingEffort } from "./provider.ts";
+import { CLAUDE_CODE_EFFORTS, CLAUDE_DEFAULT, CODEX_DEFAULT, RELAY, legacyGPT, responsesEfforts, usesChatGPTPlan, usesClaudeCode, type HarnessConfig, type ThinkingEffort } from "./provider.ts";
 import { chatGPTPlanModels } from "./chatgpt-plan.ts";
 
 export type CatalogModel = Listed & { provider: "claude" | "codex" };
@@ -97,7 +97,7 @@ export async function modelCatalog(cfg?: Pick<HarnessConfig, "provider"> & Parti
     if ((!cfg || cfg.provider === provider) && !legacyGPT(id) && !entries.has(id)) entries.set(id, { id, name, provider, ...settings });
   };
   if (claudeOn) {
-    for (const m of claude) add(m.id, m.name);
+    for (const m of claude) add(m.id, m.name, nativeClaude ? { efforts:[...CLAUDE_CODE_EFFORTS] } : undefined);
     if (!claude.length) (nativeClaude ? [CLAUDE_DEFAULT] : CLAUDE_BASE).forEach(id => add(id));
   }
   for (const m of codex) add(m.id, m.name, {
@@ -113,5 +113,5 @@ export async function modelCatalog(cfg?: Pick<HarnessConfig, "provider"> & Parti
 /** A chat can retain an old model selection after the workspace changes connections. Only apply compatible choices. */
 export function configForModel<T extends HarnessConfig>(cfg: T, model?: string): T {
   const selected = matchesProvider(cfg.provider, model) ? model : workspaceModel(cfg);
-  return { ...cfg, model:selected, effort:cfg.provider === "codex" && selected === cfg.model ? cfg.effort : undefined };
+  return { ...cfg, model:selected, effort:selected === cfg.model ? cfg.effort : undefined };
 }

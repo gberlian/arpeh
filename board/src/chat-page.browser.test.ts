@@ -292,3 +292,45 @@ test("a workspace's settings offer its own subscription per provider, with the b
     });
   } finally { intercept = null; }
 }, 120000);
+
+test("the People window lists the workspace's people with their links and adds a person by name", async () => {
+  const people: any[] = [{ id:"a1", name:"Anna", at:"2026-12-10T00:00:00Z", path:"/join/x", link:"https://mac.example.ts.net/join/x" }];
+  let sent: any = null;
+  intercept = async (r, u) => {
+    if (!/\/api\/rays\/[^/]+\/people$/.test(u)) return false;
+    if (r.method() === "POST") { sent = JSON.parse(r.postData() || "{}"); people.push({ id:"b2", name:sent.name, at:"", path:"/join/y", link:"https://mac.example.ts.net/join/y" }); }
+    r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ host:"mac.example.ts.net", served:true, people }) });
+    return true;
+  };
+  try {
+    await withPage(false, async (page) => {
+      await page.evaluate('document.getElementById("open-workspace-people").click()');
+      await waitOpen(page, "people-dialog");
+      await page.waitForFunction('document.querySelectorAll("#people-list .people-row").length === 1', { timeout:15000 });
+      expect(await page.evaluate('document.querySelector("#people-list .people-row code").textContent')).toBe("https://mac.example.ts.net/join/x");
+      await page.evaluate('(() => { const f = document.getElementById("people-add"); f.elements.name.value = "Boris"; f.requestSubmit(); })()');
+      await page.waitForFunction('document.querySelectorAll("#people-list .people-row").length === 2', { timeout:8000 });
+      expect(sent).toEqual({ action:"add", name:"Boris" });
+    });
+  } finally { intercept = null; }
+}, 120000);
+
+test("the top bar lists every connected subscription, ends with sign-in to a new one, and has a home button", async () => {
+  const account = (provider: string, email: string) => ({ id:"own", provider, own:true, signedIn:true, email, label:email, active:true, inUse:true });
+  intercept = async (r, u) => {
+    if (u.includes("/api/board/subscription-usage") || !u.includes("/api/board/subscriptions")) return false;
+    r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ accounts:[account("claude", "first@example.test"), account("codex", "gpt@example.test")], signIn:["claude", "codex"], workspace:RAY, choice:{} }) });
+    return true;
+  };
+  try {
+    await withPage(false, async (page) => {
+      const pick = 'document.getElementById("workspace-subscription-switch")';
+      await page.waitForFunction(pick + '.options.length === 3 && !' + pick + '.parentElement.hidden', { timeout:20000 });
+      expect(await page.evaluate('[...' + pick + '.options].map(o => o.textContent)')).toEqual(["first@example.test", "gpt@example.test", "Sign in to a new subscription\u2026"]);
+      expect(await page.evaluate('[...' + pick + '.querySelectorAll("optgroup")].map(g => g.label)')).toEqual(["Claude", "ChatGPT"]);
+      await page.evaluate('(() => { const s = ' + pick + '; s.value = "new"; s.dispatchEvent(new Event("change", { bubbles:true })); })()');
+      await waitOpen(page, "subscriptions-dialog");
+      expect(await page.evaluate('document.getElementById("board-home").getAttribute("href")')).toBe("/board/projects");
+    });
+  } finally { intercept = null; }
+}, 120000);

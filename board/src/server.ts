@@ -2,7 +2,8 @@
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { Companies, ownerRequest, tailnetOwner } from './companies.ts';
+import { Companies, ownerLogin, ownerRequest, tailnetOwner } from './companies.ts';
+import { JOIN_ROUTE, MEMBER_HEADER, PEOPLE_ROUTE, handlePeople, joinCookie, memberMay, memberOfRequest, personByToken, throughTailscale } from './people.ts';
 import { StatsCache } from './stats.ts';
 import { sendNote } from './ray-note.ts';
 import { sessionUsage } from './session-usage.ts';
@@ -115,7 +116,31 @@ const server=createServer(async(req,res)=>{
     // Reject DNS rebinding and non-loopback Host values.
     const host=req.headers.host;
     // The owner through Tailscale Serve (signed-in login matches, never Funnel) is the owner too; those pages are https.
-    const tailnet=!!host&&tailnetOwner(host.replace(/:\d+$/,''),{get:k=>{const v=req.headers[k];return v===undefined?null:String(v);},has:k=>req.headers[k]!==undefined},req.socket.remoteAddress);
+    let tailnet=!!host&&tailnetOwner(host.replace(/:\d+$/,''),{get:k=>{const v=req.headers[k];return v===undefined?null:String(v);},has:k=>req.headers[k]!==undefined},req.socket.remoteAddress);
+    // Owner 10 Dec: a person the owner added to a workspace opens their personal link on the board's Tailscale address;
+    // that browser is then that person, for that workspace only (people.ts). Not through Funnel (the public internet).
+    delete req.headers[MEMBER_HEADER];
+    const peer=req.socket.remoteAddress, viaTailscale=throughTailscale(host,peer)&&req.headers['tailscale-funnel-request']===undefined;
+    const joining=req.method==='GET'?JOIN_ROUTE.exec((req.url||'').split('?')[0]!):null;
+    if(joining){
+      const found=viaTailscale?personByToken(installDir(),joining[1]!):null;
+      if(found)res.writeHead(302,{'set-cookie':joinCookie(found.person.token),location:'/board/p/'+found.workspace,'cache-control':'no-store','referrer-policy':'no-referrer'}).end();
+      else res.writeHead(404,{'content-type':'text/plain; charset=utf-8'}).end('This link does not work here. Open it on the address the workspace owner sent, or ask them for a new link.');
+      return;
+    }
+    const member=!tailnet&&viaTailscale?memberOfRequest(installDir(),host,req.headers.cookie,peer):null;
+    if(member){
+      const asked=new URL(req.url||'/','http://board');
+      if(!memberMay(member.workspace,req.method||'GET',asked.pathname,asked.searchParams)){
+        if(req.method==='GET'&&(asked.pathname==='/'||asked.pathname.startsWith('/board')))res.writeHead(302,{location:'/board/p/'+member.workspace}).end();
+        else res.writeHead(403,{'content-type':'application/json'}).end(JSON.stringify({error:'Only the workspace owner can do this.'}));
+        return;
+      }
+      req.headers[MEMBER_HEADER]=encodeURIComponent(member.person.name);
+      // From here the request is handled like the owner's own Tailscale request; memberMay above is what limits it.
+      req.headers['tailscale-user-login']=ownerLogin();
+      tailnet=true;
+    }
     if(!req.url?.startsWith('/')||req.url.startsWith('//')||(!tailnet&&Object.keys(req.headers).some(k=>/^(tailscale-|x-forwarded-|forwarded$)/i.test(k)))){res.writeHead(403).end();return;}
     if (!tailnet&&![`${loopback}:${s.port}`,`${[127,0,0,1].join(".")}:${s.port}`,`[::1]:${s.port}`].includes(host || '')) {res.writeHead(403).end();return;}
     const selfOrigin=tailnet?`https://${host}`:`http://${host}`;
@@ -126,7 +151,7 @@ const server=createServer(async(req,res)=>{
     // The board listens on loopback only (Host checked above); a write must also come from a page it served.
     const owner=()=>req.method==='GET'||req.method==='HEAD'||req.headers.origin===selfOrigin;
     let r:Response; let harness:Response|null=null;
-    const polled=req.method==='GET'?POLLED.find(([re])=>re.test(p))?.[1]:undefined, pollKey=(tailnet?'t':'l')+p+u.search;
+    const polled=req.method==='GET'?POLLED.find(([re])=>re.test(p))?.[1]:undefined, pollKey=(member?'m'+member.workspace+':':tailnet?'t':'l')+p+u.search;
     const asking={headers:{get:(k:string)=>{const v=req.headers[k.toLowerCase()];return v===undefined?null:String(v);}}};
     const hit=polled?keptAnswer(asking,pollKey,polled):null;
     if (image && req.method==='GET') {
@@ -167,6 +192,10 @@ const server=createServer(async(req,res)=>{
       r=await decisionSharing.owner(await request(req),req.headers.origin===selfOrigin && decisions.hasToken(String(req.headers['x-decision-token']||'')));
     } else if(p.startsWith('/api/decisions') && p!=='/api/decisions/answer') {
       r=(await handleDecisionsApi(await request(req),u,decisions,loopback,req.socket.remoteAddress))??new Response('not found',{status:404});
+    } else if(PEOPLE_ROUTE.test(p)) {
+      // The owner's list of people a workspace is shared with; never answered to one of those people.
+      const ws=PEOPLE_ROUTE.exec(p)![1]!;
+      r=member||!projectNames(s.root).includes(ws)?Response.json({error:'Not found.'},{status:404}):await handlePeople(await request(req),installDir(),ws,s.port,req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')));
     } else if(p==='/api/board/running-turns'&&req.method==='GET') {
       // Turns running anywhere: restart only when this is empty (src/wait-idle.ts waits for it; owner 7 Dec).
       r=Response.json({turns:projectNames(s.root).flatMap(ray=>{try{return runningTurns(s.root,ray);}catch{return [];}})},{headers:{'cache-control':'no-store'}});
@@ -243,7 +272,10 @@ const server=createServer(async(req,res)=>{
       const ray=p.split('/')[4]!;r=projectNames(s.root).includes(ray)?await answerByRevision(asking,'cc:'+ray+u.search,chatRevision(s,ray),()=>chatFor(s,ray,u.searchParams.has("before")?Math.max(0,Math.floor(Number(u.searchParams.get("before")))||0):null,Number(u.searchParams.get("limit")||100))):new Response('not found',{status:404});
     }
     else if(p==='/api/decisions/answer' && req.method==='POST') {
-      r=(await handleDecisionsApi(await request(req),u,decisions,loopback,req.socket.remoteAddress))!;
+      const q=await request(req);
+      // A person answers only their own workspace's decisions.
+      const foreign=member?await q.clone().json().then((b:{ray?:unknown})=>b?.ray!==member.workspace,()=>true):false;
+      r=foreign?Response.json({error:'Only the workspace owner can do this.'},{status:403}):(await handleDecisionsApi(q,u,decisions,loopback,req.socket.remoteAddress))!;
     } else if(req.method!=='GET') r=new Response('read only',{status:405});
     else if (['/','/board','/board/projects','/board/all'].includes(p)) {
       // Initial HTML also exposes the real project names before browser JS loads.
@@ -256,6 +288,8 @@ const server=createServer(async(req,res)=>{
     else if(p==='/board/doc-asset') r=serveDocAsset(s.root,u.searchParams.get('path')||'');
     else r=new Response('not found',{status:404});
     if(polled&&!hit)r=await keepAnswer(asking,pollKey,r);
+    // A person sees their own workspace in the workspace list, nothing else.
+    if(member&&p==='/api/board/projects'&&req.method==='GET'&&r.status===200){try{const d=await r.json() as {projects?:{ray?:string}[]};r=Response.json({...d,projects:(d.projects||[]).filter(x=>x.ray===member.workspace),editEnabled:false});}catch{r=Response.json({projects:[],editEnabled:false});}}
     // Every board page carries the board's theme (colours, fonts, size, the Apetown layout) and the English/Russian switch.
     if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');r=new Response(injectLocale(injectTheme(await r.text(),readThemes(config.dataDir),true,p==='/board/diff'&&u.searchParams.get('embed')==='1'),config.features?.settingsLanguage),{status:r.status,headers});}
     res.writeHead(r.status,{...Object.fromEntries(r.headers),'cache-control':'no-store','x-content-type-options':'nosniff'});const out=Buffer.from(await r.arrayBuffer());sent=out.length;res.end(out);

@@ -35,7 +35,7 @@ export type ProjectChat = {
 export type TurnStop = { by: string; at: string; ran: string[]; killed?: boolean };
 type Turn = { id: string; at: string; text: string; pid?: number; answer?: string; error?: string; model?: string; effort?: ThinkingEffort;
   provider?: TurnRecord["provider"]; auth?: TurnRecord["auth"]; endedAt?: string; source?: "restart" | "event"; resumedBy?: string; continuedFrom?: string;
-  originTurn?: string; stopped?: TurnStop; images?: ChatImage[] };
+  originTurn?: string; stopped?: TurnStop; images?: ChatImage[]; /** The person who wrote it, when not the owner. */ by?: string };
 export type ChatTrace = Pick<TurnRecord, "provider" | "auth" | "model"> & {
   ms?: number; usage?: TurnRecord["usage"]; reason?: import("jsx-ai").AgentStopReason;
   toolExecution?: "inside-codex-turn" | "after-runtime-response";
@@ -373,7 +373,7 @@ function chatConfig(root: string, ray: string, chat: ProjectChat, cfg = readConf
   if (!cfg) throw new ChatError("Connect an AI account for this workspace first.", 409);
   const selected = configForModel(cfg, chat.model);
   const ownEffort = chat.model === selected.model || chat.model === "default" ? chat.effort : undefined;
-  return { ...selected, effort:selected.provider === "codex" ? ownEffort ?? selected.effort : undefined };
+  return { ...selected, effort:ownEffort ?? selected.effort };
 }
 
 function isAlive(pid: number) {
@@ -499,13 +499,13 @@ export async function projectChatView(root: string, ray: string, id: string) {
     // A working copy being made for this chat's project, shown as "Preparing working copy · 70%" (owner 7 Dec).
     preparing:(() => { const all = preparingProjects(root, ray); return all[chat.projectId ?? ""] ?? all[id]; })(),
     // Owner 6 Dec: each message shows how long it took and its API price estimate.
-    turns: turns.slice(-50).map(({ id, at, endedAt, text, answer, error, source, stopped, provider, auth, images, continuedFrom }) => {
+    turns: turns.slice(-50).map(({ id, at, endedAt, text, answer, error, source, stopped, provider, auth, images, continuedFrom, by }) => {
       const trace = read<ChatTrace>(traceFile(dir, id));
       const usd = trace?.usage ? modelUsage({ provider: trace.provider, model: trace.model, usage: trace.usage }).estimate : null;
       return { id, at, endedAt, text, answer, error:error ? turnErrorSummary(error) : undefined, source, stopped, provider:trace?.provider ?? provider, auth:trace?.auth ?? auth,
         ...(images?.length && !continuedFrom ? { images:chatImageView(images) } : {}),
         stopping: busy(turns.at(-1)) && id === turns.at(-1)!.id && existsSync(stopFile(dir, id)) || undefined,
-        events: readEvents(dir, id),
+        by, events: readEvents(dir, id),
         commits: read<OutsideCommits>(turnCommitsFile(dir, id)) ?? undefined,
         live: busy(turns.at(-1)) && id === turns.at(-1)!.id ? read<Record<string, { tail: string; at: string }>>(liveFile(dir, id)) ?? undefined : undefined,
         ms: trace?.ms ?? (endedAt ? Date.parse(endedAt) - Date.parse(at) : undefined), usd: usd ?? undefined };
@@ -603,7 +603,7 @@ export function recordProbe(root: string, ray: string, text: unknown): boolean {
 
 export function queueProjectChat(root: string, ray: string, id: string, input: {
   id?: unknown; text?: unknown; source?: Turn["source"]; uploads?: ChatImageUpload[]; retainedImages?: ChatImage[];
-  resumeTurnId?: unknown;
+  resumeTurnId?: unknown; by?: string;
 }) {
   const requestedImages = input.uploads ?? input.retainedImages ?? [];
   const resume = input.resumeTurnId;
@@ -625,7 +625,7 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
   const uploaded = saveChatImages(root, ray, input.uploads ?? []);
   const images = resume ? last?.images ?? [] : input.retainedImages ?? uploaded;
   const at = new Date().toISOString(), turn: Turn = { id:input.id, text, at, model:cfg.model, effort:cfg.effort, provider:cfg.provider,
-    auth:cfg.auth, source:input.source, ...(images.length ? { images } : {}),
+    auth:cfg.auth, source:input.source, ...(images.length ? { images } : {}), ...(input.by && !resume ? { by:input.by } : {}),
     ...(typeof resume === "string" ? { continuedFrom:resume, originTurn:last?.originTurn ?? resume } : {}) };
   const file = turnFile(dir, turn.id);
   try { save(file, turn); }

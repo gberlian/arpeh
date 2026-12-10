@@ -93,7 +93,7 @@ async function body(req: Request): Promise<any> {
   try { const b = JSON.parse(Buffer.concat(chunks).toString()); if (!b || typeof b !== "object" || Array.isArray(b)) fail("invalid JSON"); return b; } catch { return fail("invalid JSON"); }
 }
 /** The owner's Tailscale login: APETOWN_OWNER_LOGIN, else owner-login in the board's data folder; empty = no tailnet owner. */
-function ownerLogin(): string {
+export function ownerLogin(): string {
   if (process.env.APETOWN_OWNER_LOGIN) return process.env.APETOWN_OWNER_LOGIN.trim().toLowerCase();
   try { return readFileSync(path.join(installDir(), "owner-login"), "utf8").trim().toLowerCase(); } catch { return ""; }
 }

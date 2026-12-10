@@ -1,3 +1,4 @@
+import { memberName } from "./people.ts";
 import path from "node:path";
 import { withWorkspaceSource } from "./doc-build.ts";
 import { parseRepositoryChoice, provisionRepository } from "./project-repository.ts";
@@ -157,7 +158,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       }
       const chat = await enableDeliveryAgent(root, ray!, project);
       if (choice) updateProjectChatModel(root, ray!, chat.id, choice.model, choice.effort);
-      queueProjectChat(root, ray!, chat.id, { id:body.id, text:body.text, uploads });
+      queueProjectChat(root, ray!, chat.id, { id:body.id, text:body.text, uploads, by:memberName(req) });
       return Response.json({ id:chat.id }, { status:202 });
     } else if (!artifact && (action === "skills" || action === "decisions")) {
       getBoardProject(root, ray!, id);

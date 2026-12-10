@@ -36,6 +36,12 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 <header class="workspace-settings-header"><div><h2 id="subscriptions-heading">Subscriptions</h2><p>Every workspace uses the one marked Board default, unless it picked its own in its settings.</p></div><button type="button" data-close aria-label="Close subscriptions">\u00D7</button></header>
 <div id="board-subscriptions"></div>
 <output id="board-subscriptions-status" role="status"></output>
+</dialog>
+<dialog id="people-dialog" aria-labelledby="people-heading">
+<header class="workspace-settings-header"><div><h2 id="people-heading">People</h2><p>Add a person by name and send them their link. They see this workspace only, can write to its agents and answer its decisions, and their messages show their name.</p></div><button type="button" data-close aria-label="Close people">×</button></header>
+<form id="people-add"><input name="name" maxlength="60" required autocomplete="off" placeholder="Name" aria-label="Name of the person"><button type="submit">Add</button></form>
+<div id="people-list"></div>
+<output id="people-status" role="status"></output>
 </dialog>`;
 
 export const SUBSCRIPTIONS_CSS = `.subscription-group { display:grid; gap:5px; margin:0 0 12px; }
@@ -53,6 +59,16 @@ export const SUBSCRIPTIONS_CSS = `.subscription-group { display:grid; gap:5px; m
 `;
 
 export const WORKSPACE_SETTINGS_CSS = `
+#board-home { display:grid; place-items:center; flex:none; width:28px; height:28px; text-decoration:none; color:var(--mute); font-size:19px; line-height:1; }
+#board-home:hover { color:var(--text); }
+#workspace-subscription-switch { max-width:210px; text-overflow:ellipsis; }
+#people-dialog { width:min(560px,calc(100vw - 24px)); max-height:calc(100dvh - 30px); box-sizing:border-box; padding:22px; overflow:auto; }
+#people-add { display:flex; gap:8px; margin:16px 0 12px; }
+#people-add input { flex:1; min-width:0; }
+.people-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:4px 8px; align-items:center; padding:8px 0; border-top:1px solid var(--line, rgba(128,128,128,.3)); }
+.people-row code { grid-column:1 / -1; overflow-wrap:anywhere; font-size:calc(12px * var(--font-scale)); color:var(--mute); }
+#people-dialog output { display:block; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
+.turn-by { display:block; margin:0 0 2px; font-size:calc(11px * var(--font-scale)); font-weight:600; color:var(--mute); }
 #subscriptions-dialog { width:min(510px,calc(100vw - 24px)); max-height:calc(100dvh - 30px); box-sizing:border-box; padding:22px; overflow:auto; }
 #subscriptions-dialog #board-subscriptions { margin-top:16px; }
 #subscriptions-dialog output { display:block; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
@@ -141,7 +157,7 @@ function renderWorkspaceConnection() {
     h("fieldset", { key:"options", class:"workspace-connection-options", "aria-label":"Workspace model connection" },
       option("claude", "Claude", provider === "claude" ? "Current connection" : "Uses the Claude Code sign-in on this computer."),
       option("codex", "Codex", "Uses the Codex sign-in on this computer."),
-      option("direct", "Direct GPT", "Apetown runs tools and shows each model request.")),
+      active || choice === "direct" ? option("direct", "Direct GPT", "Apetown runs tools and shows each model request.") : null),
     h("div", { key:"action", class:"workspace-connection-action" }, action)), workspaceProvider);
 }
 // Owner 10 Dec: each workspace picks the subscription its agents use; without a pick it follows the board default.
@@ -324,6 +340,109 @@ function watchSubscriptionSignIn() {
 `;
 
 const WORKSPACE_SETTINGS_REST = `
+// Owner 10 Dec: one switch in the top bar lists every connected Claude and ChatGPT subscription. Picking one makes this
+// workspace's agents use it, with that provider's models; the last entry opens the sign-in window.
+const subscriptionSwitch = document.getElementById("workspace-subscription-switch");
+let subscriptionSwitchValue = "", subscriptionSwitchProvider = "";
+async function loadSubscriptionSwitch() {
+  if (!subscriptionSwitch) return;
+  try {
+    const [list, connection] = await Promise.all([
+      fetch("/api/board/subscriptions?workspace=" + encodeURIComponent(RAY), { cache:"no-store" }).then(r => r.ok ? r.json() : null),
+      fetch(workspaceApi + "/chatgpt-plan", { cache:"no-store" }).then(r => r.ok ? r.json() : null)]);
+    if (!list || !connection || !connection.provider) return;
+    const names = { claude:"Claude", codex:"ChatGPT" };
+    subscriptionSwitchProvider = connection.provider;
+    const groups = (list.signIn || []).map(provider => {
+      const rows = (list.accounts || []).filter(a => a.provider === provider && (a.signedIn || a.inUse));
+      if (!rows.length) return null;
+      const group = document.createElement("optgroup");
+      group.label = names[provider] || provider;
+      group.append(...rows.map(a => new Option(a.label + (a.plan ? " · " + a.plan : ""), provider + ":" + a.id)));
+      return group;
+    }).filter(Boolean);
+    subscriptionSwitch.replaceChildren(...groups, new Option("Sign in to a new subscription…", "new"));
+    const used = (list.accounts || []).find(a => a.provider === connection.provider && a.inUse);
+    subscriptionSwitchValue = used ? used.provider + ":" + used.id : "";
+    subscriptionSwitch.value = subscriptionSwitchValue;
+    subscriptionSwitch.parentElement.hidden = false;
+    subscriptionSwitch.disabled = typeof P !== "undefined" && P?.editEnabled === false;
+  } catch {}
+}
+subscriptionSwitch?.addEventListener("change", async () => {
+  const value = subscriptionSwitch.value;
+  if (value === "new") { subscriptionSwitch.value = subscriptionSwitchValue; openSubscriptions(); return; }
+  const cut = value.indexOf(":"), provider = value.slice(0, cut), account = value.slice(cut + 1);
+  subscriptionSwitch.disabled = true;
+  try {
+    await subscriptionPost({ action:"use", provider, account, workspace:RAY });
+    if (provider !== subscriptionSwitchProvider) {
+      const r = await withPageToken(workspaceApi + "/chatgpt-plan", JSON.stringify({ action:provider === "claude" ? "claude" : "codex" }), AbortSignal.timeout(60000));
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw Error(body.error || "Could not switch this workspace's models.");
+      location.reload();
+      return;
+    }
+    subscriptionSwitchValue = value;
+    if (typeof refreshSubscriptionQuota === "function") refreshSubscriptionQuota();
+  } catch (error) { alert(error.message); await loadSubscriptionSwitch(); }
+  finally { subscriptionSwitch.disabled = false; }
+});
+void loadSubscriptionSwitch();
+// Owner 10 Dec: People, next to Services and Settings: add a person by name and send them their own link.
+const peopleDialog = document.getElementById("people-dialog");
+const peopleList = document.getElementById("people-list");
+const peopleStatus = document.getElementById("people-status");
+const peopleForm = document.getElementById("people-add");
+let peopleData = null;
+function peopleNote(text, error = false) { peopleStatus.textContent = text; peopleStatus.classList.toggle("bad", error); }
+function drawPeople() {
+  const d = peopleData;
+  if (!d) { tradRender(h("p", { class:"mute" }, "Loading people…"), peopleList); return; }
+  const where = !d.host ? "Tailscale is not running on this computer, so the links have no address yet."
+    : !d.served ? "This board is not served on its Tailscale address yet, so the links will not open for other people."
+    : "The links open for people who can reach this computer over Tailscale.";
+  tradRender(h("div", { class:"people-rows" },
+    h("p", { key:"where", class:"mute" }, where),
+    d.people.length ? null : h("p", { key:"none", class:"mute" }, "Nobody is added yet."),
+    d.people.map(p => h("div", { key:"person:" + p.id, class:"people-row" },
+      h("strong", { key:"name", "data-no-translate":"" }, p.name),
+      h("button", { key:"copy", type:"button", class:"quiet", onClick:() => copyPersonLink(p) }, "Copy link"),
+      h("button", { key:"remove", type:"button", class:"quiet", onClick:() => changePeople({ action:"remove", id:p.id }, "Removed " + p.name + ". Their link no longer works.") }, "Remove"),
+      h("code", { key:"link", "data-no-translate":"" }, p.link || p.path)))), peopleList);
+}
+async function copyPersonLink(p) {
+  if (!p.link) { peopleNote("This link has no address yet: Tailscale is not running on this computer.", true); return; }
+  try { await navigator.clipboard.writeText(p.link); peopleNote("Copied the link for " + p.name + "."); }
+  catch { peopleNote("Select the link under the name and copy it."); }
+}
+async function loadPeople() {
+  try {
+    const r = await fetch(workspaceApi + "/people", { cache:"no-store" });
+    if (!r.ok) throw Error(r.status === 403 || r.status === 404 ? "Only the workspace owner manages people." : "Could not load the people.");
+    peopleData = await r.json(); drawPeople();
+  } catch (error) { tradRender(null, peopleList); peopleNote(error.message, true); }
+}
+async function changePeople(body, done) {
+  peopleNote("Saving…");
+  try {
+    const r = await withPageToken(workspaceApi + "/people", JSON.stringify(body), AbortSignal.timeout(20000));
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw Error(data.error || "Could not update the people.");
+    peopleData = data; drawPeople(); peopleNote(done);
+    return true;
+  } catch (error) { peopleNote(error.message, true); return false; }
+}
+peopleForm.addEventListener("submit", async e => {
+  e.preventDefault();
+  const input = peopleForm.elements.name, name = input.value.trim();
+  if (name && await changePeople({ action:"add", name }, "Added " + name + ". Copy their link and send it to them.")) input.value = "";
+});
+peopleDialog.querySelector("[data-close]").onclick = () => peopleDialog.close();
+document.getElementById("open-workspace-people")?.addEventListener("click", () => {
+  peopleData = null; drawPeople(); peopleNote(""); void loadPeople();
+  if (!peopleDialog.open) peopleDialog.showModal();
+});
 workspaceSettingsButton.onclick = () => openWorkspaceSettings();
 // Owner 10 Dec: subscriptions have their own window, opened from the app settings and from a workspace's settings.
 const subscriptionsDialog = document.getElementById("subscriptions-dialog");
@@ -332,7 +451,7 @@ function openSubscriptions() {
   if (!subscriptionsDialog.open) subscriptionsDialog.showModal();
 }
 subscriptionsDialog.querySelector("[data-close]").onclick = () => subscriptionsDialog.close();
-subscriptionsDialog.addEventListener("close", () => { if (workspaceSettingsDialog.open) void loadWorkspaceSubscriptions(); });
+subscriptionsDialog.addEventListener("close", () => { if (workspaceSettingsDialog.open) void loadWorkspaceSubscriptions(); void loadSubscriptionSwitch(); });
 document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-open-subscriptions]")) { e.preventDefault(); openSubscriptions(); } });
 workspaceSettingsDialog.querySelector("[data-close]").onclick = () => workspaceSettingsDialog.close();
 workspaceProvider.addEventListener("change", () => { workspaceStatus(""); drawWorkspaceConnectionAction(); });

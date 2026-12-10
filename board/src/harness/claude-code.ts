@@ -91,6 +91,9 @@ export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {
   const tools = prepared.tools.map(tool => ({ name:tool.name, description:tool.description, parameters:tool.parameters }));
   const args: string[] = [];
   if (options.model) args.push("--model", options.model);
+  // Owner 10 Dec: the thinking-effort switch next to the model applies to Claude too.
+  const effort = options.codex?.modelReasoningEffort as string | undefined;
+  if (effort && ["low", "medium", "high", "xhigh", "max"].includes(effort)) args.push("--effort", effort);
   if (tools.length) args.push("--json-schema", JSON.stringify({
     type:"object", additionalProperties:false, required:["text","calls"],
     properties:{ text:{ type:"string" }, calls:{ type:"array", items:{

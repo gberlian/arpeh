@@ -1,3 +1,4 @@
+import { memberName } from "./people.ts";
 import { validName } from "./projects.ts";
 import { answerByRevision } from "./conditional.ts";
 import { ChatError, createProjectChat, listProjectChats, preparingProjects, projectChatContext, projectChatRevision, projectChatTurnDetails, projectChatView, queueProjectChat, resetDeliveryChat, saveChatContext, stopAllTurns, stopProjectChatTurn, updateProjectChatModel } from "./harness/project-chats.ts";
@@ -38,7 +39,7 @@ export async function handleProjectChats(req: Request, root: string, names: stri
     const input = await req.json().catch(() => null);
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new ChatError("Invalid request.");
     if (id && !section) {
-      return Response.json(queueProjectChat(root, ray, id, { id:input.id, text:input.text, uploads:parseChatImages(input.images), resumeTurnId:input.resumeTurnId }), { status:202 });
+      return Response.json(queueProjectChat(root, ray, id, { id:input.id, text:input.text, uploads:parseChatImages(input.images), resumeTurnId:input.resumeTurnId, by:memberName(req) }), { status:202 });
     }
     if (section && (section !== "model" || !id || turnId)) throw new ChatError("Not found.", 404);
     if (!cfg) throw new ChatError("Connect an AI account for this workspace first.", 409);
