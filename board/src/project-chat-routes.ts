@@ -1,7 +1,7 @@
 import { memberName } from "./people.ts";
 import { validName } from "./projects.ts";
 import { answerByRevision } from "./conditional.ts";
-import { ChatError, createProjectChat, listProjectChats, preparingProjects, projectChatContext, projectChatRevision, projectChatTurnDetails, projectChatView, queueProjectChat, resetDeliveryChat, saveChatContext, stopAllTurns, stopProjectChatTurn, updateProjectChatModel } from "./harness/project-chats.ts";
+import { ChatError, createProjectChat, listProjectChats, preparingProjects, projectChatContext, projectChatRevision, deleteChatTurn, projectChatTurnDetails, projectChatView, queueProjectChat, resetDeliveryChat, saveChatContext, stopAllTurns, stopProjectChatTurn, updateProjectChatModel } from "./harness/project-chats.ts";
 import { modelChoice, projectModelOptions, workspaceModel } from "./harness-routes.ts";
 import { readConfig } from "./harness/provider.ts";
 import { DeliveryError, hasDeliveryProjects } from "./delivery-projects.ts";
@@ -30,7 +30,12 @@ export async function handleProjectChats(req: Request, root: string, names: stri
       if (input && typeof input === "object" && typeof input.text === "string") return Response.json(saveChatContext(root, ray, id, input.text));
       return Response.json(await projectChatContext(root, ray, id));
     }
-    if (id && section === "turns" && turnId) return Response.json(projectChatTurnDetails(root, ray, id, turnId));
+    if (id && section === "turns" && turnId) {
+      // POST {} reads the turn's details; POST { delete:true } deletes the finished message (owner 10 Dec).
+      const asked = await req.json().catch(() => null);
+      if (asked && typeof asked === "object" && asked.delete === true) return Response.json(deleteChatTurn(root, ray, id, turnId));
+      return Response.json(projectChatTurnDetails(root, ray, id, turnId));
+    }
     // Owner 7 Dec: Stop ends a running turn (model call, commands), records it as stopped by the owner and merges what
     // it changed. POST /chats/<id>/stop, or /chats/all/stop for every running turn; answers once the turns ended.
     if (id === "all" && section === "stop" && !turnId) return Response.json({ stopped: await stopAllTurns(root, ray) });

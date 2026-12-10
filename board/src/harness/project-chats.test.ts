@@ -140,3 +140,38 @@ test("git's raw output never reaches the page: one plain line (owner 7 Dec)", ()
   expect(plainGitError(raw, "Could not prepare the working copy")).toBe("Could not prepare the working copy: could not create directory 'C:/x'");
   expect(plainGitError("Updating files:  28% (1057/3658)")).toBe("Git command failed.");
 });
+
+import { deleteChatTurn, readChatContext } from "./project-chats.ts";
+test("deleting a message removes it from the chat and from the agent's context", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "apetown-delete-turn-"));
+  const workspace = path.join(root, "museum");
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: workspace, stdio: "pipe" });
+  try {
+    mkdirSync(path.join(workspace, ".board"), { recursive: true });
+    writeFileSync(path.join(workspace, ".board", "harness.json"), JSON.stringify({ provider: "codex", auth: "oauth" }));
+    writeFileSync(path.join(workspace, "GOALS.md"), "# Museum\n");
+    git("init", "-q"); git("config", "user.name", "T"); git("config", "user.email", "t@localhost"); git("add", "."); git("commit", "-qm", "start");
+    const chat = await createProjectChat(root, "museum", { title: "Hours" });
+    const dir = path.join(workspace, ".board", "harness", "chats", chat.id);
+    const kept = "11111111-1111-4111-8111-111111111111", failed = "22222222-2222-4222-8222-222222222222";
+    mkdirSync(path.join(dir, "turns"), { recursive: true });
+    writeFileSync(path.join(dir, "turns", kept + ".json"), JSON.stringify({ id: kept, at: "2026-12-10T12:00:00.000Z", endedAt: "2026-12-10T12:01:00.000Z", text: "Write the opening hours", answer: "Hours written." }));
+    writeFileSync(path.join(dir, "turns", failed + ".json"), JSON.stringify({ id: failed, at: "2026-12-10T12:59:00.000Z", endedAt: "2026-12-10T12:59:02.000Z", text: "Continue", error: "Claude Code could not reply." }));
+    writeFileSync(path.join(dir, "turns", failed + ".trace.json"), JSON.stringify({ provider: "claude", auth: "oauth", model: "m", steps: [] }));
+    rmSync(path.join(dir, "context.md"), { force: true });
+    const texts = async () => (await projectChatView(root, "museum", chat.id)).turns.map(turn => turn.text);
+    expect(readChatContext(root, "museum", chat.id)).toContain("> Continue");
+    expect(await texts()).toEqual(["Write the opening hours", "Continue"]);
+    expect(deleteChatTurn(root, "museum", chat.id, failed)).toEqual({ deleted: failed });
+    expect(await texts()).toEqual(["Write the opening hours"]);
+    const context = readChatContext(root, "museum", chat.id);
+    expect(context).not.toContain("> Continue");
+    expect(context).toContain("Write the opening hours");
+    expect(readdirSync(path.join(dir, "deleted")).sort()).toEqual([failed + ".json", failed + ".trace.json"]);
+    // The page's own request: POST { delete:true } on the message.
+    const res = await handleProjectChats(new Request("http://x/api/rays/museum/chats/" + chat.id + "/turns/" + kept, { method: "POST", body: JSON.stringify({ delete: true }) }), root, ["museum"], true);
+    expect(res.status).toBe(200);
+    expect(await texts()).toEqual([]);
+    expect(readChatContext(root, "museum", chat.id)).not.toContain("Write the opening hours");
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

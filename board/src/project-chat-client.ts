@@ -652,7 +652,9 @@ function chatTurnNode(data, turn, isLast) {
       turn.answer ? message("reply", reply()) : null,
       turn.error ? h("p", canResume ? { key:"error", class:"bad", role:"status" } : { key:"error", class:"mute" }, plainStop(turn.error)) : null,
       turn.error && canResume ? h("button", { key:"continue", type:"button", class:"quiet", "data-continue-turn":turn.id }, starts.length ? "Continue" : "Retry") : null,
-      turn.error && canResume ? h("output", { key:"continue-out", class:"mute", "aria-live":"polite" }) : null));
+      turn.error && canResume ? h("output", { key:"continue-out", class:"mute", "aria-live":"polite" }) : null,
+      // Owner 10 Dec: a failed message can be deleted right in the chat; any finished one from its details window.
+      turn.error && !live && P?.editEnabled ? h("button", { key:"delete", type:"button", class:"quiet", "data-delete-turn":turn.id }, "Delete") : null));
 }
 function drawParallelChat(data) {
   parallelTools.clear();
@@ -729,6 +731,21 @@ parallelLog.addEventListener("click", async event => {
   try { await sendParallelMessage(activeChat, "Continue", composerState(activeChat), undefined, { resumeTurnId:button.dataset.continueTurn }); }
   catch (error) { button.disabled = false; button.textContent = label; if (out) out.textContent = error.message; }
 });
+async function deleteChatTurn(turn) {
+  if (!activeChat || !confirm("Delete this message and its reply? The agent will no longer see it.")) return false;
+  try {
+    const r = await withPageToken(thisChatUrl(activeChat) + "/turns/" + encodeURIComponent(turn), JSON.stringify({ delete:true }), AbortSignal.timeout(15000));
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw Error(data.error || "Could not delete this message.");
+    await loadParallelChat();
+    return true;
+  } catch (error) { alert(error.message); return false; }
+}
+parallelLog.addEventListener("click", async event => {
+  const button = event.target.closest("[data-delete-turn]"); if (!button) return;
+  button.disabled = true;
+  if (!await deleteChatTurn(button.dataset.deleteTurn)) button.disabled = false;
+});
 function agentEventHtml(turn) {
   // Owner 7 Dec: a turn cut off by a board restart is continued by itself when the board is back.
   if (turn.source === "restart") return '<div class="agent-event"><small>Resumed after a board restart</small></div>';
@@ -758,6 +775,8 @@ parallelLog.onclick = e => {
   openChatInspection("Turn details", thisChatUrl(id) + "/turns/" + encodeURIComponent(turn), data => {
     panelRender(turnTraceNode(data));
     wireCopyReference(location.origin + location.pathname + location.search + "#turn-" + turn);
+    const del = pbody.querySelector("#delete-turn");
+    if (del) del.onclick = async () => { del.disabled = true; if (await deleteChatTurn(turn)) closePanel(); else del.disabled = false; };
   });
 };
 // Owner 6 Dec: Context shows the chat's context file, the exact Markdown sent with every new message, for the owner

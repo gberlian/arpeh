@@ -131,6 +131,16 @@ result.reason; result.usage
 
 For a live agent UI pass `onEvent` to `runAgent` (README: "Stream a practical agent UI"). Rule of thumb: structured agent with tools → `runAgent({ onEvent })`; plain text generation → `streamLLM()`.
 
+## Long conversations: the agent keeps its own context file
+
+Do not resend a growing message list. Keep ONE Markdown context file per conversation and send it with each new message; store every raw message and tool result separately and never edit that record.
+
+- The file has four sections: Brief, Working memory (the agent's own notes), Earlier (summaries of old turns) and Previous turns (one record per recent turn: the message, the tools with their outcome and size, the reply).
+- Each request is the system text, the tools, and one user message holding the file plus the new message: `contextPrompt({ system, tools, context, message, turn })`, or `contextHistory(context, message)` as the `history` of `runAgent`.
+- After a turn, fold it in with `appendTurnRecord(text, { at, message, reply, tools, tokens, ms, model })` (build tool entries with `toolRecord`). When the file grows, `compactTurnRecords(text, { keep, summary })` keeps the newest turns and moves the rest into Earlier.
+- Give the agent two tools: one that rewrites its Working memory (`replaceContextSection(text, "memory", body)`) and one that searches the raw record, so a summary is never the only copy of a detail.
+- `parseContextFile` and `renderContextFile` read and write the sections when your code needs to edit them (for example to remove a deleted message).
+
 ## Errors
 
 ```ts

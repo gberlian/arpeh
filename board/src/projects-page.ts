@@ -2387,6 +2387,7 @@ function turnTraceNode(t) {
   // Owner 6 Dec: Copy reference comes first; the formatted view is the default and the runtime payloads show only in Raw.
   return h("div", { class:"pcard trace" }, h("h2", { key:"title" }, "Turn details"),
     h("button", { key:"copy", class:"trace-copy", type:"button", id:"copy-ref" }, "Copy reference"),
+    t.deletable ? h("button", { key:"delete", class:"trace-copy quiet", type:"button", id:"delete-turn", style:"margin-left:8px" }, "Delete message") : null,
     h("p", { key:"meta", class:"trace-meta" }, [t.model, new Date(t.at).toLocaleTimeString(), spanMs(t.ms), t.estimate ? t.estimate.map(money).join("–") : ""].filter(Boolean).join(" · ")),
     steps.length || diagnostics ? h("label", { key:"switch", class:"sk trace-switch" }, "Raw ",
       h("input", { key:"input", type:"checkbox", role:"switch", "data-trace-switch":"1", "aria-label":"Show raw turn details" })) : null,

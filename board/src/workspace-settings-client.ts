@@ -137,7 +137,7 @@ let workspaceConnectionChoice = "";
 function drawWorkspaceConnection(connection) {
   workspaceConnection = connection;
   workspaceModelTools.hidden = !connection.provider;
-  workspaceConnectionChoice = !connection.provider ? "" : connection.active ? "direct" : connection.provider;
+  workspaceConnectionChoice = !connection.provider ? "" : connection.provider === "claude" ? "claude" : "direct";
   renderWorkspaceConnection();
 }
 function drawWorkspaceConnectionAction() {
@@ -154,16 +154,14 @@ function renderWorkspaceConnection() {
   const button = (action, label, quiet) => h("button", { key:"action:" + action, type:"button", class:quiet ? "quiet" : "primary", "data-connection-action":action }, label);
   let action = [];
   if (choice === "claude") action = provider === "claude" ? [] : [button("claude", "Switch to Claude")];
-  else if (choice === "codex") action = provider !== "codex" || active ? [button("codex", "Switch to Codex")] : [];
-  else action = [h("p", { key:"about" }, connected && email ? "Authorized as " + email + "." : "Authorize Apetown once to use your existing ChatGPT plan."),
+  else action = [provider === "codex" && !active ? h("p", { key:"legacy" }, "This workspace still sends its ChatGPT calls through the Codex program. Move it to the board's own ChatGPT connection here.") : null, h("p", { key:"about" }, connected && email ? "Authorized as " + email + "." : "Authorize Apetown once to use your existing ChatGPT plan."),
     active ? (local ? button("connect", "Reauthorize", true) : null) :
-      !connected && !local ? h("p", { key:"host" }, "Open the board on the host computer to authorize Direct GPT.") :
-      button(connected ? "direct" : "connect", connected ? "Switch to Direct GPT" : "Authorize Apetown")];
+      !connected && !local ? h("p", { key:"host" }, "Open the board on the host computer to authorize ChatGPT.") :
+      button(connected ? "direct" : "connect", connected ? "Switch to ChatGPT" : "Authorize Apetown")];
   tradRender(h("div", { style:"display:contents" },
     h("fieldset", { key:"options", class:"workspace-connection-options", "aria-label":"Workspace model connection" },
       option("claude", "Claude", provider === "claude" ? "Current connection" : "Uses the Claude Code sign-in on this computer."),
-      option("codex", "Codex", "Uses the Codex sign-in on this computer."),
-      active || choice === "direct" ? option("direct", "Direct GPT", "Apetown runs tools and shows each model request.") : null),
+      option("direct", "ChatGPT", active ? "Current connection" : "The board talks to OpenAI itself on your ChatGPT plan and shows each model request.")),
     h("div", { key:"action", class:"workspace-connection-action" }, action)), workspaceProvider);
 }
 // Owner 10 Dec: each workspace picks the subscription its agents use; without a pick it follows the board default.
@@ -230,8 +228,8 @@ function openWorkspaceSettings(outcome) {
     if (outcome === "connected" && workspaceConnection.provider) {
       workspaceProvider.querySelector('input[value=direct]').checked = true;
       drawWorkspaceConnectionAction();
-      workspaceStatus("Apetown is authorized. Select Switch to Direct GPT when this workspace is idle.");
-    } else if (outcome === "direct") workspaceStatus("Direct GPT is active in this workspace.");
+      workspaceStatus("Apetown is authorized. Select Switch to ChatGPT when this workspace is idle.");
+    } else if (outcome === "direct") workspaceStatus("ChatGPT is active in this workspace.");
     else if (outcome === "codex") workspaceStatus("This workspace is using the Codex sign-in.");
     else if (outcome === "claude") workspaceStatus("Claude is active in this workspace.");
   }).catch(error => { tradRender(null, workspaceProvider); workspaceStatus(error.message, true); });
@@ -383,7 +381,7 @@ subscriptionSwitch?.addEventListener("change", async () => {
   try {
     await subscriptionPost({ action:"use", provider, account, workspace:RAY });
     if (provider !== subscriptionSwitchProvider) {
-      const r = await withPageToken(workspaceApi + "/chatgpt-plan", JSON.stringify({ action:provider === "claude" ? "claude" : "codex" }), AbortSignal.timeout(60000));
+      const r = await withPageToken(workspaceApi + "/chatgpt-plan", JSON.stringify({ action:provider === "claude" ? "claude" : "direct" }), AbortSignal.timeout(60000));
       const body = await r.json().catch(() => ({}));
       if (!r.ok) throw Error(body.error || "Could not switch this workspace's models.");
       location.reload();
@@ -407,9 +405,11 @@ function drawPeople() {
   if (!d) { tradRender(h("p", { class:"mute" }, "Loading people…"), peopleList); return; }
   const where = !d.host ? "Tailscale is not running on this computer, so the links have no address yet."
     : !d.served ? "This board is not served on its Tailscale address yet, so the links will not open for other people."
-    : "The links open for people who can reach this computer over Tailscale.";
+    : d.public?.on ? (d.public.reachable ? "The links open from any network. Anyone who holds a link can read this workspace and write to its agents." : "Public links are on, but Tailscale is not publishing the board yet. Switch them off and on again.")
+    : "The links open only for people on your Tailscale network.";
   tradRender(h("div", { class:"people-rows" },
     h("p", { key:"where", class:"mute" }, where),
+    d.host ? h("button", { key:"public", type:"button", class:"quiet", id:"people-public", onClick:() => changePeople({ action:"public", on:!d.public?.on }, d.public?.on ? "Public links are off. Copy the links again: their address changed." : "Public links are on. Copy the links again: their address changed.") }, d.public?.on ? "Make the links private again" : "Let the links open from any network") : null,
     d.people.length ? null : h("p", { key:"none", class:"mute" }, "Nobody is added yet."),
     d.people.map(p => h("div", { key:"person:" + p.id, class:"people-row" },
       h("strong", { key:"name", "data-no-translate":"" }, p.name),

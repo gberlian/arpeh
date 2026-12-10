@@ -587,7 +587,30 @@ export function projectChatTurnDetails(root: string, ray: string, id: string, tu
   const details = turnDetails({ at: turn.at, model: trace?.model ?? turn.model ?? "", provider: trace?.provider ?? turn.provider ?? "", auth: trace?.auth ?? turn.auth,
     ms: trace?.ms, usage: trace?.usage, message: turn.text, answer: turn.answer ?? "", error: turn.error,
     steps: recorded.map(step => ({ ...step, ms: step.ms ?? 0 })) }, recorded.map(step => step.capture));
-  return { ...details, toolExecution:trace?.toolExecution, stopReason:trace?.reason, busy:busy(turn) };
+  return { ...details, toolExecution:trace?.toolExecution, stopReason:trace?.reason, busy:busy(turn), deletable:!busy(turn) };
+}
+
+/** Owner 10 Dec: delete a finished message with its reply (failed "Continue" turns clutter the chat). Its files move to
+ * the chat's deleted folder, so it leaves the chat, history_search and the agent's context file. */
+export function deleteChatTurn(root: string, ray: string, id: string, turnId: string) {
+  getProjectChat(root, ray, id);
+  const dir = directory(root, ray, id);
+  const turn = CHAT_ID.test(turnId) && readTurn(dir, turnId);
+  if (!turn) throw new ChatError("Message not found.", 404);
+  if (busy(turn)) throw new ChatError("Stop this reply before deleting its message.", 409);
+  const date = new Date(turn.at);
+  const when = Number.isNaN(date.getTime()) ? turn.at : date.toISOString().slice(0, 16).replace("T", " ") + " UTC";
+  const first = "> " + ((turn.text || "(empty)").split("\n")[0] ?? "");
+  if (existsSync(contextPath(dir))) {
+    const file = parseContextFile(readFileSync(contextPath(dir), "utf8"));
+    const at = file.turns.findIndex(block => block.split("\n")[0]!.includes(" \u00B7 " + when) && block.includes(first));
+    if (at >= 0) { file.turns.splice(at, 1); writeContext(dir, renderContextFile(file)); }
+  }
+  const kept = path.join(dir, "deleted");
+  mkdirSync(kept, { recursive: true });
+  for (const name of entries(path.join(dir, "turns"))) if (name.startsWith(turnId + ".")) renameSync(path.join(dir, "turns", name), path.join(kept, name));
+  if (process.versions.bun) try { updateHistoryIndex(path.resolve(dir, "..", "..", "..", "..")); } catch (error) { console.error("Could not update the history index:", error); }
+  return { deleted: turnId };
 }
 
 /** scripts/verify-chat.ts sends a probe through the real page ("verify-chat probe <time> <6 hex>"). It travels the

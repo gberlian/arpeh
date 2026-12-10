@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Companies, ownerLogin, ownerRequest, tailnetOwner } from './companies.ts';
 import { WORKSPACE_REPO_ROUTE, workspaceRepoResponse } from './repos-tab.ts';
-import { JOIN_ROUTE, MEMBER_HEADER, PEOPLE_ROUTE, handlePeople, joinCookie, memberMay, memberOfRequest, personByToken, throughTailscale } from './people.ts';
+import { JOIN_ROUTE, MEMBER_HEADER, PEOPLE_ROUTE, handlePeople, joinCookie, linkAllowed, memberMay, memberOfRequest, personByToken, throughTailscale } from './people.ts';
 import { StatsCache } from './stats.ts';
 import { sendNote } from './ray-note.ts';
 import { sessionUsage } from './session-usage.ts';
@@ -121,15 +121,16 @@ const server=createServer(async(req,res)=>{
     // Owner 10 Dec: a person the owner added to a workspace opens their personal link on the board's Tailscale address;
     // that browser is then that person, for that workspace only (people.ts). Not through Funnel (the public internet).
     delete req.headers[MEMBER_HEADER];
-    const peer=req.socket.remoteAddress, viaTailscale=throughTailscale(host,peer)&&req.headers['tailscale-funnel-request']===undefined;
+    // Owner 10 Dec: from the public internet (Tailscale Funnel) a link works only for a workspace with public links on.
+    const peer=req.socket.remoteAddress, fromInternet=req.headers['tailscale-funnel-request']!==undefined, viaTailscale=throughTailscale(host,peer);
     const joining=req.method==='GET'?JOIN_ROUTE.exec((req.url||'').split('?')[0]!):null;
     if(joining){
-      const found=viaTailscale?personByToken(installDir(),joining[1]!):null;
+      const hit=viaTailscale?personByToken(installDir(),joining[1]!):null, found=hit&&linkAllowed(installDir(),hit.workspace,fromInternet)?hit:null;
       if(found)res.writeHead(302,{'set-cookie':joinCookie(found.person.token),location:'/board/p/'+found.workspace,'cache-control':'no-store','referrer-policy':'no-referrer'}).end();
       else res.writeHead(404,{'content-type':'text/plain; charset=utf-8'}).end('This link does not work here. Open it on the address the workspace owner sent, or ask them for a new link.');
       return;
     }
-    const member=!tailnet&&viaTailscale?memberOfRequest(installDir(),host,req.headers.cookie,peer):null;
+    const known=!tailnet&&viaTailscale?memberOfRequest(installDir(),host,req.headers.cookie,peer):null, member=known&&linkAllowed(installDir(),known.workspace,fromInternet)?known:null;
     if(member){
       const asked=new URL(req.url||'/','http://board');
       if(!memberMay(member.workspace,req.method||'GET',asked.pathname,asked.searchParams)){
@@ -140,6 +141,7 @@ const server=createServer(async(req,res)=>{
       req.headers[MEMBER_HEADER]=encodeURIComponent(member.person.name);
       // From here the request is handled like the owner's own Tailscale request; memberMay above is what limits it.
       req.headers['tailscale-user-login']=ownerLogin();
+      delete req.headers['tailscale-funnel-request'];
       tailnet=true;
     }
     if(!req.url?.startsWith('/')||req.url.startsWith('//')||(!tailnet&&Object.keys(req.headers).some(k=>/^(tailscale-|x-forwarded-|forwarded$)/i.test(k)))){res.writeHead(403).end();return;}

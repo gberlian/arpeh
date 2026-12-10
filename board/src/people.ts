@@ -60,6 +60,38 @@ export function personByToken(dir: string, token: string): Member | null {
   return found;
 }
 
+/** Owner 10 Dec: links that open from any network. Tailscale Funnel publishes the board on this port; the server lets a
+ * request from the public internet in only as a person of a workspace whose owner switched public links on. */
+export const PUBLIC_PORT = 8443;
+const publicFile = (dir: string) => path.join(dir, "people-public.json");
+function readPublic(dir: string): Record<string, boolean> {
+  try { const v = JSON.parse(readFileSync(publicFile(dir), "utf8")); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; }
+}
+export const publicLinks = (dir: string, workspace: string) => readPublic(dir)[workspace] === true;
+/** Returns how many workspaces have public links on afterwards. */
+export function setPublicLinks(dir: string, workspace: string, on: boolean) {
+  const all = readPublic(dir);
+  if (on) all[workspace] = true; else delete all[workspace];
+  mkdirSync(dir, { recursive: true });
+  const tmp = publicFile(dir) + "." + process.pid + ".tmp";
+  writeFileSync(tmp, JSON.stringify(all, null, 2) + "\n", { mode: 0o600 });
+  renameSync(tmp, publicFile(dir));
+  return Object.keys(all).length;
+}
+/** A request that came from the public internet is let in only for a workspace with public links on. */
+export const linkAllowed = (dir: string, workspace: string, fromInternet: boolean) => !fromInternet || publicLinks(dir, workspace);
+
+async function switchPublicLinks(dir: string, workspace: string, on: boolean, port: number) {
+  const ts = (args: string[]) => new Promise<{ ok: boolean; out: string }>(resolve => execFile(process.env.TAILSCALE_BIN || "tailscale", args,
+    { timeout: 15000, encoding: "utf8", windowsHide: true }, (error, stdout, stderr) => resolve({ ok: !error, out: (String(stdout ?? "") + String(stderr ?? "")).trim() })));
+  if (on) {
+    const r = await ts(["funnel", "--bg", "--https=" + PUBLIC_PORT, "http://" + LOOPBACK + ":" + port]);
+    if (!r.ok) throw Error("Tailscale did not open the board to the internet: " + (r.out.slice(0, 300) || "no answer within 15 seconds"));
+    setPublicLinks(dir, workspace, true);
+  } else if (setPublicLinks(dir, workspace, false) === 0) await ts(["funnel", "--https=" + PUBLIC_PORT, "off"]);
+  tailscale = undefined;
+}
+
 /** A person's link works only through the board's Tailscale address: Tailscale forwards from this computer itself. */
 export function throughTailscale(host: string | undefined, peer: string | undefined) {
   return !!host && TS_HOST.test(host.replace(/:\d+$/, "")) && !!peer && [LOOPBACK, "::1", "::ffff:" + LOOPBACK].includes(peer);
@@ -92,33 +124,35 @@ export function memberMay(workspace: string, method: string, p: string, query: U
 
 export const memberName = (req: Request) => { try { return decodeURIComponent(req.headers.get(MEMBER_HEADER) ?? "").slice(0, 60) || undefined; } catch { return undefined; } };
 
-let tailscale: { at: number; host: string | null; served: boolean } | undefined;
+let tailscale: { at: number; host: string | null; served: boolean; funnel: boolean } | undefined;
 /** This computer's Tailscale name, and whether Tailscale already serves the board there. */
-export function tailscaleAddress(port: number): Promise<{ host: string | null; served: boolean }> {
+export function tailscaleAddress(port: number): Promise<{ host: string | null; served: boolean; funnel: boolean }> {
   if (tailscale && Date.now() - tailscale.at < 60_000) return Promise.resolve(tailscale);
   const run = (args: string[]) => new Promise<string>(resolve => execFile(process.env.TAILSCALE_BIN || "tailscale", args,
     { timeout: 8000, encoding: "utf8", windowsHide: true }, (error, stdout) => resolve(error ? "" : String(stdout))));
   return Promise.all([run(["status", "--json"]), run(["serve", "status", "--json"])]).then(([status, serve]) => {
-    let host: string | null = null, served = false;
+    let host: string | null = null, served = false, funnel = false;
     try { host = String(JSON.parse(status).Self.DNSName).replace(/\.$/, "") || null; } catch {}
     try { served = !!host && String(JSON.parse(serve).Web?.[host + ":443"]?.Handlers?.["/"]?.Proxy ?? "").replace(/\/$/, "").endsWith(":" + port); } catch {}
-    return tailscale = { at: Date.now(), host, served };
+    try { const s = JSON.parse(serve), key = host + ":" + PUBLIC_PORT; funnel = !!host && s.AllowFunnel?.[key] === true && String(s.Web?.[key]?.Handlers?.["/"]?.Proxy ?? "").replace(/\/$/, "").endsWith(":" + port); } catch {}
+    return tailscale = { at: Date.now(), host, served, funnel };
   });
 }
 
 /** The owner's people list for one workspace: GET lists with links, POST adds or removes. Never answered to a person. */
 export async function handlePeople(req: Request, dir: string, workspace: string, port: number, trusted: boolean): Promise<Response> {
   const answer = async () => {
-    const { host, served } = await tailscaleAddress(port);
-    return Response.json({ host, served, people: listPeople(dir, workspace).map(p => ({ id: p.id, name: p.name, at: p.at,
-      path: "/join/" + p.token, link: host ? "https://" + host + "/join/" + p.token : null })) }, { headers: { "cache-control": "no-store" } });
+    const { host, served, funnel } = await tailscaleAddress(port), open = publicLinks(dir, workspace);
+    return Response.json({ host, served, public: { on: open, reachable: funnel, port: PUBLIC_PORT }, people: listPeople(dir, workspace).map(p => ({ id: p.id, name: p.name, at: p.at,
+      path: "/join/" + p.token, link: host ? "https://" + host + (open ? ":" + PUBLIC_PORT : "") + "/join/" + p.token : null })) }, { headers: { "cache-control": "no-store" } });
   };
   if (req.method === "GET") return answer();
   if (req.method !== "POST" || !trusted) return Response.json({ error: "Forbidden" }, { status: 403 });
   try {
-    const body = await req.json().catch(() => null) as { action?: unknown; name?: unknown; id?: unknown } | null;
+    const body = await req.json().catch(() => null) as { action?: unknown; name?: unknown; id?: unknown; on?: unknown } | null;
     if (body?.action === "add") addPerson(dir, workspace, body.name);
     else if (body?.action === "remove") removePerson(dir, workspace, body.id);
+    else if (body?.action === "public") await switchPublicLinks(dir, workspace, body.on === true, port);
     else throw Error("Unknown action.");
     return answer();
   } catch (error) { return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 400 }); }

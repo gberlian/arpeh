@@ -49,10 +49,12 @@ export async function handleChatGPTPlan(req: Request, root: string, names: strin
   const body = await req.json().catch(() => null);
   try {
     if (body?.action === "connect") {
-      if (!local) return Response.json({ error:"Open the board on the Mac to authorize Direct GPT." }, { status:403 });
+      if (!local) return Response.json({ error:"Open the board on the Mac to authorize ChatGPT." }, { status:403 });
       return Response.json({ url:startChatGPTSignIn(ray, port) });
     }
-    if (body?.action !== "direct" && body?.action !== "codex" && body?.action !== "claude") return Response.json({ error:"Unknown connection action." }, { status:400 });
+    // Owner 10 Dec: the board's own ChatGPT connection is the only ChatGPT option; the Codex program is no longer offered.
+    if (body?.action === "codex") return Response.json({ error:"The Codex connection is no longer offered. Choose ChatGPT." }, { status:400 });
+    if (body?.action !== "direct" && body?.action !== "claude") return Response.json({ error:"Unknown connection action." }, { status:400 });
     await setMode(root, ray, body.action, check);
     return Response.json(status(root, ray, local));
   } catch (error) {
