@@ -86,7 +86,7 @@ test("a project's agent checks, merges and reads documents only for its own proj
     expect(existsSync(path.join(projectRepository(root, ray, sibling.id)!, "README.md"))).toBe(false);
     expect(readFileSync(workspaceReadme, "utf8")).toBe(initialReadme);
     // The agent works only on its own project.
-    const other = await run({ name: "board_status", id: "other", args: { project: sibling.id } });
+    const other = await run({ name: "check_save", id: "other", args: { project: sibling.id, card: "x", script: "true" } });
     expect([other.isError, other.content]).toEqual([true, "This agent works only on its own project."]);
     // The agent uses its shell to read the workspace's document and saved check.
     mkdirSync(path.join(root, ray, "docs"), { recursive: true });

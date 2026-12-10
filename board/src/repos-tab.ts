@@ -49,6 +49,14 @@ export async function repoCommits(dir: string, skip = 0, count = COMMIT_PAGE): P
   const commits = log.stdout.split(/\r?\n/).filter(Boolean).map((l) => { const [hash, at, ...rest] = l.split("\t"); return { hash, at, subject: rest.join("\t") }; });
   return { commits: commits.slice(0, count), more: commits.length > count };
 }
+/** The workspace's own repository (owner 10 Dec): the private one holding its documents, decisions and plans. */
+export const WORKSPACE_REPO_ROUTE = /^\/api\/rays\/([a-z0-9][a-z0-9-]{0,63})\/repo$/;
+export async function workspaceRepoResponse(dir: string, skip = 0): Promise<Response> {
+  const isRepo = existsSync(path.join(dir, ".git"));
+  const [row, page, remote] = await Promise.all([repoRowAsync(dir, 1), isRepo ? repoCommits(dir, skip) : { commits: [], more: false },
+    isRepo ? gitQueued(dir, ["remote", "get-url", "origin"]).then(r => r.stdout.trim(), () => "") : ""]);
+  return Response.json({ repo: { ...row, ...page, remote } }, { headers: { "cache-control": "no-store" } });
+}
 export function projectRepos(raysRoot: string, ray: string, codeRoot = loadConfig().codeRoot, now = Date.now()): RepoRow[] {
   if (!/^[\w-]+$/.test(ray)) return [];
   const key = raysRoot + "|" + ray, hit = cache.get(key);

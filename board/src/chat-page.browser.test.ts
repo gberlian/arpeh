@@ -32,6 +32,10 @@ async function withPage(running: boolean, work: (page: any, browser: any, reopen
   try {
     const page = await browser.newPage();
     await page.setViewport({ width:1400, height:1000 });
+    // The page opens the first project listed; the tests need the one with cards and turns (10 Dec: a new empty project came first).
+    const listed = await fetch(new URL("/api/rays/" + RAY + "/projects", url), { signal:AbortSignal.timeout(8000) }).then(r => r.json()).then(d => d.projects || [], () => []);
+    const busiest = [...listed].sort((x: any, y: any) => (y.tasks?.length || 0) - (x.tasks?.length || 0))[0];
+    if (busiest) await page.evaluateOnNewDocument((k: string, v: string) => { try { sessionStorage.setItem(k, v); } catch {} }, "board-project-" + RAY, busiest.id);
     await page.setRequestInterception(true);
     page.on("request", async (r: any) => {
       try {
@@ -331,6 +335,23 @@ test("the top bar lists every connected subscription, ends with sign-in to a new
       await page.evaluate('(() => { const s = ' + pick + '; s.value = "new"; s.dispatchEvent(new Event("change", { bubbles:true })); })()');
       await waitOpen(page, "subscriptions-dialog");
       expect(await page.evaluate('document.getElementById("board-home").getAttribute("href")')).toBe("/board/projects");
+    });
+  } finally { intercept = null; }
+}, 120000);
+
+test("the Repository window shows the workspace's own repository with its commits", async () => {
+  intercept = async (r, u) => {
+    if (!/\/api\/rays\/[^/]+\/repo(\?|$)/.test(u)) return false;
+    r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ repo:{ name:"ws", path:"/home/ws", branch:"main", dirty:2, remote:"", commits:[{ hash:"abc1234", at:"2026-12-10T00:00:00Z", subject:"Add the plan" }], more:false } }) });
+    return true;
+  };
+  try {
+    await withPage(false, async (page) => {
+      await page.evaluate('document.getElementById("open-workspace-repo").click()');
+      await waitOpen(page, "workspace-repo-dialog");
+      await page.waitForFunction('document.querySelectorAll("#workspace-repo-body .detail-row").length === 1', { timeout:15000 });
+      expect(await page.evaluate('document.querySelector("#workspace-repo-body .detail-row a").textContent')).toBe("Add the plan");
+      expect(await page.evaluate('document.querySelector("#workspace-repo-body .repo-facts").textContent')).toContain("2 uncommitted files");
     });
   } finally { intercept = null; }
 }, 120000);

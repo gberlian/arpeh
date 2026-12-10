@@ -4,17 +4,18 @@ import { configForModel } from "./model-catalog.ts";
 import { CHARS_PER_TOKEN, midTurnFoldTokens, readWorkspaceSettings, turnDurationMs } from "../workspace-settings.ts";
 import { contextPath } from "./chat-context.ts";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { parseRepositoryChoice, provisionRepository } from "../project-repository.ts";
 import { readFileSync } from "node:fs";
 import { extract, runAgent, type CanonicalToolCall } from "jsx-ai";
 import { readConfig, usesChatGPTPlan, usesClaudeCode } from "./provider.ts";
 import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
 import { callClaudeCode } from "./claude-code.ts";
-import { checkoutPath, checkpointChatContext, getProjectChat, mergeChatProjects, prepareProjectCheckout, runProjectChatTurn, type ChatEvent, type ChatTrace, type ProjectChat } from "./project-chats.ts";
+import { checkoutPath, checkpointChatContext, enableDeliveryAgent, getProjectChat, sendToChat, mergeChatProjects, prepareProjectCheckout, runProjectChatTurn, type ChatEvent, type ChatTrace, type ProjectChat } from "./project-chats.ts";
 import { CHAT_BOARD_TOOLS, CHAT_TOOLS, DELIVERY_TOOLS, projectChatOptions, projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
 import { Confined, executeTool } from "./tool-execution.ts";
 import { capturePayload, modelUsage, type RuntimeCapture } from "./turn-trace.ts";
-import { deliveryProjectFolder, projectPreviewFile, readDeliveryPreviews } from "../delivery-projects.ts";
+import { createDeliveryProject, deliveryProjectFolder, getBoardProject, projectBrief, projectPreviewFile, readDeliveryPreviews } from "../delivery-projects.ts";
 import { ensurePort } from "../project-port.ts";
 import { waitUp } from "./service-tools.ts";
 import { atomicWrite } from "./tasks.ts";
@@ -53,7 +54,8 @@ export function scheduleTools<T>(execute: (call: CanonicalToolCall, step: number
   };
 }
 
-export function projectChatTools(root: string, ray: string, checkout: string, signal?: AbortSignal, chat?: ProjectChat) {
+export function projectChatTools(root: string, ray: string, checkout: string, signal?: AbortSignal, chat?: ProjectChat,
+  deps: { send?: (root: string, ray: string, id: string, text: string) => "started" | "queued"; repoFolder?: string | null } = {}) {
   // One agent per project (owner 7 Dec): a project's agent works only on its own project, in its own checkout.
   const projectId = chat?.projectId;
   const files = new Confined(root, ray, undefined, [checkout]);
@@ -110,9 +112,32 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
       if (!result) return { content: "This project has no separate checkout to merge; your edits are already in its folder." };
       return { content: result.line || "Nothing to merge: " + (result.main ?? "main") + " already has your work.", isError: result.status !== "merged" && result.status !== "nothing" };
     }
+    if (call.name === "project_message" || call.name === "project_create") {
+      // Owner 10 Dec: a project's agent reaches the other projects of its workspace: it hands work to their agents and
+      // creates a project when the owner asks. It still never edits their files, cards or checks.
+      try {
+        const own = getBoardProject(root, ray, projectId);
+        if (call.name === "project_create") {
+          const input = { id: randomUUID(), title: call.args.title, purpose: call.args.purpose, expectations: call.args.expectations };
+          projectBrief(input);
+          const repository = await provisionRepository(root, ray, input.id, String(call.args.title ?? ""), parseRepositoryChoice(undefined), { folder: deps.repoFolder });
+          const made = createDeliveryProject(root, ray, input, repository);
+          if (readConfig(root, ray)) await enableDeliveryAgent(root, ray, made);
+          return { content: "Created project " + made.title + " (ID " + made.id + ") with its own repository and its own agent. Give its agent its first task with project_message." };
+        }
+        const id = String(call.args.project ?? "").trim(), text = String(call.args.text ?? "").trim().slice(0, 20000);
+        if (!id || id === projectId) return { content: "Name another project of this workspace by its ID (board_status lists them).", isError: true };
+        if (!text) return { content: "Write the message.", isError: true };
+        const target = getBoardProject(root, ray, id);
+        const to = await enableDeliveryAgent(root, ray, target);
+        const state = (deps.send ?? sendToChat)(root, ray, to.id, "Message from the agent of project " + own.title + " (ID " + own.id + "), written while working for the owner. Its agent does not see your reply unless you send one with project_message.\n\n" + text);
+        return { content: state === "started" ? "Delivered to the agent of " + target.title + "; it started on it. Its reply appears in that project's chat, not here." : "The agent of " + target.title + " is busy; your message waits in its queue and starts its next turn." };
+      } catch (error) { return { content: (error as Error).message, isError: true }; }
+    }
     if (call.name === "board_status") {
-      if (otherProject(call.args.project)) return { content: "This agent works only on its own project.", isError: true };
-      return { content: boardStatus(root, ray, projectId) };
+      // Owner 10 Dec: an agent may read the boards of the other projects of its workspace.
+      try { return { content: boardStatus(root, ray, otherProject(call.args.project) ? String(call.args.project).trim() : projectId) }; }
+      catch (error) { return { content: (error as Error).message, isError: true }; }
     }
     if (call.name === "skill_read") {
       const skill = String(call.args.name ?? "");

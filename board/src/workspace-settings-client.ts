@@ -42,6 +42,10 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 <form id="people-add"><input name="name" maxlength="60" required autocomplete="off" placeholder="Name" aria-label="Name of the person"><button type="submit">Add</button></form>
 <div id="people-list"></div>
 <output id="people-status" role="status"></output>
+</dialog>
+<dialog id="workspace-repo-dialog" aria-labelledby="workspace-repo-heading">
+<header class="workspace-settings-header"><div><h2 id="workspace-repo-heading">Workspace repository</h2><p>The workspace's own repository: its documents, decisions and plans. It is private to you; each project keeps its code in its own repository (the project's Repo tab), which can be made public.</p></div><button type="button" data-close aria-label="Close repository">×</button></header>
+<div id="workspace-repo-body"></div>
 </dialog>`;
 
 export const SUBSCRIPTIONS_CSS = `.subscription-group { display:grid; gap:5px; margin:0 0 12px; }
@@ -64,6 +68,8 @@ export const WORKSPACE_SETTINGS_CSS = `
 #workspace-subscription-switch { max-width:210px; text-overflow:ellipsis; }
 #people-dialog { width:min(560px,calc(100vw - 24px)); max-height:calc(100dvh - 30px); box-sizing:border-box; padding:22px; overflow:auto; }
 #people-add { display:flex; gap:8px; margin:16px 0 12px; }
+#workspace-repo-dialog { width:min(640px,calc(100vw - 24px)); max-height:calc(100dvh - 30px); box-sizing:border-box; padding:22px; overflow:auto; }
+#workspace-repo-body { margin-top:16px; }
 #people-add input { flex:1; min-width:0; }
 .people-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:4px 8px; align-items:center; padding:8px 0; border-top:1px solid var(--line, rgba(128,128,128,.3)); }
 .people-row code { grid-column:1 / -1; overflow-wrap:anywhere; font-size:calc(12px * var(--font-scale)); color:var(--mute); }
@@ -442,6 +448,38 @@ peopleDialog.querySelector("[data-close]").onclick = () => peopleDialog.close();
 document.getElementById("open-workspace-people")?.addEventListener("click", () => {
   peopleData = null; drawPeople(); peopleNote(""); void loadPeople();
   if (!peopleDialog.open) peopleDialog.showModal();
+});
+// Owner 10 Dec: the workspace's own repository (private: documents, decisions, plans) has its own window.
+const repoDialog = document.getElementById("workspace-repo-dialog");
+const repoBody = document.getElementById("workspace-repo-body");
+let workspaceRepo = null, workspaceRepoError = "";
+function drawWorkspaceRepo() {
+  const r = workspaceRepo;
+  if (!r) { tradRender(h("p", { class: workspaceRepoError ? "bad" : "mute" }, workspaceRepoError || "Loading the repository…"), repoBody); return; }
+  const fact = (label, value) => h("div", { key:"fact:" + label, class:"repo-fact" }, h("span", null, label), h("code", { title:String(value), "data-no-translate":"" }, String(value)));
+  tradRender(h("div", { class:"workspace-repo" },
+    h("div", { key:"facts", class:"repo-facts" }, fact("Folder", r.path), fact("Remote", r.remote || "None: it stays on this computer"), r.branch ? fact("Branch", r.branch) : null,
+      fact("Changes", r.dirty ? r.dirty + " uncommitted file" + (r.dirty === 1 ? "" : "s") : "None uncommitted")),
+    r.error ? h("p", { key:"error", class:"bad" }, String(r.error)) : null,
+    r.commits.length ? h("ul", { key:"commits", class:"detail-list" }, r.commits.map(c => h("li", { key:"commit:" + c.hash, class:"detail-row" },
+      h("a", { key:"subject", href:"/board/diff?" + new URLSearchParams({ ray:RAY, hash:c.hash }).toString(), target:"_blank", rel:"noopener", title:c.hash }, String(c.subject)),
+      h("small", { key:"date" }, new Date(c.at).toLocaleDateString([], { month:"short", day:"numeric" }))))) : h("p", { key:"none", class:"mute" }, "No commits yet."),
+    r.more ? h("button", { key:"more", type:"button", class:"quiet", onClick:() => loadWorkspaceRepo(r.commits.length) }, "Load more") : null), repoBody);
+}
+async function loadWorkspaceRepo(skip = 0) {
+  try {
+    const r = await fetch(workspaceApi + "/repo?skip=" + skip, { cache:"no-store" });
+    if (!r.ok) throw Error("Could not load the workspace repository.");
+    const d = (await r.json()).repo;
+    workspaceRepo = skip && workspaceRepo ? { ...workspaceRepo, commits:workspaceRepo.commits.concat(d.commits), more:d.more } : d;
+    workspaceRepoError = "";
+  } catch (error) { workspaceRepo = null; workspaceRepoError = error.message; }
+  drawWorkspaceRepo();
+}
+repoDialog.querySelector("[data-close]").onclick = () => repoDialog.close();
+document.getElementById("open-workspace-repo")?.addEventListener("click", () => {
+  workspaceRepo = null; workspaceRepoError = ""; drawWorkspaceRepo(); void loadWorkspaceRepo();
+  if (!repoDialog.open) repoDialog.showModal();
 });
 workspaceSettingsButton.onclick = () => openWorkspaceSettings();
 // Owner 10 Dec: subscriptions have their own window, opened from the app settings and from a workspace's settings.
