@@ -86,7 +86,7 @@ export function storedTurnRecord(turn: StoredTurn, events: readonly ChatEvent[],
     return [record];
   });
   const ms = trace?.ms ?? (turn.endedAt ? Date.parse(turn.endedAt) - Date.parse(turn.at) : undefined);
-  return { at: turn.at, message: turn.text, from: sourceLabel(turn.source), reply: turn.answer,
+  return { at: turn.at, message: turn.text, from: (turn as { by?: string }).by || sourceLabel(turn.source), reply: turn.answer,
     error: turn.error ? turnErrorSummary(turn.error) : undefined, tools, tokens: tokens(trace),
     ms: Number.isFinite(ms) ? ms : undefined, model: trace?.model ?? turn.model };
 }

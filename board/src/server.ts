@@ -4,7 +4,10 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Companies, ownerLogin, ownerRequest, tailnetOwner } from './companies.ts';
 import { WORKSPACE_REPO_ROUTE, workspaceRepoResponse } from './repos-tab.ts';
-import { JOIN_ROUTE, MEMBER_HEADER, PEOPLE_ROUTE, handlePeople, joinCookie, linkAllowed, memberMay, memberOfRequest, personByToken, throughTailscale } from './people.ts';
+import { JOIN_ROUTE, MEMBER_HEADER, PEOPLE_ROUTE, acceptInvite, handlePeople, joinCookie, memberMay, memberOfRequest, personByToken, throughTailscale } from './people.ts';
+import { joinPage, landingPage } from './public-pages.ts';
+import { workspaceDisplayName } from './workspace-settings.ts';
+import { request as forwardRequest } from 'node:http';
 import { StatsCache } from './stats.ts';
 import { sendNote } from './ray-note.ts';
 import { sessionUsage } from './session-usage.ts';
@@ -107,6 +110,24 @@ const publicGuest=publicPort===undefined?null:createServer(async(req,res)=>{
   try { await send(res,await decisionSharing.publicGuest(await request(req))); }
   catch(error) { res.writeHead((error as {status?:number})?.status===413?413:404).end(); }
 });
+// Owner 11 Dec: the board's public address (arpeh.xyz through a tunnel). It shows the landing page, and lets in only
+// invite links and people who accepted one: every request is handed to the board marked as coming from the internet,
+// so the board treats it exactly like a Tailscale Funnel request (a person of one workspace, or refused).
+const PUBLIC_VIA_HOST='public.arpeh.ts.net';
+const publicBoard=s.publicBoard&&Number.isInteger(s.publicBoard.port)&&s.publicBoard.port!==s.port&&/^[a-z0-9.-]+$/i.test(s.publicBoard.host||'')?s.publicBoard:null;
+if(publicBoard&&process.env.NODE_ENV!=='test')createServer((req,res)=>{
+  if(req.headers.host!==publicBoard.host||!req.url?.startsWith('/')||req.url.startsWith('//')){res.writeHead(404).end();return;}
+  if(req.method==='GET'&&req.url.split('?')[0]==='/'&&!/(?:^|; ?)arpeh_member=/.test(req.headers.cookie||'')){
+    res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=300','x-content-type-options':'nosniff'}).end(landingPage());return;
+  }
+  const headers:Record<string,string|string[]>={};
+  for(const [k,v] of Object.entries(req.headers))if(v!==undefined&&!/^(tailscale-|x-forwarded-|forwarded$|cf-|cdn-loop$|x-arpeh-|host$|connection$)/i.test(k))headers[k]=v;
+  headers.host=PUBLIC_VIA_HOST;headers['tailscale-funnel-request']='?1';
+  if(req.headers.origin==='https://'+publicBoard.host)headers.origin='https://'+PUBLIC_VIA_HOST;
+  const up=forwardRequest({host:'127.0.0.1',port:s.port,method:req.method,path:req.url,headers},answer=>{res.writeHead(answer.statusCode||502,answer.headers);answer.pipe(res);});
+  up.on('error',()=>{if(!res.headersSent)res.writeHead(502);res.end();});
+  req.pipe(up);
+}).listen(publicBoard.port,'127.0.0.1');
 const guestListeners=[[guest,s.sharePort],[publicGuest,publicPort]] as const;
 const closeGuests=()=>{for(const [listener] of guestListeners){listener?.close();listener?.closeAllConnections();}};
 
@@ -123,14 +144,19 @@ const server=createServer(async(req,res)=>{
     delete req.headers[MEMBER_HEADER];
     // Owner 10 Dec: from the public internet (Tailscale Funnel) a link works only for a workspace with public links on.
     const peer=req.socket.remoteAddress, fromInternet=req.headers['tailscale-funnel-request']!==undefined, viaTailscale=throughTailscale(host,peer);
-    const joining=req.method==='GET'?JOIN_ROUTE.exec((req.url||'').split('?')[0]!):null;
+    const joining=req.method==='GET'||req.method==='POST'?JOIN_ROUTE.exec((req.url||'').split('?')[0]!):null;
     if(joining){
-      const hit=viaTailscale?personByToken(installDir(),joining[1]!):null, found=hit&&linkAllowed(installDir(),hit.workspace,fromInternet)?hit:null;
-      if(found)res.writeHead(302,{'set-cookie':joinCookie(found.person.token),location:'/board/p/'+found.workspace,'cache-control':'no-store','referrer-policy':'no-referrer'}).end();
-      else res.writeHead(404,{'content-type':'text/plain; charset=utf-8'}).end('This link does not work here. Open it on the address the workspace owner sent, or ask them for a new link.');
+      // Owner 11 Dec: the link first shows an invite the person accepts; accepting works once and signs in that browser.
+      const page=(status:number,body:string)=>res.writeHead(status,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-robots-tag':'noindex'}).end(body);
+      if(!viaTailscale)res.writeHead(404,{'content-type':'text/plain; charset=utf-8'}).end('This link does not work here. Open it on the address the workspace owner sent, or ask them for a new link.');
+      else if(req.method==='GET'){const hit=personByToken(installDir(),joining[1]!);page(hit?200:404,joinPage(hit?{name:hit.person.name,workspace:workspaceDisplayName(path.join(s.root,hit.workspace))||hit.workspace}:null));}
+      else{req.resume();const done=acceptInvite(installDir(),joining[1]!);
+        if(done)res.writeHead(303,{'set-cookie':joinCookie(done.session),location:'/board/p/'+done.workspace,'cache-control':'no-store','referrer-policy':'no-referrer'}).end();else page(404,joinPage(null));}
       return;
     }
-    const known=!tailnet&&viaTailscale?memberOfRequest(installDir(),host,req.headers.cookie,peer):null, member=known&&linkAllowed(installDir(),known.workspace,fromInternet)?known:null;
+    // A browser that accepted an invite is that person, also on the owner's own Tailscale network (owner 11 Dec: a link
+    // opened in a private window on the owner's Mac sent messages without the person's name).
+    const member=viaTailscale?memberOfRequest(installDir(),host,req.headers.cookie,peer):null;
     if(member){
       const asked=new URL(req.url||'/','http://board');
       if(!memberMay(member.workspace,req.method||'GET',asked.pathname,asked.searchParams)){
@@ -202,7 +228,7 @@ const server=createServer(async(req,res)=>{
     } else if(PEOPLE_ROUTE.test(p)) {
       // The owner's list of people a workspace is shared with; never answered to one of those people.
       const ws=PEOPLE_ROUTE.exec(p)![1]!;
-      r=member||!projectNames(s.root).includes(ws)?Response.json({error:'Not found.'},{status:404}):await handlePeople(await request(req),installDir(),ws,s.port,req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')));
+      r=member||!projectNames(s.root).includes(ws)?Response.json({error:'Not found.'},{status:404}):await handlePeople(await request(req),installDir(),ws,s.port,req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')),publicBoard?'https://'+publicBoard.host:undefined);
     } else if(p==='/api/board/running-turns'&&req.method==='GET') {
       // Turns running anywhere: restart only when this is empty (src/wait-idle.ts waits for it; owner 7 Dec).
       r=Response.json({turns:projectNames(s.root).flatMap(ray=>{try{return runningTurns(s.root,ray);}catch{return [];}})},{headers:{'cache-control':'no-store'}});

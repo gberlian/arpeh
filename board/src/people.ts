@@ -7,7 +7,8 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { LOOPBACK } from "./project-port.ts";
 
-export type Person = { id: string; name: string; token: string; at: string };
+/** `token` is the invite link, good once; accepting it gives that browser `session` (owner 11 Dec). */
+export type Person = { id: string; name: string; token: string; at: string; session?: string; joinedAt?: string };
 export type Member = { workspace: string; person: Person };
 type Store = Record<string, Person[]>;
 
@@ -56,8 +57,38 @@ export function personByToken(dir: string, token: string): Member | null {
   const asked = digest(token);
   let found: Member | null = null;
   for (const [workspace, people] of Object.entries(read(dir))) for (const person of people)
-    if (timingSafeEqual(asked, digest(person.token))) found = { workspace, person };
+    if (!person.session && timingSafeEqual(asked, digest(person.token))) found = { workspace, person };
   return found;
+}
+
+/** The person whose browser holds this sign-in (the cookie set when they accepted their invite). */
+export function personBySession(dir: string, session: string): Member | null {
+  if (!/^[A-Za-z0-9_-]{32}$/.test(session)) return null;
+  const asked = digest(session);
+  let found: Member | null = null;
+  for (const [workspace, people] of Object.entries(read(dir))) for (const person of people)
+    if (person.session && timingSafeEqual(asked, digest(person.session))) found = { workspace, person };
+  return found;
+}
+/** Owner 11 Dec: an invite link is used once. Accepting it ends the link and signs in the accepting browser. */
+export function acceptInvite(dir: string, token: string): (Member & { session: string }) | null {
+  const hit = personByToken(dir, token);
+  if (!hit) return null;
+  const store = read(dir), person = store[hit.workspace]?.find(p => p.id === hit.person.id);
+  if (!person) return null;
+  const session = randomBytes(24).toString("base64url");
+  person.session = session; person.joinedAt = new Date().toISOString();
+  write(dir, store);
+  return { workspace: hit.workspace, person, session };
+}
+/** A new one-time link for a person; the device that accepted the old one is signed out. */
+export function relinkPerson(dir: string, workspace: string, id: unknown): Person {
+  const store = read(dir), person = (store[workspace] ?? []).find(p => p.id === id);
+  if (!person) throw Error("This person is not in the workspace.");
+  person.token = randomBytes(24).toString("base64url");
+  delete person.session; delete person.joinedAt;
+  write(dir, store);
+  return person;
 }
 
 /** Owner 10 Dec: links that open from any network. Tailscale Funnel publishes the board on this port; the server lets a
@@ -79,7 +110,7 @@ export function setPublicLinks(dir: string, workspace: string, on: boolean) {
   return Object.keys(all).length;
 }
 /** A request that came from the public internet is let in only for a workspace with public links on. */
-export const linkAllowed = (dir: string, workspace: string, fromInternet: boolean) => !fromInternet || publicLinks(dir, workspace);
+export const linkAllowed = (_dir: string, _workspace: string, _fromInternet: boolean) => true; // owner 11 Dec: always, no switch
 
 async function switchPublicLinks(dir: string, workspace: string, on: boolean, port: number) {
   const ts = (args: string[]) => new Promise<{ ok: boolean; out: string }>(resolve => execFile(process.env.TAILSCALE_BIN || "tailscale", args,
@@ -100,7 +131,7 @@ export function throughTailscale(host: string | undefined, peer: string | undefi
 export function memberOfRequest(dir: string, host: string | undefined, cookie: string | undefined, peer: string | undefined): Member | null {
   if (!throughTailscale(host, peer)) return null;
   const token = cookie?.split(/;\s*/).find(part => part.startsWith(MEMBER_COOKIE + "="))?.slice(MEMBER_COOKIE.length + 1) ?? "";
-  return token ? personByToken(dir, token) : null;
+  return token ? personBySession(dir, token) : null;
 }
 
 export const joinCookie = (token: string) => MEMBER_COOKIE + "=" + token + "; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000";
@@ -140,11 +171,14 @@ export function tailscaleAddress(port: number): Promise<{ host: string | null; s
 }
 
 /** The owner's people list for one workspace: GET lists with links, POST adds or removes. Never answered to a person. */
-export async function handlePeople(req: Request, dir: string, workspace: string, port: number, trusted: boolean): Promise<Response> {
+export async function handlePeople(req: Request, dir: string, workspace: string, port: number, trusted: boolean, publicOrigin?: string): Promise<Response> {
   const answer = async () => {
-    const { host, served, funnel } = await tailscaleAddress(port), open = publicLinks(dir, workspace);
-    return Response.json({ host, served, public: { on: open, reachable: funnel, port: PUBLIC_PORT }, people: listPeople(dir, workspace).map(p => ({ id: p.id, name: p.name, at: p.at,
-      path: "/join/" + p.token, link: host ? "https://" + host + (open ? ":" + PUBLIC_PORT : "") + "/join/" + p.token : null })) }, { headers: { "cache-control": "no-store" } });
+    const { host, served, funnel } = await tailscaleAddress(port);
+    // The address people open: the board's public address (arpeh.xyz) when it has one, else this computer's Tailscale name.
+    const origin = publicOrigin || (host ? "https://" + host + (funnel ? ":" + PUBLIC_PORT : "") : null);
+    return Response.json({ host, served, origin, anyNetwork: !!publicOrigin || funnel, public: { on: true, reachable: !!publicOrigin || funnel, port: PUBLIC_PORT },
+      people: listPeople(dir, workspace).map(p => ({ id: p.id, name: p.name, at: p.at, joined: p.joinedAt ?? null,
+        path: p.session ? null : "/join/" + p.token, link: !p.session && origin ? origin + "/join/" + p.token : null })) }, { headers: { "cache-control": "no-store" } });
   };
   if (req.method === "GET") return answer();
   if (req.method !== "POST" || !trusted) return Response.json({ error: "Forbidden" }, { status: 403 });
@@ -152,6 +186,7 @@ export async function handlePeople(req: Request, dir: string, workspace: string,
     const body = await req.json().catch(() => null) as { action?: unknown; name?: unknown; id?: unknown; on?: unknown } | null;
     if (body?.action === "add") addPerson(dir, workspace, body.name);
     else if (body?.action === "remove") removePerson(dir, workspace, body.id);
+    else if (body?.action === "relink") relinkPerson(dir, workspace, body.id);
     else if (body?.action === "public") await switchPublicLinks(dir, workspace, body.on === true, port);
     else throw Error("Unknown action.");
     return answer();

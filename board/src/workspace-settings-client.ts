@@ -1,8 +1,11 @@
+import { REPLY_LANGUAGES } from "./harness/reply-language.ts";
 import { MAX_TURN_MINUTES, MODEL_CALL_TIMEOUT_MS } from "./workspace-settings.ts";
 import { CHECK_TIMEOUT_MS } from "./board-tasks.ts";
 import { RUN_DEFAULT_S, RUN_MAX_S } from "./harness/tool-execution.ts";
 
 export const WORKSPACE_SETTINGS_BUTTON = '<button type="button" id="open-workspace-settings" aria-label="Workspace settings" title="Workspace settings" aria-haspopup="dialog"><span aria-hidden="true">⚙</span></button>';
+
+const REPLY_OPTIONS = Object.entries(REPLY_LANGUAGES).map(([code, label]) => '<option value="' + code + '">' + label + "</option>").join("");
 
 export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog" aria-labelledby="workspace-settings-heading">
 <header class="workspace-settings-header"><div><h2 id="workspace-settings-heading">Workspace settings</h2><code id="workspace-settings-location" aria-label="Workspace folder" data-no-translate hidden></code></div><button type="button" data-close aria-label="Close workspace settings">×</button></header>
@@ -12,31 +15,35 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 <button id="settings-chat-tab" type="button" role="tab" data-settings-tab="chat" aria-controls="settings-chat" aria-selected="false" tabindex="-1">Chat</button>
 </div>
 <section id="settings-general" role="tabpanel" aria-labelledby="settings-general-tab">
-  <h3>Name</h3>
-  <div id="workspace-settings-name" class="workspace-rename" data-no-translate></div>
-  <section aria-label="Dictation"><!-- DICTATION --></section>
+  <div class="settings-fields">
+  <label class="settings-field"><span>Workspace name</span><input id="workspace-name-input" maxlength="80" autocomplete="off" data-no-translate></label>
+  <label class="settings-field"><span>Agents reply in<small>The language of replies, decisions and summaries.</small></span><select id="workspace-reply-language" data-no-translate><option value="">Not set</option>${REPLY_OPTIONS}</select></label>
+  <label class="settings-field"><span>Interface language<small>The board's own buttons and labels, on this device.</small></span><select id="workspace-interface-language" data-no-translate><option value="en">English</option><option value="ru">Русский</option></select></label>
+  <!-- DICTATION -->
+  </div>
+  <output id="workspace-general-status" role="status"></output>
 </section>
 <section id="settings-subscriptions" role="tabpanel" aria-labelledby="settings-subscriptions-tab" hidden>
-  <p class="mute">Every connected subscription, Claude and ChatGPT together. Pick the one this workspace's agents use; it applies from their next reply.</p>
+  <p class="mute">Pick the subscription this workspace's agents use. It applies from their next reply.</p>
   <div id="workspace-provider" hidden></div>
   <div id="workspace-subscriptions"></div>
   <output id="workspace-subscriptions-status" role="status"></output>
   <output id="workspace-provider-status" role="status"></output>
   <div id="workspace-model-tools" hidden><button type="button" class="quiet" id="workspace-refresh-models">Refresh models</button><output role="status"></output></div>
-  <button type="button" class="quiet" data-open-subscriptions>Board default subscriptions</button>
+  <div class="settings-manage"><button type="button" data-open-subscriptions>Manage subscriptions</button><span class="mute">Sign in to another account, sign out, or change the board default.</span></div>
 </section>
 <section id="settings-chat" role="tabpanel" aria-labelledby="settings-chat-tab" hidden>
 <form id="workspace-chat-settings">
-  <h3>Chat limits</h3>
-  <label><span>Fold old chat turns past</span><span><input type="number" name="foldTokens" min="2000" max="400000" step="1000" aria-label="Fold old chat turns past this many tokens"> tokens</span></label>
-  <label><span>Fold during a turn at</span><span><input type="number" name="foldPercent" min="50" max="99" aria-label="Fold during a turn at this percent of the model’s window">% of model window</span></label>
-  <label><span>Chat turns kept in full</span><input type="number" name="keepTurns" min="1" max="100"></label>
-  <label><span>Agent steps per turn</span><input type="number" name="maxSteps" min="1" max="500"></label>
-  <label><span>Turn deadline</span><span><input type="number" name="maxTurnMinutes" min="0" max="${MAX_TURN_MINUTES}" required aria-describedby="turn-deadline-hint"> min</span></label>
-  <p id="turn-deadline-hint" class="mute">Set 0 for no deadline. Applies to new turns.</p>
-  <label><span>Ask for a reply after steps without a change</span><input type="number" name="noProgressSteps" min="0" max="500"></label>
-  <p class="mute">Individual model response ${MODEL_CALL_TIMEOUT_MS / 60_000} min · Shell command ${RUN_DEFAULT_S} s by default, up to ${RUN_MAX_S / 60} min · Requirement check ${CHECK_TIMEOUT_MS / 1000} s</p>
+  <h3>Chat memory</h3>
+  <label><span>Summarise older turns when the chat passes<small>Older turns shrink to one line each.</small></span><span class="setting-value"><input type="number" name="foldTokens" min="2000" max="400000" step="1000" aria-label="Fold old chat turns past this many tokens"><i>tokens</i></span></label>
+  <label><span>Recent turns always kept in full</span><span class="setting-value"><input type="number" name="keepTurns" min="1" max="100"><i>turns</i></span></label>
+  <label><span>Shrink earlier tool output during a turn at<small>Share of the model's context window.</small></span><span class="setting-value"><input type="number" name="foldPercent" min="50" max="99" aria-label="Fold during a turn at this percent of the model’s window"><i>%</i></span></label>
+  <h3>Turn limits</h3>
+  <label><span>Steps an agent may take in one turn</span><span class="setting-value"><input type="number" name="maxSteps" min="1" max="500"><i>steps</i></span></label>
+  <label><span>Turn deadline<small id="turn-deadline-hint">0 means no deadline. Applies to new turns.</small></span><span class="setting-value"><input type="number" name="maxTurnMinutes" min="0" max="${MAX_TURN_MINUTES}" required aria-describedby="turn-deadline-hint"><i>min</i></span></label>
+  <label><span>Ask the agent to reply after steps without a file change<small>0 means never.</small></span><span class="setting-value"><input type="number" name="noProgressSteps" min="0" max="500"><i>steps</i></span></label>
   <output role="status"></output>
+  <p class="mute settings-footnote">Fixed limits: one model response ${MODEL_CALL_TIMEOUT_MS / 60_000} min · a shell command ${RUN_DEFAULT_S} s by default, up to ${RUN_MAX_S / 60} min · a requirement check ${CHECK_TIMEOUT_MS / 1000} s.</p>
 </form>
 </section>
 </dialog>
@@ -55,8 +62,8 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 <section id="workspace-repo-body" role="tabpanel" aria-labelledby="folder-repo-tab"></section>
 <section id="workspace-services-body" role="tabpanel" aria-labelledby="folder-services-tab" hidden></section>
 <section id="workspace-people-body" role="tabpanel" aria-labelledby="folder-people-tab" hidden>
-<p class="mute">Send someone a personal link to read this workspace, write to its agents and answer decisions under their name.</p>
-<form id="people-add"><input name="name" maxlength="60" required autocomplete="off" placeholder="Name" aria-label="Name of the person"><button type="submit">Add</button></form>
+<p class="mute">Invite someone to read this workspace, write to its agents and answer decisions under their name.</p>
+<form id="people-add"><input name="name" maxlength="60" required autocomplete="off" placeholder="Name, for example Oleg" aria-label="Name of the person"><button type="submit" class="primary-action">Add person</button></form>
 <div id="people-list"></div>
 <output id="people-status" role="status"></output>
 </section>
@@ -64,11 +71,14 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 
 export const SUBSCRIPTIONS_CSS = `.subscription-group { display:grid; gap:5px; margin:0 0 12px; }
 .subscription-group > button { justify-self:start; }
-.subscription-row { display:flex; gap:8px; align-items:center; border:1px solid var(--rule); border-radius:6px; padding:7px 10px; }
-.subscription-row.active { background:var(--row); border-color:var(--mute); }
-.subscription-label { flex:1; min-width:0; overflow-wrap:anywhere; }
+.subscription-row { display:flex; gap:12px; align-items:center; border:1px solid var(--rule); border-radius:8px; padding:10px 12px; background:var(--ink); color:var(--text); }
+.subscription-row.active { border-color:var(--done); }
+.subscription-label { flex:1; min-width:0; display:grid; gap:2px; overflow-wrap:anywhere; }
+.subscription-label strong { font-weight:600; }
+.subscription-group > strong { color:var(--mute); font-size:calc(12px * var(--font-scale)); text-transform:uppercase; letter-spacing:.05em; margin-top:6px; }
+.subscription-row button, .subscription-group > button { padding:5px 11px; border-radius:6px; white-space:nowrap; }
 .subscription-label small { color:var(--mute); }
-.subscription-in-use { color:var(--done); font-weight:600; }
+.subscription-in-use { color:var(--done); font-weight:600; font-size:calc(12px * var(--font-scale)); white-space:nowrap; }
 .subscription-signin { display:grid; gap:7px; justify-items:start; border:1px dashed var(--rule); border-radius:6px; padding:9px 11px; }
 .subscription-signin p { margin:0; color:var(--mute); }
 .subscription-signin form { display:flex; gap:6px; width:100%; }
@@ -126,14 +136,52 @@ nav.top #open-workspace-settings:hover { color:var(--text); }
 #workspace-chat-settings input { width:8.5ch; padding:4px; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; }
 #workspace-chat-settings input[name=foldTokens] { width:10ch; }
 #workspace-chat-settings label > span:last-child { color:var(--mute); }
-${SUBSCRIPTIONS_CSS}.workspace-subscription-list { display:grid; gap:5px; }
-.subscription-pick { cursor:pointer; }
-.subscription-pick input { accent-color:var(--done); margin:0; flex:none; }
+${SUBSCRIPTIONS_CSS}.workspace-subscription-list { display:grid; gap:8px; margin-top:12px; }
+.subscription-pick { cursor:pointer; margin:0; font-size:inherit; }
+.subscription-row.signed-out { opacity:.65; }
+.subscription-pick input { accent-color:var(--done); margin:0; flex:none; width:auto; }
 .subscription-add { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:6px; }
 .subscription-add .subscription-signin { flex:1; }
 #workspace-settings-dialog { width:min(560px,calc(100vw - 24px)); min-height:min(420px,75dvh); }
 #workspace-settings-dialog .workspace-folder-tabs { margin-top:14px; }
 #settings-subscriptions > button, #workspace-model-tools { margin-top:12px; }
+:is(#workspace-settings-dialog,#workspace-repo-dialog,#subscriptions-dialog) button:not([role=tab]):not([data-close]) { padding:5px 11px; border-radius:6px; }
+.primary-action { background:var(--done); border-color:var(--done); color:var(--ink); font-weight:600; }
+.settings-manage { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; margin-top:16px; padding-top:14px; border-top:1px solid var(--rule); }
+.settings-manage span { flex:1; min-width:180px; font-size:calc(12px * var(--font-scale)); }
+#workspace-settings-dialog :is(.settings-field,#chat-dictation-language-label) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,220px); align-items:center; gap:12px; margin:0; padding:11px 0; border-bottom:1px solid var(--rule); color:var(--text); font-size:calc(13px * var(--font-scale)); }
+#workspace-settings-dialog .settings-field small { display:block; color:var(--mute); margin-top:2px; }
+#workspace-settings-dialog :is(.settings-field,#chat-dictation-language-label) :is(input,select) { width:100%; box-sizing:border-box; min-height:32px; padding:5px 8px; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:6px; font:inherit; }
+#workspace-settings-dialog .settings-field input { cursor:text; }
+#workspace-chat-settings h3:first-child { margin-top:4px; }
+#workspace-chat-settings label { grid-template-columns:minmax(0,1fr) 128px; align-items:center; margin:0; padding:10px 0; border-top:0; border-bottom:1px solid var(--rule); color:var(--text); }
+#workspace-chat-settings label small { display:block; color:var(--mute); margin-top:2px; }
+#workspace-chat-settings .setting-value { display:flex; align-items:center; gap:7px; }
+#workspace-chat-settings .setting-value input, #workspace-chat-settings input[name=foldTokens] { width:74px; flex:none; box-sizing:border-box; text-align:right; padding:5px 7px; border-radius:6px; }
+#workspace-chat-settings .setting-value i { font-style:normal; color:var(--mute); }
+#workspace-chat-settings .settings-footnote { margin:12px 0 0; font-size:calc(12px * var(--font-scale)); }
+#workspace-repo-dialog .repo-facts { display:grid; margin:0 0 6px; border:1px solid var(--rule); border-radius:8px; background:var(--ink); }
+#workspace-repo-dialog .repo-fact { display:grid; grid-template-columns:130px minmax(0,1fr); gap:12px; padding:9px 12px; align-items:baseline; }
+#workspace-repo-dialog .repo-fact + .repo-fact { border-top:1px solid var(--rule); }
+#workspace-repo-dialog .repo-fact span { color:var(--mute); }
+#workspace-repo-dialog .repo-fact code { overflow-wrap:anywhere; }
+#workspace-repo-dialog .detail-list { list-style:none; margin:0; padding:0; }
+#workspace-repo-dialog .detail-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:baseline; gap:12px; padding:8px 0; border-bottom:1px solid var(--rule); }
+#workspace-repo-dialog .detail-row code { color:var(--mute); font-size:calc(12px * var(--font-scale)); }
+#workspace-repo-dialog .detail-row a { color:var(--text); text-decoration:none; overflow-wrap:anywhere; }
+#workspace-repo-dialog .detail-row a:hover { text-decoration:underline; }
+#workspace-repo-dialog .detail-row small { color:var(--mute); white-space:nowrap; }
+#workspace-services-body .board-service-group h3 { margin:0 0 4px; font-size:calc(12px * var(--font-scale)); text-transform:uppercase; letter-spacing:.05em; color:var(--mute); }
+#workspace-services-body .srow { align-items:center; gap:12px; padding:9px 0; }
+#workspace-services-body .srow .hs { order:-1; flex:none; min-width:70px; font-size:calc(12px * var(--font-scale)); color:var(--mute); }
+#workspace-services-body .srow.up .hs { color:var(--done); }
+#workspace-services-body .srow.bad .hs { color:var(--hot); }
+#workspace-services-body .srow .addr { font-family:monospace; font-size:calc(12px * var(--font-scale)); }
+#workspace-people-body #people-add input { min-height:32px; box-sizing:border-box; }
+.people-row { padding:10px 0; }
+.people-who { display:grid; gap:2px; min-width:0; }
+.people-who small { color:var(--mute); }
+.people-row.joined .people-who small { color:var(--done); }
 @media (max-width:480px) {
   #workspace-settings-dialog { padding:16px; }
   .workspace-toolbar { gap:4px; }
@@ -149,6 +197,43 @@ const workspaceProviderStatus = document.getElementById("workspace-provider-stat
 const workspaceModelTools = document.getElementById("workspace-model-tools");
 const workspaceChatSettings = document.getElementById("workspace-chat-settings");
 const workspaceApi = "/api/rays/" + encodeURIComponent(RAY);
+// Owner 11 Dec: General holds the name as a plain text field, the language agents reply in and the interface language.
+const workspaceNameInput = document.getElementById("workspace-name-input");
+const workspaceReplyLanguage = document.getElementById("workspace-reply-language");
+const workspaceInterfaceLanguage = document.getElementById("workspace-interface-language");
+const workspaceGeneralStatus = document.getElementById("workspace-general-status");
+function workspaceGeneralNote(text, error = false) {
+  workspaceGeneralStatus.textContent = text;
+  workspaceGeneralStatus.classList.toggle("bad", error);
+}
+workspaceNameInput.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); workspaceNameInput.blur(); } };
+workspaceNameInput.onchange = async () => {
+  const value = workspaceNameInput.value.trim();
+  workspaceGeneralNote("Saving…");
+  try {
+    await post(workspaceApi + "/settings", { displayName:value });
+    const shown = value || RAY;
+    if (P) P.name = shown;
+    workspaceNameInput.value = shown;
+    document.getElementById("pick-name").textContent = shown;
+    if (typeof tabs === "function") void tabs();
+    workspaceGeneralNote("Saved");
+  } catch (error) { workspaceGeneralNote(error.message, true); }
+};
+workspaceReplyLanguage.onchange = async () => {
+  workspaceGeneralNote("Saving…");
+  try {
+    const data = await post(workspaceApi + "/settings", { replyLanguage:workspaceReplyLanguage.value });
+    workspaceReplyLanguage.value = data.replyLanguage || "";
+    workspaceGeneralNote("Saved. Agents use it from their next reply.");
+  } catch (error) { workspaceGeneralNote(error.message, true); }
+};
+workspaceInterfaceLanguage.onchange = () => {
+  const value = workspaceInterfaceLanguage.value, own = document.querySelector("[data-language] select");
+  if (own) { own.value = value; own.dispatchEvent(new Event("change")); return; }
+  try { localStorage.setItem("ray-board-language", value); } catch {}
+  location.reload();
+};
 let workspaceConnection;
 function workspaceStatus(text, error = false) {
   workspaceProviderStatus.textContent = text;
@@ -179,27 +264,18 @@ function drawWorkspaceSubscriptions() {
   const off = locked || workspaceSubscriptionBusy || signIn ? true : undefined;
   const pick = (value, label, kind, note, on, extra) => h("label", { key:value, class:"subscription-row subscription-pick" + (on ? " active" : "") },
     h("input", { key:"pick", type:"radio", name:"workspace-subscription", value, "data-on":on ? "1" : "0", disabled:off, "aria-label":label + ", " + kind }),
-    h("span", { key:"label", class:"subscription-label", "data-no-translate":"" }, label, h("small", { key:"kind" }, " · " + kind + (note ? " · " + note : ""))),
+    h("span", { key:"label", class:"subscription-label", "data-no-translate":"" }, h("strong", { key:"name" }, label), h("small", { key:"kind" }, kind + (note ? " · " + note : ""))),
     on ? h("span", { key:"use", class:"subscription-in-use" }, "In use") : null, extra || null);
   const rows = (d.accounts || []).filter(a => a.provider === "claude").map(a => {
     const on = c.provider === "claude" && !!a.inUse;
-    if (!a.signedIn) return h("div", { key:"claude:" + a.id, class:"subscription-row" },
-      h("span", { key:"label", class:"subscription-label", "data-no-translate":"" }, a.label, h("small", { key:"kind" }, " · Claude · signed out")),
-      h("button", { key:"signin", type:"button", class:"quiet", disabled:off, onClick:() => beginSubscriptionSignIn("claude", a.id) }, "Sign in"));
-    return pick("claude:" + a.id, a.label, "Claude", a.plan, on, a.own || on ? null :
-      h("button", { key:"remove", type:"button", class:"quiet", disabled:off, onClick:e => { e.preventDefault(); removeWorkspaceSubscription(a); } }, "Remove"));
+    if (!a.signedIn) return h("div", { key:"claude:" + a.id, class:"subscription-row signed-out" },
+      h("span", { key:"label", class:"subscription-label", "data-no-translate":"" }, h("strong", { key:"name" }, a.label), h("small", { key:"kind" }, "Claude · signed out")));
+    return pick("claude:" + a.id, a.label, "Claude", a.plan, on, null);
   });
   const legacy = c.provider === "codex" && !c.active;
   if (c.connected || c.provider !== "claude") rows.push(pick("chatgpt", c.email || "ChatGPT", "ChatGPT", legacy ? "through the Codex program" : "", c.provider !== "claude",
     legacy && c.local ? h("button", { key:"move", type:"button", class:"quiet", disabled:off, onClick:e => { e.preventDefault(); pickWorkspaceSubscription("chatgpt"); } }, "Move to the board's own connection") : null));
-  tradRender(h("div", { class:"workspace-subscription-list" }, rows,
-    h("div", { key:"add", class:"subscription-add" },
-      signIn ? subscriptionSignInNode(signIn, subscriptionNames[signIn.provider] || signIn.provider) :
-      workspaceAddOpen ? [h("span", { key:"ask" }, "Sign in to which provider?"),
-        h("button", { key:"claude", type:"button", "data-add-provider":"claude", disabled:off }, "Claude"),
-        h("button", { key:"chatgpt", type:"button", "data-add-provider":"chatgpt", disabled:off }, "ChatGPT"),
-        h("button", { key:"cancel", type:"button", class:"quiet", "data-add-cancel":"" }, "Cancel")] :
-      h("button", { key:"open", type:"button", id:"workspace-add-subscription", disabled:off }, "Add subscription"))), workspaceSubscriptions);
+  tradRender(h("div", { class:"workspace-subscription-list" }, rows.length ? rows : h("p", { key:"none", class:"mute" }, "No subscription is connected yet. Use Manage subscriptions to sign in.")), workspaceSubscriptions);
   for (const input of workspaceSubscriptions.querySelectorAll("input[type=radio]")) input.checked = input.dataset.on === "1";
 }
 async function loadWorkspaceSubscriptions() {
@@ -288,8 +364,10 @@ settingsTabs.forEach((button, i) => {
 });
 function openWorkspaceSettings(outcome) {
   if (workspaceSettingsDialog.open) return;
-  const name = document.getElementById("pick-name").textContent || RAY;
-  tradRender(inlineBriefNode("Rename workspace", "title", name, name, !TASK_BOARD && P?.editEnabled), document.getElementById("workspace-settings-name"));
+  workspaceNameInput.value = document.getElementById("pick-name").textContent || RAY;
+  workspaceNameInput.disabled = workspaceReplyLanguage.disabled = TASK_BOARD || P?.editEnabled === false;
+  try { workspaceInterfaceLanguage.value = localStorage.getItem("ray-board-language") === "ru" ? "ru" : "en"; } catch {}
+  workspaceGeneralNote("");
   workspaceConnection = null;
   workspaceStatus("");
   workspaceModelTools.hidden = true;
@@ -316,6 +394,7 @@ function openWorkspaceSettings(outcome) {
     const data = await r.json();
     if (!r.ok) throw Error(data.error || "Could not load the chat limits.");
     for (const input of controls) { input.value = data[input.name]; input.disabled = P?.editEnabled === false; }
+    workspaceReplyLanguage.value = data.replyLanguage || "";
   }).catch(error => { feedback.textContent = error.message; feedback.classList.add("bad"); });
 }
 function restoreWorkspaceSettings() {
@@ -368,9 +447,8 @@ function drawSubscriptions() {
     return h("div", { key:provider, class:"subscription-group" },
       h("strong", { key:"name" }, name),
       rows.map(a => h("div", { key:"account:" + a.id, class:"subscription-row" + (a.active ? " active" : "") },
-        h("span", { key:"label", class:"subscription-label", "data-no-translate":"" }, a.label,
-          a.plan ? h("small", { key:"plan" }, " · " + a.plan) : null,
-          a.signedIn ? null : h("small", { key:"out" }, " · signed out")),
+        h("span", { key:"label", class:"subscription-label", "data-no-translate":"" }, h("strong", { key:"name" }, a.label),
+          h("small", { key:"plan" }, [a.plan, a.signedIn ? "" : "signed out"].filter(Boolean).join(" · ") || name)),
         !a.signedIn ? h("button", { key:"signin", type:"button", class:"quiet", disabled:off, onClick:() => beginSubscriptionSignIn(provider, a.id) }, "Sign in") :
           a.active ? h("span", { key:"use", class:"subscription-in-use" }, "Board default") :
           h("button", { key:"use", type:"button", class:"quiet", disabled:off, onClick:() => subscriptionAction({ action:"use", provider, account:a.id }, a.label + " is now the board default.") }, "Make default"),
@@ -445,19 +523,21 @@ function peopleNote(text, error = false) { peopleStatus.textContent = text; peop
 function drawPeople() {
   const d = peopleData;
   if (!d) { tradRender(h("p", { class:"mute" }, "Loading people…"), peopleList); return; }
-  const where = !d.host ? "Tailscale is not running on this computer, so the links have no address yet."
-    : !d.served ? "This board is not served on its Tailscale address yet, so the links will not open for other people."
-    : d.public?.on ? (d.public.reachable ? "The links open from any network. Anyone who holds a link can read this workspace and write to its agents." : "Public links are on, but Tailscale is not publishing the board yet. Switch them off and on again.")
-    : "The links open only for people on your Tailscale network.";
+  // Owner 11 Dec: links always open from any network (no switch), and a link is an invite accepted once.
+  const where = !d.origin ? "Tailscale is not running on this computer, so the links have no address yet."
+    : d.anyNetwork ? "A link opens from any network and works once: the person accepts the invite, and that device stays signed in."
+    : "A link works once. For now it opens only on your Tailscale network.";
+  const day = at => new Date(at).toLocaleDateString([], { month:"short", day:"numeric" });
   tradRender(h("div", { class:"people-rows" },
     h("p", { key:"where", class:"mute" }, where),
-    d.host ? h("button", { key:"public", type:"button", class:"quiet", id:"people-public", onClick:() => changePeople({ action:"public", on:!d.public?.on }, d.public?.on ? "Public links are off. Copy the links again: their address changed." : "Public links are on. Copy the links again: their address changed.") }, d.public?.on ? "Make the links private again" : "Let the links open from any network") : null,
     d.people.length ? null : h("p", { key:"none", class:"mute" }, "Nobody is added yet."),
-    d.people.map(p => h("div", { key:"person:" + p.id, class:"people-row" },
-      h("strong", { key:"name", "data-no-translate":"" }, p.name),
-      h("button", { key:"copy", type:"button", class:"quiet", onClick:() => copyPersonLink(p) }, "Copy link"),
-      h("button", { key:"remove", type:"button", class:"quiet", onClick:() => changePeople({ action:"remove", id:p.id }, "Removed " + p.name + ". Their link no longer works.") }, "Remove"),
-      h("code", { key:"link", "data-no-translate":"" }, p.link || p.path)))), peopleList);
+    d.people.map(p => h("div", { key:"person:" + p.id, class:"people-row" + (p.joined ? " joined" : "") },
+      h("div", { key:"who", class:"people-who" }, h("strong", { key:"name", "data-no-translate":"" }, p.name),
+        h("small", { key:"state" }, p.joined ? "Joined " + day(p.joined) : "Invite not accepted yet")),
+      p.joined ? h("button", { key:"relink", type:"button", onClick:() => changePeople({ action:"relink", id:p.id }, "New link for " + p.name + ". The device they used before is signed out.") }, "New link")
+        : h("button", { key:"copy", type:"button", onClick:() => copyPersonLink(p) }, "Copy link"),
+      h("button", { key:"remove", type:"button", class:"quiet", onClick:() => changePeople({ action:"remove", id:p.id }, "Removed " + p.name + ". Their link and sign-in no longer work.") }, "Remove"),
+      p.joined ? null : h("code", { key:"link", "data-no-translate":"" }, p.link || p.path)))), peopleList);
 }
 async function copyPersonLink(p) {
   if (!p.link) { peopleNote("This link has no address yet: Tailscale is not running on this computer.", true); return; }
@@ -495,11 +575,11 @@ function drawWorkspaceRepo() {
   if (!r) { tradRender(h("p", { class: workspaceRepoError ? "bad" : "mute" }, workspaceRepoError || "Loading the repository…"), repoBody); return; }
   const fact = (label, value) => h("div", { key:"fact:" + label, class:"repo-fact" }, h("span", null, label), h("code", { title:String(value), "data-no-translate":"" }, String(value)));
   tradRender(h("div", { class:"workspace-repo" },
-    h("div", { key:"facts", class:"repo-facts" }, r.branch ? fact("Current branch", r.branch) : null, fact("Remote", r.remote || "No remote configured"),
+    h("div", { key:"facts", class:"repo-facts" }, r.path ? fact("Folder", r.path) : null, r.branch ? fact("Current branch", r.branch) : null, fact("Remote", r.remote || "No remote configured"),
       fact("Changes", r.dirty ? r.dirty + " uncommitted file" + (r.dirty === 1 ? "" : "s") : "None uncommitted")),
     r.error ? h("p", { key:"error", class:"bad" }, String(r.error)) : null,
     h("h3", { key:"history" }, "Commit history"),
-    r.commits.length ? h("ul", { key:"commits", class:"detail-list" }, r.commits.map(c => h("li", { key:"commit:" + c.hash, class:"detail-row" },
+    r.commits.length ? h("ul", { key:"commits", class:"detail-list" }, r.commits.map(c => h("li", { key:"commit:" + c.hash, class:"detail-row" }, h("code", { key:"hash", "data-no-translate":"" }, String(c.hash).slice(0, 7)),
       h("a", { key:"subject", href:"/board/diff?" + new URLSearchParams({ ray:RAY, hash:c.hash }).toString(), target:"_blank", rel:"noopener", title:c.hash }, String(c.subject)),
       h("small", { key:"date" }, new Date(c.at).toLocaleDateString([], { month:"short", day:"numeric" }))))) : h("p", { key:"none", class:"mute" }, "No commits yet."),
     r.more ? h("button", { key:"more", type:"button", class:"quiet", onClick:() => loadWorkspaceRepo(r.commits.length) }, "Load more") : null), repoBody);
@@ -538,7 +618,6 @@ document.getElementById("workspace-location").onclick = e => {
   if (!repoDialog.open) repoDialog.showModal();
   openFolderTab(folderTabs[0]);
 };
-document.getElementById("workspace-settings-name").addEventListener("click", editInlineBrief);
 workspaceSettingsButton.onclick = () => openWorkspaceSettings();
 // Owner 10 Dec: subscriptions have their own window, opened from the app settings and from a workspace's settings.
 const subscriptionsDialog = document.getElementById("subscriptions-dialog");

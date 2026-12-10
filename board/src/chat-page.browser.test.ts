@@ -264,7 +264,7 @@ test("switching the subscription clears the quota above the chat, then shows the
   } finally { intercept = null; }
 }, 120000);
 
-test("settings has tabs and one shared subscription list with a provider choice when adding", async () => {
+test("settings has tabs, a plain name field with both languages, and one shared subscription list", async () => {
   let own = "", provider = "claude";
   const sent: any[] = [];
   const account = (id: string, email: string, active: boolean) => ({ id, provider:"claude", own:id === "own", signedIn:true, email, label:email, active, inUse:own ? id === own : active });
@@ -285,21 +285,22 @@ test("settings has tabs and one shared subscription list with a provider choice 
       await openWorkspaceSettings(page);
       expect(await page.evaluate(`Array.from(document.querySelectorAll("#workspace-settings-dialog [data-settings-tab]"), b => b.textContent)`)).toEqual(["General", "Subscriptions", "Chat"]);
       expect(await page.evaluate(`["settings-general", "settings-subscriptions", "settings-chat"].map(id => document.getElementById(id).hidden)`)).toEqual([false, true, true]);
+      expect(await page.evaluate(`document.getElementById("workspace-name-input").tagName + document.querySelectorAll("#settings-general #workspace-reply-language, #settings-general #workspace-interface-language").length`)).toBe("INPUT2");
       await page.evaluate(`document.querySelector("[data-settings-tab=subscriptions]").click()`);
       expect(await page.evaluate(`["settings-general", "settings-subscriptions", "settings-chat"].map(id => document.getElementById(id).hidden)`)).toEqual([true, false, true]);
       const rows = `Array.from(document.querySelectorAll("#workspace-subscriptions input[name=workspace-subscription]"), i => i.value + (i.checked ? "*" : "")).join(" ")`;
       await page.waitForFunction(rows + ` === "claude:own* claude:second chatgpt"`, { timeout:15000 });
-      expect(await page.evaluate(`document.getElementById("workspace-subscriptions").textContent`)).toContain("gpt@example.test · ChatGPT");
+      expect(await page.evaluate(`document.getElementById("workspace-subscriptions").textContent`)).toContain("gpt@example.testChatGPT");
       await page.evaluate(`document.querySelector('#workspace-subscriptions input[value="claude:second"]').click()`);
       await page.waitForFunction(rows + ` === "claude:own claude:second* chatgpt"`, { timeout:8000 });
       expect(sent).toEqual([{ action:"use", provider:"claude", account:"second", workspace:RAY }]);
       await page.evaluate(`document.querySelector('#workspace-subscriptions input[value="chatgpt"]').click()`);
       await page.waitForFunction(rows + ` === "claude:own claude:second chatgpt*"`, { timeout:8000 });
       expect(sent[1]).toEqual({ action:"direct" });
-      await page.waitForFunction(`document.getElementById("workspace-add-subscription") && !document.getElementById("workspace-add-subscription").disabled`, { timeout:8000 });
-      await page.evaluate(`document.getElementById("workspace-add-subscription").click()`);
-      expect(await page.evaluate(`Array.from(document.querySelectorAll("#workspace-subscriptions [data-add-provider]"), b => b.textContent)`)).toEqual(["Claude", "ChatGPT"]);
-      console.log("tabs: General, Subscriptions, Chat; one list with Claude and ChatGPT rows; Add subscription asks Claude or ChatGPT");
+      await page.evaluate(`document.querySelector("#settings-subscriptions [data-open-subscriptions]").click()`);
+      await waitOpen(page, "subscriptions-dialog");
+      expect(await page.evaluate(`!!document.getElementById("workspace-add-subscription")`)).toBe(false);
+      console.log("tabs: General (name field, reply and interface language), Subscriptions (one list, Manage subscriptions), Chat");
     });
   } finally { intercept = null; }
 }, 120000);

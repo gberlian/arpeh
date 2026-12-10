@@ -736,7 +736,7 @@ export async function runProjectChatTurn(
     const original = turn.originTurn && read<Turn>(turnFile(dir, turn.originTurn));
     const request = turn.continuedFrom && original
       ? continuationMessage(original.text, readEvents(dir, turn.continuedFrom))
-      : turn.text || "Look at the attached image.";
+      : (turn.by ? "[" + turn.by + "] " : "") + (turn.text || "Look at the attached image."); // owner 11 Dec: the agent sees who wrote
     const message = conflictNote(readMerges(dir)) + outsideCommitsSection(outside) + request;
     let answer = await reply({ context, message, heading, history:contextHistory(context, message, heading), model:turn.model, effort:turn.effort, provider:turn.provider, auth:turn.auth,
       turnStarted:Date.parse(turn.at), attachments, stop:stop.signal,

@@ -19,6 +19,7 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { atomicWrite } from "./harness/tasks.ts";
+import { isReplyLanguage } from "./harness/reply-language.ts";
 
 export const CHARS_PER_TOKEN = 4;
 export const DEFAULT_FOLD_TOKENS = 20_000;
@@ -118,17 +119,34 @@ export function writeWorkspaceSettings(workspace: string, patch: Record<string, 
 /** The name the board shows for a workspace. */
 export const workspaceDisplayName = (workspace: string) => readWorkspaceSettings(workspace).displayName;
 
+/** The language the workspace's agents reply in lives with its model connection (.board/harness.json). */
+const connectionFile = (workspace: string) => path.join(workspace, ".board", "harness.json");
+function replyLanguageOf(workspace: string): string {
+  try { const c = JSON.parse(readFileSync(connectionFile(workspace), "utf8")); return isReplyLanguage(c?.replyLanguage) ? c.replyLanguage : ""; } catch { return ""; }
+}
+function setReplyLanguage(workspace: string, value: unknown) {
+  if (value !== "" && value !== null && !isReplyLanguage(value)) throw new Error("Choose a supported reply language.");
+  let c: Record<string, unknown>;
+  try { c = JSON.parse(readFileSync(connectionFile(workspace), "utf8")); } catch { throw new Error("Connect an AI account to this workspace first."); }
+  if (value) c.replyLanguage = value; else delete c.replyLanguage;
+  atomicWrite(connectionFile(workspace), JSON.stringify(c, null, 2) + "\n");
+}
+
 export async function handleWorkspaceSettings(req: Request, root: string, names: string[], owner: () => boolean): Promise<Response | null> {
   const m = /^\/api\/rays\/([\w.-]+)\/settings$/.exec(new URL(req.url).pathname);
   if (!m) return null;
   const json = (d: unknown, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
   if (!names.includes(m[1]!)) return json({ error: "Workspace not found." }, 404);
   const dir = path.join(root, m[1]!);
-  if (req.method === "GET") return json(readWorkspaceSettings(dir));
+  if (req.method === "GET") return json({ ...readWorkspaceSettings(dir), replyLanguage: replyLanguageOf(dir) });
   if (req.method !== "PUT" && req.method !== "POST") return json({ error: "method not allowed" }, 405);
   if (!owner()) return json({ error: "owner only" }, 403);
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Send the settings to change." }, 400);
-  try { return json(writeWorkspaceSettings(dir, body)); }
+  try {
+    const { replyLanguage, ...rest } = body as Record<string, unknown>;
+    if (replyLanguage !== undefined) setReplyLanguage(dir, replyLanguage);
+    return json({ ...(Object.keys(rest).length ? writeWorkspaceSettings(dir, rest) : readWorkspaceSettings(dir)), replyLanguage: replyLanguageOf(dir) });
+  }
   catch (e) { return json({ error: (e as Error).message }, 400); }
 }

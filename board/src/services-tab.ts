@@ -94,7 +94,9 @@ export function boardServices(projectDir: string): ServiceRow[] {
 
 export function projectServices(raysRoot: string, ray: string, codeRoot = loadConfig().codeRoot): ServiceRow[] {
   const own = boardServices(path.join(raysRoot, ray));
-  return [...own, ...servicesFor(ray, projectDirs(raysRoot, ray, codeRoot), bgrunList()).filter((r) => !own.some((o) => o.name === r.name))];
+  return [...own, ...servicesFor(ray, projectDirs(raysRoot, ray, codeRoot), bgrunList())
+    // Owner 11 Dec: the board itself is not one of the workspace services (stopping it would stop the whole board).
+    .filter((r) => !own.some((o) => o.name === r.name) && !/^arpeh-board(-\d+)?$/.test(r.name) && r.name !== process.env.APETOWN_BGRUN_NAME)];
 }
 
 export async function bgrunLogs(name: string, stream: "stdout" | "stderr" | "history") {
