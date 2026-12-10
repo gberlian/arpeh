@@ -23,7 +23,7 @@ export const DELIVERY_BOARD_CSS = `
 .inline-input { display:block; width:100%; min-width:0; color:inherit; font:inherit; background:var(--ink); border:1px solid var(--rule); border-radius:4px; padding:4px 6px; }
 .inline-brief output { display:block; font-size:14px; }
 .inline-brief output:empty { display:none; }
-.delivery-nav-actions [data-new-delivery] { width:34px; padding:0; font-size:21px; line-height:1; }
+.delivery-nav-actions [data-new-delivery] { white-space:nowrap; padding-inline:10px; }
 .agent-bar { display:flex; align-items:center; gap:10px; min-width:0; padding:4px 14px 0; }
 .agent-bar #parallel-context { margin-inline-start:auto; flex:none; font-size:13px; }
 /* Owner 8 Dec: Stop sits at a fixed spot on the right; the running line before it truncates, so the ticking time never moves it. */
@@ -87,8 +87,6 @@ export const DELIVERY_BOARD_CSS = `
 .project-document-row strong { overflow-wrap:anywhere; }
 .project-document-excerpt { color:var(--mute); line-height:1.5; overflow-wrap:anywhere; white-space:pre-line; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
 .project-document-excerpt:empty { display:none; }
-#app-settings-dialog { width:min(550px,calc(100vw - 28px)); max-height:85dvh; }
-#app-settings-dialog > button { display:block; margin-inline-start:auto; border:0; background:transparent; font-size:20px; line-height:1; padding:4px 8px; color:var(--mute); }
 .board-service-group + .board-service-group { margin-top:18px; }
 .project-lead { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; margin-bottom:22px; }
 .project-lead:has(.delivery-preview:not([data-preview-key=""])) .project-context { margin-bottom:0; }
@@ -99,6 +97,8 @@ export const DELIVERY_BOARD_CSS = `
   .project-work { grid-template-columns:repeat(3,minmax(0,1fr)); }
 }
 @container (max-width:729px) { .task-lane.empty { display:none; } }
+.summary-tabs a { margin-inline-start:auto; align-self:center; }
+#result-panel-content { min-width:0; }
 .summary-reader iframe { display:block; width:100%; height:min(74dvh,900px); border:1px solid var(--rule); border-radius:6px; color-scheme:light; background:white; }
 .summary-reader .task-detail-actions { margin:12px 0 0; }
 .delivery-preview { min-width:0; border:1px solid var(--rule); border-radius:8px; overflow:hidden; }
@@ -364,7 +364,6 @@ document.addEventListener("click", event => {
   if (!box || !matchMedia("(max-width:660px)").matches || box.classList.contains("open")) return;
   event.preventDefault(); event.stopPropagation(); box.classList.add("open");
 }, true);
-const appSettingsDialog = document.getElementById("app-settings-dialog");
 let deliveryData = null, deliveryError = "", deliveryLoading = null, deliveryDraft, deliverySignature = "";
 let selectedProject = "";
 try { selectedProject = sessionStorage.getItem("board-project-" + RAY) || ""; } catch {}
@@ -563,11 +562,10 @@ function previewNode(preview, project) {
     summary ? ' allow-same-origin allow-popups allow-popups-to-escape-sandbox' : '');
   return h('section', { class:'delivery-preview', 'data-preview-key':String(preview.href || preview.key) + (microphone ? ' microphone' : ''), 'data-summary':summary ? '1' : undefined },
     h('div', { class:'delivery-artifact-caption' }, h('span', null, preview.key === 'live' ? label : summary ? 'Result' : String(preview.name)),
-      // Owner 7 and 8 Dec: the result page has Refresh, Edit and Open as icon buttons, each named in its tooltip.
+      // The compact Result shows only Refresh and Expand; editing and the new-tab link are in the expanded view.
       summary && website ? h('button', { type:'button', class:'open-tab', 'data-refresh-preview':'1', 'aria-label':'Refresh the result page', title:'Refresh' }, '↻') : null,
-      summary && project && P?.editEnabled ? h('button', { type:'button', class:'open-tab', 'data-edit-summary':project.id, 'aria-label':'Edit the result page', title:'Edit' }, '✎') : null,
-      summary ? h('button', { type:'button', class:'open-tab', 'data-open-summary':project?.id || '', 'aria-label':'Open the result page', title:'Open' }, '⤢') : null,
-      website || image ? h('a', { class:'open-tab', href, target:'_blank', rel:'noopener noreferrer', 'aria-label':'Open in a new tab', title:'Open in a new tab' }, '↗') : null),
+      summary ? h('button', { type:'button', class:'open-tab', 'data-open-summary':project?.id || '', 'aria-label':'Expand the result page', title:'Expand' }, '⤢') : null,
+      !summary && (website || image) ? h('a', { class:'open-tab', href, target:'_blank', rel:'noopener noreferrer', 'aria-label':'Open in a new tab', title:'Open in a new tab' }, '↗') : null),
     website ? h('div', { class:'delivery-site' }, h('iframe', { title:label, sandbox, allow:microphone ? 'microphone' : undefined, src:href })) :
       image ? h('img', { alt:label, src:href }) :
       h('div', { class:'preview-document board-document', 'data-document-preview':'1', 'data-document-src':href,
@@ -657,17 +655,11 @@ async function cardAction(button) {
     note.classList.add("bad");
   }
 }
-function openBoardServices() {
-  const session = { allServices:true };
-  beginPanel(session);
-  panel.classList.add("wide");
-  panelRender(h("div", { class:"pcard" }, h("h2", { key:"title" }, "Services"), h("div", { key:"list", "data-all-services":"1" }, "Loading…")));
-  showPanel();
-  const list = pbody.querySelector("[data-all-services]");
+function loadBoardServices(list, beforeOpen = () => {}) {
+  tradRender(h("p", { class:"mute" }, "Loading services…"), list);
   void fetch("/api/board/shared/services" + (RAY ? "?project=" + encodeURIComponent(RAY) : ""), { cache:"no-store", signal:AbortSignal.timeout(8000) }).then(async response => {
     const data = await response.json();
     if (!response.ok) throw Error(data.error || "Services unavailable.");
-    if (panelCard !== session) return;
     // Services the board runs, plus others while they run; stopped leftovers are left out, and so is an empty project.
     data.projects = data.projects.map(group => ({ ...group, services:group.services.filter(item => item.managed || item.status !== "stopped") }))
       .filter(group => group.services.length);
@@ -678,9 +670,9 @@ function openBoardServices() {
       if (!row) return;
       const scope = data.projects.find(group => group.ray === row.dataset.ray);
       const service = scope?.services.find(item => item.name === row.dataset.svc);
-      if (service) openService(scope.ray, service.name, service);
+      if (service) { beforeOpen(); openService(scope.ray, service.name, service); }
     };
-  }).catch(error => { if (panelCard === session) list.textContent = error.message; });
+  }).catch(error => { list.textContent = error.message; });
 }
 function projectTasksNodes(project) {
   const tasks = project.tasks || [];
@@ -689,18 +681,11 @@ function projectTasksNodes(project) {
   const laneOf = lane => live.filter(task => taskLane(task) === lane).map(taskNode);
   const inbox = laneOf('inbox'), failing = laneOf('failing'), passing = laneOf('passing');
   const heading = (title, count, extra = null) => h('div', { class:'task-heading' }, h('h3', null, title), extra, h('span', { class:'task-count' }, String(count || '')));
-  // One project-level action for every card without a check (owner 8 Dec): the board's check writer for each, a few at
-  // a time, never a chat turn. While any is written it reads "Writing checks…" and is disabled; the server's state says
-  // so, so it holds across a refresh.
-  const missing = live.filter(task => !task.script).length;
-  const busy = missingChecksBusy(project);
-  const writeAll = P?.editEnabled && (missing || busy) ? h('button', { type:'button', class:'quiet', 'data-write-missing':project.id, disabled:busy ? true : undefined },
-    busy ? 'Writing checks…' : 'Write missing checks') : null;
   // Owner 7 Dec: Inbox, Failing and Passing are three columns side by side; an empty lane keeps its heading there (no
   // "None" text) and is left out on a narrow screen, where the lanes stack.
   const lane = (title, list) => h('section', { class:'task-lane ' + title.toLowerCase() + (list.length ? '' : ' empty') }, heading(title, list.length), h('div', { class:'task-items' }, list));
   const error = taskErrors.get(project.id);
-  return [h('section', { class:'task-inbox', 'aria-label':'Requirements' }, heading('Inbox', inbox.length, writeAll),
+  return [h('section', { class:'task-inbox', 'aria-label':'Requirements' }, heading('Inbox', inbox.length),
       P?.editEnabled ? h('form', { class:'task-add', 'data-add-task':project.id },
         h('textarea', { rows:'1', name:'text', maxlength:'4000', required:true, 'aria-label':'New requirement', placeholder:'Describe a requirement…', value:taskDrafts.get(project.id)?.text || '' })) : null,
       h('p', { class:'delivery-error task-add-error', role:'alert' }, String(error || '')),
@@ -737,39 +722,7 @@ function bashEditor(textarea) {
   textarea.addEventListener("scroll", follow);
   paint();
 }
-// The project whose Write missing checks was just pressed, until the board's list shows its writers.
-const missingChecksSent = new Map();
-function missingChecksBusy(project) {
-  if (!project) return false;
-  if ((project.tasks || []).some(task => !task.archived && !task.script && task.checking)) return true;
-  const sent = missingChecksSent.get(project.id);
-  if (sent && Date.now() - sent < 10000) return true;
-  missingChecksSent.delete(project.id);
-  return false;
-}
-// While the check writer works on any card the board reloads every 2 s (the list answers 304 when nothing changed), so
-// a card moves from "Writing check…" to Failing or Passing by itself.
-setInterval(() => {
-  if (TASK_BOARD || document.visibilityState !== "visible") return;
-  if (deliveryData?.projects.some(project => missingChecksSent.has(project.id) || (project.tasks || []).some(task => task.checking))) void loadDeliveryBoard();
-}, 2000);
-async function writeMissingChecks(button) {
-  const project = deliveryData?.projects.find(item => item.id === button.dataset.writeMissing);
-  if (!project || button.disabled || missingChecksBusy(project)) return;
-  button.disabled = true;
-  button.textContent = "Writing checks…";
-  missingChecksSent.set(project.id, Date.now());
-  try {
-    await projectAction(deliveryUrl + "/" + project.id + "/tasks", { writeMissing:true });
-    await loadDeliveryBoard();
-  } catch (error) {
-    missingChecksSent.delete(project.id);
-    button.disabled = false;
-    button.textContent = "Write missing checks";
-    const note = rpm.querySelector(".task-add-error");
-    if (note) note.textContent = error.message;
-  }
-}
+
 function renderProjectNav(projects, project) {
   const info = P ? [briefFieldNode("Vision", "vision", P.vision), briefFieldNode("Purpose", "purpose", P.purpose)].filter(Boolean) : [];
   const infoKey = JSON.stringify([!!P, P?.vision, P?.purpose, P?.editEnabled]);
@@ -787,7 +740,7 @@ function renderProjectNav(projects, project) {
         h("button", { key:item.id, type:"button", title:item.title, "data-board-project":item.id, "aria-pressed":String(item.id === project?.id) }, String(item.title)))) : null,
       projects.length ? h("select", { key:"select", class:"delivery-project-select", "aria-label":"Project", id:"delivery-project-select" }, projects.map(item =>
         h("option", { key:item.id, value:item.id, "data-picked":item.id === project?.id ? "1" : undefined }, String(item.title)))) : null,
-      h("div", { key:"actions", class:"delivery-nav-actions" }, P?.editEnabled ? h("button", { type:"button", "data-new-delivery":"1", "aria-label":"New project", title:"New project" }, "+") : null)));
+      h("div", { key:"actions", class:"delivery-nav-actions" }, P?.editEnabled ? h("button", { type:"button", "data-new-delivery":"1", "aria-label":"New project", title:"New project" }, "New project") : null)));
     const projectSelect = deliveryTabs.querySelector("select");
     if (projectSelect) pickOption(projectSelect);
     deliveryTabs.rendered = navKey;
@@ -803,7 +756,7 @@ function renderDeliveryBoard() {
   renderProjectDetails();
   const active = document.activeElement;
   const editing = rpm.contains(active) && active.matches(".task-add textarea");
-  const signature = JSON.stringify([data, project?.id, deliveryError, [...taskErrors], P?.editEnabled, P?.results, missingChecksBusy(project)]);
+  const signature = JSON.stringify([data, project?.id, deliveryError, [...taskErrors], P?.editEnabled, P?.results]);
   if (signature === deliverySignature) return;
   deliverySignature = signature;
 
@@ -894,22 +847,6 @@ deliveryNav.onclick = e => {
     deliveryNav.querySelector("[data-board-project][aria-pressed=true]")?.focus();
   }
 };
-document.getElementById("open-board-services")?.addEventListener("click", openBoardServices);
-pickMenu.addEventListener("click", e => {
-  if (!e.target.closest("[data-app-settings]") || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  e.preventDefault();
-  pickMenu.hidden = true;
-  pickBtn.setAttribute("aria-expanded", "false");
-  appSettingsDialog.append(settings);
-  settings.hidden = false;
-  appSettingsDialog.showModal();
-  loadSettings();
-});
-appSettingsDialog.querySelector("[data-close]").onclick = () => appSettingsDialog.close();
-appSettingsDialog.onclose = () => {
-  settings.hidden = VIEW !== "settings";
-  rpm.parentElement.append(settings);
-};
 function inlineBriefNode(label, field, value, caption = value, editable = P?.editEnabled, attrs = {}) {
   if (!editable) return String(value ?? "");
   return h("span", { class:"inline-brief" }, h("button", { key:"value", type:"button", ...attrs, "data-brief-field":field, "data-value":String(value ?? ""), class:"inline-value", "aria-label":label, "data-empty":value ? undefined : "1" }, String(caption ?? "")),
@@ -938,7 +875,7 @@ function editInlineBrief(event) {
   const parent = button.closest(".inline-brief");
   // A task's title in its window edits in place with this same control (owner 7 Dec: no separate Edit task button).
   const taskId = button.dataset.briefTask, taskProject = button.dataset.briefProject, session = panelCard;
-  const workspace = !taskId && (workspaceBrief.contains(button) || pickMenu.contains(button));
+  const workspace = !taskId && (workspaceBrief.contains(button) || document.getElementById("workspace-settings-name").contains(button));
   const project = workspace ? null : deliveryData?.projects.find(item => item.id === (taskId ? taskProject : selectedProject));
   if (!workspace && !project) return;
   if (taskId && session) session.editing = true;
@@ -999,6 +936,7 @@ function editInlineBrief(event) {
           // The workspace's display name lives in its own settings; the folder name stays (owner 6 Dec).
           await post("/api/rays/" + encodeURIComponent(RAY) + "/settings", { displayName:value });
           P.name = value || RAY;
+          button.dataset.value = value; button.textContent = P.name; document.getElementById("pick-name").textContent = P.name;
           void tabs();
         } else if (workspace) {
           await post(API + "/edit", { op:"workspace-brief", [field]:value });
@@ -1026,7 +964,6 @@ function editInlineBrief(event) {
   };
 }
 workspaceBrief.addEventListener("click", editInlineBrief);
-pickMenu.addEventListener("click", editInlineBrief);
 rpm.addEventListener("click", editInlineBrief);
 pbody.addEventListener("click", editInlineBrief);
 rpm.addEventListener("submit", async e => {
@@ -1253,10 +1190,8 @@ rpm.addEventListener("click", e => {
   if (e.target.closest(".card-menu")) return;
   const control = e.target.closest("button,.board-task-card") || (!e.target.closest("a") && e.target.closest("[data-document-preview]"));
   if (!control) return;
-  if (control.dataset.writeMissing) { void writeMissingChecks(control); return; }
   const { taskId, taskProject } = control.dataset;
   if (control.hasAttribute("data-refresh-preview")) { refreshPreviewFrame(control); return; }
-  if (control.dataset.editSummary) { void openSummaryEditor(control.dataset.editSummary); return; }
   if (control.dataset.openSummary) { openSummaryReader(control.dataset.openSummary); return; }
   if (control.hasAttribute("data-open-delivery-document") || control.hasAttribute("data-document-preview")) {
     const project = deliveryData?.projects.find(item => item.id === selectedProject);

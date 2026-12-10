@@ -44,8 +44,8 @@ export async function repoRowAsync(dir: string, limit = 8): Promise<RepoRow> {
 }
 /** One page of a repository's history, newest first (the Repo tab's Load more, owner 7 Dec): `more` when older commits remain. */
 export const COMMIT_PAGE = 50;
-export async function repoCommits(dir: string, skip = 0, count = COMMIT_PAGE): Promise<{ commits: RepoCommit[]; more: boolean }> {
-  const log = await gitQueued(dir, ["log", "--skip=" + Math.max(0, Math.floor(skip)), "-" + (count + 1), "--format=%h%x09%cI%x09%s"]);
+export async function repoCommits(dir: string, skip = 0, count = COMMIT_PAGE, ref = "HEAD"): Promise<{ commits: RepoCommit[]; more: boolean }> {
+  const log = await gitQueued(dir, ["log", "--skip=" + Math.max(0, Math.floor(skip)), "-" + (count + 1), "--format=%h%x09%cI%x09%s", ref, "--"]);
   const commits = log.stdout.split(/\r?\n/).filter(Boolean).map((l) => { const [hash, at, ...rest] = l.split("\t"); return { hash, at, subject: rest.join("\t") }; });
   return { commits: commits.slice(0, count), more: commits.length > count };
 }

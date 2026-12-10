@@ -43,9 +43,9 @@ const FORMAT = "%x1e%H%x1f%h%x1f%an%x1f%aI%x1f%s";
 /** Commits on the repository's checked-out branch since the hash the agent last saw, without the agent's own and
  * without merge commits. With no pointer yet: commits since the chat's last turn (by date, leaving out what the agent's
  * checkout already holds), or nothing for a chat with no turns. Nothing is written; markOutsideSeen moves the pointer. */
-export async function outsideCommits(chatDir: string, repo: string, run: Git = gitQueued, look: FirstLook = {}): Promise<OutsideCommits | null> {
+export async function outsideCommits(chatDir: string, repo: string, run: Git = gitQueued, look: FirstLook = {}, ref = "HEAD"): Promise<OutsideCommits | null> {
   if (!existsSync(repo)) return null;
-  const headRun = await run(repo, ["rev-parse", "--verify", "HEAD"]);
+  const headRun = await run(repo, ["rev-parse", "--verify", ref]);
   const head = headRun.status ? "" : headRun.stdout.trim();
   if (!head) return null;
   const seen = readJson<{ head?: string }>(seenFile(chatDir))?.head;

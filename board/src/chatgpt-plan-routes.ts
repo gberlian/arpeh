@@ -1,7 +1,9 @@
 import { chatGPTPlanModels, chatGPTPlanProfile, finishChatGPTSignIn, startChatGPTSignIn } from "./harness/chatgpt-plan.ts";
-import { CLAUDE_DEFAULT, currentGPTModel, legacyGPT, readConfig, testConnection, usesChatGPTPlan, RELAY, type HarnessConfig } from "./harness/provider.ts";
+import { CLAUDE_DEFAULT, currentGPTModel, legacyGPT, readConfig, usesChatGPTPlan, RELAY, type HarnessConfig } from "./harness/provider.ts";
 import { atomicWrite } from "./harness/tasks.ts";
-import { runningTurns } from "./harness/project-chats.ts";
+import { applySubscriptionEnv, subscriptionInUse } from "./harness/subscriptions.ts";
+import { fileURLToPath } from "node:url";
+import { type Connection } from "./harness/provider.ts";
 import { harnessFile } from "./harness-routes.ts";
 
 export const CHATGPT_PLAN_ROUTE = /^\/api\/rays\/([a-z0-9][a-z0-9-]{0,63})\/chatgpt-plan$/;
@@ -13,7 +15,15 @@ function status(root: string, ray: string, local: boolean) {
     local, ...chatGPTPlanProfile(),
   };
 }
-async function setMode(root: string, ray: string, mode: "claude" | "direct" | "codex", check = testConnection) {
+type ClaudeCheck = (cfg: HarnessConfig, root: string, ray: string) => Promise<Connection>;
+async function checkSelectedClaude(cfg: HarnessConfig, root: string, ray: string): Promise<Connection> {
+  // Select the same credentials as a turn, without changing the server's shared environment.
+  const child = Bun.spawn([process.execPath, fileURLToPath(new URL("./harness/check-connection.ts", import.meta.url)), JSON.stringify(cfg)], {
+    env:applySubscriptionEnv({ ...process.env, APETOWN_PIN_SUBSCRIPTIONS:"1", APETOWN_CLAUDE_SUBSCRIPTION:subscriptionInUse("claude", ray) }, ray), cwd:process.cwd(), stdin:"ignore", stdout:"pipe", stderr:"ignore", signal:AbortSignal.timeout(25000),
+  });
+  return JSON.parse(await new Response(child.stdout).text());
+}
+async function setMode(root: string, ray: string, mode: "claude" | "direct", check: ClaudeCheck = checkSelectedClaude) {
   const models = mode === "direct" ? (await chatGPTPlanModels()).filter(model => !legacyGPT(model.id)) : [];
   if (mode === "direct" && !models.length) throw Error("This ChatGPT plan did not offer a current GPT model.");
   const cfg = readConfig(root, ray);
@@ -21,26 +31,25 @@ async function setMode(root: string, ray: string, mode: "claude" | "direct" | "c
   const direct = usesChatGPTPlan(cfg);
   const current = cfg.provider === "claude" ? "claude" : direct ? "direct" : "codex";
   if (current === mode) return;
-  if (runningTurns(root, ray).length) throw Error("Wait for the current replies to finish before switching.");
   const { codexModelBeforePlan, ...fields } = cfg;
   const codexModel = currentGPTModel(current === "codex" && !/^claude/i.test(cfg.model) ? cfg.model : codexModelBeforePlan);
   let next: HarnessConfig;
   if (mode === "claude") {
     next = { ...fields, provider:"claude", auth:RELAY ? "relay" : "oauth", model:CLAUDE_DEFAULT, effort:undefined, codexModelBeforePlan:codexModel };
-    const connection = await check(next, 20_000);
-    if (!connection.ok) throw Error("Could not use the local Claude subscription. " + connection.detail);
-    if (runningTurns(root, ray).length || JSON.stringify(readConfig(root, ray)) !== JSON.stringify(cfg))
-      throw Error("The workspace changed while Claude was connecting. Try again when it is idle.");
+    const connection = await check({ ...next, effort:"low" }, root, ray);
+    if (!connection.ok) throw Error("Could not use the selected Claude subscription. " + connection.detail);
+    if (JSON.stringify(readConfig(root, ray)) !== JSON.stringify(cfg))
+      throw Error("The workspace connection changed while Claude was connecting. Try again.");
   } else if (mode === "direct") {
     next = { ...fields, provider:"codex", auth:"chatgpt-plan", effort:undefined, codexModelBeforePlan:codexModel,
       model:models.find(model => model.id === codexModel)?.id ?? models[0]!.id };
   } else {
-    next = { ...fields, provider:"codex", auth:"oauth", effort:undefined, model:codexModel };
+    throw Error("Unknown connection.");
   }
   atomicWrite(harnessFile(root, ray), JSON.stringify(next, null, 2) + "\n");
 }
 
-export async function handleChatGPTPlan(req: Request, root: string, names: string[], port: number, trusted: boolean, local = true, check = testConnection) {
+export async function handleChatGPTPlan(req: Request, root: string, names: string[], port: number, trusted: boolean, local = true, check: ClaudeCheck = checkSelectedClaude) {
   const ray = CHATGPT_PLAN_ROUTE.exec(new URL(req.url).pathname)?.[1];
   if (!ray || !names.includes(ray)) return Response.json({ error:"Workspace not found." }, { status:404 });
   if (req.method === "GET") return Response.json(status(root, ray, local));

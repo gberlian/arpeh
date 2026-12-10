@@ -8,7 +8,7 @@ const SPEECH_LOCALES: Record<ReplyLanguage, string> = {
 export function chatDictationLanguage(preferred?: ReplyLanguage) {
   const choice = (Object.keys(SPEECH_LOCALES) as ReplyLanguage[]).map(code =>
     `<option value="${SPEECH_LOCALES[code]}"${code === preferred ? " selected" : ""}>${REPLY_LANGUAGES[code]}</option>`).join("");
-  return `<label id="chat-dictation-language-label" title="Dictation language"><span aria-hidden="true"></span><select id="chat-dictation-language" aria-label="Dictation language"><option value="">Device language</option>${choice}</select></label>`;
+  return `<label id="chat-dictation-language-label" title="Dictation language"><span>Dictation language</span><select id="chat-dictation-language" aria-label="Dictation language"><option value="">Device language</option>${choice}</select></label>`;
 }
 
 export const CHAT_DICTATION_BUTTON = '<button type="button" id="chat-dictate" aria-label="Dictate message" title="Dictate message" aria-pressed="false"><span class="chat-mic-icon" aria-hidden="true"></span></button>';
@@ -17,22 +17,18 @@ export const CHAT_DICTATION_STATUS = '<output id="chat-dictation-status" aria-li
 export const CHAT_DICTATION_CSS = `
 #chat-dictate { display:inline-grid; place-items:center; flex:none; width:32px; min-height:32px; padding:0; }
 #chat-dictate[aria-pressed=true] { color:var(--hot); border-color:currentColor; }
-#chat-dictation-language-label { position:relative; display:grid; place-items:center; flex:none; width:32px; min-height:32px; color:var(--mute); font-size:calc(11px * var(--font-scale)); }
-#chat-dictation-language-label:hover, #chat-dictation-language-label:focus-within { color:var(--text); }
-#chat-dictation-language-label:has(select:focus-visible) { outline:2px solid var(--done); border-radius:4px; }
-#chat-dictation-language { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+#chat-dictation-language-label { display:flex; gap:12px; align-items:center; justify-content:space-between; color:var(--text); }
 .chat-mic-icon { position:relative; width:12px; height:11px; margin-top:4px; border:1.5px solid currentColor; border-top:0; border-radius:0 0 8px 8px; }
 .chat-mic-icon::before { content:""; position:absolute; inset-block-start:-5px; inset-inline-start:50%; transform:translateX(-50%); width:5px; height:12px; border:1.5px solid currentColor; border-radius:5px; background:var(--ink); }
 .chat-mic-icon::after { content:""; position:absolute; inset-block-end:-4px; inset-inline-start:50%; transform:translateX(-50%); width:1.5px; height:4px; background:currentColor; }
 #chat-dictation-status:not([hidden]) { display:block; padding:0 9px 8px; font-size:calc(12px * var(--font-scale)); color:var(--mute); }
-@media (pointer:coarse) { #chat-dictate, #chat-dictation-language-label { width:36px; min-height:36px; } }
+@media (pointer:coarse) { #chat-dictate { width:36px; min-height:36px; } }
 `;
 
 export const CHAT_DICTATION_CLIENT = `
 const dictateButton = document.getElementById("chat-dictate");
 const dictationStatus = document.getElementById("chat-dictation-status");
 const dictationLanguage = document.getElementById("chat-dictation-language");
-const dictationLanguageLabel = document.getElementById("chat-dictation-language-label");
 const dictationLanguageKey = "apetown-dictation-language:" + RAY;
 const DictationRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 let onDeviceSpeechLocale;
@@ -45,7 +41,6 @@ try {
 const speechLocale = () => dictationLanguage.value || navigator.language || "en-US";
 function paintDictationLanguage() {
   const locale = speechLocale();
-  dictationLanguageLabel.querySelector("span").textContent = locale.split("-")[0].toUpperCase();
   if (typeof DictationRecognition?.available === "function") {
     DictationRecognition.available({ langs:[locale], processLocally:true, quality:"dictation" }).then(status => {
       if (speechLocale() === locale) onDeviceSpeechLocale = status === "available" ? locale : undefined;

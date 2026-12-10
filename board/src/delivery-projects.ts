@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { safeUnder } from "./docs-page.ts";
+import { gitQueued } from "./git-queue.ts";
 import { atomicWrite } from "./harness/tasks.ts";
 import { parseRpm } from "./rpm.ts";
 import type { ServiceSpec } from "./services.ts";
@@ -37,6 +38,30 @@ export function projectCodeRepository(root: string, ray: string, id: string) {
     if (mapped && existsSync(path.join(mapped, ".git"))) return mapped;
     if (existsSync(path.join(workspace, ".git"))) return workspace;
   }
+}
+
+const mainBranchesFile = (root: string, ray: string) => path.join(root, ray, ".board", "project-main-branches.json");
+export function projectMainBranch(root: string, ray: string, id: string) {
+  return read<Record<string, string>>(mainBranchesFile(root, ray))?.[id];
+}
+export function projectMainRef(root: string, ray: string, id: string) {
+  const branch = projectMainBranch(root, ray, id);
+  return branch ? "refs/heads/" + branch : "HEAD";
+}
+export async function projectRepoBranches(repo: string) {
+  const result = await gitQueued(repo, ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/"]);
+  return result.stdout.trim().split(/\r?\n/).filter(name => name && !name.startsWith("apetown-chat/"));
+}
+export async function setProjectMainBranch(root: string, ray: string, id: string, branch: unknown) {
+  getBoardProject(root, ray, id);
+  const repo = projectCodeRepository(root, ray, id);
+  if (!repo) throw new DeliveryError("This project has no repository.", 404);
+  if (typeof branch !== "string" || branch && !(await projectRepoBranches(repo)).includes(branch)) throw new DeliveryError("Choose an existing local branch.");
+  const file = mainBranchesFile(root, ray), branches = read<Record<string, string>>(file) ?? {};
+  if (branch) branches[id] = branch;
+  else delete branches[id];
+  atomicWrite(file, JSON.stringify(branches, null, 2) + "\n");
+  return { mainBranch:branch || null };
 }
 
 /** The live thing a project makes, shown as its outcome: .board/project-previews.json ({"5": "https://apetown.space"}),
@@ -349,14 +374,42 @@ function isPreviewPath(relativePath: string) {
   return rest.every(part => part && !part.startsWith(".") && part !== "node_modules") && !relativePath.includes("\\");
 }
 
+/** Resolve a Result path without following symlinks. Existing project files remain a read-only fallback. */
+export function privateResultPath(root: string, ray: string, id: string, relativePath: string, create = false) {
+  getBoardProject(root, ray, id);
+  if (!relativePath.startsWith(".apetown/") || !isPreviewPath(relativePath)) return;
+  let current = realpathSync(path.join(root, ray));
+  const parts = [".apetown", "results", id, ...relativePath.split("/").slice(1)];
+  for (const [i, part] of parts.entries()) {
+    current = path.join(current, part);
+    const last = i === parts.length - 1;
+    const st = lstatSync(current, { throwIfNoEntry:false });
+    if (st && (last ? !st.isFile() : !st.isDirectory())) {
+      if (create) throw new DeliveryError("Result files must be real files within the workspace repository.");
+      return;
+    }
+    if (!st) {
+      if (!create) return;
+      if (!last) mkdirSync(current);
+    }
+  }
+  return current;
+}
+
+export function repositoryPreviewFile(root: string, ray: string, id: string, relativePath: string) {
+  if (!isPreviewPath(relativePath)) return;
+  const own = privateResultPath(root, ray, id, relativePath);
+  if (own) return own;
+  const repo = projectCodeRepository(root, ray, id);
+  const candidate = repo && safeUnder(repo, relativePath);
+  if (candidate && realpathSync(candidate) === path.join(realpathSync(repo!), relativePath) && statSync(candidate).isFile()) return candidate;
+}
+
 export function openRepositoryPreview(root: string, ray: string, id: string, relativePath: string) {
   getBoardProject(root, ray, id);
-  const repo = projectCodeRepository(root, ray, id);
   const tsx = relativePath.startsWith(".apetown/") && /\.tsx$/i.test(relativePath);
   const type = tsx ? "text/javascript; charset=utf-8" : webTypes[path.extname(relativePath).toLowerCase()];
-  const allowed = isPreviewPath(relativePath);
-  const candidate = repo && type && allowed ? safeUnder(repo, relativePath) : null;
-  const file = candidate && realpathSync(candidate) === path.join(realpathSync(repo!), relativePath) ? candidate : null;
+  const file = type && repositoryPreviewFile(root, ray, id, relativePath);
   if (!file || !statSync(file).isFile() || statSync(file).size > 25 * 1024 * 1024) throw new DeliveryError("Preview file not found.", 404);
   let body: string | Buffer;
   if (tsx) {
@@ -401,7 +454,7 @@ export function deliveryContext(root: string, ray: string, id: string) {
   const board = boardProjects(root, ray).map(p => "- " + p.title + " (" + p.id + ")");
   const artifacts = listArtifacts(root, ray, id);
   const deliveries = [
-    "Status page: " + OUTCOME_PAGE,
+    "Status page: workspace repository .apetown/results/" + id + "/index.tsx (the project repository Result is a legacy fallback)",
     ...projectPreviewAddresses(root, ray, id).map(service => "App service " + service.label + ": " + service.url),
     ...artifacts.map(a => `Published for expectation ${a.expectation}: ${a.title} (${a.kind === "file" ? a.source : a.kind === "link" ? a.url : "note"})`),
   ];

@@ -35,8 +35,8 @@ test("the owner can switch with a working Claude subscription", async () => {
     assert.equal((await selected.json()).provider, "claude");
     assert.ok(["oauth","relay"].includes(readConfig(root, "demo")!.auth));
     assert.equal(readConfig(root, "demo")?.workflow, "delivery");
-    assert.equal((await request("codex")).status, 200);
-    assert.equal(readConfig(root, "demo")?.model, "gpt-6.2-astra");
+    assert.equal((await request("codex")).status, 400);
+    assert.equal(readConfig(root, "demo")?.provider, "claude");
   } finally {
     rmSync(root, { recursive:true, force:true });
   }

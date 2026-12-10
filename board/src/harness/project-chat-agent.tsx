@@ -1,4 +1,3 @@
-import { applySubscriptionEnv } from "./subscriptions.ts";
 // @jsxImportSource jsx-ai
 import { configForModel } from "./model-catalog.ts";
 import { CHARS_PER_TOKEN, midTurnFoldTokens, readWorkspaceSettings, turnDurationMs } from "../workspace-settings.ts";
@@ -205,11 +204,12 @@ export const foldNote = (tokens: number) =>
 
 if (import.meta.main) {
   const [root, ray, id, turnId] = process.argv.slice(2) as [string, string, string, string];
-  await runProjectChatTurn(root, ray, id, turnId, async ({ context: opening, message, heading, history, model, effort, turnStarted, attachments, record, recordTrace, live, stop }) => {
+  await runProjectChatTurn(root, ray, id, turnId, async ({ context: opening, message, heading, history, model, effort, provider, auth, turnStarted, attachments, record, recordTrace, live, stop }) => {
     const saved = readConfig(root, ray);
     if (!saved) throw Error("Connect an AI account for this workspace first.");
     const selected = configForModel(saved, model);
-    const cfg = { ...selected, effort:selected.model === model ? effort : selected.effort };
+    const cfg = provider && auth && model ? { ...saved, provider, auth, model, effort }
+      : { ...selected, effort:selected.model === model ? effort : selected.effort };
     const chat = getProjectChat(root, ray, id);
     // A project's agent (one per project) runs its tools after each model response, in the board's own scheduler.
     const projectAgent = !!chat.projectId;
@@ -221,7 +221,6 @@ if (import.meta.main) {
     // limit and one retry; jsx-ai's own retries are off so the guard is the only policy.
     if (cfg.provider === "claude") { globalThis.fetch = guardedModelFetch(globalThis.fetch); (options as any).retries = 0; }
     const direct = usesChatGPTPlan(cfg);
-    applySubscriptionEnv(process.env, ray);   // the workspace own subscription, else the board default
     const nativeClaude = usesClaudeCode(cfg);
     const hostScheduled = projectAgent || direct || nativeClaude;
     const insideCodexTurn = cfg.provider === "codex" && !direct && !projectAgent;

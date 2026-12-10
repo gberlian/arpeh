@@ -5,20 +5,19 @@ import { RUN_DEFAULT_S, RUN_MAX_S } from "./harness/tool-execution.ts";
 export const WORKSPACE_SETTINGS_BUTTON = '<button type="button" id="open-workspace-settings" aria-label="Workspace settings" title="Workspace settings" aria-haspopup="dialog"><span aria-hidden="true">⚙</span></button>';
 
 export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog" aria-labelledby="workspace-settings-heading">
-<header class="workspace-settings-header"><div><h2 id="workspace-settings-heading">Workspace settings</h2><p id="workspace-settings-name" data-no-translate></p><code id="workspace-settings-location" aria-label="Workspace folder" data-no-translate hidden></code></div><button type="button" data-close aria-label="Close workspace settings">×</button></header>
+<header class="workspace-settings-header"><div><h2 id="workspace-settings-heading">Workspace settings</h2><div id="workspace-settings-name" class="workspace-rename" data-no-translate></div><code id="workspace-settings-location" aria-label="Workspace folder" data-no-translate hidden></code></div><button type="button" data-close aria-label="Close workspace settings">×</button></header>
 <section aria-labelledby="workspace-model-heading">
-  <h3 id="workspace-model-heading">Model connection</h3>
+  <h3 id="workspace-model-heading">Subscriptions</h3>
   <div id="workspace-provider"></div>
   <output id="workspace-provider-status" role="status"></output>
   <div id="workspace-model-tools" hidden><button type="button" class="quiet" id="workspace-refresh-models">Refresh models</button><output role="status"></output></div>
-</section>
-<section aria-labelledby="board-subscriptions-heading">
-  <h3 id="board-subscriptions-heading">Subscriptions</h3>
+
   <p class="mute">The subscription this workspace sends its requests through. Board default follows the choice on the home page.</p>
   <div id="workspace-subscriptions"></div>
   <output id="workspace-subscriptions-status" role="status"></output>
   <button type="button" class="quiet" data-open-subscriptions>Manage subscriptions</button>
 </section>
+<section aria-label="Dictation"><!-- DICTATION --></section>
 <form id="workspace-chat-settings">
   <h3>Chat limits</h3>
   <label><span>Fold old chat turns past</span><span><input type="number" name="foldTokens" min="2000" max="400000" step="1000" aria-label="Fold old chat turns past this many tokens"> tokens</span></label>
@@ -37,15 +36,21 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 <div id="board-subscriptions"></div>
 <output id="board-subscriptions-status" role="status"></output>
 </dialog>
-<dialog id="people-dialog" aria-labelledby="people-heading">
-<header class="workspace-settings-header"><div><h2 id="people-heading">People</h2><p>Add a person by name and send them their link. They see this workspace only, can write to its agents and answer its decisions, and their messages show their name.</p></div><button type="button" data-close aria-label="Close people">×</button></header>
+<dialog id="workspace-repo-dialog" aria-labelledby="workspace-repo-heading">
+<header class="workspace-settings-header"><div><h2 id="workspace-repo-heading">Workspace folder</h2><code id="workspace-folder-path" data-no-translate></code></div><button type="button" data-close aria-label="Close workspace folder">×</button></header>
+<div class="workspace-folder-tabs" role="tablist" aria-label="Workspace folder">
+<button id="folder-repo-tab" type="button" role="tab" data-folder-tab="repo" aria-controls="workspace-repo-body" aria-selected="true">Repository</button>
+<button id="folder-services-tab" type="button" role="tab" data-folder-tab="services" aria-controls="workspace-services-body" aria-selected="false" tabindex="-1">Services</button>
+<button id="folder-people-tab" type="button" role="tab" data-folder-tab="people" aria-controls="workspace-people-body" aria-selected="false" tabindex="-1">People</button>
+</div>
+<section id="workspace-repo-body" role="tabpanel" aria-labelledby="folder-repo-tab"></section>
+<section id="workspace-services-body" role="tabpanel" aria-labelledby="folder-services-tab" hidden></section>
+<section id="workspace-people-body" role="tabpanel" aria-labelledby="folder-people-tab" hidden>
+<p class="mute">Send someone a personal link to read this workspace, write to its agents and answer decisions under their name.</p>
 <form id="people-add"><input name="name" maxlength="60" required autocomplete="off" placeholder="Name" aria-label="Name of the person"><button type="submit">Add</button></form>
 <div id="people-list"></div>
 <output id="people-status" role="status"></output>
-</dialog>
-<dialog id="workspace-repo-dialog" aria-labelledby="workspace-repo-heading">
-<header class="workspace-settings-header"><div><h2 id="workspace-repo-heading">Workspace repository</h2><p>The workspace's own repository: its documents, decisions and plans. It is private to you; each project keeps its code in its own repository (the project's Repo tab), which can be made public.</p></div><button type="button" data-close aria-label="Close repository">×</button></header>
-<div id="workspace-repo-body"></div>
+</section>
 </dialog>`;
 
 export const SUBSCRIPTIONS_CSS = `.subscription-group { display:grid; gap:5px; margin:0 0 12px; }
@@ -63,26 +68,29 @@ export const SUBSCRIPTIONS_CSS = `.subscription-group { display:grid; gap:5px; m
 `;
 
 export const WORKSPACE_SETTINGS_CSS = `
-#board-home { display:grid; place-items:center; flex:none; width:28px; height:28px; text-decoration:none; color:var(--mute); font-size:19px; line-height:1; }
-#board-home:hover { color:var(--text); }
-#workspace-subscription-switch { max-width:210px; text-overflow:ellipsis; }
-#people-dialog { width:min(560px,calc(100vw - 24px)); max-height:calc(100dvh - 30px); box-sizing:border-box; padding:22px; overflow:auto; }
 #people-add { display:flex; gap:8px; margin:16px 0 12px; }
 #workspace-repo-dialog { width:min(640px,calc(100vw - 24px)); max-height:calc(100dvh - 30px); box-sizing:border-box; padding:22px; overflow:auto; }
+#workspace-repo-dialog { min-height:min(400px,75dvh); width:min(680px,calc(100vw - 24px)); }
+#workspace-folder-path { display:block; color:var(--mute); overflow-wrap:anywhere; }
+.workspace-folder-tabs { display:flex; gap:16px; border-bottom:1px solid var(--rule); margin-bottom:16px; }
+.workspace-folder-tabs button { padding:8px 3px; color:var(--mute); background:transparent; border:0; border-radius:0; border-bottom:2px solid transparent; }
+.workspace-folder-tabs button[aria-selected=true] { color:var(--text); border-bottom-color:var(--done); }
+.workspace-repo .detail-row { min-height:32px; }
+.workspace-repo h3 { margin:16px 0 4px; }
+#workspace-settings-name :is(.inline-input,.inline-value) { font:inherit; color:inherit; }
 #workspace-repo-body { margin-top:16px; }
 #people-add input { flex:1; min-width:0; }
 .people-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:4px 8px; align-items:center; padding:8px 0; border-top:1px solid var(--line, rgba(128,128,128,.3)); }
 .people-row code { grid-column:1 / -1; overflow-wrap:anywhere; font-size:calc(12px * var(--font-scale)); color:var(--mute); }
-#people-dialog output { display:block; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
+#workspace-people-body output { display:block; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
 .turn-by { display:block; margin:0 0 2px; font-size:calc(11px * var(--font-scale)); font-weight:600; color:var(--mute); }
 #subscriptions-dialog { width:min(510px,calc(100vw - 24px)); max-height:calc(100dvh - 30px); box-sizing:border-box; padding:22px; overflow:auto; }
 #subscriptions-dialog #board-subscriptions { margin-top:16px; }
 #subscriptions-dialog output { display:block; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
 #subscriptions-dialog output:not(:empty) { margin-top:6px; }
 .workspace-toolbar { display:flex; flex:none; gap:6px; align-items:center; margin-inline-start:auto; }
-.workspace-location { min-width:0; margin-inline-start:auto; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.workspace-location { font-family:monospace; background:transparent; border:0; min-width:0; margin-inline-start:auto; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .workspace-location, #workspace-settings-location { color:var(--mute); font-size:calc(12px * var(--font-scale)); }
-.project-top:has(.workspace-location:not([hidden])) .workspace-toolbar { margin-inline-start:0; }
 nav.top .workspace-toolbar .notify-bell { margin:0; }
 nav.top #open-workspace-settings { display:grid; place-items:center; flex:none; width:30px; height:30px; padding:0; line-height:1; font-size:19px; }
 nav.top #open-workspace-settings:hover { color:var(--text); }
@@ -115,8 +123,7 @@ ${SUBSCRIPTIONS_CSS}.workspace-subscription-list label { display:flex; justify-c
 @media (max-width:480px) {
   #workspace-settings-dialog { padding:16px; }
   .workspace-toolbar { gap:4px; }
-  nav.project-top:has(.workspace-location:not([hidden])) { flex-wrap:wrap; row-gap:4px; }
-  .workspace-location { order:1; flex:1 0 100%; margin:0; }
+  .workspace-location { flex:0 1 auto; }
 }
 `;
 
@@ -167,7 +174,7 @@ function renderWorkspaceConnection() {
 // Owner 10 Dec: each workspace picks the subscription its agents use; without a pick it follows the board default.
 const workspaceSubscriptions = document.getElementById("workspace-subscriptions");
 const workspaceSubscriptionsStatus = document.getElementById("workspace-subscriptions-status");
-const workspaceSubscriptionNames = { claude:"Claude", codex:"ChatGPT" };
+
 let workspaceSubscriptionData = null;
 function workspaceSubscriptionsNote(text, error = false) {
   workspaceSubscriptionsStatus.textContent = text;
@@ -177,12 +184,12 @@ function drawWorkspaceSubscriptions() {
   const d = workspaceSubscriptionData;
   if (!d) { tradRender(h("p", { class:"mute" }, "Loading subscriptions…"), workspaceSubscriptions); return; }
   const choice = d.choice || {};
-  tradRender(h("div", { class:"workspace-subscription-list" }, (d.signIn || []).map(provider => {
-    const name = workspaceSubscriptionNames[provider] || provider;
+  tradRender(h("div", { class:"workspace-subscription-list" }, (d.signIn || []).filter(provider => provider === "claude").map(provider => {
+    const name = "Claude account";
     const rows = (d.accounts || []).filter(a => a.provider === provider);
     const base = rows.find(a => a.active), own = choice[provider] || "";
     return h("label", { key:provider }, h("span", { key:"name" }, name),
-      h("select", { key:"pick", "data-workspace-subscription":provider, "aria-label":name + " subscription for this workspace", disabled:typeof P !== "undefined" && P?.editEnabled === false ? true : undefined },
+      h("select", { key:"pick", "data-workspace-subscription":provider, "aria-label":"Claude subscription for this workspace", disabled:typeof P !== "undefined" && P?.editEnabled === false ? true : undefined },
         h("option", { key:"default", value:"" }, "Board default" + (base ? " (" + base.label + ")" : "")),
         rows.filter(a => a.signedIn || a.id === own).map(a => h("option", { key:"account:" + a.id, value:a.id }, a.label + (a.plan ? " · " + a.plan : "")))));
   })), workspaceSubscriptions);
@@ -204,13 +211,14 @@ workspaceSubscriptions.addEventListener("change", async e => {
   try {
     workspaceSubscriptionData = await subscriptionPost({ action:"use", provider:select.dataset.workspaceSubscription, account, workspace:RAY });
     workspaceSubscriptionsNote(account ? "This workspace's agents use it from their next reply." : "This workspace follows the board default.");
-    if (typeof refreshSubscriptionQuota === "function") refreshSubscriptionQuota();
+    refreshWorkspaceConnectionControls();
   } catch (error) { workspaceSubscriptionsNote(error.message, true); }
   finally { select.disabled = false; drawWorkspaceSubscriptions(); }
 });
 function openWorkspaceSettings(outcome) {
   if (workspaceSettingsDialog.open) return;
-  document.getElementById("workspace-settings-name").textContent = document.getElementById("pick-name").textContent || RAY;
+  const name = document.getElementById("pick-name").textContent || RAY;
+  tradRender(inlineBriefNode("Rename workspace", "title", name, name, !TASK_BOARD && P?.editEnabled), document.getElementById("workspace-settings-name"));
   workspaceProvider.textContent = "Loading connection…";
   workspaceStatus("");
   workspaceModelTools.hidden = true;
@@ -228,7 +236,7 @@ function openWorkspaceSettings(outcome) {
     if (outcome === "connected" && workspaceConnection.provider) {
       workspaceProvider.querySelector('input[value=direct]').checked = true;
       drawWorkspaceConnectionAction();
-      workspaceStatus("Apetown is authorized. Select Switch to ChatGPT when this workspace is idle.");
+      workspaceStatus("Apetown is authorized. Select Switch to ChatGPT to use it for the next reply.");
     } else if (outcome === "direct") workspaceStatus("ChatGPT is active in this workspace.");
     else if (outcome === "codex") workspaceStatus("This workspace is using the Codex sign-in.");
     else if (outcome === "claude") workspaceStatus("Claude is active in this workspace.");
@@ -344,57 +352,15 @@ function watchSubscriptionSignIn() {
 `;
 
 const WORKSPACE_SETTINGS_REST = `
-// Owner 10 Dec: one switch in the top bar lists every connected Claude and ChatGPT subscription. Picking one makes this
-// workspace's agents use it, with that provider's models; the last entry opens the sign-in window.
-const subscriptionSwitch = document.getElementById("workspace-subscription-switch");
-let subscriptionSwitchValue = "", subscriptionSwitchProvider = "";
-async function loadSubscriptionSwitch() {
-  if (!subscriptionSwitch) return;
-  try {
-    const [list, connection] = await Promise.all([
-      fetch("/api/board/subscriptions?workspace=" + encodeURIComponent(RAY), { cache:"no-store" }).then(r => r.ok ? r.json() : null),
-      fetch(workspaceApi + "/chatgpt-plan", { cache:"no-store" }).then(r => r.ok ? r.json() : null)]);
-    if (!list || !connection || !connection.provider) return;
-    const names = { claude:"Claude", codex:"ChatGPT" };
-    subscriptionSwitchProvider = connection.provider;
-    const groups = (list.signIn || []).map(provider => {
-      const rows = (list.accounts || []).filter(a => a.provider === provider && (a.signedIn || a.inUse));
-      if (!rows.length) return null;
-      const group = document.createElement("optgroup");
-      group.label = names[provider] || provider;
-      group.append(...rows.map(a => new Option(a.label + (a.plan ? " · " + a.plan : ""), provider + ":" + a.id)));
-      return group;
-    }).filter(Boolean);
-    subscriptionSwitch.replaceChildren(...groups, new Option("Sign in to a new subscription…", "new"));
-    const used = (list.accounts || []).find(a => a.provider === connection.provider && a.inUse);
-    subscriptionSwitchValue = used ? used.provider + ":" + used.id : "";
-    subscriptionSwitch.value = subscriptionSwitchValue;
-    subscriptionSwitch.parentElement.hidden = false;
-    subscriptionSwitch.disabled = typeof P !== "undefined" && P?.editEnabled === false;
-  } catch {}
+function refreshWorkspaceConnectionControls() {
+  workspaceModels = workspaceCatalog = undefined;
+  parallelModel.removeAttribute("data-chat");
+  if (activeChat) void loadParallelChat();
+  else if (TASK_BOARD) { modelLoaded = false; ensureModel(); }
+  else showPendingModel();
+  void refreshSubscriptionQuota();
 }
-subscriptionSwitch?.addEventListener("change", async () => {
-  const value = subscriptionSwitch.value;
-  if (value === "new") { subscriptionSwitch.value = subscriptionSwitchValue; openSubscriptions(); return; }
-  const cut = value.indexOf(":"), provider = value.slice(0, cut), account = value.slice(cut + 1);
-  subscriptionSwitch.disabled = true;
-  try {
-    await subscriptionPost({ action:"use", provider, account, workspace:RAY });
-    if (provider !== subscriptionSwitchProvider) {
-      const r = await withPageToken(workspaceApi + "/chatgpt-plan", JSON.stringify({ action:provider === "claude" ? "claude" : "direct" }), AbortSignal.timeout(60000));
-      const body = await r.json().catch(() => ({}));
-      if (!r.ok) throw Error(body.error || "Could not switch this workspace's models.");
-      location.reload();
-      return;
-    }
-    subscriptionSwitchValue = value;
-    if (typeof refreshSubscriptionQuota === "function") refreshSubscriptionQuota();
-  } catch (error) { alert(error.message); await loadSubscriptionSwitch(); }
-  finally { subscriptionSwitch.disabled = false; }
-});
-void loadSubscriptionSwitch();
 // Owner 10 Dec: People, next to Services and Settings: add a person by name and send them their own link.
-const peopleDialog = document.getElementById("people-dialog");
 const peopleList = document.getElementById("people-list");
 const peopleStatus = document.getElementById("people-status");
 const peopleForm = document.getElementById("people-add");
@@ -444,11 +410,6 @@ peopleForm.addEventListener("submit", async e => {
   const input = peopleForm.elements.name, name = input.value.trim();
   if (name && await changePeople({ action:"add", name }, "Added " + name + ". Copy their link and send it to them.")) input.value = "";
 });
-peopleDialog.querySelector("[data-close]").onclick = () => peopleDialog.close();
-document.getElementById("open-workspace-people")?.addEventListener("click", () => {
-  peopleData = null; drawPeople(); peopleNote(""); void loadPeople();
-  if (!peopleDialog.open) peopleDialog.showModal();
-});
 // Owner 10 Dec: the workspace's own repository (private: documents, decisions, plans) has its own window.
 const repoDialog = document.getElementById("workspace-repo-dialog");
 const repoBody = document.getElementById("workspace-repo-body");
@@ -458,9 +419,10 @@ function drawWorkspaceRepo() {
   if (!r) { tradRender(h("p", { class: workspaceRepoError ? "bad" : "mute" }, workspaceRepoError || "Loading the repository…"), repoBody); return; }
   const fact = (label, value) => h("div", { key:"fact:" + label, class:"repo-fact" }, h("span", null, label), h("code", { title:String(value), "data-no-translate":"" }, String(value)));
   tradRender(h("div", { class:"workspace-repo" },
-    h("div", { key:"facts", class:"repo-facts" }, fact("Folder", r.path), fact("Remote", r.remote || "None: it stays on this computer"), r.branch ? fact("Branch", r.branch) : null,
+    h("div", { key:"facts", class:"repo-facts" }, r.branch ? fact("Current branch", r.branch) : null, fact("Remote", r.remote || "No remote configured"),
       fact("Changes", r.dirty ? r.dirty + " uncommitted file" + (r.dirty === 1 ? "" : "s") : "None uncommitted")),
     r.error ? h("p", { key:"error", class:"bad" }, String(r.error)) : null,
+    h("h3", { key:"history" }, "Commit history"),
     r.commits.length ? h("ul", { key:"commits", class:"detail-list" }, r.commits.map(c => h("li", { key:"commit:" + c.hash, class:"detail-row" },
       h("a", { key:"subject", href:"/board/diff?" + new URLSearchParams({ ray:RAY, hash:c.hash }).toString(), target:"_blank", rel:"noopener", title:c.hash }, String(c.subject)),
       h("small", { key:"date" }, new Date(c.at).toLocaleDateString([], { month:"short", day:"numeric" }))))) : h("p", { key:"none", class:"mute" }, "No commits yet."),
@@ -476,11 +438,31 @@ async function loadWorkspaceRepo(skip = 0) {
   } catch (error) { workspaceRepo = null; workspaceRepoError = error.message; }
   drawWorkspaceRepo();
 }
-repoDialog.querySelector("[data-close]").onclick = () => repoDialog.close();
-document.getElementById("open-workspace-repo")?.addEventListener("click", () => {
-  workspaceRepo = null; workspaceRepoError = ""; drawWorkspaceRepo(); void loadWorkspaceRepo();
-  if (!repoDialog.open) repoDialog.showModal();
+const folderTabs = [...repoDialog.querySelectorAll("[data-folder-tab]")];
+function openFolderTab(button, focus = false) {
+  for (const tab of folderTabs) {
+    tab.setAttribute("aria-selected", String(tab === button)); tab.tabIndex = tab === button ? 0 : -1;
+    document.getElementById(tab.getAttribute("aria-controls")).hidden = tab !== button;
+  }
+  if (focus) button.focus();
+  if (button.dataset.folderTab === "repo") { workspaceRepo = null; workspaceRepoError = ""; drawWorkspaceRepo(); void loadWorkspaceRepo(); }
+  if (button.dataset.folderTab === "services") loadBoardServices(document.getElementById("workspace-services-body"), () => repoDialog.close());
+  if (button.dataset.folderTab === "people") { peopleData = null; drawPeople(); peopleNote(""); void loadPeople(); }
+}
+folderTabs.forEach((button, i) => {
+  button.onclick = () => openFolderTab(button);
+  button.onkeydown = e => {
+    const next = e.key === "ArrowRight" ? (i + 1) % folderTabs.length : e.key === "ArrowLeft" ? (i + folderTabs.length - 1) % folderTabs.length : e.key === "Home" ? 0 : e.key === "End" ? folderTabs.length - 1 : -1;
+    if (next >= 0) { e.preventDefault(); openFolderTab(folderTabs[next], true); }
+  };
 });
+repoDialog.querySelector("[data-close]").onclick = () => repoDialog.close();
+document.getElementById("workspace-location").onclick = e => {
+  document.getElementById("workspace-folder-path").textContent = e.currentTarget.textContent;
+  if (!repoDialog.open) repoDialog.showModal();
+  openFolderTab(folderTabs[0]);
+};
+document.getElementById("workspace-settings-name").addEventListener("click", editInlineBrief);
 workspaceSettingsButton.onclick = () => openWorkspaceSettings();
 // Owner 10 Dec: subscriptions have their own window, opened from the app settings and from a workspace's settings.
 const subscriptionsDialog = document.getElementById("subscriptions-dialog");
@@ -489,7 +471,7 @@ function openSubscriptions() {
   if (!subscriptionsDialog.open) subscriptionsDialog.showModal();
 }
 subscriptionsDialog.querySelector("[data-close]").onclick = () => subscriptionsDialog.close();
-subscriptionsDialog.addEventListener("close", () => { if (workspaceSettingsDialog.open) void loadWorkspaceSubscriptions(); void loadSubscriptionSwitch(); });
+subscriptionsDialog.addEventListener("close", () => { if (workspaceSettingsDialog.open) void loadWorkspaceSubscriptions(); });
 document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-open-subscriptions]")) { e.preventDefault(); openSubscriptions(); } });
 workspaceSettingsDialog.querySelector("[data-close]").onclick = () => workspaceSettingsDialog.close();
 workspaceProvider.addEventListener("change", () => { workspaceStatus(""); drawWorkspaceConnectionAction(); });
@@ -498,16 +480,15 @@ workspaceProvider.addEventListener("click", async e => {
   if (!button) return;
   const action = button.dataset.connectionAction, options = workspaceProvider.querySelector("fieldset");
   options.disabled = button.disabled = true;
-  workspaceStatus(action === "connect" ? "Opening ChatGPT…" : action === "claude" ? "Checking Claude Code sign-in…" : "Switching connection…");
+  workspaceStatus(action === "connect" ? "Opening ChatGPT…" : action === "claude" ? "Checking the selected Claude subscription…" : "Switching connection…");
   try {
     const r = await withPageToken(workspaceApi + "/chatgpt-plan", JSON.stringify({ action }), AbortSignal.timeout(30000));
     const data = await r.json();
     if (!r.ok) throw Error(data.error || "Could not update the connection.");
     if (data.url) { location.assign(data.url); return; }
-    const url = new URL(location.href);
-    url.searchParams.set("workspaceSettings", "1");
-    url.searchParams.set("gpt", action);
-    location.replace(url);
+    drawWorkspaceConnection(data);
+    workspaceStatus(action === "claude" ? "Claude will answer the next message." : "ChatGPT will answer the next message.");
+    refreshWorkspaceConnectionControls();
   } catch (error) {
     workspaceStatus(error.message, true);
     options.disabled = button.disabled = false;

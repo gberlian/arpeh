@@ -234,17 +234,16 @@ function loadWorkspaceModels() {
   workspaceModels ??= fetch("/api/rays/" + encodeURIComponent(RAY) + "/model", { cache:"no-store", signal:AbortSignal.timeout(7000) })
     .then(async response => {
       if (!response.ok) throw Error("Could not load models.");
-      return workspaceCatalog = await response.json();
+      return response.json();
     }).catch(error => { workspaceModels = undefined; throw error; });
   return workspaceModels;
 }
 function populateEfforts(select, model, saved) {
   const labels = { none:"None", minimal:"Minimal", low:"Low", medium:"Medium", high:"High", xhigh:"Extra high", max:"Maximum", ultra:"Ultra" };
   const efforts = model?.efforts || [];
-  const defaultLabel = model?.defaultEffort ? "Default (" + labels[model.defaultEffort] + ")" : "Thinking · Default";
-  select.replaceChildren(new Option(defaultLabel, ""), ...efforts.map(level => new Option(labels[level] || level, level)));
+  select.replaceChildren(...efforts.map(level => new Option(labels[level] || level, level)));
   select.parentElement.hidden = !efforts.length;
-  select.value = efforts.includes(saved) ? saved : "";
+  select.value = efforts.includes(saved) ? saved : efforts.includes("low") ? "low" : efforts[0] || "";
 }
 function modelEfforts(select, model, effort) {
   populateEfforts(select, workspaceCatalog?.models?.find(entry => entry.id === chatModelValue(model)), effort);
@@ -263,6 +262,7 @@ function clearPendingChoice(state, project) {
 async function populateChatModels(select, model, isCurrent = () => true) {
   const catalog = await loadWorkspaceModels();
   if (!isCurrent()) return;
+  workspaceCatalog = catalog;
   const models = [...(catalog.models || [])];
   if (model && model !== "default" && catalog.provider === (/^claude/i.test(model) ? "claude" : "codex") && !models.some(m => m.id === model))
     models.push({ id:model, name:model, provider:catalog.provider });
@@ -270,7 +270,7 @@ async function populateChatModels(select, model, isCurrent = () => true) {
   inheritedModel = catalog.saved && catalog.saved !== "default" ? catalog.saved : catalog.defaultModel || "";
   if (inheritedModel && !models.some(m => m.id === inheritedModel)) models.push({ id:inheritedModel, name:inheritedModel, provider:/^claude/i.test(inheritedModel) ? "claude" : "codex" });
   const label = m => m.name || m.id;
-  const groups = [["claude", "Claude"], ["codex", catalog.auth === "chatgpt-plan" ? "ChatGPT plan" : "Codex"]].map(([key, name]) => {
+  const groups = [["claude", "Claude"], ["codex", catalog.auth === "chatgpt-plan" ? "ChatGPT" : "Codex"]].map(([key, name]) => {
     const items = models.filter(m => (m.provider || (/^claude/i.test(m.id) ? "claude" : "codex")) === key);
     if (!items.length) return null;
     const group = document.createElement("optgroup");
@@ -281,10 +281,10 @@ async function populateChatModels(select, model, isCurrent = () => true) {
   select.replaceChildren(...groups);
   select.value = models.some(entry => entry.id === model) ? model : inheritedModel;
 }
-async function changeChatModel(keepEffort = false) {
+async function changeChatModel() {
   const id = activeChat, data = activeChatData, state = composerState(), model = parallelModel.value;
-  const effort = keepEffort ? parallelEffort.value : "";
-  modelEfforts(parallelEffort, model, effort);
+  modelEfforts(parallelEffort, model, parallelEffort.value);
+  const effort = parallelEffort.value;
   if (!id && !TASK_BOARD) {
     state.model = model; state.effort = effort;
     try { sessionStorage.setItem(pendingModelKey(), model); sessionStorage.setItem(pendingModelKey() + ":effort", effort); } catch {}
@@ -292,8 +292,7 @@ async function changeChatModel(keepEffort = false) {
   }
   if (!id || !data || state.modelSaving) return;
   state.modelSaving = true;
-  state.error = false;
-  state.status = "Saving model…";
+  if (state.error) { state.error = false; state.status = ""; }
   parallelModel.disabled = parallelEffort.disabled = true;
   paintComposer();
   try {

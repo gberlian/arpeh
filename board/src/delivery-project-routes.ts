@@ -17,26 +17,23 @@ import { syncPlanCardsIfChanged } from "./plan-cards.ts";
 import { answerBySignature } from "./conditional.ts";
 import { children, fingerprint } from "./change-gate.ts";
 import { lastTurnChecks } from "./turn-checks.ts";
-import { existsSync } from "node:fs";
-import { OUTCOME_PAGE } from "./delivery-projects.ts";
+import { runningTurns } from "./harness/project-chats.ts";
+import { OUTCOME_PAGE, privateResultPath, projectMainBranch, projectMainRef, projectRepoBranches, repositoryPreviewFile, setProjectMainBranch } from "./delivery-projects.ts";
 import { starterOutcomeModule, starterOutcomePage, starterVersion } from "./outcome-starter.ts";
 import { OUTCOME_MODULE } from "./result-jsx.ts";
 import { readSummaryPage, saveSummaryPage } from "./summary-page.ts";
 import { projectStatus } from "./project-status.ts";
 import { ChatImageError, parseChatImages } from "./harness/chat-images.ts";
 
-const projectRepositoryHas = (root: string, ray: string, id: string, file: string) => {
-  const repo = projectCodeRepository(root, ray, id);
-  return !!repo && existsSync(path.join(repo, file));
-};
-
 /** How long a kept project list may be served unchanged: what the folder stamps below miss shows within this time. */
 export const LIST_MAX_AGE_MS = 10_000;
 /** Stamps of what the project list is built from: the results, each project's folders, each agent chat's files and
  * the checks being written. Files are replaced by rename, which changes their folder's stamp. */
 export function projectListSignature(root: string, ray: string) {
+  const results = path.join(root, ray, ".apetown", "results");
   const board = path.join(root, ray, ".board"), store = path.join(board, "projects"), chats = path.join(board, "harness", "chats");
   return fingerprint([
+    results, ...children(results).flatMap(id => [path.join(results, id), path.join(results, id, "index.html"), path.join(results, id, "index.tsx")]),
     path.join(root, ray, "GOALS.md"), path.join(board, "tasks"),
     ...["harness.json", "settings.json", "port", "project-previews.json", "project-repos.json"].map(file => path.join(board, file)),
     store, ...children(store).flatMap(id => [path.join(store, id), ...children(path.join(store, id)).map(name => path.join(store, id, name))]),
@@ -58,7 +55,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
         // Load more on the Repo tab (owner 7 Dec): the next 50 commits after the ones shown.
         getBoardProject(root, ray!, id);
         const dir = projectCodeRepository(root, ray!, id);
-        return Response.json(dir ? await repoCommits(dir, Number(new URL(req.url).searchParams.get("skip")) || 0) : { commits: [], more: false });
+        return Response.json(dir ? await repoCommits(dir, Number(new URL(req.url).searchParams.get("skip")) || 0, undefined, projectMainRef(root, ray!, id)) : { commits: [], more: false });
       }
       if (id && action === "code" && !artifact) {
         getBoardProject(root, ray!, id);
@@ -66,8 +63,8 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
         // The Repo tab: where the repository is, its remote, branch, last commit and uncommitted changes (owner 6 Dec).
         const remote = dir ? (await gitQueued(dir, ["remote", "get-url", "origin"])).stdout.trim() : "";
         if (!dir) return Response.json({ repo: null });
-        const [row, page] = await Promise.all([repoRowAsync(dir, 1), repoCommits(dir)]);
-        return Response.json({ repo: { ...row, ...page, remote } });
+        const [row, page, branches] = await Promise.all([repoRowAsync(dir, 1), repoCommits(dir, 0, undefined, projectMainRef(root, ray!, id)), projectRepoBranches(dir)]);
+        return Response.json({ repo: { ...row, ...page, remote, branches, mainBranch:projectMainBranch(root, ray!, id) ?? null } });
       }
       if (id && action === "skills") {
         getBoardProject(root, ray!, id);
@@ -90,8 +87,8 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
         let file: string;
         try { file = decodeURIComponent(artifact); } catch { throw new DeliveryError("Invalid preview path."); }
         // No outcome page of its own yet: the board's starter summary stands in (owner 7 Dec).
-        if (file === OUTCOME_PAGE && !projectRepositoryHas(root, ray!, id, OUTCOME_PAGE)) return starterOutcomePage(root, ray!, id, new URL(req.url).hostname);
-        if (file === OUTCOME_MODULE && !projectRepositoryHas(root, ray!, id, OUTCOME_MODULE)) return starterOutcomeModule();
+        if (file === OUTCOME_PAGE && !repositoryPreviewFile(root, ray!, id, OUTCOME_PAGE)) return starterOutcomePage(root, ray!, id, new URL(req.url).hostname);
+        if (file === OUTCOME_MODULE && !repositoryPreviewFile(root, ray!, id, OUTCOME_MODULE)) return starterOutcomeModule();
         return openRepositoryPreview(root, ray!, id, file);
       }
       // GOALS.md plan lines become cards whenever the file changed (plan-cards.ts).
@@ -106,7 +103,9 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
           const files = repository ? repositoryPreviews(repository, artifacts.flatMap(item => item.kind === "file" ? [item.source] : []))
             .map(file => withWorkspaceSource(root, ray!, repository, file)) : [];
           // Every project has a summary page: its own, else the board's starter (versioned by what it shows).
-          const previews = files.some(file => file.name === OUTCOME_PAGE) ? files
+          const own = [OUTCOME_PAGE, OUTCOME_MODULE].map(file => privateResultPath(root, ray!, project.id, file)).filter(Boolean);
+          const previews = own.length ? [{ name:OUTCOME_PAGE, version:fingerprint(own as string[]) }, ...files.filter(file => file.name !== OUTCOME_PAGE)]
+            : files.some(file => file.name === OUTCOME_PAGE) ? files
             : [{ name:OUTCOME_PAGE, version:starterVersion(root, ray!, project.id, new URL(req.url).hostname) }, ...files];
           const settings = projectPreviewSettings(root, ray!, project.id), previewUrl = projectPreviewUrl(root, ray!, project.id);
           return {
@@ -134,6 +133,10 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
         console.error("Project agent:", error);
       });
       return Response.json(project, { status: 201 });
+    } else if (!artifact && action === "code") {
+      if (runningTurns(root, ray!).some(turn => turn.chat === id)) throw new DeliveryError("Wait for this project's reply to finish before changing its main branch.", 409);
+      const body = await req.json().catch(() => null);
+      return Response.json(await setProjectMainBranch(root, ray!, id, body?.mainBranch));
     } else if (!artifact && action === "summary") {
       const body = await req.json().catch(() => null) as { text?: unknown; source?: unknown } | null;
       return Response.json(await saveSummaryPage(root, ray!, id, body?.text, body?.source));

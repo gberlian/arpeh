@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getBoardProject, projectCodeRepository, projectRepository, type DeliveryProject } from "../delivery-projects.ts";
+import { getBoardProject, projectCodeRepository, projectMainBranch, projectMainRef, projectRepository, type DeliveryProject } from "../delivery-projects.ts";
 import { parseRpm } from "../rpm.ts";
-import { readConfig, type ThinkingEffort } from "./provider.ts";
+import { applySubscriptionEnv, subscriptionInUse } from "./subscriptions.ts";
+import { readConfig, CLAUDE_CODE_EFFORTS, responsesEfforts, usesClaudeCode, type HarnessConfig, type ThinkingEffort } from "./provider.ts";
 import { spawn } from "node:child_process";
 import { configForModel } from "./model-catalog.ts";
 import { killProcessTree, spawnAsync } from "./tasks.ts";
@@ -174,7 +175,7 @@ export async function prepareProjectCheckout(root: string, ray: string, chat: Pr
   const repo = project && projectAgentRepository(root, ray, project);
   // A delivery project made before repositories were provisioned works in the chat's own checkout.
   if (!repo || existsSync(checkout) && samePath(repo, checkout)) return checkout;
-  const head = await git(repo, ["rev-parse", "HEAD"]);
+  const head = await git(repo, ["rev-parse", "--verify", projectMainRef(root, ray, project!)]);
   if (existsSync(checkout) && !checkoutOfRepository(checkout, repo)) {
     // The project's repository changed, or the checkout was made from the workspace (7 Dec): set the old checkout aside
     // and make a new one from the project's repository before this turn, with no restart.
@@ -204,7 +205,7 @@ export async function mergeChatProjects(root: string, ray: string, id: string, s
   for (const project of chat.projectId ? [chat.projectId] : []) {
     const repo = projectAgentRepository(root, ray, project), checkout = checkoutPath(root, ray, chat.id);
     if (!repo || !existsSync(path.join(checkout, ".git")) || samePath(repo, checkout) || !checkoutOfRepository(checkout, repo)) continue;
-    const result = await mergeAgentBranch({ repo, checkout, summary, project,
+    const result = await mergeAgentBranch({ repo, checkout, summary, project, mainBranch:projectMainBranch(root, ray, project),
       docs: { workspace: path.join(root, ray), repoName: path.basename(repo), opts: { codeRoot: configuredCodeRoot() } } });
     if (result.status !== "nothing" || readMerges(dir)[project]?.status !== "nothing") saveMerge(dir, project, result);
     // The agent's own commits never show as "commits by others" at the start of its next turn.
@@ -240,7 +241,7 @@ export async function createProjectChat(root: string, ray: string, body: { title
   if (!top || !samePath(top, repository)) {
     throw new ChatError("Agent chats need a Git repository in this workspace.", 409);
   }
-  const base = await git(repository, ["rev-parse", "--verify", "HEAD"]).catch(() => {
+  const base = await git(repository, ["rev-parse", "--verify", project ? projectMainRef(root, ray, project.id) : "HEAD"]).catch(() => {
     throw new ChatError("Make the first Git commit in this workspace before starting an agent chat.", 409);
   });
   const id = project && CHAT_ID.test(project.id) ? project.id : randomUUID(), branch = "apetown-chat/" + id;
@@ -373,7 +374,8 @@ function chatConfig(root: string, ray: string, chat: ProjectChat, cfg = readConf
   if (!cfg) throw new ChatError("Connect an AI account for this workspace first.", 409);
   const selected = configForModel(cfg, chat.model);
   const ownEffort = chat.model === selected.model || chat.model === "default" ? chat.effort : undefined;
-  return { ...selected, effort:ownEffort ?? selected.effort };
+  const supportsLow = usesClaudeCode(selected) || responsesEfforts(selected.model).includes("low");
+  return { ...selected, effort:ownEffort ?? selected.effort ?? (supportsLow ? CLAUDE_CODE_EFFORTS[0] : undefined) };
 }
 
 function isAlive(pid: number) {
@@ -655,7 +657,7 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
   catch (error) { discardChatImages(root, ray, uploaded); throw error; }
   try {
     const child = Bun.spawn([process.execPath, fileURLToPath(new URL("./project-chat-agent.tsx", import.meta.url)), root, ray, id, turn.id], {
-      cwd: checkoutPath(root, ray, id), stdin: "ignore", stdout: "ignore", stderr: "inherit",
+      env:applySubscriptionEnv({ ...process.env, APETOWN_PIN_SUBSCRIPTIONS:"1", APETOWN_CLAUDE_SUBSCRIPTION:subscriptionInUse("claude", ray) }, ray), cwd: checkoutPath(root, ray, id), stdin: "ignore", stdout: "ignore", stderr: "inherit",
     });
     save(file, { ...turn, pid: child.pid });
     child.unref();
@@ -693,7 +695,7 @@ export function startQueuedTurn(root: string, ray: string, id: string, start = q
 
 export async function runProjectChatTurn(
   root: string, ray: string, id: string, turnId: string,
-  reply: (input: { context: string; message: string; heading: string; history: ReturnType<typeof contextHistory>; model?: string; effort?: ThinkingEffort;
+  reply: (input: { context: string; message: string; heading: string; history: ReturnType<typeof contextHistory>; model?: string; effort?: ThinkingEffort; provider?: HarnessConfig["provider"]; auth?: HarnessConfig["auth"];
     turnStarted: number; attachments: readonly MessageAttachment[];
     record: (event: ChatEvent) => void; recordTrace: (trace: ChatTrace) => void;
     /** Saves the running commands' last output lines for the chat view; an empty map removes them. */
@@ -736,7 +738,7 @@ export async function runProjectChatTurn(
       ? continuationMessage(original.text, readEvents(dir, turn.continuedFrom))
       : turn.text || "Look at the attached image.";
     const message = conflictNote(readMerges(dir)) + outsideCommitsSection(outside) + request;
-    let answer = await reply({ context, message, heading, history:contextHistory(context, message, heading), model:turn.model, effort:turn.effort,
+    let answer = await reply({ context, message, heading, history:contextHistory(context, message, heading), model:turn.model, effort:turn.effort, provider:turn.provider, auth:turn.auth,
       turnStarted:Date.parse(turn.at), attachments, stop:stop.signal,
       record: event => appendFileSync(eventFile(dir, turnId), JSON.stringify(event) + "\n"),
       recordTrace: trace => { traced = trace; save(traceFile(dir, turnId), trace); },
@@ -764,7 +766,7 @@ async function turnOutsideCommits(root: string, ray: string, id: string, dir: st
     const chat = getProjectChat(root, ray, id);
     const repo = chat.projectId && projectAgentRepository(root, ray, chat.projectId);
     if (!repo) return null;
-    const found = await outsideCommits(dir, repo, undefined, firstLook(root, ray, id, dir, repo, turnId));
+    const found = await outsideCommits(dir, repo, undefined, firstLook(root, ray, id, dir, repo, turnId), projectMainRef(root, ray, getProjectChat(root, ray, id).projectId ?? id));
     if (!found) return null;
     if (found.commits.length) save(turnCommitsFile(dir, turnId), found);
     markOutsideSeen(dir, found.head);
@@ -777,7 +779,7 @@ export async function previewOutsideCommits(root: string, ray: string, id: strin
   const chat = getProjectChat(root, ray, id);
   const repo = chat.projectId && projectAgentRepository(root, ray, chat.projectId);
   const dir = directory(root, ray, id);
-  return outsideCommitsSection(repo ? await outsideCommits(dir, repo, undefined, firstLook(root, ray, id, dir, repo)) : null);
+  return outsideCommitsSection(repo ? await outsideCommits(dir, repo, undefined, firstLook(root, ray, id, dir, repo), projectMainRef(root, ray, getProjectChat(root, ray, id).projectId ?? id)) : null);
 }
 
 /** Owner 7 Dec: a chat with no pointer yet looks back to the end of its last turn (not at the latest 10 commits), leaving

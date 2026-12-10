@@ -277,14 +277,10 @@ function addDocumentControls(session, area, ref, reopen, { parts = [], edit = fa
   source.onchange = () => { if (source.checked) void openSource(); else showSource(false); };
   if (edit) void openSource();
 }
-async function openSummaryEditor(projectId) {
+async function openSummaryEditor(projectId, session, area, showPreview) {
   if (!P?.editEnabled) return;
-  const session = { summary:projectId };
-  beginPanel(session);
-  panel.classList.add("wide");
-  panelRender(panelDocNode("Result"));
-  showPanel();
-  const card = pbody.querySelector(".pcard"), url = deliveryUrl + "/" + encodeURIComponent(projectId) + "/summary";
+  const url = deliveryUrl + "/" + encodeURIComponent(projectId) + "/summary";
+  tradRender(h("p", { class:"mute" }, "Loading source…"), area);
   try {
     const read = async source => {
       const response = await fetch(url + "?" + new URLSearchParams({ source }), { cache:"no-store" });
@@ -293,7 +289,7 @@ async function openSummaryEditor(projectId) {
       return page;
     };
     const page = await read("auto");
-    if (panelCard !== session) return;
+    if (panelCard !== session || area.getAttribute("aria-labelledby") !== "result-edit-tab") return;
     session.editing = true;
     const form = document.createElement("form");
     form.className = "task-edit document-edit";
@@ -307,7 +303,7 @@ async function openSummaryEditor(projectId) {
     let selected = page.source;
     input.value = drafts.get(selected);
     select.value = selected;
-    card.querySelector(".board-document").replaceWith(form);
+    area.replaceChildren(form);
     input.focus();
     select.onchange = async () => {
       const next = select.value;
@@ -321,23 +317,23 @@ async function openSummaryEditor(projectId) {
       } catch (error) { out.textContent = error.message; select.value = selected; }
       finally { for (const control of form.elements) control.disabled = false; }
     };
-    form.querySelector("[data-cancel]").onclick = () => { session.editing = false; closePanel(); };
+    form.querySelector("[data-cancel]").onclick = () => { session.editing = false; showPreview(); };
     form.onsubmit = async e => {
       e.preventDefault();
       for (const control of form.elements) control.disabled = true;
       try {
         await projectAction(url, { source:selected, text:input.value });
         session.editing = false;
-        if (panelCard === session) closePanel();
         const frame = rpm.querySelector('.delivery-preview[data-summary] iframe');
-        if (frame) frame.src = frame.src.replace(/([?&]v=)[^&]*/, "$1" + Date.now());
+        if (frame) { const url = new URL(frame.src); url.searchParams.set("v", Date.now()); frame.src = url.href; }
+        if (panelCard === session) showPreview();
         void loadDeliveryBoard();
       } catch (error) {
         out.textContent = error.message;
         for (const control of form.elements) control.disabled = false;
       }
     };
-  } catch (error) { if (panelCard === session) card.querySelector(".board-document").textContent = error.message; }
+  } catch (error) { if (panelCard === session) area.textContent = error.message; }
 }
 // The summary page in the reader (owner 7 Dec: "it can be opened in modal"): the same page at full size, live, with
 // Edit as its one action.
@@ -349,9 +345,28 @@ function openSummaryReader(projectId) {
   panel.classList.add("wide");
   const title = deliveryData?.projects.find(item => item.id === projectId)?.title || "Result";
   panelRender(h("div", { class:"pcard summary-reader" }, h("h2", { key:"title" }, title),
-    h("iframe", { key:"frame", title, src:frame.src, sandbox:frame.getAttribute("sandbox") || "" }),
-    P?.editEnabled ? h("div", { key:"actions", class:"task-detail-actions" }, h("button", { key:"edit", type:"button", class:"quiet", "data-edit-summary":projectId }, "Edit")) : null));
-  pbody.querySelector("[data-edit-summary]")?.addEventListener("click", () => void openSummaryEditor(projectId));
+    h("div", { key:"actions", class:"workspace-folder-tabs summary-tabs", role:"tablist", "aria-label":"Result" },
+      h("button", { key:"preview", id:"result-preview-tab", type:"button", role:"tab", "aria-controls":"result-panel-content", "aria-selected":"true" }, "Preview"),
+      P?.editEnabled ? h("button", { key:"edit", id:"result-edit-tab", type:"button", role:"tab", "aria-controls":"result-panel-content", "aria-selected":"false", tabindex:"-1" }, "Edit") : null,
+      h("a", { key:"open", href:frame.src, target:"_blank", rel:"noopener noreferrer" }, "Open in new tab")),
+    h("div", { key:"content", id:"result-panel-content", role:"tabpanel", "aria-labelledby":"result-preview-tab" })));
+  const area = pbody.querySelector("#result-panel-content"), preview = pbody.querySelector("#result-preview-tab"), edit = pbody.querySelector("#result-edit-tab");
+  function selectTab(tab) {
+    for (const item of [preview, edit].filter(Boolean)) { item.setAttribute("aria-selected", String(item === tab)); item.tabIndex = item === tab ? 0 : -1; }
+    area.setAttribute("aria-labelledby", tab.id);
+  }
+  function showPreview() {
+    selectTab(preview);
+    area.replaceChildren(...tradNodes(h("iframe", { title, src:frame.src, sandbox:frame.getAttribute("sandbox") || "" })));
+  }
+  preview.onclick = () => { session.editing = false; showPreview(); };
+  if (edit) {
+    edit.onclick = () => { if (edit.getAttribute("aria-selected") === "true") return; selectTab(edit); void openSummaryEditor(projectId, session, area, showPreview); };
+    for (const tab of [preview, edit]) tab.onkeydown = e => {
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); const next = tab === edit ? preview : edit; next.click(); next.focus(); }
+    };
+  }
+  showPreview();
   showPanel();
 }
 // A click on an embed opens its source in the same reader, at the quoted lines.
@@ -391,7 +406,12 @@ function projectCodeNodes(project, repo) {
   // The Repo tab (owner 6 Dec): where the repository is, its remote, branch, last commit and uncommitted changes.
   const last = repo.commits[0];
   const fact = (label, value) => h('div', { class:'repo-fact' }, h('span', null, label), h('code', { title:String(value) }, String(value)));
-  return [h('div', { class:'repo-facts' }, fact('Folder', repo.path), repo.remote ? fact('Remote', repo.remote) : null, repo.branch ? fact('Branch', repo.branch) : null,
+  return [h('div', { class:'repo-facts' }, fact('Folder', repo.path), repo.remote ? fact('Remote', repo.remote) : null, repo.branch ? fact('Checked out', repo.branch) : null,
+      P?.editEnabled && repo.branches?.length ? h('label', { class:'repo-fact' }, h('span', null, 'Main branch'),
+        h('select', { 'data-project-main-branch':project.id, 'aria-label':'Main branch' },
+          h('option', { value:'', selected:!repo.mainBranch ? true : undefined }, 'Follow checked-out branch'),
+          repo.branches.map(branch => h('option', { key:branch, value:branch, selected:repo.mainBranch === branch ? true : undefined }, branch))))
+        : repo.mainBranch ? fact('Main branch', repo.mainBranch) : null,
       last ? fact('Last commit', last.subject + ' · ' + shortDate(last.at)) : null,
       fact('Changes', repo.dirty ? repo.dirty + ' uncommitted file' + (repo.dirty === 1 ? '' : 's') : 'None uncommitted')),
     repo.error ? h('p', { class:'bad' }, String(repo.error)) : null,
@@ -455,7 +475,7 @@ async function loadProjectDetail(force = false) {
     if (!response.ok) throw Error(data.error || "Could not load this view.");
     // A refresh keeps the commits already paged in while the newest one is unchanged.
     const before = detailCache.get(key)?.repo;
-    if (kind === "code" && data.repo && before?.commits?.length > data.repo.commits.length && before.commits[0]?.hash === data.repo.commits[0]?.hash) {
+    if (kind === "code" && data.repo && before?.mainBranch === data.repo.mainBranch && before?.commits?.length > data.repo.commits.length && before.commits[0]?.hash === data.repo.commits[0]?.hash) {
       data.repo.commits = before.commits;
       data.repo.more = before.more;
     }
@@ -533,6 +553,19 @@ function updateSkillCache(project, change) {
   data.skills = change(data.skills);
   if (projectDetail === "skills" && selectedProject === project) projectDetails.rendered = projectSkillsHtml(data.skills);
 }
+projectDetails.addEventListener("change", async e => {
+  const select = e.target.closest?.("[data-project-main-branch]");
+  if (!select) return;
+  const id = select.dataset.projectMainBranch, key = id + ":code", data = detailCache.get(key);
+  if (!data?.repo) return;
+  select.disabled = true;
+  try {
+    await projectAction(deliveryUrl + "/" + id + "/code", { mainBranch:select.value });
+    if (selectedProject === id && projectDetail === "code") await loadProjectDetail(true);
+    else detailCache.delete(key);
+  } catch (error) { data.repo.error = error.message; data.at = Date.now(); renderProjectDetails(); }
+  finally { select.disabled = false; }
+});
 projectDetails.addEventListener("change", async e => {
   const input = e.target.closest?.("[data-skill-switch]");
   const project = deliveryData?.projects.find(item => item.id === selectedProject);

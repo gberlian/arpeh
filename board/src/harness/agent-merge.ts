@@ -60,6 +60,7 @@ export async function mergeAgentBranch(input: {
   repo: string; checkout: string; summary: string; project?: string;
   /** Builds the repository's public documents into the checkout first (workspace + repository folder name). */
   docs?: { workspace: string; repoName: string; opts?: BuildOptions };
+  mainBranch?: string;
 }): Promise<MergeResult> {
   const { repo, checkout, project } = input;
   const at = new Date().toISOString(), base = { project, repo, at };
@@ -78,7 +79,8 @@ export async function mergeAgentBranch(input: {
       const r = await git(checkout, ["commit", "--quiet", "-m", commitMessage(input.summary)]);
       if (r.status !== 0) return { ...base, status: "failed", line: "Not merged: the commit in the checkout failed (" + (lines(r.stderr + "\n" + r.stdout)[0] ?? "git commit failed") + ")." };
     }
-    const main = await out(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => "");
+    const checkedOut = await out(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => "");
+    const main = input.mainBranch || checkedOut;
     if (!main) return { ...base, status: "blocked", line: "Not merged yet: the project folder is not on a branch. It merges at the end of the next turn once it is." };
     const mainHead = await out(repo, ["rev-parse", "refs/heads/" + main]);
     const branchHead = await out(checkout, ["rev-parse", "HEAD"]);
@@ -96,16 +98,22 @@ export async function mergeAgentBranch(input: {
     }
     const head = await out(checkout, ["rev-parse", "HEAD"]);
     const changed = lines(await out(checkout, ["diff", "--name-only", mainHead, head]));
-    const dirty = new Set(dirtyPaths((await git(repo, ["status", "--porcelain", "--untracked-files=all"])).stdout).map(norm));
-    const clash = changed.filter(f => dirty.has(norm(f)) || [...dirty].some(d => norm(f).startsWith(d + "/")));
-    if (clash.length) {
-      return { ...base, main, status: "blocked", files: clash,
-        line: "Not merged yet: your uncommitted edits in the project folder touch " + clash.slice(0, 5).join(", ") + (clash.length > 5 ? " and " + (clash.length - 5) + " more" : "") + ". It merges at the end of the next turn once you commit them." };
+    // The selected branch can be different from the owner's working branch. Git updates only the selected ref,
+    // atomically requiring its old tip and refusing to update another checked-out worktree.
+    let ff;
+    if (main !== checkedOut) {
+      const worktrees = await out(repo, ["worktree", "list", "--porcelain"]);
+      if (worktrees.split("\n").includes("branch refs/heads/" + main)) return { ...base, main, status:"blocked",
+        line:"Not merged: " + main + " is checked out in another worktree." };
+      ff = await git(repo, ["update-ref", "refs/heads/" + main, head, mainHead]);
+    } else {
+      const dirty = new Set(dirtyPaths((await git(repo, ["status", "--porcelain", "--untracked-files=all"])).stdout).map(norm));
+      const clash = changed.filter(f => dirty.has(norm(f)) || [...dirty].some(d => norm(f).startsWith(d + "/")));
+      if (clash.length) return { ...base, main, status:"blocked", files:clash,
+        line:"Not merged yet: your uncommitted edits in the project folder touch " + clash.slice(0, 5).join(", ") + ". It merges at the end of the next turn once you commit them." };
+      ff = await git(repo, ["merge", "--ff-only", "--quiet", head], 120_000);
     }
-    const ff = await git(repo, ["merge", "--ff-only", "--quiet", head], 120_000);
-    if (ff.status !== 0) {
-      return { ...base, main, status: "blocked", line: main + " could not fast-forward to the agent's work, so it was not merged. It tries again at the end of the next turn." };
-    }
+    if (ff.status !== 0) return { ...base, main, status:"blocked", line:main + " could not fast-forward to the agent's work, so it was not merged. It tries again at the end of the next turn." };
     const commits = Number(await out(repo, ["rev-list", "--count", mainHead + ".." + head]).catch(() => "0"));
     const docs = built.length ? "; rebuilt " + built.join(", ") : "";
     return { ...base, main, status: "merged", from: mainHead, to: head, commits, files: changed,

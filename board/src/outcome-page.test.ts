@@ -51,10 +51,39 @@ test("a project without its own summary page gets the board's starter: title, re
     assert.equal(page.status, 200);
     assert.ok(page.headers.get("content-security-policy")!.includes("connect-src 'self' https://registry.npmjs.org https://api.github.com;"));
     const html = await page.text();
-    for (const text of ["<h1>Clock page</h1>", "Shows the time", "Not checked", "requirements.cards"]) assert.ok(html.includes(text), text);
+    for (const text of ["<h1>Clock page</h1>", "Shows the time", 'src="./index.tsx"']) assert.ok(html.includes(text), text);
     // Owner 8 Dec: no written status; the requirements are drawn by the script from the live status.
     assert.ok(!html.includes("Digits are large"));
     // Its one script reads the project's live status from the board on load.
-    assert.ok(html.includes('fetch("/api/rays/' + ray + '/projects/' + project.id + '/status"'));
+    const module = (await handleDeliveryProjects(new Request("http://127.0.0.1/api/rays/" + ray + "/projects/" + project.id + "/preview/.apetown/index.tsx"), root, [ray], false))!;
+    assert.match(await module.text(), /fetch\(.*status/);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+
+test("a private Result takes precedence and saves outside the project repository", async () => {
+  const { createDeliveryProject, projectRepository } = await import("./delivery-projects.ts");
+  const { handleDeliveryProjects } = await import("./delivery-project-routes.ts");
+  const { randomUUID } = await import("node:crypto");
+  const { execFileSync } = await import("node:child_process");
+  const { readFileSync, realpathSync } = await import("node:fs");
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "private-result-"))), ray = "private", ws = path.join(root, ray);
+  const git = (...args: string[]) => execFileSync("git", ["-C", ws, ...args], { encoding:"utf8" }).trim();
+  try {
+    mkdirSync(ws);
+    writeFileSync(path.join(ws, "GOALS.md"), "# Workspace\n");
+    git("init", "-q"); git("config", "user.name", "Test"); git("config", "user.email", "test@example.test");
+    git("add", "GOALS.md"); git("commit", "-qm", "workspace");
+    const project = createDeliveryProject(root, ray, { id:randomUUID(), title:"Result", expectations:"A page" });
+    const repo = projectRepository(root, ray, project.id)!;
+    mkdirSync(path.join(repo, ".apetown")); writeFileSync(path.join(repo, OUTCOME_PAGE), "<h1>Old</h1>");
+    const get = (action: string, init?: RequestInit) => handleDeliveryProjects(new Request("http://localhost/api/rays/" + ray + "/projects/" + project.id + "/" + action, init), root, [ray], true);
+    const action = "preview/" + OUTCOME_PAGE;
+    assert.equal(await (await get(action))!.text(), "<h1>Old</h1>");
+    const saved = await get("summary", { method:"POST", body:JSON.stringify({ text:"<h1>Private</h1>" }) });
+    assert.equal(saved!.status, 200, await saved!.clone().text());
+    assert.equal(await (await get(action))!.text(), "<h1>Private</h1>");
+    assert.equal(readFileSync(path.join(repo, OUTCOME_PAGE), "utf8"), "<h1>Old</h1>");
+    assert.equal(git("show", "--format=", "--name-only", "HEAD"), ".apetown/results/" + project.id + "/index.html");
+  } finally { rmSync(root, { recursive:true, force:true }); }
 });

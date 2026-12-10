@@ -49,7 +49,7 @@ async function readOutput(stream: ReadableStream<Uint8Array>, onProgress?: (p: M
 
 async function runClaudeCode(input: string, args: string[], signal: AbortSignal, cwd?: string, onProgress?: (p: ModelProgress) => void, workspace = workspaceOfFolder(cwd)) {
   // The workspace's own subscription, else the board default (owner 10 Dec).
-  const { ANTHROPIC_API_KEY: _apiKey, ANTHROPIC_AUTH_TOKEN: _authToken, ...env } = applySubscriptionEnv({ ...process.env }, workspace);
+  const { ANTHROPIC_API_KEY: _apiKey, ANTHROPIC_AUTH_TOKEN: _authToken, ...env } = process.env.APETOWN_PIN_SUBSCRIPTIONS === "1" ? process.env : applySubscriptionEnv({ ...process.env }, workspace);
   const child = Bun.spawn([
     "claude", "-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--strict-mcp-config",
     "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", ...(onProgress ? ["--include-partial-messages"] : []), ...args,
@@ -125,7 +125,7 @@ export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {
     if (signal.aborted) throw signal.reason;
     throw Error("Claude Code could not start. Make sure the claude command is installed on the board host.");
   });
-  noteQuota(output, undefined, subscriptionInUse("claude", workspaceOfFolder(cwd)));
+  noteQuota(output, undefined, process.env.APETOWN_CLAUDE_SUBSCRIPTION || subscriptionInUse("claude", workspaceOfFolder(cwd)));
   const result = output.split("\n").reverse().find(line => line.includes('"type":"result"'));
   if (!result) throw Error("Claude Code exited before returning a reply. Check its local sign-in.");
   const raw = JSON.parse(result);

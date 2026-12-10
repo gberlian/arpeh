@@ -2,7 +2,7 @@
  * comes from the running board (skipped when no board or no Chrome is on this machine). Nothing is sent or saved. */
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { projectPage } from "./projects-page.ts";
+import { projectPage, projectsPage } from "./projects-page.ts";
 
 const PORT = process.env.APETOWN_BOARD_PORT || "5197", RAY = process.env.APETOWN_BOARD_WORKSPACE || "arpeh";
 const url = "http://127.0.0.1:" + PORT + "/board/p/" + RAY;
@@ -41,6 +41,7 @@ async function withPage(running: boolean, work: (page: any, browser: any, reopen
       try {
         const u = r.url().split("#")[0];
         if (r.isNavigationRequest() && u.split("?")[0] === url) return r.respond({ status:200, contentType:"text/html; charset=utf-8", body:projectPage(RAY, token) });
+        if (r.isNavigationRequest() && u === new URL("/board/projects", url).href) return r.respond({ status:200, contentType:"text/html; charset=utf-8", body:projectsPage(token) });
         if (intercept && await intercept(r, u)) return;
         if (r.method() !== "GET" && r.method() !== "HEAD" && !/\/(source|doc|turns)\b/.test(u) && !(/\/context$/.test(u) && (r.postData() || "{}") === "{}") && !u.includes("token")) return r.respond({ status:400, contentType:"application/json", body:'{"error":"test: nothing is sent"}' });
         if (running && r.method() === "GET" && /\/chats\/[^/?]+(\?|$)/.test(u)) {
@@ -197,18 +198,12 @@ async function openWorkspaceSettings(page: any) {
   await page.evaluate('document.getElementById("open-workspace-settings").click()');
   await waitOpen(page, "workspace-settings-dialog");
 }
-async function openAppSettings(page: any) {
-  await page.evaluate('document.getElementById("pick-btn").click()');
-  await page.waitForSelector("#pick-menu [data-app-settings]", { timeout:8000 });
-  await page.evaluate('document.querySelector("#pick-menu [data-app-settings]").click()');
-  await waitOpen(page, "app-settings-dialog");
-}
 async function openSubscriptions(page: any, from: string) {
   await page.evaluate('document.querySelector("#' + from + ' [data-open-subscriptions]").click()');
   await waitOpen(page, "subscriptions-dialog");
 }
 
-test("the subscriptions window opens from app settings and from workspace settings", async () => {
+test("the subscriptions window opens from workspace settings and the home page shows board defaults", async () => {
   await withPage(false, async (page) => {
     const listed = () => page.waitForFunction('document.querySelectorAll("#subscriptions-dialog .subscription-row").length > 0 && /Add a Claude subscription/.test(document.getElementById("board-subscriptions").textContent)', { timeout:30000 });
     await openWorkspaceSettings(page);
@@ -216,9 +211,9 @@ test("the subscriptions window opens from app settings and from workspace settin
     await listed();
     await page.evaluate('document.querySelector("#subscriptions-dialog [data-close]").click(); document.getElementById("workspace-settings-dialog").close()');
     expect(await isOpen(page, "subscriptions-dialog")).toBe(false);
-    await openAppSettings(page);
-    await openSubscriptions(page, "app-settings-dialog");
-    await listed();
+    await page.goto(new URL("/board/projects", url).href, {waitUntil:"domcontentloaded"});
+    await page.waitForSelector("#home-settings");
+    await page.waitForSelector("#home-subscriptions .subscription-row");
   });
 }, 120000);
 
@@ -236,14 +231,11 @@ test("a settings window closes on a click outside it and stays open on a click i
     expect(await isOpen(page, "workspace-settings-dialog")).toBe(true);
     await outside();
     expect(await isOpen(page, "workspace-settings-dialog")).toBe(false);
-    await openAppSettings(page);
-    await outside();
-    expect(await isOpen(page, "app-settings-dialog")).toBe(false);
     await page.evaluate('document.getElementById("new-chat")?.click()');
     await sleep(800);
     const newChat = await isOpen(page, "new-chat-dialog");
     if (newChat) { await outside(); expect(await isOpen(page, "new-chat-dialog")).toBe(false); }
-    console.log("closed by an outside click: subscriptions, workspace settings, app settings" + (newChat ? ", new chat" : " (the new chat window did not open here)"));
+    console.log("closed by an outside click: subscriptions, workspace settings" + (newChat ? ", new chat" : " (the new chat window did not open here)"));
   });
 }, 120000);
 
@@ -308,8 +300,8 @@ test("the People window lists the workspace's people with their links and adds a
   };
   try {
     await withPage(false, async (page) => {
-      await page.evaluate('document.getElementById("open-workspace-people").click()');
-      await waitOpen(page, "people-dialog");
+      await page.evaluate('document.getElementById("workspace-location").click(); document.getElementById("folder-people-tab").click()');
+      await waitOpen(page, "workspace-repo-dialog");
       await page.waitForFunction('document.querySelectorAll("#people-list .people-row").length === 1', { timeout:15000 });
       expect(await page.evaluate('document.querySelector("#people-list .people-row code").textContent')).toBe("https://mac.example.ts.net/join/x");
       await page.evaluate('(() => { const f = document.getElementById("people-add"); f.elements.name.value = "Boris"; f.requestSubmit(); })()');
@@ -319,27 +311,54 @@ test("the People window lists the workspace's people with their links and adds a
   } finally { intercept = null; }
 }, 120000);
 
-test("the top bar lists every connected subscription, ends with sign-in to a new one, and has a home button", async () => {
-  const account = (provider: string, email: string) => ({ id:"own", provider, own:true, signedIn:true, email, label:email, active:true, inUse:true });
+test("switches subscription in place and keeps the draft and explicit thinking controls", async () => {
+  let provider = "codex", effort = "low";
+  const json = (r: any, body: unknown) => r.respond({ status:200, contentType:"application/json", body:JSON.stringify(body) });
   intercept = async (r, u) => {
-    if (u.includes("/api/board/subscription-usage") || !u.includes("/api/board/subscriptions")) return false;
-    r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ accounts:[account("claude", "first@example.test"), account("codex", "gpt@example.test")], signIn:["claude", "codex"], workspace:RAY, choice:{} }) });
-    return true;
+    if (/\/chatgpt-plan$/.test(u)) {
+      if (r.method() === "POST") provider = "claude";
+      await json(r, { provider, active:provider === "codex", local:true, connected:true }); return true;
+    }
+    if (/\/chats\/[^/?]+(\?|$)/.test(u)) {
+      const data = await (await fetch(u)).json();
+      await json(r, { ...data, provider, auth:provider === "claude" ? "oauth" : "chatgpt-plan", model:provider === "claude" ? "claude-test" : "gpt-test", effort }); return true;
+    }
+    if (/\/model$/.test(u)) {
+      const model = provider === "claude" ? "claude-test" : "gpt-test";
+      if (r.method() === "POST") { ({ effort } = JSON.parse(r.postData())); await json(r, { model, effort }); }
+      else await json(r, { provider, auth:provider === "claude" ? "oauth" : "chatgpt-plan", saved:model, models:[{ id:model, provider, efforts:["low","medium","high"] }] });
+      return true;
+    }
+    return false;
   };
   try {
-    await withPage(false, async (page) => {
-      const pick = 'document.getElementById("workspace-subscription-switch")';
-      await page.waitForFunction(pick + '.options.length === 3 && !' + pick + '.parentElement.hidden', { timeout:20000 });
-      expect(await page.evaluate('[...' + pick + '.options].map(o => o.textContent)')).toEqual(["first@example.test", "gpt@example.test", "Sign in to a new subscription\u2026"]);
-      expect(await page.evaluate('[...' + pick + '.querySelectorAll("optgroup")].map(g => g.label)')).toEqual(["Claude", "ChatGPT"]);
-      await page.evaluate('(() => { const s = ' + pick + '; s.value = "new"; s.dispatchEvent(new Event("change", { bubbles:true })); })()');
-      await waitOpen(page, "subscriptions-dialog");
-      expect(await page.evaluate('document.getElementById("board-home").getAttribute("href")')).toBe("/board/projects");
+    await withPage(false, async page => {
+      await page.waitForFunction('document.querySelector("#parallel-model").value === "gpt-test"');
+      await page.waitForFunction('document.querySelector("#parallel-effort").value === "low"');
+      await page.focus("#chat-text"); await page.keyboard.type("keep this draft");
+      await page.evaluate('window.switchProbe = true');
+      await page.click("#open-workspace-settings");
+      await page.waitForSelector('input[name="workspace-connection"][value="claude"]');
+      await page.click('input[name="workspace-connection"][value="claude"]');
+      await page.waitForSelector('[data-connection-action="claude"]');
+      await page.click('[data-connection-action="claude"]');
+      await page.waitForFunction('document.querySelector("#parallel-model").value === "claude-test"');
+      expect(await page.evaluate('window.switchProbe && document.getElementById("chat-text").value')).toBe("keep this draft");
+      expect(await page.evaluate('document.querySelector("#parallel-log").textContent.length')).toBeGreaterThan(10);
+      expect(await page.evaluate('Array.from(document.querySelector("#parallel-effort").options, o => o.textContent)')).toEqual(["Low", "Medium", "High"]);
+      expect(await page.evaluate('document.getElementById("workspace-settings-dialog").contains(document.getElementById("chat-dictation-language"))')).toBe(true);
+      await page.click('#workspace-settings-dialog [data-close]');
+      await page.evaluate('new MutationObserver(() => { if (document.querySelector("#chat-status").textContent.includes("Saving model")) window.savingBlink = true; }).observe(document.querySelector("#chat-status"), {subtree:true,childList:true,characterData:true})');
+      await page.select('#parallel-effort', 'high');
+      await page.waitForFunction('!document.querySelector("#parallel-effort").disabled && document.querySelector("#parallel-effort").value === "high"');
+      expect(effort).toBe("high");
+      expect(await page.evaluate('window.savingBlink')).toBeUndefined();
+      expect(await page.evaluate('Array.from(document.querySelector(".compose-bar").children).filter(e => !e.hidden).slice(-3).map(e => e.id)')).toEqual(["chat-attach-image", "chat-dictate", "chat-send"]);
     });
   } finally { intercept = null; }
-}, 120000);
+}, 35000);
 
-test("the Repository window shows the workspace's own repository with its commits", async () => {
+test("workspace header opens the three workspace tabs", async () => {
   intercept = async (r, u) => {
     if (!/\/api\/rays\/[^/]+\/repo(\?|$)/.test(u)) return false;
     r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ repo:{ name:"ws", path:"/home/ws", branch:"main", dirty:2, remote:"", commits:[{ hash:"abc1234", at:"2026-12-10T00:00:00Z", subject:"Add the plan" }], more:false } }) });
@@ -347,11 +366,35 @@ test("the Repository window shows the workspace's own repository with its commit
   };
   try {
     await withPage(false, async (page) => {
-      await page.evaluate('document.getElementById("open-workspace-repo").click()');
+      await page.evaluate('document.getElementById("workspace-location").click()');
       await waitOpen(page, "workspace-repo-dialog");
+      expect(await page.evaluate('Array.from(document.querySelector("nav.project-top").children, e => e.id || e.className)')).toEqual(["pick", "workspace-location", "open-workspace-settings"]);
+      expect(await page.evaluate('Array.from(document.querySelectorAll("#workspace-repo-dialog [role=tab]"), e => e.textContent)')).toEqual(["Repository", "Services", "People"]);
       await page.waitForFunction('document.querySelectorAll("#workspace-repo-body .detail-row").length === 1', { timeout:15000 });
       expect(await page.evaluate('document.querySelector("#workspace-repo-body .detail-row a").textContent')).toBe("Add the plan");
       expect(await page.evaluate('document.querySelector("#workspace-repo-body .repo-facts").textContent')).toContain("2 uncommitted files");
+      await page.click('#folder-services-tab');
+      expect(await page.evaluate('document.getElementById("workspace-services-body").hidden')).toBe(false);
+      await page.evaluate('document.getElementById("folder-people-tab").click()');
+      expect(await page.evaluate('document.getElementById("workspace-people-body").hidden')).toBe(false);
+      await page.evaluate('document.querySelector("#workspace-repo-dialog [data-close]").click()');
+      await page.click('#pick-btn');
+      expect(await page.evaluate('Array.from(document.querySelector("#pick-menu").children).slice(-2).map(e => e.textContent.replace(/^. /,""))')).toEqual(["New workspace", "All workspaces"]);
     });
   } finally { intercept = null; }
 }, 120000);
+
+
+test("Result has Refresh and Expand, then Preview, Edit and Open in new tab", async () => {
+  await withPage(false, async page => {
+    const box = '.delivery-preview[data-summary]';
+    await page.waitForSelector(box);
+    expect(await page.$$eval(box + ' .delivery-artifact-caption :is(button,a)', (nodes: any[]) => nodes.map(n => n.title))).toEqual(["Refresh", "Expand"]);
+    await page.click(box + " [data-open-summary]");
+    await page.waitForSelector('#result-preview-tab[aria-selected="true"]');
+    expect(await page.$eval('.summary-tabs a', (n: any) => n.textContent)).toBe("Open in new tab");
+    await page.click('#result-edit-tab');
+    await page.waitForSelector('#result-panel-content textarea[aria-label="Result source"]');
+    expect(await page.$eval('#result-edit-tab', (n: any) => n.getAttribute('aria-selected'))).toBe('true');
+  });
+}, 34000);
