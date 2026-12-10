@@ -189,7 +189,7 @@ async function runTurnHere(raysRoot: string, ray: string): Promise<TurnRecord | 
   const captures: RuntimeCapture[] = [];
   try {
     const direct = usesChatGPTPlan(cfg);
-    applySubscriptionEnv();
+    applySubscriptionEnv(process.env, ray);   // the workspace own subscription, else the board default
     const nativeClaude = usesClaudeCode(cfg);
     const opts = callOptions(cfg); rec.model = String(opts.model);
     const board = boardContext(raysRoot, ray);   // fixed for the whole turn, so every step hits the cache

@@ -196,7 +196,7 @@ if (import.meta.main) {
     // limit and one retry; jsx-ai's own retries are off so the guard is the only policy.
     if (cfg.provider === "claude") { globalThis.fetch = guardedModelFetch(globalThis.fetch); (options as any).retries = 0; }
     const direct = usesChatGPTPlan(cfg);
-    applySubscriptionEnv();
+    applySubscriptionEnv(process.env, ray);   // the workspace own subscription, else the board default
     const nativeClaude = usesClaudeCode(cfg);
     const hostScheduled = projectAgent || direct || nativeClaude;
     const insideCodexTurn = cfg.provider === "codex" && !direct && !projectAgent;
