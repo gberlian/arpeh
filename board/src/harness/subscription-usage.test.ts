@@ -22,3 +22,13 @@ test("asks Claude Code only when there is no recent reading", async () => {
   await subscriptionUsage(probe, false, 1000 + 31 * 60_000);
   expect(probes).toBe(3);
 });
+
+test("switching the subscription forgets the previous one's reading, so the next one is asked for anew", async () => {
+  forgetQuota();
+  let probes = 0;
+  const probe = async () => { probes++; noteQuota(EVENT.replace("0.47", probes === 1 ? "0.47" : "0.09"), 1000); };
+  expect((await subscriptionUsage(probe, false, 1000))?.fiveHour?.percent).toBe(47);
+  forgetQuota();
+  expect((await subscriptionUsage(probe, false, 1001))?.fiveHour?.percent).toBe(9);
+  expect(probes).toBe(2);
+});

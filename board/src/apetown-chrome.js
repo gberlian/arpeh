@@ -13,12 +13,12 @@
       : P.indexOf("/board/sharing") === 0 ? "sharing" : "other";
     document.documentElement.setAttribute("data-arpe-page", page);
 
+    var mk = function (tag, attrs, text) { var el = document.createElement(tag); for (var k in attrs) el.setAttribute(k, attrs[k]); if (text) el.textContent = text; return el; };
     var nav = document.querySelector("nav.top");
     if (!nav) {
       nav = document.createElement("nav");
       nav.className = "top arpe-top";
-      nav.innerHTML = '<a href="/board">Projects</a>' +
-        '<a href="/board/stats">Statistics</a><span class="grow"></span><a href="/board/sharing">Sharing</a>';
+      nav.append(mk("a", { href: "/board" }, "Projects"), mk("a", { href: "/board/stats" }, "Statistics"), mk("span", { "class": "grow" }), mk("a", { href: "/board/sharing" }, "Sharing"));
       document.body.insertBefore(nav, document.body.firstChild);
       var cur = nav.querySelector('a[href="' + (page === "list" ? "/board" : P) + '"]');
       if (cur) cur.setAttribute("aria-current", "page");
@@ -27,14 +27,19 @@
 
     if (!nav.matches(".project-top") && !nav.querySelector(".arpe-lead")) {
       var chev = function (d) {
-        return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="' + d + '"/></svg>';
+        var NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), path = document.createElementNS(NS, "path");
+        var a = { viewBox: "0 0 24 24", width: "22", height: "22", fill: "none", stroke: "currentColor", "stroke-width": "2.2", "stroke-linecap": "round", "stroke-linejoin": "round" };
+        for (var k in a) svg.setAttribute(k, a[k]);
+        path.setAttribute("d", d); svg.appendChild(path); return svg;
       };
       var sun = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><g stroke="#F4A259" stroke-width="6.5" stroke-linecap="round"><line x1="32" y1="3.5" x2="32" y2="12"/><line x1="32" y1="52" x2="32" y2="60.5"/><line x1="3.5" y1="32" x2="12" y2="32"/><line x1="52" y1="32" x2="60.5" y2="32"/><line x1="11.8" y1="11.8" x2="17.9" y2="17.9"/><line x1="46.1" y1="46.1" x2="52.2" y2="52.2"/><line x1="11.8" y1="52.2" x2="17.9" y2="46.1"/><line x1="46.1" y1="17.9" x2="52.2" y2="11.8"/></g><circle cx="32" cy="32" r="13.5" fill="#F4A259"/></svg>');
       var lead = document.createElement("span");
       lead.className = "arpe-lead";
-      lead.innerHTML = '<a class="arpe-brand" href="/board" title="All projects" aria-label="All projects"><img src="' + sun + '" alt="" width="30" height="30"></a>' +
-        '<button type="button" class="arpe-arrow" id="arpe-back" title="Back" aria-label="Back">' + chev("M15 5l-7 7 7 7") + "</button>" +
-        '<button type="button" class="arpe-arrow" id="arpe-fwd" title="Forward" aria-label="Forward">' + chev("M9 5l7 7-7 7") + "</button>";
+      var brand = mk("a", { "class": "arpe-brand", href: "/board", title: "All projects", "aria-label": "All projects" });
+      brand.appendChild(mk("img", { src: sun, alt: "", width: "30", height: "30" }));
+      var backB = mk("button", { type: "button", "class": "arpe-arrow", id: "arpe-back", title: "Back", "aria-label": "Back" }); backB.appendChild(chev("M15 5l-7 7 7 7"));
+      var fwdB = mk("button", { type: "button", "class": "arpe-arrow", id: "arpe-fwd", title: "Forward", "aria-label": "Forward" }); fwdB.appendChild(chev("M9 5l7 7-7 7"));
+      lead.append(brand, backB, fwdB);
       nav.insertBefore(lead, nav.firstChild);
       var back = lead.querySelector("#arpe-back"), fwd = lead.querySelector("#arpe-fwd");
       back.addEventListener("click", function () { history.back(); });

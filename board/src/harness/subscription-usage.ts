@@ -51,4 +51,4 @@ export async function subscriptionUsage(probe: () => Promise<unknown>, refresh =
   }
   return latest;
 }
-export const forgetQuota = () => { latest = null; };
+export const forgetQuota = () => { latest = null; pending = null; };

@@ -30,7 +30,7 @@ import { handleProjectChats, PROJECT_CHAT_ROUTE } from './project-chat-routes.ts
 import { handleDeliveryProjects, DELIVERY_ROUTE } from './delivery-project-routes.ts';
 import { syncAllPlanCards } from './plan-cards.ts';
 import { resumeInterruptedTurns, runningTurns } from './harness/project-chats.ts';
-import { subscriptionUsage } from './harness/subscription-usage.ts';
+import { forgetQuota, subscriptionUsage } from './harness/subscription-usage.ts';
 import { cancelSubscriptionSignIn, listSubscriptions, removeSubscription, startSubscriptionSignIn, submitSubscriptionCode, subscriptionSignInState, useSubscription } from './harness/subscriptions.ts';
 import { probeClaudeCodeQuota } from './harness/claude-code.ts';
 import { startTurnChecks } from './turn-checks.ts';
@@ -184,8 +184,8 @@ const server=createServer(async(req,res)=>{
         if(b.action==='signin') r=Response.json(await startSubscriptionSignIn(b.provider,b.account,!tailnet));
         else if(b.action==='code') { submitSubscriptionCode(b.attempt,b.code); r=Response.json({ok:true}); }
         else if(b.action==='cancel') { cancelSubscriptionSignIn(b.attempt); r=Response.json({ok:true}); }
-        else if(b.action==='use') { useSubscription(b.provider,b.account); if(b.provider==='claude')void subscriptionUsage(probeClaudeCodeQuota,true).catch(()=>{}); r=Response.json(await listSubscriptions()); }
-        else if(b.action==='remove') { removeSubscription(b.provider,b.account); r=Response.json(await listSubscriptions()); }
+        else if(b.action==='use') { useSubscription(b.provider,b.account); forgetQuota(); if(b.provider==='claude')void subscriptionUsage(probeClaudeCodeQuota,true).catch(()=>{}); r=Response.json(await listSubscriptions()); }
+        else if(b.action==='remove') { removeSubscription(b.provider,b.account); forgetQuota(); r=Response.json(await listSubscriptions()); }
         else r=Response.json({error:'Unknown action.'},{status:400});
       } catch(e) { r=Response.json({error:e instanceof Error?e.message:String(e)},{status:400}); }
     } else if(p==='/api/board/themes') {

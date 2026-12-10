@@ -9,6 +9,8 @@ const url = "http://127.0.0.1:" + PORT + "/board/p/" + RAY;
 const CHROME = process.env.HARNESS_CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const at = (s: number) => new Date(Date.now() - s * 1000).toISOString();
+/** A test's own answers for some requests (return true when it answered). */
+let intercept: null | ((r: any, u: string) => Promise<boolean> | boolean) = null;
 const FAKE_EVENTS = [
   { kind:"say", id:"say:0", step:0, at:at(50), text:"PROBE comment before step one" },
   { kind:"start", id:"p1", step:0, at:at(49), name:"run", title:"Probe tool one", input:{ command:"echo probe-secret-output" } },
@@ -35,6 +37,7 @@ async function withPage(running: boolean, work: (page: any, browser: any, reopen
       try {
         const u = r.url().split("#")[0];
         if (r.isNavigationRequest() && u.split("?")[0] === url) return r.respond({ status:200, contentType:"text/html; charset=utf-8", body:projectPage(RAY, token) });
+        if (intercept && await intercept(r, u)) return;
         if (r.method() !== "GET" && r.method() !== "HEAD" && !/\/(source|doc|turns)\b/.test(u) && !(/\/context$/.test(u) && (r.postData() || "{}") === "{}") && !u.includes("token")) return r.respond({ status:400, contentType:"application/json", body:'{"error":"test: nothing is sent"}' });
         if (running && r.method() === "GET" && /\/chats\/[^/?]+(\?|$)/.test(u)) {
           const res = await fetch(u, { headers:r.headers() });
@@ -66,11 +69,32 @@ test("an unsent message is still in the message box after leaving the page and c
     await sleep(300);
     await reopen();
     expect(await page.evaluate('document.getElementById("chat-text").value')).toBe("unsent probe message");
-    await page.evaluate('(() => { const t = document.getElementById("chat-text"); t.value = ""; t.dispatchEvent(new Event("input", { bubbles:true })); })()');
+    // Owner 10 Dec: a message of several lines is shown whole after switching to another project and back.
+    const long = ["line one", "line two", "line three", "line four", "line five", "line six", "line seven"].join(String.fromCharCode(10));
+    const type = (text: string) => page.evaluate('(text => { const t = document.getElementById("chat-text"); t.value = text; t.dispatchEvent(new Event("input", { bubbles:true })); })(' + JSON.stringify(text) + ')');
+    const box = () => page.evaluate('(() => { const t = document.getElementById("chat-text"); return { value:t.value, shown:t.clientHeight, needed:t.scrollHeight }; })()') as Promise<any>;
+    const go = (id: string) => page.evaluate('document.querySelector(' + JSON.stringify('[data-board-project="' + id + '"]') + ').click()');
+    const home = await page.evaluate('document.querySelector("[data-board-project][aria-pressed=true]")?.dataset.boardProject || ""') as string;
+    const away = await page.evaluate('[...document.querySelectorAll("[data-board-project]")].find(b => b.getAttribute("aria-pressed") !== "true")?.dataset.boardProject || ""') as string;
+    if (home && away) {
+      await type(long);
+      await sleep(300);
+      const before = await box();
+      await go(away);
+      await sleep(1500);
+      const there = await box();
+      await go(home);
+      await sleep(1500);
+      const back = await box();
+      console.log("message box:", JSON.stringify({ before:{ shown:before.shown, needed:before.needed }, there:{ chars:there.value.length, shown:there.shown }, back:{ chars:back.value.length, shown:back.shown, needed:back.needed } }));
+      expect(back.value).toBe(long);
+      expect(back.shown).toBeGreaterThanOrEqual(back.needed - 2);
+    } else console.log("skipped the project switch: this workspace shows one project");
+    await type("");
     await reopen();
     expect(await page.evaluate('document.getElementById("chat-text").value')).toBe("");
   });
-}, 60000);
+}, 90000);
 
 test("a document link in a chat reply opens the document window, not a new tab", async () => {
   await withPage(false, async (page, browser) => {
@@ -95,13 +119,13 @@ test("a running turn shows a tree of steps: the agent's comment, then one row pe
   });
 }, 60000);
 
-test("while the model thinks, the status line shows growing progress and opens what it has written so far", async () => {
+test("while the model thinks, the status line shows the time and the tokens produced so far as plain text", async () => {
   await withPage(true, async (page) => {
-    await page.waitForSelector("#sidebar-agent-state [data-live-model]", { timeout:15000 });
-    expect(await page.evaluate('document.getElementById("sidebar-agent-state").textContent')).toMatch(/Thinking · .* · thought 2\.3k tokens · wrote 20 characters/);
-    await page.evaluate('document.querySelector("[data-live-model]").click()');
-    await page.waitForFunction('!document.getElementById("panel").hidden', { timeout:8000 });
-    expect(await page.evaluate('document.getElementById("pbody").textContent')).toContain("PROBE written so far");
+    await page.waitForSelector("#sidebar-agent-state .live-model", { timeout:15000 });
+    const line = await page.evaluate('(() => { const s = document.querySelector("#sidebar-agent-state .working"); return { text:s.textContent, buttons:s.querySelectorAll("button").length }; })()') as any;
+    expect(line.text).toMatch(/Thinking \u00B7 .* \u00B7 2[.]3k tokens/);
+    expect(line.text).not.toMatch(/thought|wrote/);
+    expect(line.buttons).toBe(0);
   });
 }, 60000);
 
@@ -162,3 +186,84 @@ test("the requirement board draws its lanes and cards, and a card opens its wind
     expect(detail.output).toBeGreaterThan(0);
   });
 }, 60000);
+
+const isOpen = (page: any, dialog: string) => page.evaluate('document.getElementById("' + dialog + '").open') as Promise<boolean>;
+const waitOpen = (page: any, dialog: string) => page.waitForFunction('document.getElementById("' + dialog + '").open', { timeout:8000 });
+async function openWorkspaceSettings(page: any) {
+  await page.evaluate('document.getElementById("open-workspace-settings").click()');
+  await waitOpen(page, "workspace-settings-dialog");
+}
+async function openAppSettings(page: any) {
+  await page.evaluate('document.getElementById("pick-btn").click()');
+  await page.waitForSelector("#pick-menu [data-app-settings]", { timeout:8000 });
+  await page.evaluate('document.querySelector("#pick-menu [data-app-settings]").click()');
+  await waitOpen(page, "app-settings-dialog");
+}
+async function openSubscriptions(page: any, from: string) {
+  await page.evaluate('document.querySelector("#' + from + ' [data-open-subscriptions]").click()');
+  await waitOpen(page, "subscriptions-dialog");
+}
+
+test("the subscriptions window opens from app settings and from workspace settings", async () => {
+  await withPage(false, async (page) => {
+    const listed = () => page.waitForFunction('document.querySelectorAll("#subscriptions-dialog .subscription-row").length > 0 && /Add a Claude subscription/.test(document.getElementById("board-subscriptions").textContent)', { timeout:30000 });
+    await openWorkspaceSettings(page);
+    await openSubscriptions(page, "workspace-settings-dialog");
+    await listed();
+    await page.evaluate('document.querySelector("#subscriptions-dialog [data-close]").click(); document.getElementById("workspace-settings-dialog").close()');
+    expect(await isOpen(page, "subscriptions-dialog")).toBe(false);
+    await openAppSettings(page);
+    await openSubscriptions(page, "app-settings-dialog");
+    await listed();
+  });
+}, 120000);
+
+test("a settings window closes on a click outside it and stays open on a click inside it", async () => {
+  await withPage(false, async (page) => {
+    const outside = async () => { await page.mouse.click(6, 6); await sleep(250); };
+    await openWorkspaceSettings(page);
+    const heading = await page.evaluate('(() => { const r = document.getElementById("workspace-settings-heading").getBoundingClientRect(); return { x:r.left + 5, y:r.top + 5 }; })()') as any;
+    await page.mouse.click(heading.x, heading.y);
+    await sleep(250);
+    expect(await isOpen(page, "workspace-settings-dialog")).toBe(true);
+    await openSubscriptions(page, "workspace-settings-dialog");
+    await outside();
+    expect(await isOpen(page, "subscriptions-dialog")).toBe(false);
+    expect(await isOpen(page, "workspace-settings-dialog")).toBe(true);
+    await outside();
+    expect(await isOpen(page, "workspace-settings-dialog")).toBe(false);
+    await openAppSettings(page);
+    await outside();
+    expect(await isOpen(page, "app-settings-dialog")).toBe(false);
+    await page.evaluate('document.getElementById("new-chat")?.click()');
+    await sleep(800);
+    const newChat = await isOpen(page, "new-chat-dialog");
+    if (newChat) { await outside(); expect(await isOpen(page, "new-chat-dialog")).toBe(false); }
+    console.log("closed by an outside click: subscriptions, workspace settings, app settings" + (newChat ? ", new chat" : " (the new chat window did not open here)"));
+  });
+}, 120000);
+
+test("switching the subscription clears the quota above the chat, then shows the new subscription's usage", async () => {
+  let switched = false;
+  const account = (id: string, email: string, active: boolean) => ({ id, provider:"claude", own:id === "own", signedIn:true, email, label:email, active });
+  const list = () => JSON.stringify({ accounts:[account("own", "first@example.test", !switched), account("second", "second@example.test", switched)], signIn:["claude"] });
+  const usage = (p: number) => { const w = (key: string, label: string, percent: number) => ({ key, label, percent, resetsAt:Date.now() + 3600000, status:"allowed" }); const windows = [w("five_hour", "5-hour", p), w("seven_day", "Weekly", p + 1)]; return JSON.stringify({ at:Date.now(), status:"allowed", windows, fiveHour:windows[0], weekly:windows[1], extraUsage:{ inUse:false, status:"rejected", reason:null } }); };
+  intercept = async (r, u) => {
+    if (u.includes("/api/board/subscription-usage")) { const was = switched; if (was) await sleep(2000); r.respond({ status:200, contentType:"application/json", body:usage(was ? 3 : 47) }); return true; }
+    if (u.includes("/api/board/subscriptions")) { if (r.method() === "POST") switched = true; r.respond({ status:200, contentType:"application/json", body:list() }); return true; }
+    return false;
+  };
+  try {
+    await withPage(false, async (page) => {
+      const label = 'document.getElementById("subscription-quota").textContent';
+      await page.waitForFunction(label + '.includes("5h 47%")', { timeout:15000 });
+      await openWorkspaceSettings(page);
+      await openSubscriptions(page, "workspace-settings-dialog");
+      await page.waitForFunction('[...document.querySelectorAll("#board-subscriptions .subscription-row button")].some(b => b.textContent === "Use")', { timeout:15000 });
+      await page.evaluate('[...document.querySelectorAll("#board-subscriptions .subscription-row button")].find(b => b.textContent === "Use").click()');
+      await page.waitForFunction(label + ' === "5h \u2026 \u00B7 week \u2026"', { timeout:8000 });
+      await page.waitForFunction(label + '.includes("5h 3%")', { timeout:15000 });
+      expect(await page.evaluate(label)).not.toContain("47%");
+    });
+  } finally { intercept = null; }
+}, 120000);

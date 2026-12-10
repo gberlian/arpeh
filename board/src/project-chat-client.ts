@@ -42,6 +42,7 @@ function quotaReset(ms) {
   return "resets in " + left + " · " + new Date(ms).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
 }
 function drawQuotaButton() {
+  if (quotaData && quotaData.pending) { quotaButton.hidden = false; quotaButton.textContent = "5h … · week …"; quotaButton.classList.remove("warn"); return; }
   const q = quotaData, ok = !!q && !q.error && !!(q.fiveHour || q.weekly);
   quotaButton.hidden = !ok;
   if (!ok) return;
@@ -53,14 +54,16 @@ async function loadQuota(refresh) {
   try {
     const response = await fetch("/api/board/subscription-usage" + (refresh ? "?refresh=1" : ""), { cache: "no-store" });
     quotaData = await response.json();
-  } catch { return quotaData; }
+  } catch { if (quotaData && quotaData.pending) { quotaData = null; drawQuotaButton(); } return quotaData; }
   drawQuotaButton();
   return quotaData;
 }
+// Owner 10 Dec: after a subscription switch the label is cleared at once, then shows the new subscription's usage.
+function refreshSubscriptionQuota() { quotaData = { pending:true }; drawQuotaButton(); return loadQuota(true); }
 function quotaNode(q, loading, busy, refresh) {
   const title = h("h2", { key:"title" }, "Subscription usage");
-  if (loading && !q) return h("div", { class:"pcard usage" }, title, h("p", { key:"loading", class:"mute" }, "Loading…"));
-  if (!q || q.error) return h("div", { class:"pcard usage" }, title, h("p", { key:"error" }, q?.error || "Could not read the subscription usage."));
+  if (loading && (!q || q.pending)) return h("div", { class:"pcard usage" }, title, h("p", { key:"loading", class:"mute" }, "Loading…"));
+  if (!q || q.error || q.pending) return h("div", { class:"pcard usage" }, title, h("p", { key:"error" }, q?.error || "Could not read the subscription usage."));
   const rows = (q.windows || []).flatMap((w, i) => {
     const p = quotaNow(w);
     return [h("h3", { key:"name:" + i }, w.label), h("div", { key:"used:" + i, class:"big" }, p + "% used"),
@@ -72,7 +75,7 @@ function quotaNode(q, loading, busy, refresh) {
     : "Extra usage beyond the plan is off" + (q.extraUsage?.reason === "org_level_disabled" ? " (disabled for the organisation)." : ".");
   const at = new Date(q.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return h("div", { class:"pcard usage" }, title,
-    h("p", { key:"about", class:"mute" }, "The Claude subscription signed in on the board host. Every workspace and agent on it shares these limits."), rows,
+    h("p", { key:"about", class:"mute" }, "The Claude subscription the agents use now. Every workspace and agent on this board shares these limits."), rows,
     h("p", { key:"extra" }, extra), h("p", { key:"at", class:"mute" }, "Reported by Claude at " + at + ". It updates with every agent reply."),
     h("p", { key:"refresh" }, h("button", { key:"button", type:"button", "data-quota-refresh":"1", disabled:busy, onClick:refresh }, busy ? "Refreshing…" : "Refresh")));
 }
@@ -138,6 +141,14 @@ const sidebarProjectHeading = document.getElementById("project-sidebar-heading")
 const projectConnect = document.getElementById("project-connect");
 const agentMenuTrigger = document.getElementById("agent-menu-trigger");
 const composerStates = new Map();
+// Owner 10 Dec: the message box is as tall as its text, also when the text is put back after switching project or chat.
+let grownText = null;
+function growChatText() {
+  chatText.style.height = "auto";
+  if (!chatText.scrollHeight) return;
+  chatText.style.height = chatText.scrollHeight + "px";
+  grownText = chatText.value;
+}
 const parallelTools = new Map();
 let parallelChats = [], activeChat = "", activeChatData = null, chatSignature = "";
 let cardForNewChat = null, chatPickerSignature = "", parallelRequest = 0;
@@ -318,6 +329,7 @@ function composerState(id = activeChat || (!TASK_BOARD && selectedProject ? "pro
 }
 function paintComposer() {
   const state = composerState();
+  if (grownText !== chatText.value) requestAnimationFrame(growChatText);
   chatStatus.textContent = state.status || (TASK_BOARD && activeChatData?.busy ? "Working…" : "");
   chatStatus.classList.toggle("err", state.error);
   // Owner 7 Dec: one composer for a new chat and an existing one; the model select is always there.
@@ -512,28 +524,12 @@ function agentStateNode(data) {
   const step = runningStep(data);
   if (!step) return null;
   const since = elapsedLabel(step.since);
-  // Owner 10 Dec: while it thinks, the line shows the model is alive (thinking tokens and characters written keep growing)
-  // and opens what it has written so far.
+  // Owner 10 Dec: while it thinks, the line shows the model is alive: the tokens it has produced so far keep growing. Plain text, no window.
   const m = step.model, count = n => n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n);
-  const progress = m ? [m.thinking ? "thought " + count(m.thinking) + " tokens" : "", m.chars ? "wrote " + count(m.chars) + " characters" : ""].filter(Boolean).join(" · ") : "";
-  return h("span", { class:"working" }, step.label, since ? " · " : null, since ? h("span", { "data-elapsed":step.since }, since) : null,
-    progress ? " · " : null, progress ? h("button", { key:"live-model", type:"button", class:"quiet live-model", "data-live-model":"", title:"Read what it has written so far" }, progress) : null);
+  const tokens = m ? (m.thinking || 0) + Math.round((m.chars || 0) / 4) : 0;
+  return h("span", { class:"working" }, step.label, since ? " \u00B7 " : null, since ? h("span", { "data-elapsed":step.since }, since) : null,
+    tokens ? " \u00B7 " : null, tokens ? h("span", { key:"live-model", class:"live-model" }, count(tokens) + " tokens") : null);
 }
-let liveModelSession = null, liveModelHost = null, liveModelData = null;
-function liveModelNode(m) {
-  return h("div", { class:"pcard" }, h("h2", null, "Written so far"),
-    h("p", { class:"mute" }, m ? "Thinking: about " + (m.thinking || 0) + " tokens (the provider does not reveal the thinking text) · " + (m.chars || 0) + " characters written" : "The model has finished this step."),
-    m && m.tail ? h("pre", { class:"source-lines", style:"white-space:pre-wrap" }, m.tail) : null);
-}
-function openLiveModel() {
-  liveModelSession = { liveModel:true };
-  beginPanel(liveModelSession);
-  liveModelHost = document.createElement("div");
-  pbody.replaceChildren(liveModelHost);
-  tradRender(liveModelNode(liveModelData), liveModelHost);
-  showPanel();
-}
-document.addEventListener("click", event => { if (event.target.closest && event.target.closest("[data-live-model]")) openLiveModel(); });
 setInterval(() => {
   for (const el of document.querySelectorAll("[data-elapsed]")) { const text = elapsedLabel(el.dataset.elapsed); if (el.textContent === text) continue;
     if (el.childNodes.length === 1 && el.firstChild.nodeType === 3) el.firstChild.nodeValue = text; else el.textContent = text; }
@@ -543,8 +539,6 @@ function drawAgentState(data) {
   if (!el) return;
   const node = TASK_BOARD || !data ? null : agentStateNode(data);
   tradRender(node, el);
-  liveModelData = TASK_BOARD || !data ? null : runningStep(data)?.model || null;
-  if (liveModelSession && panelCard === liveModelSession && liveModelHost?.isConnected) tradRender(liveModelNode(liveModelData), liveModelHost);
   el.hidden = !node;
   // Stop shows only while a turn runs (not while its working copy is prepared); it reads Stopping… until it ended.
   const stopping = !!data?.turns?.at(-1)?.stopping || stopTurnButton.dataset.chat === activeChat;

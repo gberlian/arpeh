@@ -14,9 +14,8 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 </section>
 <section aria-labelledby="board-subscriptions-heading">
   <h3 id="board-subscriptions-heading">Subscriptions</h3>
-  <p class="mute">Shared by every workspace on this computer. Agents use the one marked In use from their next reply.</p>
-  <div id="board-subscriptions"></div>
-  <output id="board-subscriptions-status" role="status"></output>
+  <p class="mute">Shared by every workspace on this computer.</p>
+  <button type="button" class="quiet" data-open-subscriptions>Manage subscriptions</button>
 </section>
 <form id="workspace-chat-settings">
   <h3>Chat limits</h3>
@@ -30,9 +29,18 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
   <p class="mute">Individual model response ${MODEL_CALL_TIMEOUT_MS / 60_000} min · Shell command ${RUN_DEFAULT_S} s by default, up to ${RUN_MAX_S / 60} min · Requirement check ${CHECK_TIMEOUT_MS / 1000} s</p>
   <output role="status"></output>
 </form>
+</dialog>
+<dialog id="subscriptions-dialog" aria-labelledby="subscriptions-heading">
+<header class="workspace-settings-header"><div><h2 id="subscriptions-heading">Subscriptions</h2><p>Shared by every workspace on this computer. Agents use the one marked In use from their next reply.</p></div><button type="button" data-close aria-label="Close subscriptions">\u00D7</button></header>
+<div id="board-subscriptions"></div>
+<output id="board-subscriptions-status" role="status"></output>
 </dialog>`;
 
 export const WORKSPACE_SETTINGS_CSS = `
+#subscriptions-dialog { width:min(510px,calc(100vw - 24px)); max-height:calc(100dvh - 30px); box-sizing:border-box; padding:22px; overflow:auto; }
+#subscriptions-dialog #board-subscriptions { margin-top:16px; }
+#subscriptions-dialog output { display:block; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
+#subscriptions-dialog output:not(:empty) { margin-top:6px; }
 .workspace-toolbar { display:flex; flex:none; gap:6px; align-items:center; margin-inline-start:auto; }
 .workspace-location { min-width:0; margin-inline-start:auto; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .workspace-location, #workspace-settings-location { color:var(--mute); font-size:calc(12px * var(--font-scale)); }
@@ -141,7 +149,6 @@ function openWorkspaceSettings(outcome) {
   feedback.textContent = "";
   feedback.classList.remove("bad");
   workspaceSettingsDialog.showModal();
-  subscriptions = null; drawSubscriptions(); subscriptionsNote(""); void loadSubscriptions();
   fetch(workspaceApi + "/chatgpt-plan", { cache:"no-store" }).then(async r => {
     if (!r.ok) throw Error(r.status === 403 ? "Open the board on the computer running Apetown to change the model connection." : "Could not load the model connection.");
     if (!workspaceSettingsDialog.open) return;
@@ -259,6 +266,14 @@ function watchSubscriptionSignIn() {
   }, 2000);
 }
 workspaceSettingsButton.onclick = () => openWorkspaceSettings();
+// Owner 10 Dec: subscriptions have their own window, opened from the app settings and from a workspace's settings.
+const subscriptionsDialog = document.getElementById("subscriptions-dialog");
+function openSubscriptions() {
+  subscriptions = null; drawSubscriptions(); subscriptionsNote(""); void loadSubscriptions();
+  if (!subscriptionsDialog.open) subscriptionsDialog.showModal();
+}
+subscriptionsDialog.querySelector("[data-close]").onclick = () => subscriptionsDialog.close();
+document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-open-subscriptions]")) { e.preventDefault(); openSubscriptions(); } });
 workspaceSettingsDialog.querySelector("[data-close]").onclick = () => workspaceSettingsDialog.close();
 workspaceProvider.addEventListener("change", () => { workspaceStatus(""); drawWorkspaceConnectionAction(); });
 workspaceProvider.addEventListener("click", async e => {
