@@ -78,6 +78,22 @@ export function findBoardTask(root: string, ray: string, project: string, card: 
   if (found.length !== 1) throw new DeliveryError(found.length ? "Several cards start with these words; give more of the text." : "No card starts with these words.", found.length ? 409 : 404);
   return found[0]!;
 }
+
+export function taskToolTitle(root: string, ray: string, project: string | undefined, name: string, input: unknown, description?: string) {
+  const title = (text: string) => text.trim().replace(/\s+/g, " ").slice(0, 120) || undefined;
+  if (typeof input !== "object" || !input) return description && title(description);
+  const { text, card, task } = input as Record<string, unknown>;
+  if (name === "board_requirement_add" && typeof text === "string") return title(text);
+  if (name === "task_check" && project && typeof task === "string") {
+    try { return title(boardTask(root, ray, project, task).text); } catch {}
+  }
+  if (name === "check_save" && !description && typeof card === "string") {
+    try { if (project) return title("Update check · " + findBoardTask(root, ray, project, card).text); } catch {}
+    return title("Update check");
+  }
+  return description && title(description);
+}
+
 export function addBoardTask(root: string, ray: string, project: string, body: Record<string, unknown>) {
   getBoardProject(root, ray, project);
   const { id } = body, text = taskText(body.text);

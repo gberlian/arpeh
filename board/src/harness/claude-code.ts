@@ -1,0 +1,102 @@
+import { readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import { extract, type CallOptions, type JsonObject, type JsxAiNode, type LLMResponse, type ToolCall } from "jsx-ai";
+
+type CliUsage = {
+  input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number;
+  output_tokens_details?: { thinking_tokens?: number };
+};
+
+async function runClaudeCode(input: string, args: string[], signal: AbortSignal, cwd?: string) {
+  const { ANTHROPIC_API_KEY: _apiKey, ANTHROPIC_AUTH_TOKEN: _authToken, ...env } = process.env;
+  const child = Bun.spawn([
+    "claude", "-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--strict-mcp-config",
+    "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", ...args,
+  ], { cwd, env, stdin:Buffer.from(input), stdout:"pipe", stderr:"ignore", signal });
+  const [output, status] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+  if (signal.aborted) throw signal.reason;
+  return { output, status };
+}
+
+export function parseClaudeCodeModels(output: string) {
+  for (const line of output.split("\n")) {
+    try {
+      const event = JSON.parse(line);
+      if (event.type !== "control_response" || event.response?.request_id !== "apetown-models" || event.response?.subtype !== "success") continue;
+      const models = new Map<string, { id: string; name: string }>();
+      for (const entry of event.response.response?.models ?? []) {
+        const id = entry?.resolvedModel ?? entry?.value;
+        if (entry?.value === "default" || typeof id !== "string" || !/^claude-.+/i.test(id) || models.has(id)) continue;
+        models.set(id, { id, name:typeof entry.displayName === "string" ? entry.displayName : id });
+      }
+      return [...models.values()];
+    } catch { /* Only the matching initialize response contains the catalog. */ }
+  }
+  return [];
+}
+
+/** The initialize response contains the signed-in CLI's catalog without a model request. */
+export async function claudeCodeModels() {
+  try {
+    const input = JSON.stringify({ type:"control_request", request_id:"apetown-models", request:{ subtype:"initialize" } }) + "\n";
+    const { output, status } = await runClaudeCode(input, [], AbortSignal.timeout(5000));
+    return status === 0 ? parseClaudeCodeModels(output) : [];
+  } catch { return []; }
+}
+
+/** The signed-in Claude Code process proposes tool calls. jsx-ai still drives the conversation and Apetown runs tools. */
+export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {}): Promise<LLMResponse> {
+  const prepared = extract(prompt), cwd = options.codex?.workingDirectory ?? process.cwd();
+  const tools = prepared.tools.map(tool => ({ name:tool.name, description:tool.description, parameters:tool.parameters }));
+  const args: string[] = [];
+  if (options.model) args.push("--model", options.model);
+  if (tools.length) args.push("--json-schema", JSON.stringify({
+    type:"object", additionalProperties:false, required:["text","calls"],
+    properties:{ text:{ type:"string" }, calls:{ type:"array", items:{
+      type:"object", additionalProperties:false, required:["name","args"],
+      properties:{ name:{ type:"string", enum:tools.map(tool => tool.name) }, args:{ type:"string", description:"Tool arguments as a JSON object encoded as a string." } },
+    } } },
+  }));
+  const intro = [prepared.system, tools.length ? "Apetown executes the tools listed below. Return proposed calls in calls and wait for their results. When ready to reply, use text and an empty calls array. Use the tool results already provided." +
+    "\nTools:\n" + JSON.stringify(tools) : ""].filter(Boolean).join("\n\n");
+  const content: JsonObject[] = intro ? [{ type:"text", text:intro }] : [];
+  for (const message of prepared.messages) {
+    const role = message.role === "tool" ? "Tool result for " + message.toolName + (message.isError ? " (failed)" : "") :
+      message.role === "assistant" ? "Previous assistant response" : "User";
+    const calls = message.role === "assistant" && message.toolCalls?.length ? "\nTool calls: " + JSON.stringify(message.toolCalls) : "";
+    content.push({ type:"text", text:role + ":\n" + message.content + calls });
+    for (const image of message.attachments ?? []) {
+      const file = path.resolve(cwd, image.path);
+      if (statSync(file).size > 8 * 1024 * 1024) throw Error("The image is too large for Claude Code.");
+      content.push({ type:"image", source:{ type:"base64", media_type:image.mimeType ?? "image/png", data:readFileSync(file).toString("base64") } });
+    }
+  }
+  const input = JSON.stringify({ type:"user", message:{ role:"user", content } }) + "\n";
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? 120_000);
+  const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
+  const { output, status } = await runClaudeCode(input, args, signal, cwd).catch(error => {
+    if (signal.aborted) throw signal.reason;
+    throw Error("Claude Code could not start. Make sure the claude command is installed on the board host.");
+  });
+  const result = output.split("\n").reverse().find(line => line.includes('"type":"result"'));
+  if (!result) throw Error("Claude Code exited before returning a reply. Check its local sign-in.");
+  const raw = JSON.parse(result);
+  if (status || raw.is_error) throw Error("Claude Code could not reply. Check its local login, model access, or remaining usage.");
+
+  const toolCalls: ToolCall[] = [];
+  const answer = tools.length ? raw.structured_output : { text:raw.result, calls:[] };
+  if (!answer || typeof answer.text !== "string" || !Array.isArray(answer.calls)) throw Error("Claude Code returned an incomplete response.");
+  for (const call of answer.calls) {
+    if (!call || !tools.some(tool => tool.name === call.name) || typeof call.args !== "string")
+      throw Error("Claude Code requested an unavailable tool.");
+    const input = JSON.parse(call.args);
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw Error("Claude Code returned invalid tool arguments.");
+    toolCalls.push({ name:call.name, args:input });
+  }
+  const usage = raw.usage as CliUsage | undefined;
+  const cached = usage?.cache_read_input_tokens ?? 0, written = usage?.cache_creation_input_tokens ?? 0;
+  return { text:answer.text, toolCalls, raw, ...(usage ? { usage:{
+    inputTokens:(usage.input_tokens ?? 0) + cached + written, outputTokens:usage.output_tokens ?? 0,
+    cacheReadTokens:cached, cacheWriteTokens:written, thinkingTokens:usage.output_tokens_details?.thinking_tokens,
+  } } : {}) };
+}

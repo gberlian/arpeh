@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { createInterface } from "node:readline";
+import { isThinkingEffort, type ThinkingEffort } from "./provider.ts";
 
-type Model = { id: string; name: string };
+type Model = { id: string; name: string; efforts: ThinkingEffort[]; defaultEffort?: ThinkingEffort };
 const require = createRequire(import.meta.url);
 let cached: { until: number; models: Model[] } | undefined;
 let loading: Promise<Model[]> | undefined;
@@ -41,8 +42,12 @@ function readCatalog(): Promise<Model[]> {
           send({ id: 2, method: "model/list", params: { limit: 100 } });
         } else if (message.id === 2) {
           const data = Array.isArray(message.result?.data) ? message.result.data : [];
-          finish(data.flatMap((model: { model?: unknown; displayName?: unknown; hidden?: boolean }) =>
-            typeof model.model === "string" && !model.hidden ? [{ id: model.model, name: typeof model.displayName === "string" ? model.displayName : model.model }] : []));
+          finish(data.flatMap((model: { model?: unknown; displayName?: unknown; hidden?: boolean; defaultReasoningEffort?: unknown; supportedReasoningEfforts?: { reasoningEffort?: unknown }[] }) =>
+            typeof model.model === "string" && !model.hidden ? [{
+              id:model.model, name:typeof model.displayName === "string" ? model.displayName : model.model,
+              efforts:(model.supportedReasoningEfforts ?? []).map(entry => entry.reasoningEffort).filter(isThinkingEffort),
+              defaultEffort:isThinkingEffort(model.defaultReasoningEffort) ? model.defaultReasoningEffort : undefined,
+            }] : []));
         }
       } catch {}
     });

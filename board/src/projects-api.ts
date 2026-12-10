@@ -1,10 +1,9 @@
 import { createOnboardingProject } from "./onboard.ts";
-import { ownerRequest } from "./companies.ts";
+import { tailnetOwner } from "./companies.ts";
 import { cardTabs, cardCheck, sourcePreview } from "./card-modal.ts";
-/** Routes for the projects list (/board/projects) and one project's page (/board/p/<ray>). Reads are open
- * to the shared read-only proxy; every write needs the local write guard and a loopback host. */
+/** Workspace list and project pages. Owner edits work locally or through authenticated Tailscale Serve. */
 import type { BoardConfig } from "./config.ts";
-import { writeGuard, loopback, editingEnabled } from "./goal-write.ts";
+import { writeGuard, loopback, editingEnabled, sameOrigin } from "./goal-write.ts";
 import { readLedger } from "./ledger-reader.ts";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import { ledgerRay } from "./goals.ts";
@@ -105,7 +104,12 @@ export function applyEdit(md: string, body: Record<string, unknown>): string {
 export async function handleProjects(req: Request, config: BoardConfig, running: string[],
   sessions: () => Promise<Record<string, SessionInfo>>, remoteAddress?: string, decisions = new DecisionService(config.raysRoot), checkService?: CheckService): Promise<Response | null> {
   const url = new URL(req.url), p = url.pathname;
-  const canEdit = editingEnabled(config) && loopback(req) && (remoteAddress === undefined || [[127,0,0,1].join("."),"::1",("::ffff:" + [127,0,0,1].join("."))].includes(remoteAddress));
+  const throughServe = url.protocol === "https:" && remoteAddress !== undefined && tailnetOwner(url.hostname, req.headers, remoteAddress);
+  const canEdit = editingEnabled(config) && (throughServe || (loopback(req) && (remoteAddress === undefined || [[127,0,0,1].join("."),"::1",("::ffff:" + [127,0,0,1].join("."))].includes(remoteAddress))));
+  const projectWriteGuard = () => {
+    if (!canEdit || (throughServe && !sameOrigin(req))) return json({ error: "Forbidden" }, 403);
+    return writeGuard(req, config, !throughServe);
+  };
   const fleetLimit = config.integrations.ledger.enabled ? readFleetLimit(config) : null;
   if (!config.integrations.ledger.enabled && (/^\/api\/board\/fleet\//.test(p) || /^\/api\/board\/project\/[^/]+\/(job|floor|job-diff|rescue)(?:\/|$)/.test(p))) return json({error:"integration_disabled"},404);
   if (!config.integrations.restarter.enabled && p === "/api/board/restarter/context") return json({error:"integration_disabled"},404);
@@ -155,7 +159,7 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     let ray: string;
     try { ray = decodeURIComponent(page[1]!); } catch { return new Response("invalid encoding", {status:400}); }
     if (!validRayName(ray) || !projectRays(config.raysRoot).includes(ray)) return new Response("not found", { status: 404 });
-    return html(projectPage(ray, decisions.issueToken(), "", url.searchParams.get("tasks") === "1"));
+    return html(projectPage(ray, decisions.issueToken(), "", url.searchParams.get("tasks") === "1", readConfig(config.raysRoot, ray)?.replyLanguage));
   }
   // Owner 2 Dec: the shared places open as board-wide pages; the switcher keeps the project the owner came from.
   const place = /^\/board\/(skills|workers|code|services|docs|decisions|settings)$/.exec(p);
@@ -170,17 +174,19 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
       return html(decisionInboxPage(items, decisions.issueToken()));
     }
     if (!ray) return Response.redirect(new URL("/board/projects", url).toString(), 302);
-    return html(projectPage(ray, decisions.issueToken(), place[1], url.searchParams.get("tasks") === "1" || place[1] === "workers"));
+    return html(projectPage(ray, decisions.issueToken(), place[1], url.searchParams.get("tasks") === "1" || place[1] === "workers", readConfig(config.raysRoot, ray)?.replyLanguage));
   }
   if (p === "/board/connect" && req.method === "GET") return html(connectPage());
   if (p === "/api/projects/providers") {
-    const denied = localJobGuard(req, config, remoteAddress); if (denied) return denied;
+    if (req.method !== "POST") return json({ error: "POST required" }, 405);
+    const denied = throughServe ? projectWriteGuard() : localJobGuard(req, config, remoteAddress); if (denied) return denied;
     if (!authorizeDecisionPost(req, url, decisions, config.host)) return json({error:"Invalid origin or page token; reload the page."},403);
     const {providerStatus} = await import("./new-project.ts");
     return json({providers: await providerStatus()});
   }
   if (p === "/api/projects/test-connection" || p === "/api/projects/create") {
-    const denied = localJobGuard(req, config, remoteAddress); if (denied) return denied;
+    if (req.method !== "POST") return json({ error: "POST required" }, 405);
+    const denied = throughServe ? projectWriteGuard() : localJobGuard(req, config, remoteAddress); if (denied) return denied;
     if (!authorizeDecisionPost(req, url, decisions, config.host)) return json({error:"Invalid origin or page token; reload the page."},403);
     const body = await req.json().catch(() => null);
     try {
@@ -193,9 +199,8 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
       return json({ projects: listProjects(config.raysRoot, running, await sessions(), Date.now(), url.searchParams.get("hidden") === "1"),
         editEnabled: canEdit, fleetLimit });
     if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-    const denied = writeGuard(req, config, true);
+    const denied = projectWriteGuard();
     if (denied) return denied;
-    if (remoteAddress !== undefined && !canEdit) return json({ error: "local only" }, 403);
     const b = await req.json().catch(() => null) as Record<string, unknown> | null;
     // 29 Nov (owner: "new project ... opens page: not found"): the form accepted "MyProject" or
     // "my_project", but project pages list only lowercase-hyphen names, so the new page 404'd.
@@ -286,7 +291,9 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
       return `<section><h2>${esc(q.question)}</h2>${(q.options ?? []).map(o => `<p>${esc(o.label)}${o.detail ? ` · ${esc(o.detail)}` : ""}${(o.images ?? []).map(img => `<img alt="${esc(o.label)}" src="${esc(imageUrl(img))}">`).join("")}</p>`).join("")}${a ? `<p><strong>Answered:</strong> ${esc(q.options?.find(o => o.key === a.key)?.label ?? a.key ?? "")} ${esc(a.note ?? "")}</p>` : ""}</section>`;
     }).join("");
     const answer = item.answer && !d.questions ? `<p><strong>Answered:</strong> ${esc(d.options.find(o => o.key === item.answer!.key)?.label ?? item.answer.key ?? "")} ${esc(item.answer.note ?? "")}</p>` : "";
-    return html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(d.title)}</title><style>body{background:var(--ink);color:var(--text)}${DOC_STYLE}@media print{body{background:var(--paper);color:var(--print-ink)}.board-document,.board-document p,.board-document li,.board-document strong{color:var(--print-ink)}}</style></head><body><article class="board-document"><h1>${esc(d.title)}</h1><p>${esc(d.question)}</p>${questionnaire ?? ""}${answer}<ul>${d.options.map(o => `<li><strong>${esc(o.label)}</strong>${o.detail ? `<p>${esc(o.detail)}</p>` : ""}${(o.images ?? []).map(img => `<img alt="${esc(o.label)}" src="${esc(imageUrl(img))}">`).join("")}</li>`).join("")}</ul></article>${url.searchParams.get("print") === "1" ? `<script>addEventListener("load",()=>print())</script>` : ""}</body></html>`);
+    const print = url.searchParams.get("print") === "1";
+    const boardLink = "/board/p/" + encodeURIComponent(ray) + "?decision=" + encodeURIComponent(id);
+    return html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(d.title)}</title><style>body{background:var(--ink);color:var(--text)}${DOC_STYLE}@media print{body{background:var(--paper);color:var(--print-ink)}.board-document,.board-document p,.board-document li,.board-document strong{color:var(--print-ink)}.open-decision{display:none}}</style></head><body><article class="board-document"><h1>${esc(d.title)}</h1>${!print && canEdit ? `<p class="open-decision"><a href="${esc(boardLink)}">Open decision in board</a></p>` : ""}<p>${esc(d.question)}</p>${questionnaire ?? ""}${answer}<ul>${d.options.map(o => `<li><strong>${esc(o.label)}</strong>${o.detail ? `<p>${esc(o.detail)}</p>` : ""}${(o.images ?? []).map(img => `<img alt="${esc(o.label)}" src="${esc(imageUrl(img))}">`).join("")}</li>`).join("")}</ul></article>${print ? `<script>addEventListener("load",()=>print())</script>` : ""}</body></html>`);
   }
   if (api[2] === "floor") {
     const denied = localJobGuard(req, config, remoteAddress); if (denied) return denied;
@@ -307,9 +314,8 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
   }
   if (api[2] === "edit") {
     if (req.method !== "POST") return json({ error: "POST required" }, 405);
-    const denied = writeGuard(req, config, true);
+    const denied = projectWriteGuard();
     if (denied) return denied;
-    if (remoteAddress !== undefined && !canEdit) return json({ error: "local only" }, 403);
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "invalid JSON" }, 400);
     // Browser ownership boundary; retain the existing local programmatic API for agents/tools.

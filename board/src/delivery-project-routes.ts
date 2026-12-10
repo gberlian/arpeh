@@ -3,7 +3,7 @@ import { withWorkspaceSource } from "./doc-build.ts";
 import { parseRepositoryChoice, provisionRepository } from "./project-repository.ts";
 import { boardProjects, createDeliveryProject, DELIVERY_ID, DeliveryError, projectBrief, projectRepository, getBoardProject, getDeliveryProject, listArtifacts, openArtifact, openRepositoryPreview, projectCodeRepository, projectPreviewSettings, projectPreviewUrl, publishArtifact, repositoryPreviews, selectProjectPreview, updateDeliveryProject } from "./delivery-projects.ts";
 import { ChatError, checkoutPath, enableDeliveryAgent, getProjectChat, listProjectChats, queueProjectChat, recordProbe, updateProjectChatModel } from "./harness/project-chats.ts";
-import { projectModelOptions } from "./harness-routes.ts";
+import { modelChoice, projectModelOptions, workspaceModel } from "./harness-routes.ts";
 import { archiveSkill, deleteSkill, deliverySkills, installProjectSkill, projectSkillRows, readDeliverySkill, readInstalledSkill, setProjectSkill } from "./harness/skills.ts";
 import { ask, DecisionError } from "./decisions.ts";
 import { repoCommits, repoRowAsync } from "./repos-tab.ts";
@@ -18,9 +18,11 @@ import { children, fingerprint } from "./change-gate.ts";
 import { lastTurnChecks } from "./turn-checks.ts";
 import { existsSync } from "node:fs";
 import { OUTCOME_PAGE } from "./delivery-projects.ts";
-import { starterOutcomePage, starterVersion } from "./outcome-starter.ts";
+import { starterOutcomeModule, starterOutcomePage, starterVersion } from "./outcome-starter.ts";
+import { OUTCOME_MODULE } from "./result-jsx.ts";
 import { readSummaryPage, saveSummaryPage } from "./summary-page.ts";
 import { projectStatus } from "./project-status.ts";
+import { ChatImageError, parseChatImages } from "./harness/chat-images.ts";
 
 const projectRepositoryHas = (root: string, ray: string, id: string, file: string) => {
   const repo = projectCodeRepository(root, ray, id);
@@ -76,7 +78,10 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
           : readInstalledSkill(name) });
       }
       // The summary page's HTML source, for the owner's Edit (owner 7 Dec).
-      if (id && action === "summary" && !artifact) return Response.json(await readSummaryPage(root, ray!, id, new URL(req.url).hostname), { headers: { "cache-control": "no-store" } });
+      if (id && action === "summary" && !artifact) {
+        const url = new URL(req.url);
+        return Response.json(await readSummaryPage(root, ray!, id, url.hostname, url.searchParams.get("source") ?? undefined), { headers: { "cache-control": "no-store" } });
+      }
       // The project's live status, read by its summary page on load and by requirement checks (project-status.ts).
       if (id && action === "status" && !artifact) return Response.json(await projectStatus(root, ray!, id, { wait: new URL(req.url).searchParams.has("wait") }),
         { headers: { "cache-control": "no-store" } });
@@ -85,6 +90,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
         try { file = decodeURIComponent(artifact); } catch { throw new DeliveryError("Invalid preview path."); }
         // No outcome page of its own yet: the board's starter summary stands in (owner 7 Dec).
         if (file === OUTCOME_PAGE && !projectRepositoryHas(root, ray!, id, OUTCOME_PAGE)) return starterOutcomePage(root, ray!, id, new URL(req.url).hostname);
+        if (file === OUTCOME_MODULE && !projectRepositoryHas(root, ray!, id, OUTCOME_MODULE)) return starterOutcomeModule();
         return openRepositoryPreview(root, ray!, id, file);
       }
       // GOALS.md plan lines become cards whenever the file changed (plan-cards.ts).
@@ -128,24 +134,30 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       });
       return Response.json(project, { status: 201 });
     } else if (!artifact && action === "summary") {
-      const body = await req.json().catch(() => null) as { text?: unknown } | null;
-      return Response.json(await saveSummaryPage(root, ray!, id, body?.text));
+      const body = await req.json().catch(() => null) as { text?: unknown; source?: unknown } | null;
+      return Response.json(await saveSummaryPage(root, ray!, id, body?.text, body?.source));
     } else if (!artifact && (action === "edit" || action === "chat")) {
       const body = await req.json().catch(() => null);
       if (!body || typeof body !== "object" || Array.isArray(body)) throw new DeliveryError("Invalid request.");
       if (action === "edit") return Response.json(updateDeliveryProject(root, ray!, id, body));
-      if (typeof body.text !== "string" || !body.text.trim() || body.text.length > 16_000 || typeof body.id !== "string" || !DELIVERY_ID.test(body.id)) {
-        throw new DeliveryError("Enter a message of up to 16,000 characters.");
+      const uploads = parseChatImages(body.images);
+      if (typeof body.text !== "string" || (!body.text.trim() && !uploads.length) || body.text.length > 16_000 ||
+          body.text.includes("\0") || typeof body.id !== "string" || !DELIVERY_ID.test(body.id)) {
+        throw new DeliveryError("Enter a message of up to 16,000 characters or attach an image.");
       }
       const project = getBoardProject(root, ray!, id);
-      if (recordProbe(root, ray!, body.text)) return Response.json({ id:"probe", probe:true }, { status:202 });
+      if (!uploads.length && recordProbe(root, ray!, body.text)) return Response.json({ id:"probe", probe:true }, { status:202 });
       // Owner 7 Dec: the model picked before the first message applies to that first turn and stays the chat's own.
-      const model = typeof body.model === "string" && body.model !== "default" ? body.model : "";
-      const cfg = model ? readConfig(root, ray!) : null;
-      if (model && (!cfg || !(await projectModelOptions(cfg.provider, cfg.model, root, ray!)).some(option => option.id === model))) throw new DeliveryError("Unknown model.");
+      let choice;
+      if (body.model || body.effort) {
+        const cfg = readConfig(root, ray!);
+        if (!cfg) throw new DeliveryError("Connect an AI account first.");
+        choice = modelChoice(body, workspaceModel(cfg), await projectModelOptions(cfg.provider, cfg.model, root, ray!));
+        if ("error" in choice) throw new DeliveryError(choice.error);
+      }
       const chat = await enableDeliveryAgent(root, ray!, project);
-      if (model) updateProjectChatModel(root, ray!, chat.id, model);
-      queueProjectChat(root, ray!, chat.id, { id:body.id, text:body.text });
+      if (choice) updateProjectChatModel(root, ray!, chat.id, choice.model, choice.effort);
+      queueProjectChat(root, ray!, chat.id, { id:body.id, text:body.text, uploads });
       return Response.json({ id:chat.id }, { status:202 });
     } else if (!artifact && (action === "skills" || action === "decisions")) {
       getBoardProject(root, ray!, id);
@@ -229,7 +241,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
     }
     return Response.json({ error: "Not found." }, { status: 404 });
   } catch (error) {
-    if (error instanceof DeliveryError || error instanceof ChatError || error instanceof DecisionError) return Response.json({ error: error.message }, { status: error.status });
+    if (error instanceof DeliveryError || error instanceof ChatError || error instanceof DecisionError || error instanceof ChatImageError) return Response.json({ error: error.message }, { status: error.status });
     console.error("Workspace projects:", error);
     return Response.json({ error: "Could not load or save this project." }, { status: 500 });
   }

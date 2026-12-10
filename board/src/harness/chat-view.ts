@@ -5,11 +5,12 @@ import { costLine, turnUsd } from "./prices.ts";
 import { inflightToolsFile, queued, readInflight } from "./inbox.ts";
 import { isRunning, runningStarted, pausedFile, turnsFile, type LiveTurnTools } from "./runner.tsx";
 import { readConfig } from "./provider.ts";
+import { chatImageView } from "./chat-images.ts";
 import path from "node:path";
 
 type ChatTurn = { role: "owner" | "session" | "peer"; at: string; text: string; from?: string; source?: string;
   costLine?: string; turnId?: string; provider?: string;
-  tools?: ChatTool[]; steps?: ChatStep[]; facts?: ChatFact[]; live?: boolean };
+  tools?: ChatTool[]; steps?: ChatStep[]; facts?: ChatFact[]; live?: boolean; images?: ReturnType<typeof chatImageView> };
 type ChatTool = { name: string; tool?: string; description: string; ok: boolean | null; input?: unknown; result?: string; status?: string; startedAt?: string; endedAt?: string; durationMs?: number | null };
 /** Owner 1 Dec "step 1, 4 at once ... should be designed as a tree": a turn's tools come grouped by model step
  * (turn.steps); turn.tools stays the flat list for older readers. */
@@ -149,7 +150,8 @@ export function harnessChat(raysRoot: string, ray: string, limit = 200) {
   for (const t of rows) {
     if (t.error || t.reason === "error") continue;
     const input = splitMessage(t.message);
-    if (input.text || input.events.length) turns.push({ role: "owner", at: t.at, turnId: t.at, provider: t.provider, text: input.text, events: input.events });
+    if (input.text || input.events.length || t.images?.length) turns.push({ role:"owner", at:t.at, turnId:t.at, provider:t.provider, text:input.text, events:input.events,
+      ...(t.images?.length ? { images:chatImageView(t.images) } : {}) });
     const steps: ChatStep[] = (t.steps ?? []).map((s: any, si: number) => {
       return { index: s.index ?? si, ms: s.ms ?? null, tools: (s.tools ?? []).map((tool: LiveTurnTools["steps"][number]["tools"][number]) => chatTool(tool, t.at)),
         ...(s.usage && typeof s.usage === "object" ? { usage: { input: Number(s.usage.input) || 0, cached: Number(s.usage.cached) || 0, output: Number(s.usage.output) || 0 } } : {}) };
@@ -160,7 +162,8 @@ export function harnessChat(raysRoot: string, ray: string, limit = 200) {
   }
   // The owner's words stay in view while the turn that took them runs (a stranger lost sight of their message, 1 Dec).
   const active = readInflight(raysRoot, ray);
-  for (const i of active?.items ?? []) if (i.kind === "owner") turns.push({ role: "owner", from: i.kind, at: i.at, text: i.text ?? "", source: "the agent is working on it" });
+  for (const i of active?.items ?? []) if (i.kind === "owner") turns.push({ role:"owner", from:i.kind, at:i.at, text:i.text ?? "", source:"the agent is working on it",
+    ...(i.images?.length ? { images:chatImageView(i.images) } : {}) });
   const live = active && readLiveTools(raysRoot, ray, active.pid);
   if (live && isRunning(ray) && !rows.some(t => t.at === live.at)) {
     const steps = live.steps.filter(Boolean).map(step => ({
@@ -169,7 +172,9 @@ export function harnessChat(raysRoot: string, ray: string, limit = 200) {
     const tools = steps.flatMap(step => step.tools);
     if (tools.length) turns.push({ role: "session", at: live.at, text: "", live: true, provider: live.provider, steps, tools });
   }
-  for (const i of queued(raysRoot, ray)) if (i.kind !== "start") turns.push({ role: i.kind === "owner" ? "owner" : "peer", from: i.kind, at: i.at, text: i.text, source: i.notBefore && Date.parse(i.notBefore) > Date.now() ? "retry scheduled" : "queued for the next turn" });
+  for (const i of queued(raysRoot, ray)) if (i.kind !== "start") turns.push({ role:i.kind === "owner" ? "owner" : "peer", from:i.kind, at:i.at, text:i.text ?? "",
+    source:i.notBefore && Date.parse(i.notBefore) > Date.now() ? "retry scheduled" : "queued for the next turn",
+    ...(i.images?.length ? { images:chatImageView(i.images) } : {}) });
   const shown = turns.slice(-limit);
   const running = isRunning(ray);
   // Owner 1 Dec: the context figures and the wake-up countdown with Pause sit above the input for harness projects too.

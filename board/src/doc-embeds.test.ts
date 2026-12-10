@@ -34,6 +34,10 @@ test("embeds resolve a heading, a phrase and a line range to the source's curren
     assert.equal(heading.title, "The decision");
     assert.equal(heading.kind, "md");
     assert.match((resolveEmbed(roots, "ws", from, 'decision#"Ask only for money"') as any).text, /Ship it/);
+    const included = resolveEmbed(roots, "ws", from, "decision.md#why,next", true);
+    assert.deepEqual(included.text?.match(/^#### .*$/gm), ["#### Why", "#### Next"]);
+    assert.match(included.text ?? "", /Because tokens are billed[\s\S]*Ship it/);
+    assert.match(resolveEmbed(roots, "ws", from, "decision.md#why,missing", true).error ?? "", /missing/);
     const lines = resolveEmbed(roots, "ws", from, "../../../code/repo/src/a.ts#L2-L3") as any;
     assert.deepEqual([lines.source, lines.text, lines.label, lines.kind, lines.start], ["repo:1/src/a.ts", "line 2\nline 3", "L2-L3", "code", 2]);
     // Live: a changed source shows its new text at once.
@@ -52,6 +56,7 @@ test("a document opens as text and saves back to its file; only Markdown and tex
   try {
     assert.equal(readSource(roots, "ws", "rays:ws/docs/decision.md").title, "The decision");
     saveSource(roots, "ws", "rays:ws/docs/note.md", "# Note\n\nEdited.\n");
+    const pending = readSource(roots, "ws", "rays:ws/docs/note.md");
     assert.equal(readFileSync(path.join(roots.rays, "ws", "docs", "note.md"), "utf8"), "# Note\n\nEdited.\n");
     assert.throws(() => saveSource(roots, "ws", "code:repo/src/a.ts", "x"), /Markdown/);
     assert.throws(() => readSource(roots, "ws", "rays:ws/.board/secret.md"), /outside/);
@@ -60,7 +65,15 @@ test("a document opens as text and saves back to its file; only Markdown and tex
       method: "POST", body: JSON.stringify({ ref: "rays:ws/docs/note.md", text: "# Note\n\nAgain.\n" }) }), roots, ["ws"], trusted);
     assert.equal((await post(false))!.status, 403);
     assert.equal((await (await post(true))!.json()).text, "# Note\n\nAgain.\n");
+    assert.throws(() => saveSource(roots, "ws", "rays:ws/docs/note.md", "Stale edit", pending.version), /changed since/);
     const embed = await handleDocSources(new Request("http://localhost/api/rays/ws/embed?" + new URLSearchParams({ from: "rays:ws/docs/note.md", ref: "decision.md#Why" })), roots, ["ws"], false);
     assert.match((await embed!.json()).text, /Because tokens/);
+    const open = await handleDocSources(new Request("http://localhost/api/rays/ws/embed?" + new URLSearchParams({
+      from:"rays:ws/docs/note.md", ref:"decision.md#Why", open:"1",
+    })), roots, ["ws"], false);
+    assert.equal(open?.status, 302);
+    const target = new URL(open!.headers.get("location")!, "http://localhost");
+    assert.equal(target.pathname, "/board/p/ws");
+    assert.equal(target.searchParams.get("doc"), "rays:ws/docs/decision.md");
   } finally { rmSync(base, { recursive: true, force: true }); }
 });

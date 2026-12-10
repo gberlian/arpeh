@@ -1,17 +1,51 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createDeliveryProject, deliveryContext, deliveryProjectFolder, listArtifacts, openArtifact, publishArtifact, readDeliveryPreviews } from "./delivery-projects.ts";
 import { createNewProject } from "./new-project.ts";
 import { checkoutPath, checkpointChatContext, createProjectChat, projectChatContext, readChatContext, readChatMemory, resetDeliveryChat, saveChatContext, writeChatMemory } from "./harness/project-chats.ts";
 import { handleDeliveryProjects } from "./delivery-project-routes.ts";
-import { applyEdit } from "./projects-api.ts";
+import { applyEdit, handleProjects } from "./projects-api.ts";
+import { loadConfig } from "./config.ts";
 import { parseRpm } from "./rpm.ts";
 import { addBoardTask } from "./board-tasks.ts";
 import { prepareBoardTask } from "./board-validator.ts";
 import { boardStatus } from "./harness/board-status.ts";
+
+test("only the signed-in Serve owner can edit the board over its HTTPS origin", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "apetown-serve-"));
+  const previousOwner = process.env.APETOWN_OWNER_LOGIN;
+  const login = "owner@example.test";
+  process.env.APETOWN_OWNER_LOGIN = login;
+  try {
+    const workspace = path.join(root, "demo");
+    mkdirSync(workspace);
+    writeFileSync(path.join(workspace, "GOALS.md"), "# Demo\n\n**Ultimate Vision:** First vision\n**Ultimate Purpose:** First purpose\n");
+    const config = { ...loadConfig(), raysRoot: root };
+    const origin = "https://demo.example.ts.net";
+    const url = origin + "/api/board/project/demo";
+    const get = (user: string) => new Request(url, { headers: { "Tailscale-User-Login": user } });
+    const call = (req: Request, peer = "127.0.0.1") => handleProjects(req, config, [], async () => ({}), peer);
+    const change = (headers: Record<string, string>) => new Request(url + "/edit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: origin, "Tailscale-User-Login": login, ...headers },
+      body: JSON.stringify({ op: "header", key: "vision", text: "Updated vision" }),
+    });
+    expect((await (await call(get(login)))!.json()).editEnabled).toBe(true);
+    expect((await (await call(get("other@example.test")))!.json()).editEnabled).toBe(false);
+    expect((await call(change({ Origin: "https://other.example.test" })))?.status).toBe(403);
+    expect((await call(change({ "Tailscale-Funnel-Request": "true" })))?.status).toBe(403);
+    expect((await call(change({}), "192.0.2.1"))?.status).toBe(403);
+    expect((await call(change({})))?.status).toBe(200);
+    expect(readFileSync(path.join(workspace, "GOALS.md"), "utf8")).toContain("Updated vision");
+  } finally {
+    if (previousOwner === undefined) delete process.env.APETOWN_OWNER_LOGIN;
+    else process.env.APETOWN_OWNER_LOGIN = previousOwner;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test("manual projects keep their expectations and delivered snapshots when the project chat resets", async () => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-deliveries-")));
@@ -26,6 +60,18 @@ test("manual projects keep their expectations and delivered snapshots when the p
     expect(project.expectations).toEqual(["Write the guide", "Show that the links work"]);
     expect(createDeliveryProject(root, ray, brief)).toEqual(project);
     expect(() => createDeliveryProject(root, ray, { ...brief, title: "Different" })).toThrow("already exists");
+
+    const nested = "docs/concepts/requirements.md";
+    const repoFile = path.join(deliveryProjectFolder(root, ray, id), "repo", nested);
+    const workspaceFile = path.join(root, ray, "docs/projects/repo", nested);
+    for (const filename of [repoFile, workspaceFile]) {
+      mkdirSync(path.dirname(filename), { recursive:true });
+      writeFileSync(filename, "# Requirement Cards\n");
+    }
+    const listing = await handleDeliveryProjects(new Request("http://localhost/api/rays/demo/projects"), root, [ray], true);
+    expect((await listing.json()).projects[0].previews).toContainEqual(expect.objectContaining({
+      name:nested, source:"rays:demo/docs/projects/repo/" + nested,
+    }));
 
     const chat = await createProjectChat(root, ray, {}, project);
     const checkout = checkoutPath(root, ray, chat.id);
@@ -61,12 +107,13 @@ test("manual projects keep their expectations and delivered snapshots when the p
     expect(context.request.added).toEqual([]);
     expect(context.system).toContain(deliveryContext(root, ray, id));
     expect(context.raw.system).toBe(context.system);
-    // One agent per project: its task tools need no project, and nothing switches it to another project.
-    expect(context.raw.tools.find(tool => tool.name === "task_info")?.parameters.required).toEqual(["description", "task"]);
-    expect(context.toolList.map(tool => tool.name)).toEqual(expect.arrayContaining(["task_info", "task_check", "document_read"]));
+    expect(context.raw.tools.find(tool => tool.name === "task_check")?.parameters.required).toEqual(["task"]);
+    expect(context.toolList.map(tool => tool.name)).not.toContain("task_info");
+    expect(context.toolList.map(tool => tool.name)).not.toContain("document_read");
     expect(context.toolList.map(tool => tool.name)).not.toContain("project_checkout");
     expect(context.system).toContain("Link check");
-    expect(context.toolList.map(tool => tool.name)).toContain("publish_artifact");
+    expect(context.toolList.map(tool => tool.name)).not.toContain("publish_artifact");
+    expect(context.system).toContain("Requirement records (<task ID>.json)");
     expect(context.toolList.map(tool => tool.name)).not.toContain("plan_task");
     expect(listArtifacts(root, ray, id)).toHaveLength(2);
     expect(readFileSync(path.join(checkout, "guide.md"), "utf8")).toBe("next draft");
@@ -100,7 +147,7 @@ test("manual projects keep their expectations and delivered snapshots when the p
     await handleDeliveryProjects(new Request("http://localhost/api/rays/demo/projects/" + id + "/edit", {
       method:"POST", body:JSON.stringify({ previewSource:"live" }),
     }), root, [ray], true);
-    expect((await projectChatContext(root, ray, id)).system).toContain("Current preview: Live service on port 47758");
+    expect((await projectChatContext(root, ray, id)).system).toContain("Status page: .apetown/index.html\nApp service 127.0.0.1:47758: http://127.0.0.1:47758/");
 
     writeChatMemory(root, ray, id, "The guide uses the main entrance.");
     const withMemory = await projectChatContext(root, ray, id);

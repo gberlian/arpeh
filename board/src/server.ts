@@ -8,6 +8,7 @@ import { sendNote } from './ray-note.ts';
 import { sessionUsage } from './session-usage.ts';
 import { chatFor, chatRevision } from './chat-export.ts';
 import { DecisionService, authorizeDecisionPost, handleDecisionsApi, MAX_JSON_BYTES } from './decisions.ts';
+import { DecisionSharing } from './decision-sharing.ts';
 import { CheckService, handleChecksApi } from './checks.ts';
 import { handleProjects } from './projects-api.ts';
 import { loadConfig } from './config.ts';
@@ -23,6 +24,8 @@ import { clearFolderMemo, listProjects, projectNames } from './projects.ts';
 import { projectsPage, projectPage } from './projects-page.ts';
 import { renderDoc, serveDocAsset, safeUnder } from './docs-page.ts';
 import { handleHarnessRoutes, isHarnessProject } from './harness-routes.ts';
+import { CHATGPT_PLAN_ROUTE, chatGPTPlanCallback, handleChatGPTPlan } from './chatgpt-plan-routes.ts';
+import { CHAT_IMAGE_ROUTE, CHAT_IMAGE_SEND_ROUTE, MAX_CHAT_IMAGE_JSON, serveChatImage } from './harness/chat-images.ts';
 import { handleProjectChats, PROJECT_CHAT_ROUTE } from './project-chat-routes.ts';
 import { handleDeliveryProjects, DELIVERY_ROUTE } from './delivery-project-routes.ts';
 import { syncAllPlanCards } from './plan-cards.ts';
@@ -43,6 +46,7 @@ import { activeServices, startServiceManager } from './services.ts';
 import { handleDocsList } from './docs-list.ts';
 import { startJobScanStore } from './jobs-cache-store.ts';
 const markdownModule = readFileSync(new URL(import.meta.resolve("markdown-it/browser")));
+const tradjsRenderer = readFileSync(new URL("./vendor/tradjs-render.js", import.meta.url));
 const s=settings();
 process.env.APETOWN_WORKSPACE_ROOT = s.root;
 // Owner 7 Dec: GOALS.md plan lines are requirement cards, synced whenever GOALS.md changes (a backup is kept first).
@@ -66,15 +70,38 @@ startTurnChecks(s.root,checks);
 const routeCache=new RouteCache({dir:path.join(installDir(),'route-cache'),build:async(q,remote)=>(await handleProjects(q,config,[],async()=>({}),remote,decisions,checks))??new Response('not found',{status:404})});
 if(process.env.NODE_ENV!=='test'){routeCache.preload();if(config.integrations.handoffQueues.enabled)startJobScanStore(installDir());setInterval(()=>void routeCache.warm(2*60_000),20_000).unref?.();}
 const companies=new Companies({root:s.root,dataDir:installDir(),actions:true,ownerToken:s.token,sharePort:s.sharePort,shareOrigin:s.shareOrigin});
+const publicPort=s.publicDecisions?.port;
+if(publicPort!==undefined&&(!Number.isInteger(publicPort)||publicPort<1||publicPort>65535||publicPort===s.port||publicPort===s.sharePort))
+  throw Error("Public decisions need their own loopback port.");
+const decisionSharing=new DecisionSharing(decisions,{dataDir:installDir(),secret:s.token,
+  origin:s.sharePort ? s.shareOrigin ?? `http://${loopback}:${s.sharePort}` : undefined,
+  domains:publicPort ? s.publicDecisions?.domains : undefined});
 const stats=new StatsCache({raysRoot:s.root,claudeProjectsDir:s.claudeProjectsDir||path.join(home(),'.claude','projects'),dataDir:installDir()});
-async function request(req:import('node:http').IncomingMessage):Promise<Request>{
+async function request(req:import('node:http').IncomingMessage,scheme:'http'|'https'='http'):Promise<Request>{
   const host=req.headers.host||'localhost';const method=req.method||'GET';const headers=new Headers();
   for(const [key,value] of Object.entries(req.headers))if(value!==undefined)headers.set(key,Array.isArray(value)?value.join(', '):value);
-  let body:Buffer|undefined;if(method!=='GET'&&method!=='HEAD'){const chunks:Buffer[]=[];let size=0;for await(const c of req){size+=c.length;if(size>(req.url==='/api/decisions/answer'?MAX_JSON_BYTES:65536))throw Object.assign(Error('Request too large'),{status:413});chunks.push(c);}body=Buffer.concat(chunks);}
-  return new Request(new URL(req.url||'/',`http://${host}`),{method,headers,body});
+  let body:Buffer|undefined;if(method!=='GET'&&method!=='HEAD'){
+    const route=req.url?.split('?',1)[0]??'';
+    const limit=route==='/api/decisions/answer'||route==='/shared/decision/item'||/^\/decisions\/[\w-]+\/item$/.test(route)?MAX_JSON_BYTES:CHAT_IMAGE_SEND_ROUTE.test(route)?MAX_CHAT_IMAGE_JSON:
+      /^\/api\/rays\/[\w.-]+\/source$/.test(route)?4_100_000:65536;
+    const chunks:Buffer[]=[];let size=0;for await(const c of req){size+=c.length;if(size>limit)throw Object.assign(Error('Request too large'),{status:413});chunks.push(c);}body=Buffer.concat(chunks);
+  }
+  return new Request(new URL(req.url||'/',`${scheme}://${host}`),{method,headers,body});
 }
 async function send(res:import('node:http').ServerResponse,r:Response){res.writeHead(r.status,{...Object.fromEntries(r.headers),'cache-control':'no-store','x-content-type-options':'nosniff'});res.end(Buffer.from(await r.arrayBuffer()));}
-const guest=s.sharePort===undefined?null:createServer(async(req,res)=>{try{await send(res,await companies.handle(await request(req),'tailnet',req.socket.remoteAddress));}catch{res.writeHead(404).end();}});
+const guest=s.sharePort===undefined?null:createServer(async(req,res)=>{
+  try {
+    const incoming=await request(req);
+    await send(res,await decisionSharing.guest(incoming) ?? await companies.handle(incoming,'tailnet',req.socket.remoteAddress));
+  } catch(error) { res.writeHead((error as {status?:number})?.status===413?413:404).end(); }
+});
+const publicGuest=publicPort===undefined?null:createServer(async(req,res)=>{
+  if(!req.url?.startsWith('/')||req.url.startsWith('//')) {res.writeHead(404).end();return;}
+  try { await send(res,await decisionSharing.publicGuest(await request(req))); }
+  catch(error) { res.writeHead((error as {status?:number})?.status===413?413:404).end(); }
+});
+const guestListeners=[[guest,s.sharePort],[publicGuest,publicPort]] as const;
+const closeGuests=()=>{for(const [listener] of guestListeners){listener?.close();listener?.closeAllConnections();}};
 
 const html=(body:string)=>new Response(body,{headers:{'content-type':'text/html; charset=utf-8'}});
 const esc=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
@@ -88,6 +115,7 @@ const server=createServer(async(req,res)=>{
     if (!tailnet&&![`${loopback}:${s.port}`,`${[127,0,0,1].join(".")}:${s.port}`,`[::1]:${s.port}`].includes(host || '')) {res.writeHead(403).end();return;}
     const selfOrigin=tailnet?`https://${host}`:`http://${host}`;
     const u=new URL(req.url || '/',`http://${host}`); const p=u.pathname;
+    const image=CHAT_IMAGE_ROUTE.exec(p);
     const began=performance.now();let sent=0;res.once('finish',()=>noteRequest(req.method||'GET',p,performance.now()-began,res.statusCode,sent));
     if(req.method!=='GET'&&req.method!=='HEAD'){clearFolderMemo();clearAnswers();if(!/\/(?:chat|model|wake|page-token)$/.test(p))routeCache.invalidate();}
     // The board listens on loopback only (Host checked above); a write must also come from a page it served.
@@ -96,17 +124,31 @@ const server=createServer(async(req,res)=>{
     const polled=req.method==='GET'?POLLED.find(([re])=>re.test(p))?.[1]:undefined, pollKey=(tailnet?'t':'l')+p+u.search;
     const asking={headers:{get:(k:string)=>{const v=req.headers[k.toLowerCase()];return v===undefined?null:String(v);}}};
     const hit=polled?keptAnswer(asking,pollKey,polled):null;
-    if (hit) r=hit;
+    if (image && req.method==='GET') {
+      r=projectNames(s.root).includes(image[1]!)?serveChatImage(s.root,image[1]!,image[2]!):new Response('Image not found',{status:404});
+    }
+    else if (req.method==='POST' && CHAT_IMAGE_SEND_ROUTE.test(p) && (req.headers.origin!==selfOrigin || !decisions.hasToken(String(req.headers['x-decision-token']||'')))) {
+      r=Response.json({error:'Forbidden'},{status:403});
+    }
+    else if (hit) r=hit;
     else if (p==='/health' && req.method==='GET') r=Response.json({ok:true,owned:req.headers.authorization===`Bearer ${s.token}`});
     else if (p==='/api/board/request-stats' && req.method==='GET' && !tailnet) { r=Response.json(requestStats()); if(u.searchParams.has('reset'))resetRequestStats(); }
+    else if(p==='/auth/chatgpt/callback') {
+      r=!tailnet && host===`127.0.0.1:${s.port}` && req.method==='GET'
+        ? await chatGPTPlanCallback(u.searchParams,s.root,projectNames(s.root)) : new Response('Forbidden',{status:403});
+    }
+    else if(CHATGPT_PLAN_ROUTE.test(p)) {
+      r=await handleChatGPTPlan(await request(req),s.root,projectNames(s.root),s.port,req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')),!tailnet);
+    }
     else if (p==='/api/board/page-token' && req.method==='POST') {
       const site=req.headers['sec-fetch-site'];
       r=req.headers.origin===selfOrigin && (!site || site==='same-origin')
         ? Response.json({token:decisions.issueToken()})
         : Response.json({error:'Forbidden'},{status:403});
     }
-    else if (p==='/shutdown' && req.method==='POST' && req.headers.authorization===`Bearer ${s.token}`) {r=Response.json({ok:true});res.once('finish',()=>{setTimeout(()=>process.exit(0),1500).unref();guest?.close();guest?.closeAllConnections();server.close();server.closeAllConnections();alt.close();alt.closeAllConnections();});}
+    else if (p==='/shutdown' && req.method==='POST' && req.headers.authorization===`Bearer ${s.token}`) {r=Response.json({ok:true});res.once('finish',()=>{setTimeout(()=>process.exit(0),1500).unref();closeGuests();server.close();server.closeAllConnections();alt.close();alt.closeAllConnections();});}
     else if(p==='/board/vendor/markdown-it.js' && req.method==='GET') r=new Response(markdownModule,{headers:{'content-type':'text/javascript; charset=utf-8'}});
+    else if(p==='/board/vendor/tradjs-render.js' && req.method==='GET') r=new Response(tradjsRenderer,{headers:{'content-type':'text/javascript; charset=utf-8'}});
     else if(p==='/board/sharing'||p==='/api/companies'||p.startsWith('/api/companies/')){
       const q=await request(req);r=ownerRequest(q,req.socket.remoteAddress)?await companies.owner(q):new Response('forbidden',{status:403});
     } else if(p==='/board/notifications.js') r=new Response(notificationScript(config.features?.lightweightNotifications),{headers:{'content-type':'text/javascript'}});
@@ -116,6 +158,8 @@ const server=createServer(async(req,res)=>{
     else if(p==='/api/checks/run') {
       if(req.headers.origin!==selfOrigin)r=Response.json({error:'Forbidden'},{status:403});
       else r=(await handleChecksApi(await request(req),u,checks))!;
+    } else if(p==='/api/decisions/share') {
+      r=await decisionSharing.owner(await request(req),req.headers.origin===selfOrigin && decisions.hasToken(String(req.headers['x-decision-token']||'')));
     } else if(p.startsWith('/api/decisions') && p!=='/api/decisions/answer') {
       r=(await handleDecisionsApi(await request(req),u,decisions,loopback,req.socket.remoteAddress))??new Response('not found',{status:404});
     } else if(p==='/api/board/running-turns'&&req.method==='GET') {
@@ -138,7 +182,7 @@ const server=createServer(async(req,res)=>{
       const ray=p.split('/')[3]!;
       if(!projectNames(s.root).includes(ray))r=new Response('not found',{status:404});
       else if(req.method==='GET')r=await answerByRevision(asking,'cc:'+ray+u.search,chatRevision(s,ray),()=>chatFor(s,ray,u.searchParams.has("before")?Math.max(0,Math.floor(Number(u.searchParams.get("before")))||0):null,Number(u.searchParams.get("limit")||100)));
-      else if(req.method==='POST'&&req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||''))){try{const q=await request(req);const {text}=await q.json();if(typeof text!=='string')throw Error();r=Response.json(sendNote(s.root,ray,'board','chat',text),{status:202});}catch{r=Response.json({error:'Invalid message'},{status:400});}}
+      else if(req.method==='POST'&&req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||''))){try{const q=await request(req);const {text,images}=await q.json();if(images?.length)r=Response.json({error:'Open an agent chat to send images.'},{status:409});else if(typeof text==='string')r=Response.json(sendNote(s.root,ray,'board','chat',text),{status:202});else throw Error();}catch{r=Response.json({error:'Invalid message'},{status:400});}}
       else r=new Response('forbidden',{status:403});
     } else if(/^\/api\/rays\/[^/]+\/usage$/.test(p)) {
       r=Response.json(config.integrations.usageProxy.enabled?await sessionUsage({...s,usageProxyDb:config.integrations.usageProxy.path},p.split('/')[3]!):null);
@@ -157,10 +201,10 @@ const server=createServer(async(req,res)=>{
     } else if(/^\/api\/rays\/[\w.-]+\/docs$/.test(p)) {
       r=handleDocsList(await request(req),s.root)??new Response('not found',{status:404});
     } else if((p==='/api/projects/test-connection'||p==='/api/projects/create'||p==='/api/projects/providers'||p==='/board/connect'||/^\/board\/(?:skills|workers|code|services|docs|decisions|settings)$/.test(p)||p==='/api/board/projects'||p.startsWith('/api/board/project/')||p.startsWith('/board/p/'))&&!/\/chat$|\/usage$/.test(p)) {
-      const q=await request(req);
+      const q=await request(req,tailnet?'https':'http');
       // Board and project data answer at once from the last built answer (kept on disk) and are rebuilt in the background.
       r=req.method==='GET'&&/^\/api\/board(?:\/projects|\/project\/[^/]+)$/.test(p)&&process.env.NODE_ENV!=='test'
-        ?await routeCache.get(p+u.search,q,req.socket.remoteAddress)
+        ?await routeCache.get((tailnet?'tailnet:':'')+p+u.search,q,req.socket.remoteAddress)
         :(await handleProjects(q,config,[],async()=>({}),req.socket.remoteAddress,decisions,checks))??new Response('not found',{status:404});
     } else if(p==='/board/stats' &&req.method==='GET')r=html((await stats.get()).html);
     else if((p==='/api/board/stats'||p==='/api/stats')&&req.method==='GET')r=new Response((await stats.get()).json,{headers:{'content-type':'application/json'}});
@@ -194,5 +238,11 @@ server.on('error',e=>{console.error(e);process.exitCode=1;});
 // 'localhost' may resolve to ::1 only, and then the numeric loopback address was refused (1 Dec): listen on both loopbacks.
 const alt=createServer((q,r)=>{server.emit('request',q,r);});alt.on('error',()=>{});
 const start=()=>server.listen(s.port,[127,0,0,1].join('.'),()=>{alt.listen(s.port,'::1');console.log(`Board: http://${loopback}:${s.port}/board`);});
-server.on('error',()=>{guest?.close();guest?.closeAllConnections();});
-if(guest){guest.once('error',e=>{console.error(e);process.exitCode=1;});guest.listen(s.sharePort,[127,0,0,1].join('.'),start);}else start();
+server.on('error',closeGuests);
+const listeners=guestListeners.filter(([listener])=>listener!==null);
+let pendingListeners=listeners.length;
+if(!pendingListeners) start();
+else for(const [listener, port] of listeners){
+  listener!.once('error',e=>{console.error(e);process.exitCode=1;closeGuests();});
+  listener!.listen(port,[127,0,0,1].join('.'),()=>{if(--pendingListeners===0)start();});
+}

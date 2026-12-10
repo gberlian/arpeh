@@ -3,9 +3,10 @@
  * combined into ONE message when the current turn ends. */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import type { ChatImage } from "./chat-images.ts";
 
 export type InboxKind = "owner" | "handoff" | "decision" | "wake" | "note" | "task" | "start";
-export type InboxItem = { at: string; kind: InboxKind; text?: string; ref?: string; notBefore?: string };
+export type InboxItem = { at: string; kind: InboxKind; text?: string; ref?: string; notBefore?: string; images?: ChatImage[]; messageId?: string };
 
 export const harnessDir = (raysRoot: string, ray: string) => path.join(raysRoot, ray, ".board", "harness");
 const inboxFile = (raysRoot: string, ray: string) => path.join(harnessDir(raysRoot, ray), "inbox.jsonl");

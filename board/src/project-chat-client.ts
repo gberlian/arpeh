@@ -24,6 +24,7 @@ const newChatForm = newChatDialog.querySelector("form");
 const parallelLog = document.getElementById("parallel-log");
 const parallelMeta = document.getElementById("parallel-meta");
 const parallelModel = document.getElementById("parallel-model");
+const parallelEffort = document.getElementById("parallel-effort");
 const parallelModelLabel = document.getElementById("parallel-model-label");
 const contextButton = document.getElementById("parallel-context");
 // Owner 8 Dec: while a turn runs the chat follows its newest step like a terminal. Scrolling up stops following and
@@ -74,7 +75,7 @@ let parallelChats = [], activeChat = "", activeChatData = null, chatSignature = 
 let cardForNewChat = null, chatPickerSignature = "", parallelRequest = 0;
 let focusedAgentTurn = "";
 let scopedChatProject = "";
-let workspaceModels, inheritedModel = "";
+let workspaceModels, workspaceCatalog, inheritedModel = "";
 const chatModelValue = model => model && model !== "default" ? model : inheritedModel;
 const modelPlaceholder = () => new Option("Model…", "");
 const pendingModelKey = () => "apetown-model:" + RAY + ":" + selectedProject;
@@ -100,6 +101,7 @@ else {
 const MOBILE_PANE_KEY = "apetown-pane:" + RAY;
 function setMobilePane(pane) {
   if (TASK_BOARD) return;
+  if (pane !== "agents") cancelChatDictation();
   workspaceLayout.classList.toggle("agents-view", pane === "agents");
   for (const button of mobilePanes.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.mobilePane === pane));
   try { localStorage.setItem(MOBILE_PANE_KEY, pane); } catch {}
@@ -154,21 +156,43 @@ function loadWorkspaceModels() {
   workspaceModels ??= fetch("/api/rays/" + encodeURIComponent(RAY) + "/model", { cache:"no-store", signal:AbortSignal.timeout(7000) })
     .then(async response => {
       if (!response.ok) throw Error("Could not load models.");
-      return await response.json();
+      return workspaceCatalog = await response.json();
     }).catch(error => { workspaceModels = undefined; throw error; });
   return workspaceModels;
+}
+function populateEfforts(select, model, saved) {
+  const labels = { none:"None", minimal:"Minimal", low:"Low", medium:"Medium", high:"High", xhigh:"Extra high", max:"Maximum", ultra:"Ultra" };
+  const efforts = model?.efforts || [];
+  const defaultLabel = model?.defaultEffort ? "Default (" + labels[model.defaultEffort] + ")" : "Thinking · Default";
+  select.replaceChildren(new Option(defaultLabel, ""), ...efforts.map(level => new Option(labels[level] || level, level)));
+  select.parentElement.hidden = !efforts.length;
+  select.value = efforts.includes(saved) ? saved : "";
+}
+function modelEfforts(select, model, effort) {
+  populateEfforts(select, workspaceCatalog?.models?.find(entry => entry.id === chatModelValue(model)), effort);
+}
+function pendingChatChoice(state) {
+  const entry = workspaceCatalog?.models?.find(item => item.id === (state.model || inheritedModel));
+  if (!entry) return {};
+  const model = entry.id !== inheritedModel ? entry.id : "";
+  const effort = entry.efforts?.includes(state.effort) ? state.effort : "";
+  return model || effort ? { model:model || "default", effort } : {};
+}
+function clearPendingChoice(state, project) {
+  state.model = state.effort = undefined;
+  try { sessionStorage.removeItem("apetown-model:" + RAY + ":" + project); sessionStorage.removeItem("apetown-model:" + RAY + ":" + project + ":effort"); } catch {}
 }
 async function populateChatModels(select, model, isCurrent = () => true) {
   const catalog = await loadWorkspaceModels();
   if (!isCurrent()) return;
-  // Owner 7 Dec: every model of the connected providers, grouped by provider; the one the chat uses is ticked.
   const models = [...(catalog.models || [])];
-  if (model && model !== "default" && !models.some(m => m.id === model)) models.push({ id:model, name:model, provider:/^claude/i.test(model) ? "claude" : "codex" });
+  if (model && model !== "default" && catalog.provider === (/^claude/i.test(model) ? "claude" : "codex") && !models.some(m => m.id === model))
+    models.push({ id:model, name:model, provider:catalog.provider });
   // Owner 7 Dec: no "Workspace default" entry; the workspace's model is selected until the chat picks its own.
   inheritedModel = catalog.saved && catalog.saved !== "default" ? catalog.saved : catalog.defaultModel || "";
   if (inheritedModel && !models.some(m => m.id === inheritedModel)) models.push({ id:inheritedModel, name:inheritedModel, provider:/^claude/i.test(inheritedModel) ? "claude" : "codex" });
   const label = m => m.name || m.id;
-  const groups = [["claude", "Claude"], ["codex", "Codex"]].map(([key, name]) => {
+  const groups = [["claude", "Claude"], ["codex", catalog.auth === "chatgpt-plan" ? "ChatGPT plan" : "Codex"]].map(([key, name]) => {
     const items = models.filter(m => (m.provider || (/^claude/i.test(m.id) ? "claude" : "codex")) === key);
     if (!items.length) return null;
     const group = document.createElement("optgroup");
@@ -177,26 +201,28 @@ async function populateChatModels(select, model, isCurrent = () => true) {
     return group;
   }).filter(Boolean);
   select.replaceChildren(...groups);
-  select.value = chatModelValue(model);
+  select.value = models.some(entry => entry.id === model) ? model : inheritedModel;
 }
-async function changeChatModel() {
-  const id = activeChat, data = activeChatData, state = composerState(id), model = parallelModel.value;
+async function changeChatModel(keepEffort = false) {
+  const id = activeChat, data = activeChatData, state = composerState(), model = parallelModel.value;
+  const effort = keepEffort ? parallelEffort.value : "";
+  modelEfforts(parallelEffort, model, effort);
   if (!id && !TASK_BOARD) {
-    state.model = model;
-    try { sessionStorage.setItem(pendingModelKey(), model); } catch {}
+    state.model = model; state.effort = effort;
+    try { sessionStorage.setItem(pendingModelKey(), model); sessionStorage.setItem(pendingModelKey() + ":effort", effort); } catch {}
     return;
   }
   if (!id || !data || state.modelSaving) return;
   state.modelSaving = true;
   state.error = false;
   state.status = "Saving model…";
-  parallelModel.disabled = true;
+  parallelModel.disabled = parallelEffort.disabled = true;
   paintComposer();
   try {
-    const response = await withPageToken(thisChatUrl(id) + "/model", JSON.stringify({ model }), AbortSignal.timeout(15000));
+    const response = await withPageToken(thisChatUrl(id) + "/model", JSON.stringify({ model, effort }), AbortSignal.timeout(15000));
     const body = await response.json();
     if (!response.ok) throw Error(body.error || "Could not save the model.");
-    if (activeChat === id && activeChatData) activeChatData.model = body.model;
+    if (activeChat === id && activeChatData) { activeChatData.model = body.model; activeChatData.effort = body.effort; }
     state.status = "";
   } catch (error) {
     state.status = error.message;
@@ -205,12 +231,14 @@ async function changeChatModel() {
     state.modelSaving = false;
     if (activeChat === id) {
       parallelModel.value = chatModelValue(activeChatData?.model);
-      parallelModel.disabled = false;
+      modelEfforts(parallelEffort, activeChatData?.model, activeChatData?.effort);
+      parallelModel.disabled = parallelEffort.disabled = false;
       paintComposer();
     }
   }
 }
-parallelModel.onchange = changeChatModel;
+parallelModel.onchange = () => changeChatModel();
+parallelEffort.onchange = () => changeChatModel(true);
 
 function composerState(id = activeChat || (!TASK_BOARD && selectedProject ? "project:" + selectedProject : "")) {
   if (!composerStates.has(id)) composerStates.set(id, { text: "", status: "", error: false, sending: false, retry: null });
@@ -233,7 +261,9 @@ function paintComposer() {
   }
   resetProjectChat.hidden = !activeChatData?.projectId || !P?.editEnabled;
   resetProjectChat.disabled = !!(activeChatData?.busy || state.sending || state.resetting);
-  sendBtn.disabled = state.sending || state.resetting || (!TASK_BOARD && !activeChat && !(selectedProject && deliveryData?.connected)) ||
+  paintChatImages(state);
+  paintChatDictation(state);
+  sendBtn.disabled = (!chatText.value.trim() && !state.images?.length) || state.sending || state.resetting || (!TASK_BOARD && !activeChat && !(selectedProject && deliveryData?.connected)) ||
     (!!activeChat && (state.modelSaving || !activeChatData || activeChatData.busy));
 }
 async function loadParallelChats() {
@@ -241,6 +271,7 @@ async function loadParallelChats() {
     const response = await pollJson(chatListUrl);
     if (!response.ok) return;
     const data = response.data;
+    legacyChatAttachments = !!data.enabled;
     const activeCards = chats => JSON.stringify(chats.filter(chat => chat.running && chat.card).map(chat => chat.id).sort());
     const before = activeCards(parallelChats);
     parallelChats = (data.chats || []).filter(chat => TASK_BOARD ? !chat.projectId : !!chat.projectId);
@@ -263,13 +294,14 @@ async function loadParallelChats() {
 // Before a project's first message: the model it will use (the workspace's, or the one picked for it).
 function showPendingModel() {
   const state = composerState(), project = selectedProject;
-  try { state.model ??= sessionStorage.getItem(pendingModelKey()) || undefined; } catch {}
+  try { state.model ??= sessionStorage.getItem(pendingModelKey()) || undefined; state.effort ??= sessionStorage.getItem(pendingModelKey() + ":effort") || undefined; } catch {}
   parallelModel.disabled = true;
   void populateChatModels(parallelModel, state.model, () => !activeChat && selectedProject === project)
-    .then(() => { if (!activeChat && selectedProject === project) parallelModel.disabled = false; }).catch(() => {});
+    .then(() => { if (!activeChat && selectedProject === project) { parallelModel.disabled = false; modelEfforts(parallelEffort, parallelModel.value, state.effort); } }).catch(() => {});
 }
 function selectWorkspaceChat(id) {
   if (id && id === activeChat && activeChatData) return;
+  cancelChatDictation();
   composerState().text = chatText.value;
   activeChat = id;
   activeChatData = null;
@@ -283,6 +315,7 @@ function selectWorkspaceChat(id) {
   parallelModel.disabled = true;
   parallelModel.removeAttribute("data-chat");
   parallelModel.replaceChildren(modelPlaceholder());
+  populateEfforts(parallelEffort, null);
   if (!isParallel && !TASK_BOARD) showPendingModel();
   document.querySelector(".chat").classList.toggle("parallel-active", isParallel || !TASK_BOARD);
   chatText.value = composerState().text;
@@ -326,6 +359,10 @@ async function loadParallelChat() {
     const data = response.data;
     if (request !== parallelRequest) return;
     const completed = activeChatData?.busy && !data.busy;
+    if (workspaceCatalog && (workspaceCatalog.provider !== data.provider || workspaceCatalog.auth !== data.auth)) {
+      workspaceModels = workspaceCatalog = undefined;
+      parallelModel.removeAttribute("data-chat");
+    }
     activeChatData = data;
     const state = composerState(id);
     if (!state.modelSaving && parallelModel.dataset.chat !== id) {
@@ -333,6 +370,7 @@ async function loadParallelChat() {
       void populateChatModels(parallelModel, data.model, () => activeChat === id).then(() => {
         if (activeChat === id) {
           parallelModel.value = chatModelValue(activeChatData?.model);
+          modelEfforts(parallelEffort, activeChatData?.model, activeChatData?.effort);
           parallelModel.disabled = !!state.modelSaving;
         }
       }).catch(() => {
@@ -433,7 +471,9 @@ function drawParallelChat(data) {
   parallelMeta.querySelector("[data-open-chat-card]")?.addEventListener("click", () => openCard(data.card.result, card.index));
   replaceScrollContent(parallelLog, (data.turns.map(turn => {
     const live = data.busy && turn === data.turns.at(-1);
-    const starts = turn.events.filter(event => event.kind === "start");
+    const canResume = turn === data.turns.at(-1) && !data.busy && P?.editEnabled;
+    const direct = turn.auth === "chatgpt-plan";
+    const starts = turn.events.filter(event => event.kind === "start" && !["context_fold", "no_progress"].includes(event.name));
     let tools = "";
     if (live || TASK_BOARD) {
       const ends = new Map(turn.events.filter(e => e.kind === "end").map(e => [e.id, e]));
@@ -441,35 +481,43 @@ function drawParallelChat(data) {
       for (const e of starts) {
         const end = ends.get(e.id);
         const index = e.step ?? 0, list = steps.get(index) || [];
-        list.push({ name: e.title || e.name, tool: e.name, input: e.input, result: end?.output, ok: end ? !end.failed : null,
+        list.push({ id:e.id, name: e.title || e.name, tool: e.name, input: e.input, result: end?.output, ok: end ? !end.failed : null,
           startedAt:e.at, endedAt:end?.at, tail:end ? undefined : turn.live?.[e.id]?.tail,
           durationMs:end?.durationMs ?? (end?.at && e.at ? Date.parse(end.at)-Date.parse(e.at) : null) });
         steps.set(index, list);
       }
-      tools = toolActivity({ activityId:"chat:" + turn.id, steps:[...steps].sort((a,b)=>a[0]-b[0]).map(([index,tools]) => ({
-        index, tools, label:data.provider === "codex" ? (data.projectId ? "After Codex turn " : "Codex turn ") + (index+1) : "",
+      tools = toolActivity({ activityId:"chat:" + turn.id, keepLatest:live, steps:[...steps].sort((a,b)=>a[0]-b[0]).map(([index,tools]) => ({
+        index, tools, label:direct ? "GPT response " + (index+1) :
+          (turn.provider || data.provider) === "codex" ? (data.projectId ? "After Codex turn " : "Codex turn ") + (index+1) : "",
       })) }, parallelTools);
     }
     const at = turn.endedAt || turn.at;
     const stamp = new Date(at).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" });
     // Owner 6 Dec: the whole line (tools, time, duration, price) opens the turn's details, with or without tools.
     const toolLabel = starts.length ? starts.length + (starts.length === 1 ? ' tool' : ' tools') : "";
-    const usd = turn.usd?.length ? "$" + turn.usd.map(v => v.toFixed(v < .01 ? 4 : 2)).join("–") : "";
+    const usd = turn.auth === "apikey" && turn.usd?.length ? "$" + turn.usd.map(v => v.toFixed(v < .01 ? 4 : 2)).join("–") : "";
     const facts = live ? ["Working…"] : [toolLabel, spanMs(turn.ms), usd].filter(Boolean);
     const meta = '<div class="agent-turn-activity"><button type="button" data-chat-turn="' + esc(turn.id) + '">' +
       facts.map(esc).join(" · ") + (facts.length ? " · " : "") + '<time datetime="' + esc(at) + '">' + esc(stamp) + '</time></button></div>';
-    const incoming = turn.source ? agentEventHtml(turn) : chatMd(turn.text);
+    const incoming = (turn.source ? agentEventHtml(turn) : chatMd(turn.text)) + chatImagesHtml(turn.images);
     const start = data.projectId && turn.id === data.projectId;
     return '<div class="ex" id="turn-' + esc(turn.id) + '" data-agent-turn="' + esc(turn.id) + '">' + (start ? "" :
       '<div class="turn ' + (turn.source ? "board-event" : "owner") + '"><div class="msg" data-scroll-key="message:owner:' + esc(turn.id) + '">' + incoming + '</div></div>') +
       '<div class="turn session">' + meta + tools +
       foldLines(turn) +
       (turn.answer ? '<div class="msg" data-scroll-key="message:reply:' + esc(turn.id) + '">' + linkAskedDecisions(chatMd(turn.answer), turn) + '</div>' : "") +
-      (turn.error ? '<p class="bad" role="status">' + esc(plainStop(turn.error)) + '</p>' +
-        (turn === data.turns.at(-1) && !data.busy && P?.editEnabled ? '<button type="button" class="quiet" data-continue-turn>Continue</button><output class="mute" aria-live="polite"></output>' : "") : "") + '</div></div>';
+      (turn.error ? '<p' + (canResume ? ' class="bad" role="status"' : ' class="mute"') + '>' + esc(plainStop(turn.error)) + '</p>' +
+        (canResume ? '<button type="button" class="quiet" data-continue-turn="' + esc(turn.id) + '">' + (starts.length ? 'Continue' : 'Retry') +
+          '</button><output class="mute" aria-live="polite"></output>' : "") : "") + '</div></div>';
   }).join("") || '<p class="mute">' + (data.card ? "Tell the chat how you’d like it to work on this card." : "Send a message to start this chat.") + '</p>'));
   const linked = location.hash.startsWith("#turn-") && document.getElementById(location.hash.slice(1));
-  if (linked && linkedTurnShown !== location.hash) { linkedTurnShown = location.hash; linked.scrollIntoView({ block:"start" }); }
+  if (linked && linkedTurnShown !== location.hash) {
+    linkedTurnShown = location.hash;
+    if (!TASK_BOARD && matchMedia("(max-width:900px)").matches) setMobilePane("agents");
+    const reply = linked.querySelector(".turn.session .msg");
+    if (reply) { reply.classList.add("open"); openMessages.add(reply.dataset.scrollKey); }
+    linked.scrollIntoView({ block:"start" });
+  }
   else if (followLog) parallelLog.scrollTop = parallelLog.scrollHeight;
   logBusy = !!data.busy;
   jumpLatest.hidden = followLog || !logBusy || parallelLog.hidden;
@@ -498,8 +546,9 @@ function foldLines(turn) {
     .map(e => '<p class="turn-fold">' + esc(e.title) + '</p>').join("");
 }
 parallelLog.addEventListener("click", event => {
-  const link = event.target.closest("a[data-decision]");
-  if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const link = event.target.closest("a[href]");
+  if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  if (openChatDocument(event, link) || !link.dataset.decision) return;
   event.preventDefault();
   openDecision(RAY, link.dataset.decision);
 });
@@ -517,9 +566,10 @@ function plainStop(error) {
 parallelLog.addEventListener("click", async event => {
   const button = event.target.closest("[data-continue-turn]"); if (!button || !activeChat) return;
   const out = button.nextElementSibling;
-  button.disabled = true; button.textContent = "Continuing…"; if (out) out.textContent = "";
-  try { await sendParallelMessage(activeChat, "Continue where you stopped.", composerState(activeChat)); }
-  catch (error) { button.disabled = false; button.textContent = "Continue"; if (out) out.textContent = error.message; }
+  const label = button.textContent;
+  button.disabled = true; button.textContent = label === "Retry" ? "Retrying…" : "Continuing…"; if (out) out.textContent = "";
+  try { await sendParallelMessage(activeChat, "Continue", composerState(activeChat), undefined, { resumeTurnId:button.dataset.continueTurn }); }
+  catch (error) { button.disabled = false; button.textContent = label; if (out) out.textContent = error.message; }
 });
 function agentEventHtml(turn) {
   // Owner 7 Dec: a turn cut off by a board restart is continued by itself when the board is back.
@@ -557,13 +607,12 @@ parallelLog.onclick = e => {
 async function contextChatId() {
   if (activeChat || TASK_BOARD || !selectedProject) return activeChat;
   // A project without its agent chat yet: create it (no message is sent) so its context file exists.
-  const project = selectedProject, state = composerState(), picked = state.model && state.model !== inheritedModel ? state.model : "";
+  const project = selectedProject, state = composerState(), choice = pendingChatChoice(state);
   const enabled = await whilePreparing(project, () => projectAction(deliveryUrl + "/" + project + "/enable", {}));
   // The model picked before the chat existed becomes the chat's own before it is shown.
-  if (enabled?.id && picked) {
-    await withPageToken(thisChatUrl(enabled.id) + "/model", JSON.stringify({ model:picked }), AbortSignal.timeout(15000)).catch(() => {});
-    state.model = undefined;
-    try { sessionStorage.removeItem("apetown-model:" + RAY + ":" + project); } catch {}
+  if (enabled?.id && choice.model) {
+    await projectAction(thisChatUrl(enabled.id) + "/model", choice);
+    clearPendingChoice(state, project);
   }
   await loadParallelChats();
   return activeChat || parallelChats.find(chat => chat.projectId === selectedProject)?.id;
@@ -719,7 +768,10 @@ function showNewChat(card) {
   model.replaceChildren(modelPlaceholder());
   newChatForm.querySelector("output").textContent = "";
   newChatDialog.showModal();
-  void populateChatModels(model, "").catch(() => {
+  const effort = newChatForm.elements.effort;
+  populateEfforts(effort, null);
+  model.onchange = () => modelEfforts(effort, model.value);
+  void populateChatModels(model, "").then(() => modelEfforts(effort, model.value)).catch(() => {
     if (newChatDialog.open) newChatForm.querySelector("output").textContent = "Could not load other models.";
   });
 }
@@ -735,7 +787,7 @@ newChatForm.onsubmit = async e => {
   newChatForm.querySelector("[data-cancel]").disabled = true;
   formOutput.textContent = "";
   try {
-    const body = { title: newChatForm.elements.title.value.trim(), model: newChatForm.elements.model.value || "default", result: cardForNewChat?.result, index: cardForNewChat?.index };
+    const body = { title: newChatForm.elements.title.value.trim(), model:newChatForm.elements.model.value || "default", effort:newChatForm.elements.effort.value, result: cardForNewChat?.result, index: cardForNewChat?.index };
     const response = await withPageToken(chatListUrl, JSON.stringify(body), AbortSignal.timeout(45000));
     const data = await response.json();
     if (!response.ok) throw Error(data.error || "Could not start the chat.");
@@ -750,9 +802,8 @@ newChatForm.onsubmit = async e => {
   } catch (error) { formOutput.textContent = error.message; }
   finally { button.disabled = false; newChatForm.querySelector("[data-cancel]").disabled = false; }
 };
-async function sendParallelMessage(id, text, state) {
-  const message = state.retry?.text === text ? state.retry : { id: crypto.randomUUID(), text };
-  state.retry = message;
+async function sendParallelMessage(id, text, state, images, settings) {
+  const message = await chatMessageFor(state, text, images, settings);
   const response = await withPageToken(thisChatUrl(id), JSON.stringify(message), AbortSignal.timeout(15000));
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw Error(data.error || "Could not send this message.");
@@ -764,14 +815,11 @@ async function sendParallelMessage(id, text, state) {
   }
   void loadParallelChats();
 }
-async function sendFirstProjectMessage(project, text, state) {
-  const picked = state.model && state.model !== inheritedModel ? state.model : "";
-  const message = state.retry?.text === text ? state.retry : { id:crypto.randomUUID(), text, ...(picked ? { model:picked } : {}) };
-  state.retry = message;
+async function sendFirstProjectMessage(project, text, state, images) {
+  const message = await chatMessageFor(state, text, images, pendingChatChoice(state));
   const sent = await whilePreparing(project, () => projectAction(deliveryUrl + "/" + project + "/chat", message));
   state.retry = null;
-  state.model = undefined;
-  try { sessionStorage.removeItem("apetown-model:" + RAY + ":" + project); } catch {}
+  clearPendingChoice(state, project);
   state.status = sent?.probe ? "Sent · probe recorded" : "";
   if (selectedProject === project && !activeChat && chatText.value === text) chatText.value = "";
   await loadParallelChats();

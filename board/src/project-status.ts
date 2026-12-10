@@ -12,7 +12,7 @@ import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { boardTasks } from "./board-tasks.ts";
 import { taskLane } from "./card-lane.ts";
-import { getBoardProject, projectCodeRepository, projectPreviewSettings, projectPreviewUrl } from "./delivery-projects.ts";
+import { getBoardProject, projectCodeRepository, projectPreviewAddresses } from "./delivery-projects.ts";
 import { gitQueued } from "./git-queue.ts";
 import { lastTurnChecks } from "./turn-checks.ts";
 
@@ -106,12 +106,8 @@ export async function projectStatus(root: string, ray: string, id: string, optio
     const npm = cached(npmCache, npmKey, NPM_TTL_MS, () => npmLatest(npmKey, fetcher), null);
     if (npm.pending) waits.push(npm.pending);
   }
-  const addresses: string[] = [];
-  const named = projectPreviewUrl(root, ray, id), port = projectPreviewSettings(root, ray, id).port;
-  if (named) addresses.push(named);
-  if (port) addresses.push("http://127.0.0.1:" + port + "/");
-  const urls = [...new Set(addresses)], firstProbes: Promise<void>[] = [];
-  for (const url of urls) {
+  const addresses = projectPreviewAddresses(root, ray, id), firstProbes: Promise<void>[] = [];
+  for (const { url } of addresses) {
     const hit = cached(probeCache, url, PROBE_TTL_MS, () => probe(url, fetcher), { status: null, ms: null });
     if (hit.pending) waits.push(hit.pending);
     if (hit.pending && !hit.at) firstProbes.push(hit.pending);
@@ -132,9 +128,9 @@ export async function projectStatus(root: string, ray: string, id: string, optio
     package: pkg ? { name: pkg.name, version: pkg.version, private: pkg.private,
       published: npmKey ? { version: npm?.value ?? null, checkedAt: iso(npm?.at) } : null } : null,
     documents: docs,
-    services: urls.map(url => {
+    services: addresses.map(({ url, label }) => {
       const hit = probeCache.get(url)!;
-      return { url, status: hit.value.status, ok: hit.value.status !== null && hit.value.status < 400, ms: hit.value.ms, checkedAt: iso(hit.at) };
+      return { url, label, status: hit.value.status, ok: hit.value.status !== null && hit.value.status < 400, ms: hit.value.ms, checkedAt: iso(hit.at) };
     }),
     requirements: { total: tasks.length, ...lanes, cards: tasks.map(task => {
       const last = task.runs?.at(-1) ?? task.verdict;

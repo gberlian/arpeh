@@ -298,6 +298,7 @@ function indexTranscript(file: string, from: number, turnsBefore: number, chat: 
 
 export type HistorySearchArgs = {
   pattern?: unknown; sql?: unknown; all_chats?: unknown; kinds?: unknown; case_sensitive?: unknown; max_results?: unknown; context?: unknown;
+  turn_id?: unknown; offset?: unknown;
 };
 export type HistoryScope = { workspace: string; chatId?: string; projectId?: string };
 
@@ -346,7 +347,7 @@ export function historyText(scope: HistoryScope, a: HistorySearchArgs): string {
       total++;
       const from = Math.max(0, m.index - around), to = Math.min(value.length, m.index + m[0].length + around);
       const snippet = (from ? "…" : "") + value.slice(from, to) + (to < value.length ? "…" : "");
-      const head = `[${title} · turn ${n} · ${when(e.at)} · ${WHO[e.kind]}${e.tool ? " " + e.tool : ""}${e.kind === "tool_end" || e.kind === "merge" ? " " + field : ""}${count > 1 ? ` · ${count} matches` : ""}]`;
+      const head = `[${title} · turn ${n} · ${when(e.at)} · ${WHO[e.kind]}${e.tool ? " " + e.tool : ""}${e.kind === "tool_end" || e.kind === "merge" ? " " + field : ""}${count > 1 ? ` · ${count} matches` : ""}]\nTurn ID: ${e.turn_id}`;
       hits.push({ at: e.at, text: head + "\n" + snippet.trim() });
     }
   }
@@ -397,14 +398,33 @@ export function historySql(scope: HistoryScope, a: HistorySearchArgs): string {
 }
 
 export function historySearch(scope: HistoryScope, a: HistorySearchArgs): string {
+  if (typeof a.turn_id === "string" && a.turn_id.trim()) {
+    const id = a.turn_id.trim();
+    let events: HistoryEvent[] = [];
+    for (const chat of scopeChats(scope, truthy(a.all_chats))) {
+      const match = chatTurns(chat.dir).find(turn => turn.id === id);
+      if (match) { events = turnEvents(chat, match.n, match.turn); break; }
+    }
+    if (!events.length) events = olderEvents(scope.workspace).filter(event => event.turn_id === id);
+    if (!events.length) return "No recorded turn with that ID in scope.";
+    const log = events.filter(event => event.kind !== "tool_start" || !events.some(result =>
+      result.kind === "tool_end" && result.step === event.step && result.tool === event.tool && result.input === event.input))
+      .map(event => [WHO[event.kind] + (event.tool ? " · " + event.tool : ""),
+        event.input == null ? "" : "Input:\n" + event.input, event.output == null ? "" : "Output:\n" + event.output].filter(Boolean).join("\n")).join("\n\n");
+    const offset = Math.min(log.length, Math.max(0, Math.floor(Number(a.offset) || 0)));
+    const end = Math.min(log.length, offset + MAX_RESULT_CHARS - 256);
+    return "Turn " + id + " · characters " + offset + "–" + end + " of " + log.length + "\n\n" + log.slice(offset, end) +
+      (end < log.length ? "\n\nContinue with turn_id " + id + " and offset " + end + "." : "");
+  }
   return a.sql != null && String(a.sql).trim() ? historySql(scope, a) : historyText(scope, a);
 }
 
-export const HISTORY_SEARCH_DESCRIPTION = "Search this chat's full raw history: the owner's exact messages, your replies, every tool call's input and output, checks, merges and stops, kept unchanged on disk (the context file only holds summaries). " +
+export const HISTORY_SEARCH_DESCRIPTION = "Find earlier messages or tool results when a needed detail is missing from context. " +
   "Text mode: pattern is a regular expression (smart case), matched against messages, replies and tool inputs and outputs; each match shows the chat, turn number, time, who said it and the text around it. " +
+  "Turn mode: use a result's turn_id to read the recorded owner message, reply, and tool inputs and outputs directly. Use offset to read the next page. The record includes the output the tool returned, which may itself be bounded. " +
   "SQL mode: sql is one read-only SELECT over the table events(chat, project, turn, turn_id, step, at, kind, tool, input, output, exit, ms, source); kind is owner, board, reply, tool_start, tool_end, check, merge or stop, and source is chat, workspace or session; " +
   "owner and board text is in input, a reply's text and a tool's result in output (cut to 4,000 characters), exit 0 or 1, ms the duration. " +
   "It also holds the workspace's older history from before per-project chats (chat 'workspace': the one-agent conversation; chat 'session:<id>': Claude Code sessions), with the original times. By default this project's chats plus that older history; all_chats searches every chat in the workspace. Results are capped at 20,000 characters.";
 
 /** One line in the Earlier section of every context file, so the agent knows its summaries are not the whole record. */
-export const HISTORY_NOTE = "The full raw history of this chat (the owner's exact words, every reply, tool input and output) is kept and searchable with history_search; the summaries here are shortened.";
+export const HISTORY_NOTE = "Earlier turns are summarized here. The recorded messages, replies and tool results are available by turn ID through history_search.";

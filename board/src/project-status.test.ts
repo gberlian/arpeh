@@ -108,3 +108,46 @@ test("GET .../status answers JSON through the project routes", async () => {
     assert.deepEqual(s.services, []);
   } finally { rmSync(root, { recursive: true, force: true }); clearStatusCache(); }
 });
+
+test("the result page embeds each registered app service in its own frame", async () => {
+  const { deliveryProjectFolder, projectPreviewFile, readDeliveryPreviews } = await import("./delivery-projects.ts");
+  const { starterOutcomePage } = await import("./outcome-starter.ts");
+  const { projectStatus } = await import("./project-status.ts");
+  const { root, ray, project } = await fixture({ name:"clock", private:true });
+  try {
+    const dir = deliveryProjectFolder(root, ray, project.id);
+    for (const [name, port] of [["clock", 43201], ["calendar", 43202]] as const) {
+      const file = projectPreviewFile(dir, name);
+      mkdirSync(path.dirname(file), { recursive:true });
+      writeFileSync(file, JSON.stringify({ name, label:name, command:"bun server.ts", env:{ PORT:String(port) } }));
+    }
+    assert.deepEqual(readDeliveryPreviews(path.join(root, ray)).map(service => service.name), ["calendar", "clock"]);
+    const html = await starterOutcomePage(root, ray, project.id, "localhost").text();
+    assert.match(html, /<script type="module" src=".\/index.tsx"><\/script>/);
+    assert.match(html, /title="calendar" src="http:\/\/localhost:43202\/"/);
+    assert.match(html, /title="clock" src="http:\/\/localhost:43201\/"/);
+    const status = await projectStatus(root, ray, project.id, { fetcher:async () => new Response("ok") });
+    assert.deepEqual(status.services.map(service => service.label), ["calendar", "clock"]);
+  } finally { rmSync(root, { recursive:true, force:true }); }
+});
+
+test("Result accepts JSX source and serves it as a browser module", async () => {
+  const { handleDeliveryProjects } = await import("./delivery-project-routes.ts");
+  const { readSummaryPage, saveSummaryPage } = await import("./summary-page.ts");
+  const { root, ray, project } = await fixture({ name:"clock", private:true });
+  try {
+    const starter = await readSummaryPage(root, ray, project.id, "localhost", "auto");
+    assert.equal(starter.source, "tsx");
+    assert.match(starter.text, /<Requirements cards=/);
+    const url = "http://localhost/api/rays/" + ray + "/projects/" + project.id + "/preview/.apetown/index.tsx";
+    const getModule = () => handleDeliveryProjects(new Request(url), root, [ray], true);
+    const initial = await getModule();
+    assert.equal(initial.headers.get("content-type"), "text/javascript; charset=utf-8");
+    assert.match(await initial.text(), /h\(Requirements,/);
+    await assert.rejects(saveSummaryPage(root, ray, project.id, "const page = <h1>", "tsx"), /compile the Result JSX/);
+    const source = 'import { h } from "/board/vendor/tradjs-render.js"; export const page = <h1>Clock</h1>;';
+    assert.equal((await saveSummaryPage(root, ray, project.id, source, "tsx")).changed, true);
+    assert.match(await (await getModule()).text(), /h\('h1'.*"Clock"/);
+    assert.equal((await handleDeliveryProjects(new Request(url.replace("/.apetown", "")), root, [ray], true)).status, 404);
+  } finally { rmSync(root, { recursive:true, force:true }); }
+});

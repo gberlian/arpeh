@@ -1,0 +1,205 @@
+import { MAX_TURN_MINUTES, MODEL_CALL_TIMEOUT_MS } from "./workspace-settings.ts";
+import { CHECK_TIMEOUT_MS } from "./board-tasks.ts";
+import { RUN_DEFAULT_S, RUN_MAX_S } from "./harness/tool-execution.ts";
+
+export const WORKSPACE_SETTINGS_BUTTON = '<button type="button" id="open-workspace-settings" aria-label="Workspace settings" title="Workspace settings" aria-haspopup="dialog"><span aria-hidden="true">⚙</span></button>';
+
+export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog" aria-labelledby="workspace-settings-heading">
+<header class="workspace-settings-header"><div><h2 id="workspace-settings-heading">Workspace settings</h2><p id="workspace-settings-name" data-no-translate></p></div><button type="button" data-close aria-label="Close workspace settings">×</button></header>
+<section aria-labelledby="workspace-model-heading">
+  <h3 id="workspace-model-heading">Model connection</h3>
+  <div id="workspace-provider"></div>
+  <output id="workspace-provider-status" role="status"></output>
+  <div id="workspace-model-tools" hidden><button type="button" class="quiet" id="workspace-refresh-models">Refresh models</button><output role="status"></output></div>
+</section>
+<form id="workspace-chat-settings">
+  <h3>Chat limits</h3>
+  <label><span>Fold old chat turns past</span><span><input type="number" name="foldTokens" min="2000" max="400000" step="1000" aria-label="Fold old chat turns past this many tokens"> tokens</span></label>
+  <label><span>Fold during a turn at</span><span><input type="number" name="foldPercent" min="50" max="99" aria-label="Fold during a turn at this percent of the model’s window">% of model window</span></label>
+  <label><span>Chat turns kept in full</span><input type="number" name="keepTurns" min="1" max="100"></label>
+  <label><span>Agent steps per turn</span><input type="number" name="maxSteps" min="1" max="500"></label>
+  <label><span>Turn deadline</span><span><input type="number" name="maxTurnMinutes" min="0" max="${MAX_TURN_MINUTES}" required aria-describedby="turn-deadline-hint"> min</span></label>
+  <p id="turn-deadline-hint" class="mute">Set 0 for no deadline. Applies to new turns.</p>
+  <label><span>Ask for a reply after steps without a change</span><input type="number" name="noProgressSteps" min="0" max="500"></label>
+  <p class="mute">Individual model response ${MODEL_CALL_TIMEOUT_MS / 60_000} min · Shell command ${RUN_DEFAULT_S} s by default, up to ${RUN_MAX_S / 60} min · Requirement check ${CHECK_TIMEOUT_MS / 1000} s</p>
+  <output role="status"></output>
+</form>
+</dialog>`;
+
+export const WORKSPACE_SETTINGS_CSS = `
+.workspace-toolbar { display:flex; gap:6px; align-items:center; margin-inline-start:auto; }
+nav.top .workspace-toolbar .notify-bell { margin:0; }
+nav.top #open-workspace-settings { display:grid; place-items:center; flex:none; width:30px; height:30px; padding:0; line-height:1; font-size:19px; }
+nav.top #open-workspace-settings:hover { color:var(--text); }
+#workspace-settings-dialog { width:min(510px,calc(100vw - 24px)); max-height:calc(100dvh - 30px); box-sizing:border-box; padding:22px; overflow:auto; }
+.workspace-settings-header { display:flex; justify-content:space-between; align-items:start; gap:12px; }
+.workspace-settings-header h2 { margin:0; }
+.workspace-settings-header p { margin:3px 0 0; color:var(--mute); overflow-wrap:anywhere; }
+.workspace-settings-header button { font-size:20px; padding:0 8px; line-height:1.25; flex:none; }
+#workspace-settings-dialog h3 { margin:20px 0 8px; font-size:calc(15px * var(--font-scale)); }
+.workspace-connection-options { display:grid; gap:6px; padding:0; margin:0; border:0; }
+.workspace-connection-choice { display:grid; grid-template-columns:auto 1fr; gap:9px; align-items:start; border:1px solid var(--rule); border-radius:6px; padding:9px 11px; cursor:pointer; }
+.workspace-connection-choice:has(:checked) { background:var(--row); border-color:var(--mute); }
+.workspace-connection-choice input { accent-color:var(--done); margin:3px 0 0; }
+.workspace-connection-choice small { display:block; color:var(--mute); margin-top:2px; line-height:1.4; }
+.workspace-connection-action p { margin:9px 0 7px; color:var(--mute); }
+.workspace-connection-action button { margin-top:6px; }
+.workspace-connection-action .primary { background:var(--done); border-color:var(--done); color:var(--ink); font-weight:600; }
+#workspace-model-tools:not([hidden]) { display:flex; align-items:center; gap:9px; margin-top:12px; }
+#workspace-settings-dialog output { display:block; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
+#workspace-settings-dialog output.bad { color:var(--hot); }
+#workspace-settings-dialog output:not(:empty) { margin-top:6px; }
+#workspace-chat-settings label { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:baseline; gap:6px 12px; padding:6px 0; border-top:1px solid var(--rule); font-size:calc(13px * var(--font-scale)); }
+#workspace-chat-settings input { width:8.5ch; padding:4px; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; }
+#workspace-chat-settings input[name=foldTokens] { width:10ch; }
+#workspace-chat-settings label > span:last-child { color:var(--mute); }
+@media (max-width:480px) {
+  #workspace-settings-dialog { padding:16px; }
+  .workspace-toolbar { gap:4px; }
+}
+`;
+
+export const WORKSPACE_SETTINGS_CLIENT = `
+const workspaceSettingsButton = document.getElementById("open-workspace-settings");
+const workspaceSettingsDialog = document.getElementById("workspace-settings-dialog");
+const workspaceProvider = document.getElementById("workspace-provider");
+const workspaceProviderStatus = document.getElementById("workspace-provider-status");
+const workspaceModelTools = document.getElementById("workspace-model-tools");
+const workspaceChatSettings = document.getElementById("workspace-chat-settings");
+const workspaceApi = "/api/rays/" + encodeURIComponent(RAY);
+let workspaceConnection;
+function workspaceStatus(text, error = false) {
+  workspaceProviderStatus.textContent = text;
+  workspaceProviderStatus.classList.toggle("bad", error);
+}
+function drawWorkspaceConnection(connection) {
+  workspaceConnection = connection;
+  workspaceModelTools.hidden = !connection.provider;
+  if (!connection.provider) {
+    workspaceProvider.innerHTML = '<a href="/board/connect">Connect an AI account</a>';
+    return;
+  }
+  workspaceProvider.innerHTML = '<fieldset class="workspace-connection-options" aria-label="Workspace model connection">' +
+    '<label class="workspace-connection-choice"><input type="radio" name="workspace-connection" value="claude"' + (connection.provider === "claude" ? ' checked' : '') + '>' +
+    '<span><strong>Claude</strong><small>' + (connection.provider === "claude" ? "Current connection" : "Uses the Claude Code sign-in on this computer.") + '</small></span></label>' +
+    '<label class="workspace-connection-choice"><input type="radio" name="workspace-connection" value="codex"' + (connection.provider === "codex" && !connection.active ? ' checked' : '') + '>' +
+    '<span><strong>Codex</strong><small>Uses the Codex sign-in on this computer.</small></span></label>' +
+    '<label class="workspace-connection-choice"><input type="radio" name="workspace-connection" value="direct"' + (connection.active ? ' checked' : '') + '>' +
+    '<span><strong>Direct GPT</strong><small>Apetown runs tools and shows each model request.</small></span></label>' +
+    '</fieldset><div class="workspace-connection-action"></div>';
+  drawWorkspaceConnectionAction();
+}
+function drawWorkspaceConnectionAction() {
+  const choice = workspaceProvider.querySelector('input:checked')?.value;
+  const action = workspaceProvider.querySelector(".workspace-connection-action");
+  const { active, connected, email, provider, local } = workspaceConnection;
+  if (choice === "claude") {
+    action.innerHTML = provider === "claude" ? '' : '<button type="button" class="primary" data-connection-action="claude">Switch to Claude</button>';
+  } else if (choice === "codex") {
+    action.innerHTML = provider !== "codex" || active ? '<button type="button" class="primary" data-connection-action="codex">Switch to Codex</button>' : '';
+  } else {
+    const description = connected && email ? "Authorized as " + email + "." :
+      "Authorize Apetown once to use your existing ChatGPT plan.";
+    action.innerHTML = '<p>' + esc(description) + '</p>' +
+      (active ? (local ? '<button type="button" class="quiet" data-connection-action="connect">Reauthorize</button>' : '') :
+        !connected && !local ? '<p>Open the board on the host computer to authorize Direct GPT.</p>' :
+        '<button type="button" class="primary" data-connection-action="' + (connected ? 'direct' : 'connect') + '">' +
+        (connected ? "Switch to Direct GPT" : "Authorize Apetown") + '</button>');
+  }
+}
+function openWorkspaceSettings(outcome) {
+  if (workspaceSettingsDialog.open) return;
+  document.getElementById("workspace-settings-name").textContent = document.getElementById("pick-name").textContent || RAY;
+  workspaceProvider.textContent = "Loading connection…";
+  workspaceStatus("");
+  workspaceModelTools.hidden = true;
+  const controls = workspaceChatSettings.querySelectorAll("input");
+  for (const input of controls) input.disabled = true;
+  const feedback = workspaceChatSettings.querySelector("output");
+  feedback.textContent = "";
+  feedback.classList.remove("bad");
+  workspaceSettingsDialog.showModal();
+  fetch(workspaceApi + "/chatgpt-plan", { cache:"no-store" }).then(async r => {
+    if (!r.ok) throw Error(r.status === 403 ? "Open the board on the computer running Apetown to change the model connection." : "Could not load the model connection.");
+    if (!workspaceSettingsDialog.open) return;
+    drawWorkspaceConnection(await r.json());
+    if (outcome === "connected" && workspaceConnection.provider) {
+      workspaceProvider.querySelector('input[value=direct]').checked = true;
+      drawWorkspaceConnectionAction();
+      workspaceStatus("Apetown is authorized. Select Switch to Direct GPT when this workspace is idle.");
+    } else if (outcome === "direct") workspaceStatus("Direct GPT is active in this workspace.");
+    else if (outcome === "codex") workspaceStatus("This workspace is using the Codex sign-in.");
+    else if (outcome === "claude") workspaceStatus("Claude is active in this workspace.");
+  }).catch(error => { workspaceProvider.textContent = ""; workspaceStatus(error.message, true); });
+  fetch(workspaceApi + "/settings", { cache:"no-store" }).then(async r => {
+    const data = await r.json();
+    if (!r.ok) throw Error(data.error || "Could not load the chat limits.");
+    for (const input of controls) { input.value = data[input.name]; input.disabled = P?.editEnabled === false; }
+  }).catch(error => { feedback.textContent = error.message; feedback.classList.add("bad"); });
+}
+function restoreWorkspaceSettings() {
+  const url = new URL(location.href);
+  if (url.searchParams.get("workspaceSettings") !== "1") return;
+  const outcome = url.searchParams.get("gpt");
+  url.searchParams.delete("workspaceSettings");
+  url.searchParams.delete("gpt");
+  history.replaceState(history.state, "", url);
+  openWorkspaceSettings(outcome);
+}
+workspaceSettingsButton.onclick = () => openWorkspaceSettings();
+workspaceSettingsDialog.querySelector("[data-close]").onclick = () => workspaceSettingsDialog.close();
+workspaceProvider.addEventListener("change", () => { workspaceStatus(""); drawWorkspaceConnectionAction(); });
+workspaceProvider.addEventListener("click", async e => {
+  const button = e.target.closest("[data-connection-action]");
+  if (!button) return;
+  const action = button.dataset.connectionAction, options = workspaceProvider.querySelector("fieldset");
+  options.disabled = button.disabled = true;
+  workspaceStatus(action === "connect" ? "Opening ChatGPT…" : action === "claude" ? "Checking Claude Code sign-in…" : "Switching connection…");
+  try {
+    const r = await withPageToken(workspaceApi + "/chatgpt-plan", JSON.stringify({ action }), AbortSignal.timeout(30000));
+    const data = await r.json();
+    if (!r.ok) throw Error(data.error || "Could not update the connection.");
+    if (data.url) { location.assign(data.url); return; }
+    const url = new URL(location.href);
+    url.searchParams.set("workspaceSettings", "1");
+    url.searchParams.set("gpt", action);
+    location.replace(url);
+  } catch (error) {
+    workspaceStatus(error.message, true);
+    options.disabled = button.disabled = false;
+  }
+});
+document.getElementById("workspace-refresh-models").onclick = async e => {
+  const button = e.currentTarget, output = workspaceModelTools.querySelector("output");
+  button.disabled = true;
+  output.classList.remove("bad");
+  output.textContent = "Refreshing…";
+  try {
+    const r = await withPageToken(workspaceApi + "/model", JSON.stringify({ refresh:true }), AbortSignal.timeout(30000));
+    const data = await r.json();
+    if (!r.ok) throw Error(data.error || "Could not refresh the models.");
+    output.textContent = (data.models || []).length + " models";
+    workspaceModels = workspaceCatalog = undefined;
+    parallelModel.removeAttribute("data-chat");
+    if (activeChat) void loadParallelChat();
+    else if (TASK_BOARD) { modelLoaded = false; ensureModel(); }
+    else showPendingModel();
+  } catch (error) { output.textContent = error.message; output.classList.add("bad"); }
+  finally { button.disabled = false; }
+};
+workspaceChatSettings.onsubmit = e => e.preventDefault();
+workspaceChatSettings.onchange = async e => {
+  const input = e.target;
+  if (input.disabled || !input.reportValidity()) return;
+  const feedback = workspaceChatSettings.querySelector("output");
+  input.disabled = true;
+  feedback.classList.remove("bad");
+  feedback.textContent = "Saving…";
+  try {
+    const data = await post(workspaceApi + "/settings", { [input.name]:Number(input.value) });
+    input.value = data[input.name];
+    feedback.textContent = "Saved";
+  } catch (error) { feedback.textContent = error.message; feedback.classList.add("bad"); }
+  finally { input.disabled = false; }
+};
+`;

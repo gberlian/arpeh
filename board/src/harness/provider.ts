@@ -3,11 +3,21 @@ import type { ReplyLanguage } from "./reply-language.ts";
  * { "provider": "claude" | "codex", "auth": "relay" | "oauth" | "apikey", "model": "..." }.
  * Claude: the Anthropic Messages API, signed with this machine's Claude Code login, straight to Anthropic when auth is
  * "oauth", or through a local relay when auth is "relay" and HARNESS_RELAY_URL names it. Codex: jsx-ai's Codex
- * runtime, which uses the Codex CLI's own ChatGPT login. */
+ * runtime uses the Codex CLI login. "chatgpt-plan" uses Apetown's own ChatGPT authorization and Responses transport. */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-export type HarnessConfig = { provider: "claude" | "codex"; auth: "relay" | "oauth" | "apikey"; model: string; wakeMinutes?: number; replyLanguage?: ReplyLanguage; workflow?: "delivery" };
+import type { CallOptions } from "jsx-ai";
+
+export const THINKING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] as const;
+export type ThinkingEffort = typeof THINKING_EFFORTS[number];
+export const isThinkingEffort = (value: unknown): value is ThinkingEffort => THINKING_EFFORTS.some(effort => effort === value);
+export type HarnessConfig = { provider: "claude" | "codex"; auth: "relay" | "oauth" | "apikey" | "chatgpt-plan"; model: string; effort?: ThinkingEffort; codexModelBeforePlan?: string; wakeMinutes?: number; replyLanguage?: ReplyLanguage; workflow?: "delivery" };
+export const usesChatGPTPlan = (cfg: Pick<HarnessConfig, "provider" | "auth">) => cfg.provider === "codex" && cfg.auth === "chatgpt-plan";
+export const claudeCredentialsFile = () => process.env.JSX_AI_CLAUDE_CREDENTIALS || `${process.env.USERPROFILE || process.env.HOME}/.claude/.credentials.json`;
+/** macOS Claude Code keeps its sign-in in Keychain. Use the native client when the file-based login isn't available. */
+export const usesClaudeCode = (cfg: Pick<HarnessConfig, "provider" | "auth">) =>
+  cfg.provider === "claude" && (cfg.auth === "oauth" || cfg.auth === "relay" && !RELAY) && !existsSync(claudeCredentialsFile());
 export type Connection = { ok: boolean; model: string; detail: string };
 
 /** The relay for auth "relay": HARNESS_RELAY_URL, else the endpoint Claude Code itself is configured with
@@ -21,22 +31,38 @@ function relayUrl(): string {
 }
 export const RELAY = relayUrl();
 export const CLAUDE_DEFAULT = "claude-sonnet-5-5";
-/** A ChatGPT login only accepts models in its account's catalog: 30 Nov e2e, through the app server, gpt-5-codex and
- * the CLI's own configured gpt-6.1-sol were refused (model_not_in_accessible_catalog); gpt-5.6-sol answered. */
-export const CODEX_DEFAULT = process.env.HARNESS_CODEX_MODEL || "gpt-5.6-sol";
+export const legacyGPT = (model: unknown) => typeof model === "string" && /^gpt-5\.6(?:[-.]|$)/i.test(model);
+export const CODEX_DEFAULT = process.env.HARNESS_CODEX_MODEL && !legacyGPT(process.env.HARNESS_CODEX_MODEL)
+  ? process.env.HARNESS_CODEX_MODEL : "gpt-6.2-sol";
+export const currentGPTModel = (model: string | undefined) => model && !legacyGPT(model) ? model : CODEX_DEFAULT;
+
+// Responses publishes these controls for its GPT-6 family. The Codex catalog supplies the CLI's own levels.
+export function responsesEfforts(model: string): ThinkingEffort[] {
+  if (!/^gpt-6(?:\.\d+)?-/i.test(model)) return [];
+  return [...(/^(gpt-6\.1-terra|gpt-6-luna)$/.test(model) ? ["none" as const] : []), "low", "medium", "high", "xhigh", "max"];
+}
 
 export function readConfig(raysRoot: string, ray: string): HarnessConfig | null {
   const f = path.join(raysRoot, ray, ".board", "harness.json");
   if (!existsSync(f)) return null;
-  try { const c = JSON.parse(readFileSync(f, "utf8")); return c.provider === "claude" || c.provider === "codex" ? c : null; } catch { return null; }
+  try {
+    const c: HarnessConfig = JSON.parse(readFileSync(f, "utf8"));
+    if (c.provider === "codex" && legacyGPT(c.model)) return { ...c, model:currentGPTModel(c.model), effort:undefined };
+    return c.provider === "claude" || c.provider === "codex" ? c : null;
+  } catch { return null; }
 }
 
 /** Demo fleet 2 Dec: jsx-ai sends max_tokens 4000 by default; a worker writing a report in one write_file call was cut
  * off, the tool arrived with no arguments and the attempt wrote nothing. */
 const MAX_OUT = 32_000;
 /** Sets the process-wide jsx-ai settings for a Claude call and returns the call options. */
-export function callOptions(cfg: HarnessConfig): Record<string, unknown> {
-  if (cfg.provider === "codex") return { runtime: "codex", provider: "openai", model: cfg.model || CODEX_DEFAULT };
+export function callOptions(cfg: HarnessConfig): CallOptions {
+  if (cfg.provider === "codex") return {
+    runtime:usesChatGPTPlan(cfg) ? "api" : "codex", provider:"openai", model:currentGPTModel(cfg.model),
+    ...(isThinkingEffort(cfg.effort) && !legacyGPT(cfg.model) ? {
+      codex:{ modelReasoningEffort:cfg.effort as NonNullable<CallOptions["codex"]>["modelReasoningEffort"] },
+    } : {}),
+  };
   process.env.JSX_AI_PROMPT_CACHE = "1";
   if (cfg.auth === "apikey") { delete process.env.JSX_AI_ANTHROPIC_AUTH; delete process.env.JSX_AI_ANTHROPIC_BASE_URL;
     return { model: cfg.model || CLAUDE_DEFAULT, apiKey: process.env.ANTHROPIC_API_KEY ?? "", maxTokens: MAX_OUT }; }
@@ -45,7 +71,7 @@ export function callOptions(cfg: HarnessConfig): Record<string, unknown> {
   return { model: cfg.model || CLAUDE_DEFAULT, apiKey: "claude-code-login", maxTokens: MAX_OUT };
 }
 
-export async function testConnection(cfg: HarnessConfig): Promise<Connection> {
+export async function testConnection(cfg: HarnessConfig, timeoutMs?: number): Promise<Connection> {
   const { callLLM } = await import("jsx-ai");
   const { jsx } = await import("jsx-ai/jsx-runtime") as any;
   const opts = callOptions(cfg);
@@ -54,7 +80,9 @@ export async function testConnection(cfg: HarnessConfig): Promise<Connection> {
       jsx("system", { children: "Reply with the single word OK." }),
       jsx("message", { role: "user", children: "Connection test." }),
     ] });
-    const r: any = await (callLLM as any)(prompt, opts);
+    const call = usesChatGPTPlan(cfg) ? (await import("./chatgpt-responses.ts")).createChatGPTPlanCall()
+      : usesClaudeCode(cfg) ? (await import("./claude-code.ts")).callClaudeCode : callLLM;
+    const r = await (call as typeof callLLM)(prompt, { ...opts, timeoutMs });
     const text = String(r?.text ?? "").trim();
     return { ok: !!text, model: String(opts.model), detail: text ? `answered "${text.slice(0, 40)}"` : "empty answer" };
   } catch (e) {

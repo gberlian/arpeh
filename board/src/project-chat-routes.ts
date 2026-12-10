@@ -1,9 +1,10 @@
 import { validName } from "./projects.ts";
 import { answerByRevision } from "./conditional.ts";
 import { ChatError, createProjectChat, listProjectChats, preparingProjects, projectChatContext, projectChatRevision, projectChatTurnDetails, projectChatView, queueProjectChat, resetDeliveryChat, saveChatContext, stopAllTurns, stopProjectChatTurn, updateProjectChatModel } from "./harness/project-chats.ts";
-import { projectModelOptions } from "./harness-routes.ts";
+import { modelChoice, projectModelOptions, workspaceModel } from "./harness-routes.ts";
 import { readConfig } from "./harness/provider.ts";
 import { DeliveryError, hasDeliveryProjects } from "./delivery-projects.ts";
+import { ChatImageError, parseChatImages } from "./harness/chat-images.ts";
 
 export const PROJECT_CHAT_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/chats(?:\/([a-z0-9-]+)(?:\/(context|model|turns|reset|stop)(?:\/([a-z0-9-]+))?)?)?$/;
 
@@ -37,19 +38,17 @@ export async function handleProjectChats(req: Request, root: string, names: stri
     const input = await req.json().catch(() => null);
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new ChatError("Invalid request.");
     if (id && !section) {
-      return Response.json(queueProjectChat(root, ray, id, { id: input.id, text: input.text }), { status: 202 });
+      return Response.json(queueProjectChat(root, ray, id, { id:input.id, text:input.text, uploads:parseChatImages(input.images), resumeTurnId:input.resumeTurnId }), { status:202 });
     }
     if (section && (section !== "model" || !id || turnId)) throw new ChatError("Not found.", 404);
     if (!cfg) throw new ChatError("Connect an AI account for this workspace first.", 409);
-    const model = input.model ?? "default";
-    if (model !== "default" && !(await projectModelOptions(cfg.provider, cfg.model, root, ray)).some(option => option.id === model)) {
-      throw new ChatError("Unknown model.", 400);
-    }
-    if (id) return Response.json(updateProjectChatModel(root, ray, id, model));
+    const choice = modelChoice(input, workspaceModel(cfg), await projectModelOptions(cfg.provider, cfg.model, root, ray));
+    if ("error" in choice) throw new ChatError(choice.error, 400);
+    if (id) return Response.json(updateProjectChatModel(root, ray, id, choice.model, choice.effort));
     if (cfg.workflow === "delivery" || hasDeliveryProjects(root, ray)) throw new ChatError("Create a project and enable its agent from the board.", 409);
-    return Response.json(await createProjectChat(root, ray, { ...input, model }), { status: 201 });
+    return Response.json(await createProjectChat(root, ray, { ...input, ...choice }), { status:201 });
   } catch (error) {
-    if (error instanceof ChatError || error instanceof DeliveryError) return Response.json({ error: error.message }, { status: error.status });
+    if (error instanceof ChatError || error instanceof DeliveryError || error instanceof ChatImageError) return Response.json({ error: error.message }, { status: error.status });
     console.error("Project chat:", error);
     return Response.json({ error: "Could not load or save this chat." }, { status: 500 });
   }

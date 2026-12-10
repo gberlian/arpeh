@@ -16,15 +16,19 @@
  *   GET  /api/rays/<ray>/source?ref=<ref>               a document or source as text: {ref, title, text}
  *   POST /api/rays/<ray>/source {ref, text}             saves a Markdown document (owner only) */
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
+import MarkdownIt from "markdown-it";
 import { extract, firstSourceHeading, hasExtension, isMarkdownPath, languageOf, parseRef } from "./vendor/md-embed.js";
 import { atomicWrite } from "./harness/tasks.ts";
-import { projectCodeRepository } from "./delivery-projects.ts";
+import { DeliveryError, projectCodeRepository, storedArtifact } from "./delivery-projects.ts";
 import { locate, publishSavedSource, rootOf, workspaceSourceRoots } from "./doc-build.ts";
 
 export type Roots = { rays: string; code?: string };
 export class SourceError extends Error { status: number; constructor(message: string, status = 400) { super(message); this.status = status; } }
 const MAX_BYTES = 2_000_000;
+const EDITABLE = /\.(md|markdown|txt)$/i;
+const version = (text: string) => createHash("sha256").update(text).digest("hex");
 const posix = (p: string) => p.split(path.sep).join("/");
 const same = (a: string, b: string) => process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 const within = (base: string, abs: string) => {
@@ -79,17 +83,47 @@ function readText(file: string): string {
   return buf.toString("utf8");
 }
 
+function documentArtifact(roots: Roots, ray: string, ref: string) {
+  const parsed = /^artifact:([\w-]+)\/([\w-]+)$/.exec(ref);
+  if (!parsed) throw new SourceError("Unknown document reference.");
+  const project = parsed[1]!, stored = storedArtifact(roots.rays, ray, project, parsed[2]!);
+  const { artifact } = stored;
+  if (artifact.kind === "link") throw new SourceError("This is a link.");
+  const note = artifact.kind === "note", name = note ? "note.md" : artifact.filename;
+  if (!EDITABLE.test(name) && !/\.csv$/i.test(name)) throw new SourceError("Not a text document.");
+  const workspace = path.join(roots.rays, ray);
+  const repo = projectCodeRepository(roots.rays, ray, project);
+  const base = !note && repo ? path.resolve(repo, artifact.source) : path.join(workspace, "note.md");
+  const text = note ? artifact.text : readText(stored.file);
+  return { ...stored, note, name, base, workspace, repo, text };
+}
+
 export function readSource(roots: Roots, ray: string, ref: string) {
+  if (ref.startsWith("artifact:")) {
+    const doc = documentArtifact(roots, ray, ref);
+    return { ref, text:doc.text, title:firstSourceHeading(doc.text) || doc.artifact.title, editable:EDITABLE.test(doc.name), version:version(doc.text) };
+  }
   const file = sourceFile(roots, ray, ref), text = readText(file);
-  return { ref, title: (isMarkdownPath(file) ? firstSourceHeading(text) : "") || path.basename(file), text };
+  return { ref, title: (isMarkdownPath(file) ? firstSourceHeading(text) : "") || path.basename(file), text, editable:EDITABLE.test(file), version:version(text) };
 }
 
 /** Saves a Markdown or text document the owner edited on the board. */
-export function saveSource(roots: Roots, ray: string, ref: string, text: unknown) {
-  if (typeof text !== "string" || text.length > MAX_BYTES || text.includes("\0")) throw new SourceError("Enter the document's text (up to 2 MB).");
+export function saveSource(roots: Roots, ray: string, ref: string, text: unknown, before?: unknown) {
+  if (typeof text !== "string" || Buffer.byteLength(text) > MAX_BYTES || text.includes("\0")) throw new SourceError("Enter the document's text (up to 2 MB).");
+  const checkVersion = (current: string) => {
+    if (typeof before === "string" && before !== version(current)) throw new SourceError("The document changed since you opened it. Copy your edit and reopen the source.", 409);
+  };
+  if (ref.startsWith("artifact:")) {
+    const doc = documentArtifact(roots, ray, ref);
+    if (!EDITABLE.test(doc.name)) throw new SourceError("Only Markdown and text documents can be edited here.");
+    checkVersion(doc.text);
+    if (doc.note) atomicWrite(doc.metadata, JSON.stringify({ ...doc.artifact, text }, null, 2) + "\n");
+    else atomicWrite(doc.file, text);
+    return readSource(roots, ray, ref);
+  }
   const file = sourceFile(roots, ray, ref);
-  if (!/\.(md|markdown|txt)$/i.test(file)) throw new SourceError("Only Markdown and text documents can be edited here.");
-  readText(file);
+  if (!EDITABLE.test(file)) throw new SourceError("Only Markdown and text documents can be edited here.");
+  checkVersion(readText(file));
   atomicWrite(file, text);
   // A public document's source (<workspace>/docs/projects/<repo>/...) builds into its repository at once (owner 7 Dec).
   const built = publishSavedSource(path.join(roots.rays, ray), file, { codeRoot: roots.code });
@@ -97,10 +131,11 @@ export function saveSource(roots: Roots, ray: string, ref: string, text: unknown
 }
 
 /** One embed of the document `from`, resolved against the live source. */
-export function resolveEmbed(roots: Roots, ray: string, from: string, ref: string) {
+export function resolveEmbed(roots: Roots, ray: string, from: string, ref: string, include = false) {
   const parsed = parseRef(String(ref ?? ""));
   if (parsed.error) return { error: parsed.error };
-  const fromFile = sourceFile(roots, ray, from);
+  const artifact = from.startsWith("artifact:") ? documentArtifact(roots, ray, from) : null;
+  const fromFile = artifact ? artifact.base : sourceFile(roots, ray, from);
   const typed = String(parsed.path).replace(/\\/g, "/");
   const tries = hasExtension(typed) ? [typed] : [typed + ".md", typed];
   let file: string | undefined, target: string | undefined;
@@ -116,11 +151,15 @@ export function resolveEmbed(roots: Roots, ray: string, from: string, ref: strin
     // A path relative to the document (or absolute), as md-aio reads it: it may reach the workspaces root, any project
     // repository of the workspace (`../../cnc/x.md` from a sibling repository) or a granted folder, nothing else.
     let outside = false;
-    for (const t of tries) {
-      const abs = /^[a-z]:|^[\\/]/i.test(t) ? path.resolve(t) : path.resolve(path.dirname(fromFile), ...t.split("/"));
-      const candidate = sourceRef(roots, ray, abs);
-      if (!candidate) { outside = true; continue; }
-      try { file = sourceFile(roots, ray, candidate); target = candidate; break; } catch { /* next */ }
+    const bases = [path.dirname(fromFile), ...(artifact?.note && artifact.repo ? [artifact.repo] : [])];
+    for (const base of bases) {
+      for (const t of tries) {
+        const abs = /^[a-z]:|^[\\/]/i.test(t) ? path.resolve(t) : path.resolve(base, ...t.split("/"));
+        const candidate = sourceRef(roots, ray, abs);
+        if (!candidate) { outside = true; continue; }
+        try { file = sourceFile(roots, ray, candidate); target = candidate; break; } catch { /* next */ }
+      }
+      if (file) break;
     }
     if (!file && outside) return { error: "outside the workspace and its repositories: " + typed };
   }
@@ -128,9 +167,31 @@ export function resolveEmbed(roots: Roots, ray: string, from: string, ref: strin
   let text: string;
   try { text = readText(file); } catch (error) { return { error: (error as Error).message } }
   const md = isMarkdownPath(file);
+  if (include && parsed.kind === "heading") {
+    const sections = parsed.heading.split(",");
+    if (!md || sections.length > 12 || sections.some(section => !/^[a-z0-9-]+$/i.test(section))) return { error:"Invalid include sections." };
+    const tokens = new MarkdownIt().parse(text, {});
+    const headings = new Map(tokens.flatMap((token, i) => {
+      if (token.type !== "heading_open" || token.tag !== "h2") return [];
+      const title = tokens[i + 1]?.content;
+      return title ? [[title.toLowerCase().replace(/\s+/g, "-"), title] as const] : [];
+    }));
+    const excerpts = [];
+    let start: number | undefined;
+    for (const section of sections) {
+      const title = headings.get(section.toLowerCase());
+      if (!title) return { error:"Section " + section + " was not found in " + typed };
+      const span = extract(text, { ...parsed, heading:title }, true);
+      if (span.error) return { error:span.error };
+      start ??= span.start;
+      excerpts.push("#### " + title + "\n\n" + span.text);
+    }
+    return { source:target, title:firstSourceHeading(text) || path.basename(file), label:"",
+      start, text:excerpts.join("\n\n"), kind:"md", lang:"markdown" };
+  }
   const span = extract(text, parsed, md);
   if (span.error) return { error: span.error };
-  return { source: target, title: (md ? firstSourceHeading(text) : "") || path.basename(file), label: span.label || "",
+  return { source: target, title: parsed.alias || (md ? firstSourceHeading(text) : "") || path.basename(file), label: span.label || "",
     start: span.start, end: span.end, text: span.text, kind: md && parsed.kind !== "lines" ? "md" : "code", lang: languageOf(file) };
 }
 
@@ -141,14 +202,25 @@ export async function handleDocSources(req: Request, roots: Roots, names: string
   const [, ray, kind] = m;
   if (!names.includes(ray!)) return json({ error: "Workspace not found." }, 404);
   try {
-    if (req.method === "GET" && kind === "embed") return json(resolveEmbed(roots, ray!, url.searchParams.get("from") ?? "", url.searchParams.get("ref") ?? ""));
+    if (req.method === "GET" && kind === "embed") {
+      const from = url.searchParams.get("from") ?? "", ref = url.searchParams.get("ref") ?? "";
+      if (url.searchParams.get("open") === "1") {
+        const whole = resolveEmbed(roots, ray!, from, ref.replace(/#.*$/, ""));
+        if (!whole.source) return json({ error:whole.error }, 404);
+        const section = ref.includes("#") ? resolveEmbed(roots, ray!, from, ref) : whole;
+        const query = new URLSearchParams({ doc:whole.source, ...(section.start ? { line:String(section.start) } : {}) });
+        const location = "/board/p/" + encodeURIComponent(ray!) + "?" + query;
+        return new Response(null, { status:302, headers:{ location, "cache-control":"no-store" } });
+      }
+      return json(resolveEmbed(roots, ray!, from, ref, url.searchParams.get("include") === "1"));
+    }
     if (req.method === "GET") return json(readSource(roots, ray!, url.searchParams.get("ref") ?? ""));
     if (req.method !== "POST" || kind !== "source") return json({ error: "method not allowed" }, 405);
     if (!trusted) return json({ error: "Forbidden" }, 403);
-    const body = await req.json().catch(() => null) as { ref?: unknown; text?: unknown } | null;
-    return json(saveSource(roots, ray!, String(body?.ref ?? ""), body?.text));
+    const body = await req.json().catch(() => null) as { ref?: unknown; text?: unknown; before?: unknown } | null;
+    return json(saveSource(roots, ray!, String(body?.ref ?? ""), body?.text, body?.before));
   } catch (error) {
-    if (error instanceof SourceError) return json({ error: error.message }, error.status);
+    if (error instanceof SourceError || error instanceof DeliveryError) return json({ error: error.message }, error.status);
     throw error;
   }
 }

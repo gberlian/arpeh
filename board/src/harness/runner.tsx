@@ -3,7 +3,7 @@
  * from the board state plus everything the inbox collected, combined into one message; the model may call several
  * tools in one step (run concurrently); every turn is recorded in .board/harness/turns.jsonl. */
 import { configForModel } from "./model-catalog.ts";
-import { readWorkspaceSettings } from "../workspace-settings.ts";
+import { MODEL_CALL_TIMEOUT_MS, readWorkspaceSettings, turnDurationMs } from "../workspace-settings.ts";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { extract, runAgent, type CanonicalToolCall, type ExtractedMessage } from "jsx-ai";
@@ -11,7 +11,10 @@ import { replyInstruction } from "./reply-language.ts";
 import { hasDeliveryProjects } from "../delivery-projects.ts";
 import { boardContext } from "./context.ts";
 import { combine, drain, enqueue, harnessDir, inflightToolsFile, pending, recoverInflight, settle } from "./inbox.ts";
-import { callOptions, readConfig, type HarnessConfig } from "./provider.ts";
+import { callOptions, readConfig, usesChatGPTPlan, usesClaudeCode, type HarnessConfig } from "./provider.ts";
+import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
+import { callClaudeCode } from "./claude-code.ts";
+import { chatImageAttachments, type ChatImage } from "./chat-images.ts";
 import { Confined, executeTool, HarnessTools } from "./tools.tsx";
 
 import { handoffText } from "./tasks.ts";
@@ -122,6 +125,7 @@ function prompt(cfg: HarnessConfig, board: string, history: readonly ExtractedMe
 export type TurnRecord = {
   at: string; ms: number; message: string; answer: string; reason: string; provider: string; model: string;
   auth?: HarnessConfig["auth"];
+  images?: ChatImage[]; messageIds?: string[];
   steps: { index: number; ms: number; ctx?: number; responseText?: string; usage?: { input: number; cached: number; output: number }; tools: { name: string; title?: string; args: string; startedMs?: number; ms?: number; error?: boolean; out?: string }[] }[];
   usage: { inputTokens: number; outputTokens: number; thinkingTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number }; error?: string;
 };
@@ -178,8 +182,13 @@ async function runTurnHere(raysRoot: string, ray: string): Promise<TurnRecord | 
   const started = Date.now(), message = combine(items.map(i => { if (i.kind !== "handoff" || !i.ref) return i; try { return { ...i, text: handoffText(raysRoot, ray, i.ref) || i.text }; } catch { return i; } }));
   const rec: TurnRecord = { at: new Date(started).toISOString(), ms: 0, message, answer: "", reason: "", provider: cfg.provider, auth: cfg.auth, model: "",
     steps: [], usage: { inputTokens: 0, outputTokens: 0, thinkingTokens: 0 } };
+  const images = items.flatMap(item => item.images ?? []), messageIds = items.flatMap(item => item.messageId ?? []);
+  if (images.length) rec.images = images;
+  if (messageIds.length) rec.messageIds = messageIds;
   const captures: RuntimeCapture[] = [];
   try {
+    const direct = usesChatGPTPlan(cfg);
+    const nativeClaude = usesClaudeCode(cfg);
     const opts = callOptions(cfg); rec.model = String(opts.model);
     const board = boardContext(raysRoot, ray);   // fixed for the whole turn, so every step hits the cache
     const confined = new Confined(raysRoot, ray);
@@ -187,8 +196,10 @@ async function runTurnHere(raysRoot: string, ray: string): Promise<TurnRecord | 
     const live: LiveTurnTools = { at: rec.at, provider: cfg.provider, steps: [] };
     const liveCalls = new Map<string, LiveTurnTools["steps"][number]["tools"][number]>();
     const liveFile = inflightToolsFile(raysRoot, ray, process.pid);
+    const settings = readWorkspaceSettings(path.join(raysRoot, ray));
     const result = await runAgent({
-      history: [{ role: "user", content: message }],
+      ...(direct ? { call:createChatGPTPlanCall() } : nativeClaude ? { call:callClaudeCode } : {}),
+      history: [{ role:"user", content:message, ...(images.length ? { attachments:chatImageAttachments(raysRoot, ray, images) } : {}) }],
       buildPrompt: (h) => {
         const tree = prompt(cfg, board, h);
         const capture: RuntimeCapture = {};
@@ -203,7 +214,7 @@ async function runTurnHere(raysRoot: string, ray: string): Promise<TurnRecord | 
         const r = await executeTool(confined, call); toolMs.set(call.id, Date.now() - t);
         try { toolOut.set(call.id, (typeof r.content === "string" ? r.content : JSON.stringify(r.content)).slice(0, 8000)); } catch {}
         // Images reach the model when its runtime takes them (Codex always; the Anthropic API once jsx-ai sends them).
-        const images = r.attachments?.length && (cfg.provider === "codex" || anthropicImages()) ? { attachments: r.attachments } : {};
+        const images = r.attachments?.length && (cfg.provider === "codex" || nativeClaude || anthropicImages()) ? { attachments: r.attachments } : {};
         const note = r.attachments?.length && !("attachments" in images) ? "\n(this provider cannot show you images yet; the file is saved)" : "";
         return { content: r.content + note, ...(r.isError ? { isError: true } : {}), ...images };
       },
@@ -226,11 +237,12 @@ async function runTurnHere(raysRoot: string, ray: string): Promise<TurnRecord | 
         try { atomicWrite(liveFile, JSON.stringify(live)); } catch { /* Continue running, even when the live log cannot be saved. */ }
       },
       // A Codex turn that runs tools often takes over a minute; jsx-ai defaults to 60 s.
-      callOptions: { ...opts, timeoutMs: 10 * 60_000 } as any,
+      callOptions: { ...opts, timeoutMs: MODEL_CALL_TIMEOUT_MS } as any,
       parallelToolCalls: true,
-      nativeToolExecution: cfg.provider === "codex",
-      maxSteps: readWorkspaceSettings(path.join(raysRoot, ray)).maxSteps,
-      maxDurationMs: 20 * 60_000,
+      nativeToolExecution: cfg.provider === "codex" && !direct,
+      maxSteps: settings.maxSteps,
+      maxToolCalls: Number.MAX_SAFE_INTEGER,
+      maxDurationMs: turnDurationMs(settings),
     });
     rec.reason = result.reason; rec.usage = { ...result.usage };
     // Owner 1 Dec "how is context 560k": keep each request's own size; the turn total is a sum over steps.
@@ -242,11 +254,15 @@ async function runTurnHere(raysRoot: string, ray: string): Promise<TurnRecord | 
     };
     for (const [i, step] of result.steps.entries()) {
       const capture = captures[i] ??= {};
-      capturePayload(capture, "response", step.response.raw ?? step.response);
+      if (direct && step.response.request?.body) {
+        captures[i] = { runtimeRequest:true };
+        capturePayload(captures[i]!, "request", step.response.request.body);
+      }
+      capturePayload(captures[i] ?? capture, "response", step.response.raw ?? step.response);
     }
     rec.steps = result.steps.map((s) => ({ index: s.index, ms: s.durationMs, ctx: ((u) => (u?.inputTokens ?? 0) + (u?.cacheReadTokens ?? 0) + (u?.cacheWriteTokens ?? 0))((s.response as any).usage),
       ...stepUsage((s.response as any).usage),
-      ...(cfg.provider === "claude" && s.response.text?.trim() ? { responseText: s.response.text.trim().slice(0, 8000) } : {}),
+      ...((cfg.provider === "claude" || direct) && s.response.text?.trim() ? { responseText: s.response.text.trim().slice(0, 8000) } : {}),
       tools: (s.response.toolCalls ?? []).map((c: CanonicalToolCall) => ({
       name: c.name, ...callTitle(c.args), args: JSON.stringify(c.args).slice(0, 8000), startedMs: toolStarted.get(c.id), ms: toolMs.get(c.id), out: toolOut.get(c.id),
       error: s.toolResults.some((r) => r.toolCallId === c.id && r.isError) || undefined })) }));

@@ -1,6 +1,6 @@
-# Summary page
+# Project status page
 
-Each project has a summary page: one page, `.apetown/index.html` in the project's repository, that shows what the project makes and where it stands. The board shows it as the project's outcome.
+The Result panel shows the project's status page, `.apetown/index.html` in its repository. It brings together live checks, delivery status and the project's apps. Each app runs as a project service and can have its own iframe on the page.
 
 ## From day one
 
@@ -8,16 +8,16 @@ Until the agent writes its own page, the board shows a starter in its place. It 
 
 - the project's title, its result line and its purpose;
 - the requirements, each with its last check state (Passing, Failing, Needs detail, Check failed to write, Waiting for a check) and when it last ran;
-- the live site in a frame, when the project has one;
+- a frame and an open link for each app service;
 - the repository's files (`index.html`, `README.md`, documents in `docs`), each opening in a new tab.
 
 ## Who writes it
 
-The project's agent. Its instructions tell it to start from the starter, keep its parts and a Files list, keep the page up to date and commit it; the brief at the top of its [context file](context-file.md) says the same. The page may embed the live site, screenshots and status. Images it uses can sit beside it in `.apetown/`.
+The project's agent starts from the board's starter and keeps the result page committed. The starter uses the TradJS client renderer for live status and requirements. To run two apps, call `serve_preview` with a stable name and start command for each. The board assigns each service a port and lists it under Services beside Workspace settings. The status endpoint supplies each service's label and URL. Images used by the status page can sit beside it in `.apetown/`.
 
 ## What the outcome shows
 
-The outcome window shows the summary page: the agent's own, else the starter. The files are reached from the page itself, not from a second tab. A project can be set to show its live site or a file instead; the board keeps that choice.
+The Result panel opens the project's status page and uses the starter until the repository contains `.apetown/index.html`. Open an app or file from the page itself.
 
 ## Live status
 
@@ -34,27 +34,26 @@ From the summary page itself the same address is `../../status` (the page is ser
 | `commit` | the repository's newest commit: `short`, `hash`, `at`, `subject`, `branch` |
 | `package` | `name` and `version` from `package.json`, and `published.version`: the version npm serves as latest (`null` when not published or not looked up yet; a private package is never looked up) |
 | `documents` | `count` of Markdown files in the repository (ignored files left out) and the `words` in them |
-| `services` | each address of the project (its named live address and the service the board runs for it): `url`, HTTP `status`, `ok`, `ms` |
+| `services` | each project service and published app address, with `label`, `url`, HTTP `status`, `ok` and `ms` |
 | `requirements` | `total`, `inbox`, `failing`, `passing`, and each card's `text`, `lane`, last `exit` and `at` |
 | `turnChecks` | the checks that ran after the agent's last turn |
 
 The board never waits on the network for it: npm answers are kept for 30 minutes and address checks for 30 seconds, refreshed in the background, so the first call after a restart may report them as `null`. Add `?wait=1` to wait for fresh ones.
 
-The starter fetches it on load and shows the version, the newest commit, the documents and words, each address with its status, and the check counts. A project's own page does the same with a few lines:
+The starter fetches the status on load. To customize it, write JSX in `.apetown/index.tsx`. Apetown compiles the module for the browser, including relative imports of other `.tsx` files in `.apetown/`. The default HTML shell supplies an `#app` element. For a custom `.apetown/index.html` shell, use `<script type="module" src="./index.tsx"></script>`.
 
-```html
-<dl id="status"></dl>
-<script>
-fetch("../../status", { cache: "no-store" }).then(r => r.json()).then(s => {
-  const rows = [["Version", s.package?.version], ["Commit", s.commit?.subject], ["Words", s.documents?.words]];
-  const dl = document.getElementById("status");
-  for (const [k, v] of rows) {
-    const dt = document.createElement("dt"), dd = document.createElement("dd");
-    dt.textContent = k; dd.textContent = v ?? ""; dl.append(dt, dd);
-  }
-});
-</script>
+```tsx
+import { Fragment, h, render } from "/board/vendor/tradjs-render.js";
+
+const response = await fetch("../../status");
+if (response.ok) {
+  const status = await response.json();
+  render(<dl><dt>Latest commit</dt><dd>{status.commit?.subject}</dd></dl>,
+    document.getElementById("app"));
+}
 ```
+
+A standalone app can use its own TradJS routes and run as a named project service. Apetown can show the app in the Result and link to its address from Services. Tailscale Serve is optional. With `BOARD_TAILNET=1` and a configured Tailscale client, Apetown's service manager publishes the services on the network. Teammates need access to that network.
 
 ### Checks against the status
 
@@ -68,8 +67,8 @@ curl -s ".../status" | jq -e '.documents.words > 20000'
 
 ## Scripts
 
-The page's own inline scripts run, so it can read its live status on load. Scripts from other addresses never load, it may connect only to the board, and it cannot submit forms. It loads its own files from the repository plus images, media and frames from web addresses. The board frames it as its own address, so a site that allows only the board to frame it still loads inside the page. Every dot-folder in the repository other than `.apetown` stays closed to it.
+The page’s scripts and JSX modules run in the browser and can fetch live status when it loads. Scripts from other addresses never load, it may connect only to the board, and it cannot submit forms. It loads its own files from the repository plus images, media and frames from web addresses. The board frames it as its own address, so a site that allows only the board to frame it still loads inside the page. Every dot-folder in the repository other than `.apetown` stays closed to it.
 
 ## Opening it
 
-The summary sits beside the project's brief at the top of the project. ⤢ opens it in the board's reader at full size, ↗ in a new tab, and ✎ edits its HTML.
+The summary sits beside the project's brief at the top of the project. ⤢ opens it in the board's reader at full size, ↗ in a new tab, and ✎ opens the JSX or HTML source.

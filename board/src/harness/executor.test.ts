@@ -190,9 +190,9 @@ test("every task change wakes the project; cards moved while no turn runs wake i
 test("PUT roles sets several roles at once; progress?after=N returns only newer lines", async (t) => {
   const { root, dir } = fixture(t);
   const url = "http://localhost/api/rays/alpha/roles", models = "http://localhost:1/none";
-  const r = await handleRolesApi(new Request(url, { method: "PUT", body: JSON.stringify({ roles: { dev: { model: "codex:gpt-5.6-sol" }, research: { provider: "chatgpt" } } }) }), root, () => true, models);
+  const r = await handleRolesApi(new Request(url, { method: "PUT", body: JSON.stringify({ roles: { dev: { model: "codex:gpt-6.2-sol" }, research: { provider: "chatgpt" } } }) }), root, () => true, models);
   assert.equal(r!.status, 200, await r!.clone().text());
-  assert.deepEqual(readRoles(dir), { dev: { provider: "codex", model: "gpt-5.6-sol" }, research: { provider: "external", workers: ["chatgpt"] } });
+  assert.deepEqual(readRoles(dir), { dev: { provider: "codex", model: "gpt-6.2-sol" }, research: { provider: "external", workers: ["chatgpt"] } });
   const { handleTasksApi } = await import("./tasks-api.ts");
   setRole(dir, "dev", { model: "claude-opus-5-5" });
   const task = createTask(root, "alpha", plan(dir));

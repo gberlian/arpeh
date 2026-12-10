@@ -1,15 +1,30 @@
 import { expect, test } from "bun:test";
-import { CHAT_MARKDOWN_JS, chatMd } from "./session-chat-render.ts";
+import MarkdownIt from "markdown-it";
+import { createChatMarkdown } from "./session-chat-render.ts";
+
+const chatMd = createChatMarkdown(MarkdownIt);
 
 test("paragraphs, lists, bold and code render as blocks with gaps", () => {
   const reply = "I checked the board.\n\nWhat changed:\n- **Chat** polls less\n- the turn window\n\n1. Restart\n2. Verify\n\n## Next\nRun `bun test` and see [docs](https://x.test/a).\n\n```\na < b\n```";
-  expect(chatMd(reply)).toBe("<p>I checked the board.</p><p>What changed:</p><ul><li><strong>Chat</strong> polls less</li><li>the turn window</li></ul>" +
-    "<ol><li>Restart</li><li>Verify</li></ol><p><strong>Next</strong></p><p>Run <code>bun test</code> and see <a href=\"https://x.test/a\" target=\"_blank\" rel=\"noopener noreferrer\">docs</a>.</p><pre>a &lt; b\n</pre>");
-  expect(chatMd("one\ntwo")).toBe("<p>one<br>two</p>");
-  expect(chatMd("<script>")).toBe("<p>&lt;script&gt;</p>");
+  const rendered = chatMd(reply);
+  expect(rendered).toContain("<p>I checked the board.</p>\n<p>What changed:</p>\n<ul>");
+  expect(rendered).toContain("<li><strong>Chat</strong> polls less</li>");
+  expect(rendered).toContain("<ol>\n<li>Restart</li>");
+  expect(rendered).toContain("<h2>Next</h2>");
+  expect(rendered).toContain("<code>bun test</code>");
+  expect(rendered).toContain('<a href="https://x.test/a" target="_blank" rel="noopener noreferrer">docs</a>');
+  expect(rendered).toContain("<pre><code>a &lt; b\n</code></pre>");
+  expect(chatMd("one\ntwo")).toContain("one<br>\ntwo");
+  expect(chatMd("<script>")).toContain("&lt;script&gt;");
 });
 
-test("the page gets the same function as source", () => {
-  const fn = new Function("return " + CHAT_MARKDOWN_JS)();
-  expect(fn("a\n\n- b")).toBe("<p>a</p><ul><li>b</li></ul>");
+test("tables render in a scroll region and loopback board links work across devices", () => {
+  const result = chatMd("| Order | What to have |\n| --- | --- |\n| 1 | **Shrimp dim sum** |\n\n" +
+    "[Open plan](http://127.0.0.1:5197/api/rays/health/projects/abc/preview/plan.html) " +
+    "[file](/Users/example/plan.md)");
+  expect(result).toContain('<div class="chat-table" tabindex="0" role="region" aria-label="Table"><table>');
+  expect(result).toContain("<th>Order</th>");
+  expect(result).toContain("<td><strong>Shrimp dim sum</strong></td>");
+  expect(result).toContain('href="/api/rays/health/projects/abc/preview/plan.html"');
+  expect(result).toContain('<code title="/Users/example/plan.md">file</code>');
 });

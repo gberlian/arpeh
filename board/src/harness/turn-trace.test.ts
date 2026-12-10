@@ -4,7 +4,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { handleHarnessRoutes } from "../harness-routes.ts";
 import { safeArtifact } from "../project-arpe.ts";
-import { capturePayload, traceFile, turnDetails, type RuntimeCapture } from "./turn-trace.ts";
+import { capturePayload, shellCommand, traceFile, turnDetails, type RuntimeCapture } from "./turn-trace.ts";
+
+test("shell input displays the command even when an older trace cut off the JSON", () => {
+  const command = 'set -e\nprintf "%s" "$PORT"\n';
+  const args = JSON.stringify({ description:"Check the port", command, cwd:"/test" });
+  expect(shellCommand(args)).toBe(command);
+  expect(shellCommand(args.slice(0, args.indexOf(',"cwd"') + 1))).toBe(command);
+  expect(shellCommand(args.slice(0, args.indexOf('$PORT') + 5) + "…")).toBe('set -e\nprintf "%s" "$PORT\n…');
+});
 
 test("an exact Codex turn exposes the saved payloads only to the board owner", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "apetown-trace-"));

@@ -33,9 +33,6 @@ export const DELIVERY_BOARD_CSS = `
 .delivery-artifact-caption { padding:8px 12px; border-bottom:1px solid var(--rule); font-size:14px; color:var(--mute); overflow-wrap:anywhere; display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .delivery-artifact-caption :is(a,button) { flex:none; }
 .delivery-preview [data-document-preview] { cursor:pointer; }
-.preview-tabs { display:flex; gap:4px; flex:none; }
-.preview-tabs button { min-height:26px; padding:0 8px; border:0; background:transparent; color:var(--mute); font-size:13px; }
-.preview-tabs button[aria-pressed=true] { color:var(--text); background:var(--row); }
 .delivery-artifact-caption > span { flex:1; min-width:0; }
 .delivery-artifact-caption > .open-tab { display:inline-grid; place-items:center; width:28px; height:26px; border:1px solid var(--rule); border-radius:5px; color:var(--soft); text-decoration:none; line-height:1; }
 .delivery-artifact-caption > button.open-tab { background:transparent; padding:0; font:inherit; font-size:14px; cursor:pointer; }
@@ -208,7 +205,9 @@ pre.check-log { font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mon
 .skill-row { padding:8px 0; }
 .skill-row .t { background:none; border:0; padding:0; color:var(--text); font:inherit; text-align:start; cursor:pointer; }
 .skill-row .t:hover { text-decoration:underline; text-underline-offset:3px; }
-.project-records .decision-row { display:flex; justify-content:space-between; align-items:baseline; gap:12px; width:100%; padding:10px 4px; text-align:left; cursor:pointer; border:0; border-bottom:1px solid var(--rule); font:inherit; background:transparent; color:var(--text); }
+.project-records .decision-entry { display:flex; gap:8px; align-items:center; border-bottom:1px solid var(--rule); }
+.project-records .decision-entry > .quiet { flex:none; }
+.project-records .decision-row { display:flex; flex:1; min-width:0; justify-content:space-between; align-items:baseline; gap:12px; padding:10px 4px; text-align:left; cursor:pointer; border:0; font:inherit; background:transparent; color:var(--text); }
 .project-records .decision-row:hover { background:var(--hover); }
 .project-records .decision-choice[data-pending] { color:var(--busy); }
 .delivery-empty { margin:18px 0 0; }
@@ -331,6 +330,7 @@ try { selectedProject = sessionStorage.getItem("board-project-" + RAY) || ""; } 
 const taskDrafts = new Map();
 const taskErrors = new Map();
 function selectBoardProject(id) {
+  if (selectedProject !== id) cancelChatDictation();
   if (selectedProject !== id && !activeChat) composerState().text = chatText.value;
   selectedProject = id;
   try { sessionStorage.setItem("board-project-" + RAY, id); } catch {}
@@ -405,7 +405,7 @@ function previewOptions(project) {
       const href = current?.href || url + "/artifacts/" + item.id;
       const repeat = sources.has(item.source);
       sources.add(item.source);
-      return { key:"file:" + item.id, title:item.title, name:item.source, href, repeat };
+      return { key:"file:" + item.id, title:item.title, name:item.source, href, repeat, source:current?.source, repository:!!current };
     });
   // A project's outcome is the thing itself: its named live address (a local one follows the host the board is opened
   // on), else the service the board runs for it.
@@ -417,25 +417,10 @@ function previewOptions(project) {
   const outcome = repository.filter(file => file.key === OUTCOME_KEY).map(file => ({ ...file, title:"Result" }));
   return [...outcome, ...live, ...artifacts, ...repository.filter(file => file.key !== OUTCOME_KEY && !sources.has(file.name))];
 }
-// The outcome shows the project's own outcome page first (.apetown/index.html), else its live site, else its files.
-// A tab the owner pressed (Site or the other one) is remembered per project.
-const previewFiles = new Set(), previewSite = new Set();
 const OUTCOME_KEY = "repo:.apetown/index.html";
 function projectPreview(project) {
   const options = previewOptions(project);
-  const files = options.filter(preview => preview.key !== "live");
-  if (previewSite.has(project.id)) return options.find(preview => preview.key === "live") || options[0];
-  if (previewFiles.has(project.id)) return files.find(preview => preview.key === project.previewKey) || files.find(preview => preview.key === OUTCOME_KEY) || files[0] || options[0];
-  return options.find(preview => preview.key === project.previewKey) || options[0];
-}
-function previewTabs(project, preview) {
-  // Owner 7 Dec: the summary page is the outcome and links the files itself; no second tab.
-  if (preview?.key === OUTCOME_KEY) return "";
-  const options = project ? previewOptions(project) : [];
-  if (!options.some(item => item.key === "live") || !options.some(item => item.key !== "live")) return "";
-  const tab = (key, label) => '<button type="button" class="preview-tab" data-preview-tab="' + key + '" aria-pressed="' +
-    ((key === "live") === (preview.key === "live")) + '">' + label + '</button>';
-  return '<span class="preview-tabs">' + tab("live", "Site") + tab("files", options.some(item => item.key === OUTCOME_KEY) ? "Outcome" : "Files") + '</span>';
+  return options.find(preview => preview.key === OUTCOME_KEY) || options[0];
 }
 function previewHtml(preview, project) {
   if (!preview) return '<section class="delivery-preview" data-preview-key=""></section>';
@@ -444,7 +429,7 @@ function previewHtml(preview, project) {
   const microphone = preview.key === "live" && preview.microphone && new URL(preview.href).origin !== location.origin;
   const summary = preview.key === OUTCOME_KEY;
   return '<section class="delivery-preview" data-preview-key="' + esc(preview.href || preview.key) + (microphone ? ' microphone' : '') + '"' + (summary ? ' data-summary' : '') + '>' +
-    '<div class="delivery-artifact-caption">' + previewTabs(project, preview) + '<span>' + (preview.key === "live" ? label : preview.key === OUTCOME_KEY ? "Result" : esc(preview.name)) + '</span>' +
+    '<div class="delivery-artifact-caption"><span>' + (preview.key === "live" ? label : preview.key === OUTCOME_KEY ? "Result" : esc(preview.name)) + '</span>' +
     // Owner 7 Dec: the summary is not a site, so no "Open site" label: one icon button, its name in the tooltip.
     // Owner 7 Dec: the owner edits the summary page too; Edit sits beside Open, the same icon button.
     // Owner 8 Dec ("Result - do we have refresh button there?"): reloads the result's frame, so its live data is fetched again.
@@ -476,12 +461,10 @@ function refreshPreviewFrame(button) {
 }
 async function renderProjectMarkdown(element, text, from) {
   try {
-    const { default: MarkdownIt } = await import("/board/vendor/markdown-it.js");
-    const md = new MarkdownIt({ html:false, linkify:true });
+    const md = await documentMarkdown();
     // Raw HTML stays off; a line that is only an HTML tag (a README's centred logo) is dropped instead of shown as text.
     element.innerHTML = md.render(text.replace(/^[ \\t]*<\\/?[a-z][^>]*>[ \\t]*$/gim, ""));
     // Embeds show their source's live text; from names the document they are relative to.
-    if (from) wireDocumentLinks(element, from, RAY);
     // A repository document's own figures (chapters/img/...) come from its repository's preview.
     const repo = /^repo:([^/]+)\\/(.*)$/.exec(from || "");
     if (repo) for (const img of element.querySelectorAll("img[src]")) {
@@ -491,7 +474,11 @@ async function renderProjectMarkdown(element, text, from) {
       for (const part of src.split("?")[0].split("/")) { if (part === "..") parts.pop(); else if (part && part !== ".") parts.push(part); }
       img.src = deliveryUrl + "/" + encodeURIComponent(repo[1]) + "/preview/" + parts.map(encodeURIComponent).join("/");
     }
-    if (from) await renderEmbeds(element, from, RAY, md);
+    if (from) await finishDocumentMarkdown(element, from, RAY, md);
+    else {
+      wireDocumentLinks(element);
+      for (const embed of element.querySelectorAll("[data-doc-embed]")) embed.textContent = "![[" + embed.dataset.docEmbed + "]]";
+    }
   } catch { element.textContent = text; }
 }
 async function loadPreviewDocument(preview = rpm.querySelector("[data-document-preview]")) {
@@ -682,7 +669,7 @@ function renderDeliveryBoard() {
   renderProjectDetails();
   const active = document.activeElement;
   const editing = rpm.contains(active) && active.matches(".task-add textarea");
-  const signature = JSON.stringify([data, project?.id, deliveryError, [...taskErrors], P?.editEnabled, P?.results, [...previewFiles], [...previewSite], missingChecksBusy(project)]);
+  const signature = JSON.stringify([data, project?.id, deliveryError, [...taskErrors], P?.editEnabled, P?.results, missingChecksBusy(project)]);
   if (signature === deliverySignature) return;
   deliverySignature = signature;
 
@@ -773,15 +760,8 @@ deliveryNav.onclick = e => {
     deliveryNav.querySelector("[data-board-project][aria-pressed=true]")?.focus();
   }
 };
-// Services are workspace-wide: they live in the workspace menu, not beside the project tabs (owner 6 Dec).
+document.getElementById("open-board-services")?.addEventListener("click", openBoardServices);
 pickMenu.addEventListener("click", e => {
-  if (e.target.closest("[data-workspace-services]") && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-    e.preventDefault();
-    pickMenu.hidden = true;
-    pickBtn.setAttribute("aria-expanded", "false");
-    openBoardServices();
-    return;
-  }
   if (!e.target.closest("[data-app-settings]") || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
   pickMenu.hidden = true;
@@ -1134,13 +1114,6 @@ rpm.addEventListener("click", e => {
   if (control.hasAttribute("data-refresh-preview")) { refreshPreviewFrame(control); return; }
   if (control.dataset.editSummary) { void openSummaryEditor(control.dataset.editSummary); return; }
   if (control.dataset.openSummary) { openSummaryReader(control.dataset.openSummary); return; }
-  if (control.dataset.previewTab) {
-    const files = control.dataset.previewTab === "files";
-    if (files) { previewFiles.add(selectedProject); previewSite.delete(selectedProject); }
-    else { previewSite.add(selectedProject); previewFiles.delete(selectedProject); }
-    renderDeliveryBoard();
-    return;
-  }
   if (control.hasAttribute("data-open-delivery-document") || control.hasAttribute("data-document-preview")) {
     const project = deliveryData?.projects.find(item => item.id === selectedProject);
     const preview = project && projectPreview(project);

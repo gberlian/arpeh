@@ -4,35 +4,42 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getBoardProject, projectCodeRepository, projectRepository, type DeliveryProject } from "../delivery-projects.ts";
 import { parseRpm } from "../rpm.ts";
-import { readConfig } from "./provider.ts";
+import { readConfig, type ThinkingEffort } from "./provider.ts";
 import { spawn } from "node:child_process";
 import { configForModel } from "./model-catalog.ts";
 import { killProcessTree, spawnAsync } from "./tasks.ts";
 import { modelUsage, turnDetails, type RuntimeCapture } from "./turn-trace.ts";
 import type { TurnRecord } from "./runner.tsx";
-import { appendTurnRecord, contextHistory, parseContextFile, renderContextFile, replaceContextSection, compactTurnRecords, extract } from "jsx-ai";
+import { appendTurnRecord, contextHistory, parseContextFile, renderContextFile, replaceContextSection, compactTurnRecords, extract, type MessageAttachment } from "jsx-ai";
 import { readWorkspaceSettings } from "../workspace-settings.ts";
 import { conflictNote, mergeAgentBranch, readMerges, saveMerge, type MergeResult } from "./agent-merge.ts";
 import { configuredCodeRoot } from "../doc-build.ts";
 import { HISTORY_NOTE, updateHistoryIndex } from "./history-search.ts";
 import { markOutsideSeen, outsideCommits, outsideCommitsSection, recordOwnCommits, turnCommitsFile, type OutsideCommits } from "./outside-commits.ts";
 import { CONTEXT_MAX_CHARS, autoCompact, buildChatContext, chatBrief, contextPath, dropSetupHeader, ensureChatContext, messageHeading, oldConversation, seedFromChat, storedTurnRecord, writeContext, type StoredTurn } from "./chat-context.ts";
+import { projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
+import { nextRequest, type RequestTokens } from "./request-preview.ts";
+import { chatImageAttachments, chatImageView, discardChatImages, saveChatImages, type ChatImage, type ChatImageUpload } from "./chat-images.ts";
+import { taskToolTitle } from "../board-tasks.ts";
+import { turnErrorSummary } from "./model-fetch.ts";
 
 export const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 type Card = { project: string; result: string; title: string; acceptance?: string };
 export type ProjectChat = {
-  id: string; title: string; createdAt: string; branch: string; base: string; card?: Card; model?: string;
+  id: string; title: string; createdAt: string; branch: string; base: string; card?: Card; model?: string; effort?: ThinkingEffort;
   projectId?: string;
   /** Older chats saved a "lean" harness choice; every chat now uses the context file, so it is ignored. */
   harness?: "lean";
 };
 /** A turn the owner (or a session, through the stop command) stopped: who, when, and the steps that had run. */
 export type TurnStop = { by: string; at: string; ran: string[]; killed?: boolean };
-type Turn = { id: string; at: string; text: string; pid?: number; answer?: string; error?: string; model?: string; endedAt?: string; source?: "restart" | "event"; resumedBy?: string; stopped?: TurnStop };
+type Turn = { id: string; at: string; text: string; pid?: number; answer?: string; error?: string; model?: string; effort?: ThinkingEffort;
+  provider?: TurnRecord["provider"]; auth?: TurnRecord["auth"]; endedAt?: string; source?: "restart" | "event"; resumedBy?: string; continuedFrom?: string;
+  originTurn?: string; stopped?: TurnStop; images?: ChatImage[] };
 export type ChatTrace = Pick<TurnRecord, "provider" | "auth" | "model"> & {
-  ms?: number; usage?: TurnRecord["usage"];
+  ms?: number; usage?: TurnRecord["usage"]; reason?: import("jsx-ai").AgentStopReason;
   toolExecution?: "inside-codex-turn" | "after-runtime-response";
-  steps: { index: number; ms?: number; responseText?: string; capture: RuntimeCapture;
+  steps: { index: number; ms?: number; modelStartedMs?: number; modelMs?: number; responseText?: string; capture: RuntimeCapture;
     /** The model response's own usage, for the step's token line and cost (owner 7 Dec). */
     modelTokens?: TurnRecord["usage"] }[];
 };
@@ -212,7 +219,7 @@ export function samePath(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
-export async function createProjectChat(root: string, ray: string, body: { title?: unknown; result?: unknown; index?: unknown; model?: string }, project?: DeliveryProject) {
+export async function createProjectChat(root: string, ray: string, body: { title?: unknown; result?: unknown; index?: unknown; model?: string; effort?: ThinkingEffort }, project?: DeliveryProject) {
   if (!readConfig(root, ray)) throw new ChatError("Connect an AI account for this workspace first.", 409);
   const source = project && projectRepository(root, ray, project.id) || path.join(root, ray);
   // The agent's checkout comes from the project's own repository (numbered projects map theirs in project-repos.json).
@@ -241,7 +248,7 @@ export async function createProjectChat(root: string, ray: string, body: { title
     try { writeFileSync(path.join(chatRoot(root, ray), ".gitignore"), "*\n", { flag: "wx" }); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
     await addWorktree(root, ray, project?.id ?? id, repository, ["-b", branch, checkout, base]);
-    const chat: ProjectChat = { id, title, createdAt: new Date().toISOString(), branch, base, card, model: body.model, projectId: project?.id };
+    const chat: ProjectChat = { id, title, createdAt:new Date().toISOString(), branch, base, card, model:body.model, effort:body.effort, projectId:project?.id };
     save(path.join(dir, "chat.json"), chat);
     return chat;
   } catch (error) {
@@ -258,10 +265,10 @@ export function getProjectChat(root: string, ray: string, id: string): ProjectCh
   if (!chat) throw new ChatError("Chat not found.", 404);
   return chat;
 }
-export function updateProjectChatModel(root: string, ray: string, id: string, model: string) {
-  const chat = { ...getProjectChat(root, ray, id), model };
+export function updateProjectChatModel(root: string, ray: string, id: string, model: string, effort?: ThinkingEffort) {
+  const chat = { ...getProjectChat(root, ray, id), model, effort };
   save(path.join(directory(root, ray, id), "chat.json"), chat);
-  return { model };
+  return { model, effort };
 }
 
 /** The workspace's old one-agent conversation, folded into each chat's first context file (owner 6 Dec). */
@@ -360,11 +367,11 @@ export function resetDeliveryChat(root: string, ray: string, id: string) {
   writeContext(dir, renderFresh(chat));
   return { ok: true };
 }
-function chatConfig(root: string, ray: string, chat: ProjectChat) {
-  const cfg = readConfig(root, ray);
+function chatConfig(root: string, ray: string, chat: ProjectChat, cfg = readConfig(root, ray)) {
   if (!cfg) throw new ChatError("Connect an AI account for this workspace first.", 409);
-  // A chat may run on a model of the other connected provider (owner 7 Dec).
-  return configForModel(cfg, chat.model && chat.model !== "default" ? chat.model : undefined);
+  const selected = configForModel(cfg, chat.model);
+  const ownEffort = chat.model === selected.model || chat.model === "default" ? chat.effort : undefined;
+  return { ...selected, effort:selected.provider === "codex" ? ownEffort ?? selected.effort : undefined };
 }
 
 function isAlive(pid: number) {
@@ -403,7 +410,7 @@ export function listProjectChats(root: string, ray: string) {
 export function turnNotice(dir: string, last: Turn | undefined) {
   const out: { ended?: { turn: string; at: string; line: string }; checks?: { turn: string; failed: number } } = {};
   if (last && !busy(last)) {
-    const text = String(last.answer ?? last.error ?? "");
+    const text = last.answer ?? (last.error ? turnErrorSummary(last.error) : "");
     out.ended = { turn: last.id, at: last.endedAt ?? last.at, line: text.split(/\r?\n/).map(line => line.trim()).find(Boolean)?.replace(/^[#>*+-]+\s*/, "").replace(/\*\*|`/g, "").slice(0, 160) ?? "" };
   }
   const state = read<{ checked?: string; results?: { pass: boolean }[] }>(path.join(dir, "turn-checks.json"));
@@ -414,9 +421,34 @@ export function turnNotice(dir: string, last: Turn | undefined) {
 function readEvents(dir: string, id: string): ChatEvent[] {
   try {
     return readFileSync(eventFile(dir, id), "utf8").split("\n").flatMap(line => {
-      try { return [JSON.parse(line)]; } catch { return []; }
+      try {
+        const event = JSON.parse(line) as ChatEvent;
+        // The saved log keeps what the model saw. The chat poll and context use a bounded preview.
+        if (event.kind === "end" && typeof event.output === "string" && event.output.length > 8000)
+          return [{ ...event, output:event.output.slice(0, 8000) }];
+        if (event.kind === "start") {
+          const input = JSON.stringify(event.input);
+          if (input && input.length > 8000) return [{ ...event, input:input.slice(0, 8000) + "…" }];
+        }
+        return [event];
+      } catch { return []; }
     });
   } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
+}
+
+export function continuationMessage(original: string, events: ChatEvent[]) {
+  const starts = new Map(events.flatMap(event => event.kind === "start" ? [[event.id, event] as const] : []));
+  const results = events.flatMap(event => {
+    const start = event.kind === "end" && starts.get(event.id);
+    if (!start || event.kind !== "end" || start.name === "context_fold") return [];
+    const tail = event.output.trim().slice(-750);
+    return [`- ${start.title || start.name}${event.failed ? " (failed)" : ""}${tail ? "\n  " + tail : ""}`];
+  }).slice(-12);
+  return [
+    "Resume the interrupted turn in the existing checkout. Use the recorded progress and finish the remaining work. Only repeat checks that you need to verify the current state.",
+    "Original request:\n" + (original || "Look at the attached image."),
+    ...(results.length ? ["Recent tool results from the interrupted turn:\n" + results.join("\n")] : []),
+  ].join("\n\n");
 }
 const stampOf = (file: string) => { try { const s = statSync(file); return s.mtimeMs + ":" + s.size; } catch { return "-"; } };
 
@@ -454,18 +486,23 @@ export async function projectChatView(root: string, ray: string, id: string) {
   const dir = directory(root, ray, id), checkout = checkoutPath(root, ray, id);
   const turns = getTurns(dir);
   const head = headFromFiles(checkout) ?? await git(checkout, ["rev-parse", "--verify", "HEAD"]).catch(() => null);
+  const saved = readConfig(root, ray);
+  const connection = saved && chatConfig(root, ray, chat, saved);
   return {
-    ...chat, provider:readConfig(root, ray)?.provider, checkout, head, busy:busy(turns.at(-1)), turnCount:turns.length,
+    ...chat, ...(connection ? { model:connection.model, effort:connection.effort, provider:connection.provider, auth:connection.auth } : {}),
+    checkout, head, busy:busy(turns.at(-1)), turnCount:turns.length,
     // The whole next request in estimated tokens (context file, instructions, tools), shown on the Context button
     // (owner 7 Dec); requestTokens has the split.
     ...await viewRequestTokens(root, ray, id, chat, dir),
     // A working copy being made for this chat's project, shown as "Preparing working copy · 70%" (owner 7 Dec).
     preparing:(() => { const all = preparingProjects(root, ray); return all[chat.projectId ?? ""] ?? all[id]; })(),
     // Owner 6 Dec: each message shows how long it took and its API price estimate.
-    turns: turns.slice(-50).map(({ id, at, endedAt, text, answer, error, source, stopped }) => {
+    turns: turns.slice(-50).map(({ id, at, endedAt, text, answer, error, source, stopped, provider, auth, images, continuedFrom }) => {
       const trace = read<ChatTrace>(traceFile(dir, id));
       const usd = trace?.usage ? modelUsage({ provider: trace.provider, model: trace.model, usage: trace.usage }).estimate : null;
-      return { id, at, endedAt, text, answer, error, source, stopped, stopping: busy(turns.at(-1)) && id === turns.at(-1)!.id && existsSync(stopFile(dir, id)) || undefined,
+      return { id, at, endedAt, text, answer, error:error ? turnErrorSummary(error) : undefined, source, stopped, provider:trace?.provider ?? provider, auth:trace?.auth ?? auth,
+        ...(images?.length && !continuedFrom ? { images:chatImageView(images) } : {}),
+        stopping: busy(turns.at(-1)) && id === turns.at(-1)!.id && existsSync(stopFile(dir, id)) || undefined,
         events: readEvents(dir, id),
         commits: read<OutsideCommits>(turnCommitsFile(dir, id)) ?? undefined,
         live: busy(turns.at(-1)) && id === turns.at(-1)!.id ? read<Record<string, { tail: string; at: string }>>(liveFile(dir, id)) ?? undefined : undefined,
@@ -476,7 +513,7 @@ export async function projectChatView(root: string, ray: string, id: string) {
 
 /** The next request's token split for the chat view, cached until the context file, the chat or the workspace's
  * provider changes, and for at most a minute (the instructions quote the live board). */
-const tokenCache = new Map<string, { key: string; at: number; tokens: import("./request-preview.ts").RequestTokens }>();
+const tokenCache = new Map<string, { key: string; at: number; tokens: RequestTokens }>();
 async function viewRequestTokens(root: string, ray: string, id: string, chat: ProjectChat, dir: string) {
   const fallback = () => { try { return { contextTokens: Math.ceil(statSync(contextPath(dir)).size / 4) }; } catch { return {}; } };
   const key = [stampOf(contextPath(dir)), stampOf(path.join(dir, "chat.json")), stampOf(path.join(root, ray, ".board", "harness.json"))].join("|");
@@ -492,8 +529,6 @@ async function viewRequestTokens(root: string, ray: string, id: string, chat: Pr
 /** The request the chat's next turn sends: the same prompt and options a turn builds (request-preview.ts). */
 async function nextChatRequest(root: string, ray: string, chat: ProjectChat) {
   const cfg = chatConfig(root, ray, chat);
-  const { projectChatPrompt } = await import("./project-chat-prompt.ts");
-  const { nextRequest } = await import("./request-preview.ts");
   const checkout = checkoutPath(root, ray, chat.id);
   const { system, tools } = projectChatPrompt(ray, chat, checkout, cfg, root);
   return nextRequest(system, tools, readChatContext(root, ray, chat.id), cfg, checkout);
@@ -505,7 +540,6 @@ const renderFresh = (chat: ProjectChat) => buildChatContext({ brief: chatBrief(c
 export async function projectChatContext(root: string, ray: string, id: string) {
   const chat = getProjectChat(root, ray, id);
   const cfg = chatConfig(root, ray, chat);
-  const { projectChatPrompt, projectChatRequest } = await import("./project-chat-prompt.ts");
   const checkout = checkoutPath(root, ray, id);
   const { system, toolList, tools } = projectChatPrompt(ray, chat, checkout, cfg, root);
   const dir = directory(root, ray, id);
@@ -527,7 +561,7 @@ export async function projectChatContext(root: string, ray: string, id: string) 
 }
 
 export function projectChatTurnDetails(root: string, ray: string, id: string, turnId: string) {
-  getProjectChat(root, ray, id);
+  const chat = getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
   const turn = CHAT_ID.test(turnId) && readTurn(dir, turnId);
   if (!turn) throw new ChatError("Turn not found.", 404);
@@ -540,17 +574,18 @@ export function projectChatTurnDetails(root: string, ray: string, id: string, tu
     const index = e.step ?? 0;
     const step = steps.get(index) ?? { index, capture: {}, tools: [] };
     const end = ends.get(e.id);
-    step.tools.push({ name: e.name, title: e.title, args: typeof e.input === "string" ? e.input : JSON.stringify(e.input, null, 2),
+    step.tools.push({ name: e.name, title: e.title && e.name !== "task_check" ? e.title : taskToolTitle(root, ray, chat.projectId, e.name, e.input, e.title),
+      args: typeof e.input === "string" ? e.input : JSON.stringify(e.input, null, 2),
       out: end?.output, error: end?.failed,
       startedMs: e.at ? Date.parse(e.at) - Date.parse(turn.at) : undefined,
       ms: end?.durationMs ?? (e.at && end?.at ? Date.parse(end.at) - Date.parse(e.at) : undefined) });
     steps.set(index, step);
   }
   const recorded = [...steps.values()].sort((a, b) => a.index - b.index);
-  const details = turnDetails({ at: turn.at, model: trace?.model ?? turn.model ?? "", provider: trace?.provider ?? "", auth: trace?.auth,
+  const details = turnDetails({ at: turn.at, model: trace?.model ?? turn.model ?? "", provider: trace?.provider ?? turn.provider ?? "", auth: trace?.auth ?? turn.auth,
     ms: trace?.ms, usage: trace?.usage, message: turn.text, answer: turn.answer ?? "", error: turn.error,
     steps: recorded.map(step => ({ ...step, ms: step.ms ?? 0 })) }, recorded.map(step => step.capture));
-  return { ...details, toolExecution:trace?.toolExecution, busy:busy(turn) };
+  return { ...details, toolExecution:trace?.toolExecution, stopReason:trace?.reason, busy:busy(turn) };
 }
 
 /** scripts/verify-chat.ts sends a probe through the real page ("verify-chat probe <time> <6 hex>"). It travels the
@@ -564,21 +599,35 @@ export function recordProbe(root: string, ray: string, text: unknown): boolean {
   return true;
 }
 
-export function queueProjectChat(root: string, ray: string, id: string, input: { id?: unknown; text?: unknown; source?: Turn["source"] }) {
-  if (!input.source && recordProbe(root, ray, input.text)) return { id: typeof input.id === "string" ? input.id : "probe", probe: true };
+export function queueProjectChat(root: string, ray: string, id: string, input: {
+  id?: unknown; text?: unknown; source?: Turn["source"]; uploads?: ChatImageUpload[]; retainedImages?: ChatImage[];
+  resumeTurnId?: unknown;
+}) {
+  const requestedImages = input.uploads ?? input.retainedImages ?? [];
+  const resume = input.resumeTurnId;
+  if (resume !== undefined && (typeof resume !== "string" || !CHAT_ID.test(resume) || requestedImages.length)) throw new ChatError("Invalid continuation.");
+  if (!resume && !input.source && !requestedImages.length && recordProbe(root, ray, input.text)) return { id: typeof input.id === "string" ? input.id : "probe", probe: true };
   const chat = getProjectChat(root, ray, id);
   const cfg = chatConfig(root, ray, chat);
   if (typeof input.id !== "string" || !CHAT_ID.test(input.id)) throw new ChatError("Invalid message ID.");
-  const text = typeof input.text === "string" ? input.text.trim() : "";
-  if (!text || text.length > 16_000) throw new ChatError("Enter a message of up to 16,000 characters.");
+  const text = resume ? "Continue" : typeof input.text === "string" ? input.text.trim() : "";
+  if ((!text && !requestedImages.length) || text.length > 16_000 || text.includes("\0")) throw new ChatError("Enter a message of up to 16,000 characters or attach an image.");
   const dir = directory(root, ray, id);
   const existing = read<Turn>(turnFile(dir, input.id));
-  if (existing?.text === text) return { id: existing.id };
+  if (existing?.text === text && existing.continuedFrom === resume && (resume || (existing.images?.length ?? 0) === requestedImages.length &&
+      requestedImages.every((image, i) => existing.images?.[i]?.hash === image.hash && existing.images[i]?.name === image.name))) return { id: existing.id };
   if (existing) throw new ChatError("This message ID belongs to another message.", 409);
-  if (getTurns(dir).some(busy)) throw new ChatError("This chat is still working. You can send a message in another chat.", 409);
-  const at = new Date().toISOString(), turn: Turn = { id: input.id, text, at, model: cfg.model, source: input.source };
+  const turns = getTurns(dir), last = turns.at(-1);
+  if (turns.some(busy)) throw new ChatError("This chat is still working. You can send a message in another chat.", 409);
+  if (resume && (last?.id !== resume || !last.error)) throw new ChatError("Only the last interrupted turn can be continued.", 409);
+  const uploaded = saveChatImages(root, ray, input.uploads ?? []);
+  const images = resume ? last?.images ?? [] : input.retainedImages ?? uploaded;
+  const at = new Date().toISOString(), turn: Turn = { id:input.id, text, at, model:cfg.model, effort:cfg.effort, provider:cfg.provider,
+    auth:cfg.auth, source:input.source, ...(images.length ? { images } : {}),
+    ...(typeof resume === "string" ? { continuedFrom:resume, originTurn:last?.originTurn ?? resume } : {}) };
   const file = turnFile(dir, turn.id);
-  save(file, turn);
+  try { save(file, turn); }
+  catch (error) { discardChatImages(root, ray, uploaded); throw error; }
   try {
     const child = Bun.spawn([process.execPath, fileURLToPath(new URL("./project-chat-agent.tsx", import.meta.url)), root, ray, id, turn.id], {
       cwd: checkoutPath(root, ray, id), stdin: "ignore", stdout: "ignore", stderr: "inherit",
@@ -619,7 +668,8 @@ export function startQueuedTurn(root: string, ray: string, id: string, start = q
 
 export async function runProjectChatTurn(
   root: string, ray: string, id: string, turnId: string,
-  reply: (input: { context: string; message: string; heading: string; history: ReturnType<typeof contextHistory>; model?: string;
+  reply: (input: { context: string; message: string; heading: string; history: ReturnType<typeof contextHistory>; model?: string; effort?: ThinkingEffort;
+    turnStarted: number; attachments: readonly MessageAttachment[];
     record: (event: ChatEvent) => void; recordTrace: (trace: ChatTrace) => void;
     /** Saves the running commands' last output lines for the chat view; an empty map removes them. */
     live: (map: Record<string, { tail: string; at: string }>) => void;
@@ -655,8 +705,14 @@ export async function runProjectChatTurn(
     // Read after the stop watcher starts, so a Stop during these git calls is still acknowledged at once.
     const outside = await turnOutsideCommits(root, ray, id, dir, turnId);
     if (stop.signal.aborted) throw stop.signal.reason;
-    const message = conflictNote(readMerges(dir)) + outsideCommitsSection(outside) + turn.text;
-    let answer = await reply({ context, message, heading, history: contextHistory(context, message, heading), model: turn.model, stop: stop.signal,
+    const attachments = chatImageAttachments(root, ray, turn.images);
+    const original = turn.originTurn && read<Turn>(turnFile(dir, turn.originTurn));
+    const request = turn.continuedFrom && original
+      ? continuationMessage(original.text, readEvents(dir, turn.continuedFrom))
+      : turn.text || "Look at the attached image.";
+    const message = conflictNote(readMerges(dir)) + outsideCommitsSection(outside) + request;
+    let answer = await reply({ context, message, heading, history:contextHistory(context, message, heading), model:turn.model, effort:turn.effort,
+      turnStarted:Date.parse(turn.at), attachments, stop:stop.signal,
       record: event => appendFileSync(eventFile(dir, turnId), JSON.stringify(event) + "\n"),
       recordTrace: trace => { traced = trace; save(traceFile(dir, turnId), trace); },
       live: map => { if (Object.keys(map).length) save(liveFile(dir, turnId), map); else rmSync(liveFile(dir, turnId), { force: true }); } });
@@ -844,7 +900,7 @@ export function resumeInterruptedTurns(root: string, ray: string, { maxAgeMs = 6
     const next = randomUUID();
     save(turnFile(dir, raw.id), { ...raw, error: "Interrupted by a board restart; it continues in the next turn.", resumedBy: next });
     try {
-      queue(root, ray, id, { id: next, text, source: "restart" });
+      queue(root, ray, id, { id: next, text, source:"restart", ...(raw.images?.length ? { retainedImages:raw.images } : {}) });
       resumed.push(id);
     } catch (error) {
       console.error("Resuming " + ray + "/" + id + ":", (error as Error).message);

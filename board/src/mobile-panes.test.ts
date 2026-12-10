@@ -11,3 +11,9 @@ test("a project page at phone width offers Project and Chat side by side", () =>
   assert.doesNotMatch(html, /\.mobile-panes button\[aria-pressed=true\] \{ display:none/, "the pressed pane stays visible");
   assert.match(html, /MOBILE_PANE_KEY/, "the last pane chosen comes back");
 });
+
+test("the dictation button sits next to Send and starts with the workspace's language", () => {
+  const html = projectPage("ws", "", "", false, "ru");
+  assert.match(html, /<select id="chat-dictation-language"[^>]*>.*?<option value="ru-RU" selected>/);
+  assert.match(html, /id="chat-dictate"[^>]*>.*?<\/button><button id="chat-send"/);
+});

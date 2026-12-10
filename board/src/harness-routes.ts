@@ -2,19 +2,31 @@
  * behind a turn. A project without harness.json falls through to the board's note-based chat. */
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { catalogFile, modelCatalog } from "./harness/model-catalog.ts";
-import { CODEX_DEFAULT, CLAUDE_DEFAULT, readConfig } from "./harness/provider.ts";
+import { catalogFile, modelCatalog, providerOfModel, workspaceModel, type CatalogModel } from "./harness/model-catalog.ts";
+export { workspaceModel } from "./harness/model-catalog.ts";
+import { CODEX_DEFAULT, CLAUDE_DEFAULT, isThinkingEffort, readConfig } from "./harness/provider.ts";
 import { hasDeliveryProjects } from "./delivery-projects.ts";
+import { ChatImageError, discardChatImages, parseChatImages, saveChatImages } from "./harness/chat-images.ts";
 
 const ROUTE = /^\/api\/(?:rays|board\/project)\/([a-z0-9][a-z0-9-]{0,63})\/(chat|wake|model|requests|harness-context)$/;
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 export const harnessFile = (root: string, ray: string) => path.join(root, ray, ".board", "harness.json");
 export const isHarnessProject = (root: string, ray: string) => existsSync(harnessFile(root, ray));
 
-/** Every model of the connected providers, grouped by provider (owner 7 Dec; model-catalog.ts), read once a day and
+/** Models for the active workspace connection, read once a day and
  * kept in the workspace's .board; `refresh` reads the providers now. */
 export async function projectModelOptions(provider: string, saved: unknown, root?: string, ray?: string, refresh = false) {
-  return modelCatalog({ provider: provider === "codex" ? "codex" : "claude" }, saved, undefined, { file: root && ray ? catalogFile(root, ray) : undefined, refresh });
+  const cfg = root && ray ? readConfig(root, ray) : null;
+  return modelCatalog(cfg ?? { provider: provider === "codex" ? "codex" : "claude" }, saved, undefined, { file: root && ray ? catalogFile(root, ray) : undefined, refresh });
+}
+export function modelChoice(input: { model?: unknown; effort?: unknown }, defaultModel: string, options: CatalogModel[]) {
+  const model = input.model ?? "default", selected = options.find(x => x.id === (model === "default" ? defaultModel : model));
+  if (typeof model !== "string" || (model !== "default" && !selected)) return { error:"Unknown model." } as const;
+  if (input.effort == null || input.effort === "") return { model, effort:undefined } as const;
+  if (!isThinkingEffort(input.effort) || !selected?.efforts?.includes(input.effort)) {
+    return { error:"That model does not offer this thinking level." } as const;
+  }
+  return { model, effort:input.effort } as const;
 }
 function turns(root: string, ray: string): any[] {
   try { return readFileSync(path.join(root, ray, ".board", "harness", "turns.jsonl"), "utf8").split(/\r?\n/).flatMap(l => { try { return [JSON.parse(l)]; } catch { return []; } }); }
@@ -40,19 +52,28 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
   }
   if (route === "model") {
     if (!harness) return req.method === "GET" ? json({ live: null, saved: "default", models: [] }) : json({ error: "This project has no harness" }, 409);
-    let cfg: any = {};
-    try { cfg = JSON.parse(readFileSync(harnessFile(root, ray), "utf8")); } catch {}
+    let cfg = readConfig(root, ray);
+    if (!cfg) return json({ error:"This workspace has no provider." }, 409);
     const body = req.method === "POST" ? await req.json().catch(() => null) : null;
     // Settings > Refresh models: { refresh: true } reads the providers' lists now instead of waiting a day.
-    const list = await projectModelOptions(cfg.provider === "codex" ? "codex" : "claude", cfg.model, root, ray, body?.refresh === true);
+    const list = await projectModelOptions(cfg.provider === "codex" ? "codex" : "claude", cfg.model, root, ray, body?.refresh === true)
+      .catch((error: Error) => error);
+    if (list instanceof Error) return json({ error:list.message }, 502);
+    const defaultModel = cfg.provider === "codex" ? (cfg.auth === "chatgpt-plan" ? workspaceModel(cfg) : CODEX_DEFAULT) : CLAUDE_DEFAULT;
     if (req.method === "POST" && body?.refresh !== true) {
-      const choice = body?.model;
-      if (choice !== "default" && !list.some(x => x.id === choice)) return json({ error: "Unknown model" }, 400);
-      if (choice === "default") delete cfg.model; else cfg.model = choice;
+      if (!body || typeof body !== "object") return json({ error:"Choose a model." }, 400);
+      const choice = modelChoice(body, defaultModel, list);
+      if ("error" in choice) return json({ error:choice.error }, 400);
+      const latest = readConfig(root, ray);
+      if (!latest || latest.provider !== cfg.provider || latest.auth !== cfg.auth) return json({ error:"The workspace connection changed. Reload the model picker." }, 409);
+      cfg = latest;
+      cfg.model = choice.model === "default" ? defaultModel : choice.model;
+      cfg.effort = choice.effort;
       try { writeFileSync(harnessFile(root, ray), JSON.stringify(cfg, null, 2) + "\n"); } catch { return json({ error: "could not save" }, 500); }
     }
-    const last = turns(root, ray).reverse().find(t => typeof t.model === "string" && t.model)?.model ?? null;
-    return json({ live: last, defaultModel: cfg.provider === "codex" ? CODEX_DEFAULT : CLAUDE_DEFAULT, saved: typeof cfg.model === "string" && cfg.model ? cfg.model : "default", models: list, harness: true });
+    const last = turns(root, ray).reverse().find(t => typeof t.model === "string" && t.model && providerOfModel(t.model) === cfg.provider)?.model ?? null;
+    const saved = workspaceModel(cfg);
+    return json({ live:last, defaultModel, saved, effort:cfg.model === saved ? cfg.effort : undefined, models:list, harness:true, provider:cfg.provider, auth:cfg.auth });
   }
   if (route === "harness-context") {
     // Exactly what the project's model reads on its next turn, section by section.
@@ -112,19 +133,30 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
   }
   if (req.method !== "POST") return json({ error: "method not allowed" }, 405);
   if (readConfig(root, ray)?.workflow === "delivery" || hasDeliveryProjects(root, ray)) return json({ error: "Open a project agent's chat to send a message." }, 409);
-  const text = (await req.json().catch(() => null))?.text;
-  if (typeof text !== "string" || !text.trim() || text.length > 16000 || text.includes("\0")) return json({ error: "invalid message" }, 400);
+  const input = await req.json().catch(() => null), text = input?.text;
+  let uploads;
+  try { uploads = parseChatImages(input?.images); }
+  catch (error) { if (error instanceof ChatImageError) return json({ error:error.message }, error.status); throw error; }
+  if (typeof text !== "string" || (!text.trim() && !uploads.length) || text.length > 16000 || text.includes("\0")) return json({ error:"Invalid message." }, 400);
   // scripts/verify-chat.ts sends a probe through the real page. It travels the whole send path but is recorded in
   // probes.jsonl instead of the inbox, so it never starts an agent turn.
-  if (/^verify-chat probe \S+ [0-9a-f]{6}$/.test(text.trim())) {
+  if (!uploads.length && /^verify-chat probe \S+ [0-9a-f]{6}$/.test(text.trim())) {
     const { harnessDir } = await import("./harness/inbox.ts");
     const { appendFileSync, mkdirSync } = await import("node:fs");
     mkdirSync(harnessDir(root, ray), { recursive: true });
     appendFileSync(path.join(harnessDir(root, ray), "probes.jsonl"), JSON.stringify({ at: new Date().toISOString(), text: text.trim() }) + "\n");
     return json({ ok: true, mode: "harness", message: "Sent · probe recorded" }, 202);
   }
-  const { enqueue, pending } = await import("./harness/inbox.ts");
-  enqueue(root, ray, { at: new Date().toISOString(), kind: "owner", text });
+  const { enqueue, pending, queued, inflight } = await import("./harness/inbox.ts");
+  const messageId = typeof input.id === "string" && /^[a-f0-9-]{36}$/.test(input.id) ? input.id : undefined;
+  if (messageId && ([...queued(root, ray), ...inflight(root, ray)].some(item => item.messageId === messageId) ||
+      turns(root, ray).some(turn => turn.messageIds?.includes(messageId)))) {
+    return json({ ok:true, mode:"harness", message:"Sent" }, 202);
+  }
+  const images = saveChatImages(root, ray, uploads);
+  try { enqueue(root, ray, { at:new Date().toISOString(), kind:"owner", text:text.trim() ? text : "Look at the attached image.",
+    ...(messageId ? { messageId } : {}), ...(images.length ? { images } : {}) }); }
+  catch (error) { discardChatImages(root, ray, images); throw error; }
   let busy = false;
   try {
     const { runTurn, isRunning } = await import("./harness/runner.tsx");

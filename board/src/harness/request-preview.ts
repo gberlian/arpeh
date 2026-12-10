@@ -1,8 +1,9 @@
 // Owner 7 Dec: the Context window shows the whole request the next turn sends: the context file, the system
 // instructions and the tool definitions. Both come from jsx-ai's previewRequest on the same prompt and call options a
 // turn uses (projectChatRequest + projectChatOptions), never from a parallel copy.
-import { previewRequest, type FragmentNode, type RequestToolPreview } from "jsx-ai";
-import type { HarnessConfig } from "./provider.ts";
+import { extract, previewRequest, type FragmentNode, type RequestToolPreview } from "jsx-ai";
+import { usesChatGPTPlan, usesClaudeCode, type HarnessConfig } from "./provider.ts";
+import { chatGPTRequest } from "./chatgpt-responses.ts";
 import { projectChatOptions, projectChatRequest } from "./project-chat-prompt.ts";
 import { CHARS_PER_TOKEN } from "../workspace-settings.ts";
 
@@ -25,7 +26,16 @@ export function nextRequest(system: string, tools: FragmentNode, context: string
   const saved = PREVIEW_ENV.map(name => [name, process.env[name]] as const);
   try {
     const options = projectChatOptions(cfg, checkout);
-    const preview = previewRequest(projectChatRequest(system, tools, context, ""), options);
+    const prompt = projectChatRequest(system, tools, context, "");
+    const preview = usesChatGPTPlan(cfg) ? (() => {
+      const { prepared } = chatGPTRequest(prompt, options.model ?? cfg.model, checkout, cfg.effort);
+      return { provider:"openai", model:options.model ?? cfg.model, system:prepared.system ?? "", added:[],
+        tools:prepared.tools.map(t => ({name:t.name,description:t.description,schema:t.parameters})) };
+    })() : usesClaudeCode(cfg) ? (() => {
+      const prepared = extract(prompt);
+      return { provider:"anthropic", model:options.model ?? cfg.model, system:prepared.system ?? "", added:[],
+        tools:prepared.tools.map(t => ({ name:t.name, description:t.description, schema:t.parameters })) };
+    })() : previewRequest(prompt, options);
     const withTokens = preview.tools.map(tool => ({ ...tool, tokens: estimate(JSON.stringify({ name: tool.name, description: tool.description, input_schema: tool.schema })) }));
     const instructions = estimate(preview.system), toolTokens = withTokens.reduce((sum, tool) => sum + tool.tokens, 0), ctx = estimate(context);
     return { provider: preview.provider, model: preview.model, system: preview.system, added: preview.added ?? [], tools: withTokens,

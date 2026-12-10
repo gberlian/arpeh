@@ -210,11 +210,16 @@ export function renderDoc(root: string, rel: string, fragment = false, projectRa
   const content = `<article class="board-document" id="doc"></article>
 <script type="application/json" id="doc-data">${data}</script>`;
   if (fragment) return new Response(content, {headers: {"content-type":"text/html; charset=utf-8","cache-control":"no-store"}});
-  return new Response(`${HEAD(title)}<style>${STYLE}${DOC_STYLE}@media print { html, body { background:var(--paper) !important; color:var(--print-ink) !important; } nav, header.top { display:none !important; } .board-document, .board-document p, .board-document li, .board-document strong, a { color:var(--print-ink) !important; } .board-document code, .board-document pre { background:var(--print-code) !important; } }</style>
+  return new Response(`${HEAD(title)}<style>${STYLE}${DOC_STYLE}@media print { html, body { background:var(--paper) !important; color:var(--print-ink) !important; } nav, header.top, .document-actions { display:none !important; } .board-document, .board-document p, .board-document li, .board-document strong, a { color:var(--print-ink) !important; } .board-document code, .board-document pre { background:var(--print-code) !important; } }</style>
 ${projectRay ? `<nav><a href="/board/p/${encodeURIComponent(projectRay)}">${esc(projectRay)}</a></nav>` : `<nav><a href="/board">board</a><a href="/board/docs">all docs</a><a href="/board/docs?ray=${encodeURIComponent(up)}">${esc(up)}</a></nav>`}
 ${content}
+<div class="document-actions" style="max-width:76ch;margin:0 auto 32px">
+<a href="/board/p/${encodeURIComponent(projectRay ?? up)}?${new URLSearchParams({ doc:"doc:" + rel, editDoc:"1" })}">Markdown source</a>
+<button type="button" id="copy-doc-reference">Copy reference</button></div>
 <script type="module">${DOC_RENDER_JS}
-renderBoardDocument(document.getElementById("doc"), JSON.parse(document.getElementById("doc-data").textContent), ${JSON.stringify(projectRay ?? null)}).then(() => { const q = new URLSearchParams(location.search); if (q.get("print") || q.get("pdf")) setTimeout(() => print(), 700); });
+document.getElementById("copy-doc-reference").onclick = e =>
+  copyDocumentReference(new URL(${JSON.stringify("/board/p/" + encodeURIComponent(projectRay ?? up) + "?" + new URLSearchParams({ doc:"doc:" + rel }))},location.origin).href, e.currentTarget);
+renderBoardDocument(document.getElementById("doc"), JSON.parse(document.getElementById("doc-data").textContent), ${JSON.stringify(projectRay ?? up)}).then(() => { const q = new URLSearchParams(location.search); if (q.get("print") || q.get("pdf")) setTimeout(() => print(), 700); });
 </script></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 
@@ -233,10 +238,54 @@ export const DOC_STYLE = `.board-document { max-width: 76ch; margin: 0 auto; pad
 .doc-embed-body > :first-child { margin-top: 0; } .doc-embed-body > :last-child { margin-bottom: 0; }
 .doc-embed.broken { cursor: default; color: var(--hot); }
 .source-lines { font: calc(13px * var(--font-scale))/1.5 ui-monospace, Consolas, monospace; white-space: pre; overflow: auto; } .source-lines .hit { background: var(--row); }
-.document-actions { margin-top: 14px; } .document-edit textarea { min-height: 50vh; }`;
-export const DOC_RENDER_JS = `async function renderBoardDocument(doc, parts, ray) {
+.document-actions { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:8px 0 14px; }
+.document-source-switch { display:inline-flex; gap:8px; padding:6px 0; min-height:32px; box-sizing:border-box; color:var(--soft); }
+.document-source-switch input:focus-visible { outline:2px solid var(--done); outline-offset:3px; }
+.document-source-switch:has(input:checked) { color:var(--text); }
+@media (prefers-reduced-motion:reduce) { .document-source-switch input::after { transition:none; } }
+.document-actions input[readonly] { flex:1 1 100%; min-width:0; }
+.document-actions [data-copy-document] { margin-left:auto; }
+.task-edit.document-edit textarea.check-editor { min-height:50vh; white-space:pre-wrap; overflow-wrap:anywhere; }`;
+export const DOC_RENDER_JS = `async function copyDocumentReference(href, button) {
+  try { await navigator.clipboard.writeText(href); }
+  catch {
+    const field = document.createElement("input");
+    field.setAttribute("aria-label", "Document reference");
+    field.value = href;
+    field.readOnly = true;
+    button.parentElement.querySelector("input")?.remove();
+    button.after(field);
+    field.select();
+    if (!document.execCommand("copy")) { field.focus(); return; }
+    field.remove();
+    button.focus();
+  }
+  button.textContent = "Copied";
+}
+async function documentMarkdown() {
+  const { default: MarkdownIt } = await import("/board/vendor/markdown-it.js");
+  const md = new MarkdownIt({ html:false, linkify:true, typographer:true });
+  md.block.ruler.before("paragraph", "doc_embed", (state, line, end, silent) => {
+    if (state.sCount[line] - state.blkIndent > 3) return false;
+    const raw = state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line]);
+    const match = /^!\\[\\[([^\\]\\n]{1,500})\\]\\]\\s*$/.exec(raw);
+    const include = /^\\{\\{include[ \\t]+(.{1,500}?)\\}\\}\\s*$/.exec(raw);
+    if (!match && !include) return false;
+    if (silent) return true;
+    const token = state.push("doc_embed", "", 0);
+    token.content = (match || include)[1].trim();
+    token.meta = { include:!!include };
+    state.line = line + 1;
+    return true;
+  }, { alt:["paragraph"] });
+  md.renderer.rules.doc_embed = (tokens, index) =>
+    '<div data-doc-embed="' + md.utils.escapeHtml(tokens[index].content) + '"' +
+    (tokens[index].meta.include ? ' data-doc-include' : '') + '></div>';
+  return md;
+}
+async function renderBoardDocument(doc, parts, ray) {
 let md = null;
-try { const { default: MarkdownIt } = await import("/board/vendor/markdown-it.js"); md = new MarkdownIt({ html: false, linkify: true, typographer: true }); } catch {}
+try { md = await documentMarkdown(); } catch {}
 const docHref = (p, asset) => ray ? "/api/board/project/" + encodeURIComponent(ray) + (asset ? "/doc-asset?path=" : "/doc?view=1&path=") + encodeURIComponent(p) : (asset ? "/board/doc-asset?path=" : "/board/doc?path=") + encodeURIComponent(p);
 const dirOf = (p) => p.split("/").slice(0, -1).join("/");
 const join = (base, rel) => { const out = base.split("/"); for (const s of rel.split("/")) { if (s === "..") out.pop(); else if (s && s !== ".") out.push(s); } return out.join("/"); };
@@ -247,17 +296,20 @@ for (const p of parts) {
   for (const img of div.querySelectorAll("img[src]")) { const s = img.getAttribute("src"); if (!/^(https?:|data:|\\/)/.test(s)) img.src = docHref(join(dirOf(p.rel), s), true); }
   for (const a of div.querySelectorAll("a[href]")) { const h = a.getAttribute("href"); if (/\\.md(#.*)?$/i.test(h) && !/^(https?:|\\/)/.test(h)) { a.dataset.ref = h; a.href = docHref(join(dirOf(p.rel), h.replace(/#.*$/, "")), false); } }
   doc.appendChild(div);
-  if (ray && p.rel) wireDocumentLinks(div, "rays:" + p.rel, ray);
-  if (ray && p.rel) await renderEmbeds(div, "rays:" + p.rel, ray, md);
+  if (ray && p.rel) await finishDocumentMarkdown(div, "rays:" + p.rel, ray, md);
+  else wireDocumentLinks(div);
 }
 }
 // Embeds (owner 6 Dec): a paragraph that is only ![[path#Heading]], ![[path#"phrase"]] or ![[path#L10-L20]] shows the
 // live text of its source, read now through the board (doc-embeds.ts); a click on the embed opens the source.
-const EMBED_LINE = /^!\\[\\[([^\\]\\n]{1,500})\\]\\]$/;
+async function finishDocumentMarkdown(container, from, ray, md) {
+  wireDocumentLinks(container, from, ray);
+  await renderEmbeds(container, from, ray, md);
+}
 async function renderEmbeds(container, from, ray, md, depth = 0) {
-  if (!md) { try { const { default: MarkdownIt } = await import("/board/vendor/markdown-it.js"); md = new MarkdownIt({ html: false, linkify: true, typographer: true }); } catch { return; } }
-  const jobs = [...container.querySelectorAll("p")].filter(p => !p.closest(".doc-embed-body") && EMBED_LINE.test(p.textContent.trim())).map(async p => {
-    const ref = EMBED_LINE.exec(p.textContent.trim())[1];
+  if (!md) return;
+  const jobs = [...container.querySelectorAll("[data-doc-embed]")].map(async p => {
+    const ref = p.dataset.docEmbed;
     const figure = document.createElement("figure");
     figure.className = "doc-embed";
     figure.innerHTML = '<a class="doc-embed-source" href="#"></a><div class="doc-embed-body">…</div>';
@@ -265,16 +317,21 @@ async function renderEmbeds(container, from, ray, md, depth = 0) {
     const link = figure.firstChild, body = figure.lastChild;
     link.textContent = ref;
     try {
-      const r = await fetch("/api/rays/" + encodeURIComponent(ray) + "/embed?" + new URLSearchParams({ from, ref }), { cache: "no-store" });
+      const r = await fetch("/api/rays/" + encodeURIComponent(ray) + "/embed?" + new URLSearchParams({ from, ref, ...(p.hasAttribute("data-doc-include") ? { include:"1" } : {}) }), { cache: "no-store" });
       const e = await r.json();
       if (!r.ok || e.error) throw Error(e.error || "Embed unavailable");
       link.textContent = e.title + (e.label ? " · " + e.label : "");
       link.dataset.source = e.source;
       link.dataset.start = e.start;
       link.title = "Open " + e.source.replace(/^\\w+:/, "");
+      link.href = "/board/p/" + encodeURIComponent(ray) + "?" + new URLSearchParams({ doc:e.source, ...(e.start ? { line:e.start } : {}) });
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
       if (e.kind === "md") {
         body.innerHTML = md.render(e.text);
+        wireDocumentLinks(body, e.source, ray);
         if (depth < 2) await renderEmbeds(body, e.source, ray, md, depth + 1);
+        else for (const nested of body.querySelectorAll("[data-doc-embed]")) nested.textContent = "![[" + nested.dataset.docEmbed + "]]";
       } else {
         const pre = document.createElement("pre"), code = document.createElement("code");
         code.textContent = e.text;
@@ -282,7 +339,8 @@ async function renderEmbeds(container, from, ray, md, depth = 0) {
         body.replaceChildren(pre);
       }
       figure.onclick = (event) => {
-        if (event.target.closest("a") && event.target.closest("a") !== link) return;
+        if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        if (event.target.closest("a")) return;
         event.preventDefault();
         openEmbedSource(ray, e.source, e.start);
       };
@@ -293,32 +351,22 @@ async function renderEmbeds(container, from, ray, md, depth = 0) {
   });
   await Promise.all(jobs);
 }
-// Relative links to documents open through the board's resolver (owner 7 Dec): a link may leave the workspace for a
-// project repository of the workspace (a book's chapters live in their own repository), the same folders embeds reach.
 function wireDocumentLinks(container, from, ray) {
   for (const a of container.querySelectorAll("a[href]")) {
-    const h = a.dataset.ref || a.getAttribute("href");
-    if (!/\\.(md|markdown|txt)(#.*)?$/i.test(h) || /^([a-z][\\w+.-]*:|\\/|#)/i.test(h) || a.closest(".doc-embed-source")) continue;
-    a.addEventListener("click", async (event) => {
-      if (event.button || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      event.preventDefault();
-      event.stopPropagation();
-      let ref = h.replace(/#.*$/, "");
+    const href = a.dataset.ref || a.getAttribute("href");
+    if (!href || href.startsWith("#")) continue;
+    if (from && ray && /\\.(md|markdown|txt)(#.*)?$/i.test(href) && !/^([a-z][\\w+.-]*:|\\/)/i.test(href)) {
+      let ref = href;
       try { ref = decodeURI(ref); } catch {}
-      try {
-        const r = await fetch("/api/rays/" + encodeURIComponent(ray) + "/embed?" + new URLSearchParams({ from, ref }), { cache: "no-store" });
-        const e = await r.json();
-        if (!r.ok || e.error) throw Error(e.error || "Not found");
-        openEmbedSource(ray, e.source);
-      } catch (error) { a.title = error.message; a.classList.add("broken-link"); }
-    });
+      a.href = "/api/rays/" + encodeURIComponent(ray) + "/embed?" + new URLSearchParams({ from, ref, open:"1" });
+    }
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
   }
 }
 function openEmbedSource(ray, source, start) {
   if (typeof openSourceInPanel === "function") return openSourceInPanel(source, start);
-  const rays = /^rays:(.+\\.md)$/i.exec(source);
-  if (rays) location.href = "/board/doc?path=" + encodeURIComponent(rays[1]);
-  else open("/api/rays/" + encodeURIComponent(ray) + "/source?" + new URLSearchParams({ ref: source }), "_blank", "noopener");
+  location.href = "/board/p/" + encodeURIComponent(ray) + "?" + new URLSearchParams({ doc:source, ...(start ? { line:start } : {}) });
 }`;
 
 export function serveDocAsset(root: string, rel: string): Response {

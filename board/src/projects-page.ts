@@ -1,4 +1,4 @@
-import { REPLY_LANGUAGES } from "./harness/reply-language.ts";
+import { REPLY_LANGUAGES, type ReplyLanguage } from "./harness/reply-language.ts";
 import { CHAT_MARKDOWN_JS } from "./session-chat-render.ts";
 import { PROJECT_CHAT_CLIENT } from "./project-chat-client.ts";
 import { DOC_STYLE, DOC_RENDER_JS } from "./docs-page.ts";
@@ -6,6 +6,9 @@ import { DELIVERY_BOARD_CLIENT, DELIVERY_BOARD_CSS, DELIVERY_DIALOG } from "./de
 import { DELIVERY_SIDEBAR_CLIENT } from "./delivery-sidebar-client.ts";
 import { CARD_LANE_JS } from "./card-lane.ts";
 import { ROW_MENU_CSS, ROW_MENU_JS } from "./row-menu.ts";
+import { CHAT_IMAGE_BUTTON, CHAT_IMAGE_HTML, CHAT_IMAGE_CLIENT, CHAT_IMAGE_CSS } from "./chat-image-client.ts";
+import { CHAT_DICTATION_BUTTON, CHAT_DICTATION_STATUS, CHAT_DICTATION_CLIENT, CHAT_DICTATION_CSS, chatDictationLanguage } from "./chat-dictation-client.ts";
+import { WORKSPACE_SETTINGS_BUTTON, WORKSPACE_SETTINGS_DIALOG, WORKSPACE_SETTINGS_CSS, WORKSPACE_SETTINGS_CLIENT } from "./workspace-settings-client.ts";
 import { NOTIFY_BELL, NOTIFY_CLIENT, NOTIFY_CSS, appHead } from "./turn-notify-client.ts";
 /** HTML for /board/projects and /board/p/<ray>. Same palette and type as /board: dense, few words. */
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
@@ -13,7 +16,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const HEAD = (title: string, extra = "") => `<!doctype html><html lang="en"><head><meta charset="utf-8">${extra}
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
-<style>::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--scrollbar);border-radius:8px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-hover);background-clip:padding-box}*{scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}${CSS}${NOTIFY_CSS}${DOC_STYLE}${DELIVERY_BOARD_CSS}${ROW_MENU_CSS}</style></head>`;
+<style>::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--scrollbar);border-radius:8px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-hover);background-clip:padding-box}*{scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}${CSS}${NOTIFY_CSS}${DOC_STYLE}${DELIVERY_BOARD_CSS}${ROW_MENU_CSS}${WORKSPACE_SETTINGS_CSS}${CHAT_IMAGE_CSS}${CHAT_DICTATION_CSS}</style></head>`;
 
 const CSS = `
 
@@ -100,7 +103,7 @@ html, body { overflow-x:hidden; }
 .chat header select { min-width:0; max-width:100%; font:inherit; color:var(--text); background:var(--ink); border:1px solid var(--rule); border-radius:4px; padding:3px 6px; }
 .chat header button { flex:none; }
 .chat header:has(#workspace-chats:not([hidden])) .chat-title { display:none; }
-.chat.parallel-active :is(#chat-usage, .planner-brief, #chat-opts, #log, #lean-reply, #planner-model) { display:none; }
+.chat.parallel-active :is(#chat-usage, .planner-brief, #chat-opts, #log, #lean-reply, #planner-model, #planner-effort) { display:none; }
 #parallel-meta { display:flex; flex-wrap:wrap; align-items:baseline; gap:5px 10px; padding:6px 12px; font-size:12px; border-bottom:1px solid var(--rule); }
 #parallel-meta .checkout-location { min-width:0; flex:1 0 100%; display:flex; gap:6px; white-space:nowrap; overflow:auto; color:var(--mute); }
 #parallel-meta .checkout-location code { color:var(--soft); }
@@ -168,6 +171,14 @@ dialog#new-chat-dialog { width:min(560px, calc(100vw - 32px)); padding:0; }
 .ex .msg { overflow-wrap:anywhere; }
 .ex:not(:last-child) .msg:not(.open) { max-height:4.4em; overflow:hidden; cursor:pointer; -webkit-mask-image:linear-gradient(#000 55%, transparent); mask-image:linear-gradient(#000 55%, transparent); }
 .ex .msg pre { margin:4px 0; }
+.chat-table { max-width:100%; overflow-x:auto; margin:0 0 .85em; border:1px solid var(--rule); border-radius:6px; }
+.chat-table:focus-visible { outline:2px solid var(--done); outline-offset:2px; }
+.chat-table table { width:100%; border-collapse:collapse; font:inherit; }
+.chat-table :is(th, td) { padding:.45em .65em; text-align:start; vertical-align:top; overflow-wrap:anywhere; }
+.chat-table th { background:var(--row); color:var(--text); }
+.chat-table td { border-top:1px solid var(--rule); }
+.turn .msg > :is(h1,h2,h3,h4,h5,h6) { margin:1em 0 .4em; font-size:1em; line-height:1.35; }
+.turn .msg > :is(h1,h2,h3,h4,h5,h6):first-child { margin-top:0; }
 .ctx-rows details { border-top:1px solid var(--rule); } .ctx-rows summary { display:flex; align-items:center; gap:8px; padding:7px 0; cursor:pointer; list-style:none; }
 .ctx-rows summary::-webkit-details-marker { display:none; } .ctx-rows .sw { width:10px; height:10px; border-radius:2px; flex:none; }
 .ctx-rows .n { margin-left:auto; color:var(--mute); font-variant-numeric:tabular-nums; } .ctx-rows pre { max-height:50vh; overflow:auto; margin:0 0 10px; }
@@ -328,8 +339,14 @@ h1 { font-size:calc(26px * var(--font-scale)); font-weight:600; margin:0 0 4px; 
 .chip-switch input:checked + span { color:var(--text); }
 .chip-switch input:focus-visible + span, .chip-select select:focus-visible { outline:2px solid var(--done); outline-offset:1px; }
 .chip-select { flex:0 1 auto; min-width:0; }
-.chip-select select { appearance:auto; color:var(--soft); border:1px solid var(--rule); border-radius:4px; padding:2px 6px; background:transparent; font:inherit; font-size:calc(12px * var(--font-scale)); cursor:pointer; max-width:min(180px, 100%); text-overflow:ellipsis; }
-.chip-select option { background:var(--ink); color:var(--text); }
+.chip-select select { appearance:auto; color:var(--text); border:1px solid var(--rule); border-radius:6px; padding:4px 6px; background:var(--row); font:inherit; font-size:calc(12px * var(--font-scale)); cursor:pointer; max-width:min(172px, 100%); min-height:30px; text-overflow:ellipsis; }
+.chip-select :is(option,optgroup) { background:var(--ink); color:var(--text); }
+@supports (appearance:base-select) {
+  .chip-select select, .chip-select select::picker(select), #new-chat-dialog select, #new-chat-dialog select::picker(select) { appearance:base-select; }
+  .chip-select select::picker(select), #new-chat-dialog select::picker(select) { color:var(--text); background:var(--ink); border:1px solid var(--rule); border-radius:8px; padding:4px; margin-block:4px; box-shadow:0 8px 24px #0005; }
+  .chip-select option, #new-chat-dialog option { border-radius:4px; padding:6px 9px; }
+  .chip-select option:is(:hover,:checked), #new-chat-dialog option:is(:hover,:checked) { background:var(--row); }
+}
 .req-table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:calc(13px * var(--font-scale)); } .req-table th, .req-table td { text-align:right; padding:4px 8px; border-bottom:1px solid var(--rule); white-space:nowrap; } .req-table th:first-child, .req-table td:first-child, .req-table th:last-child, .req-table td:last-child { text-align:left; } .req-table td:last-child { white-space:normal; color:var(--soft); } .reqs { overflow-x:auto; } .req-table tr.req-detail td { text-align:left; white-space:pre-wrap; color:var(--soft); font-size:calc(12px * var(--font-scale)); padding:2px 8px 10px; } .req-reply { color:var(--text); margin-bottom:4px; max-height:12em; overflow:auto; }
 .docs-sidebar { display:none !important; } .proj.docs-open { grid-template-columns:unset; }
 .pick { position:relative; } .pick > button { display:flex; align-items:center; gap:7px; background:transparent; border:0; color:var(--text); font:inherit; font-size:calc(15px * var(--font-scale)); cursor:pointer; padding:2px 4px; }
@@ -487,7 +504,7 @@ aside.panel[hidden], #pveil[hidden] { display:none; }
 .fold { display:grid; grid-template-columns:1fr auto; column-gap:12px; padding:7px 0; border-bottom:1px solid var(--rule); color:var(--soft); text-decoration:none; } .fold:hover .ft { color:var(--text); }
 .fold .ft { color:var(--text); font-weight:500; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .fold .ft i { font-style:normal; color:var(--dim); font-weight:400; font-size:calc(12px * var(--font-scale)); margin-left:8px; }
 .fold time { color:var(--dim); font-size:calc(12px * var(--font-scale)); white-space:nowrap; } .fold p { grid-column:1 / -1; margin:2px 0 0; color:var(--mute); font-size:calc(13px * var(--font-scale)); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
-.side-lib .more { margin-top:10px; } #settings-board label[hidden] { display:none; } #settings-provider .hs.ok { color:var(--done); } #settings-provider .hs.no { color:var(--hot); } #settings-provider .row { justify-content:flex-start; margin-top:8px; } #settings-board .theme-controls > h3 { display:none; } p.err:empty { display:none; }
+.side-lib .more { margin-top:10px; } #settings-board label[hidden] { display:none; } #settings-board .theme-controls > h3 { display:none; } p.err:empty { display:none; }
 .trow { cursor:pointer; } .trow .hs { color:var(--mute); font-size:calc(12px * var(--font-scale)); white-space:nowrap; } .trow.bad .hs, .lrow.bad .hs { color:var(--hot); } .trow.live .hs { color:var(--done); }
 .sk { cursor:pointer; align-items:center; } .sk input { appearance:none; flex:none; width:30px; height:16px; border-radius:8px; background:var(--rule); position:relative; cursor:pointer; margin:0; } .sk input::after { content:""; position:absolute; top:2px; left:2px; width:12px; height:12px; border-radius:50%; background:var(--soft); transition:left .15s; } .sk input:checked { background:var(--done); } .sk input:checked::after { left:16px; background:var(--ink); } .sk input:disabled { opacity:.5; cursor:default; }
 section#settings .theme-controls { background:none; padding:0; margin:0; border:0; } section#settings .theme-controls > :is(h3, button, p) { display:none; }
@@ -547,6 +564,12 @@ aside.panel h2 { font-size:calc(18px * var(--font-scale)); font-weight:500; marg
 .card-decision .dec-bar button[type=submit]:disabled { opacity:.5; }
 .card-decision .dec-bar .dismiss { border:0; color:var(--mute); padding:7px 0; }
 .dec-links { margin-top:14px; font-size:calc(12px * var(--font-scale)); color:var(--mute); } .dec-links .ctx { margin:0; }
+.decision-sharing { margin:0 0 14px; }
+.decision-share-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.decision-share-actions output { color:var(--mute); font-size:calc(12px * var(--font-scale)); }
+.decision-share-url { box-sizing:border-box; width:100%; margin-top:8px; }
+.decision-guest-response { padding:8px 0; border-top:1px solid var(--rule); }
+.decision-guest-response p { margin:4px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; }
 @media (max-width: 900px) {
   .proj, .proj.docs-open { grid-template-columns:minmax(0,1fr); height:auto; }
   .docs-sidebar { position:fixed; top:0; bottom:0; left:0; width:min(320px, 90vw); z-index:11; box-shadow:8px 0 30px var(--shadow); }
@@ -688,7 +711,7 @@ load().then(() => { if (new URLSearchParams(location.search).get("new") && !docu
 </script></body></html>`;
 }
 
-export function projectPage(ray: string, decisionToken = "", place = "", taskBoard = false): string {
+export function projectPage(ray: string, decisionToken = "", place = "", taskBoard = false, replyLanguage?: ReplyLanguage): string {
   const q = "?p=" + encodeURIComponent(ray) + (taskBoard ? "&tasks=1" : "");
   const places = ["project", "services", "docs", "decisions", "code", ...(taskBoard ? ["workers"] : []), "skills", "settings"].map(k => {
     const href = k === "project" ? "/board/p/" + encodeURIComponent(ray) + (taskBoard ? "?tasks=1" : "") : "/board/" + k + q;
@@ -697,26 +720,28 @@ export function projectPage(ray: string, decisionToken = "", place = "", taskBoa
   }).join("");
   return `${HEAD((place === "docs" ? "Documents" : place ? place[0]!.toUpperCase() + place.slice(1) : ray) + " · board", appHead(ray))}<body>
 <div class="proj project-shell${taskBoard ? "" : " delivery-layout"}" id="project-layout"><div class="left-pane"><nav class="top project-top" aria-label="Workspaces"><div class="pick"><button id="pick-btn" aria-label="Switch workspace" aria-haspopup="true" aria-expanded="false"><span class="dot" id="pick-dot"></span><b id="pick-name"></b><i>▾</i></button><div class="pick-menu" id="pick-menu" hidden></div></div>
-<div class="mobile-panes" id="mobile-panes" role="group" aria-label="Show"><button type="button" data-mobile-pane="board" aria-pressed="true">Project</button><button type="button" data-mobile-pane="agents" aria-pressed="false">Chat</button></div>${taskBoard ? "" : NOTIFY_BELL}
+<div class="mobile-panes" id="mobile-panes" role="group" aria-label="Show"><button type="button" data-mobile-pane="board" aria-pressed="true">Project</button><button type="button" data-mobile-pane="agents" aria-pressed="false">Chat</button></div><div class="workspace-toolbar"><button type="button" id="open-board-services" aria-haspopup="dialog">Services</button>${taskBoard ? "" : NOTIFY_BELL}${WORKSPACE_SETTINGS_BUTTON}</div>
 </nav>
 <section class="workspace-intro" id="workspace-intro" aria-label="Workspace brief"><div id="workspace-brief"></div></section>
 <div class="delivery-project-nav-row" id="delivery-nav" hidden><div id="delivery-tabs"></div><button type="button" id="workspace-services" hidden>Services</button></div>
 <div class="project-nav-row"><nav class="project-nav" id="places" aria-label="Workspace pages">${places}</nav></div>
 <div class="main-pane"><div class="rpm" id="rpm"></div><main class="shared" id="shared" hidden><div class="shared-list" id="shared-list"></div></main>
 <main class="workspace-library" id="workspace-library" hidden></main>
-<section id="settings" class="settings-page" hidden><form id="floor-form"><h2>Settings</h2><h3>Provider</h3><div class="set-list" id="settings-provider"></div><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label>Fold old chat turns past <input type="number" name="foldTokens" min="2000" max="400000" step="1000" aria-describedby="fold-unit"> <span id="fold-unit">tokens</span></label><label>Fold during a turn at <input type="number" name="foldPercent" min="50" max="99" aria-describedby="fold-percent-unit"> <span id="fold-percent-unit">% of the model's window</span></label><label>Chat turns kept in full <input type="number" name="keepTurns" min="1" max="100"></label><label>Agent steps per turn <input type="number" name="maxSteps" min="1" max="500"></label><label>Ask for a reply after steps without a change <input type="number" name="noProgressSteps" min="0" max="500"></label><label>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label>New projects go in <input type="text" name="raysRoot" spellcheck="false"></label><label>New repos go in <input type="text" name="codeRoot" spellcheck="false"></label></div><output></output></form></section></div></div>
-<section class="chat${taskBoard ? "" : " parallel-active"}"><div class="chat-resize" id="chat-resize" title="Drag to resize"></div><header class="project-sidebar-heading" id="project-sidebar-heading" hidden><strong id="sidebar-project-title"></strong></header><nav class="project-detail-tabs" id="project-detail-tabs" aria-label="Project sidebar" hidden><button type="button" data-project-detail="chat" aria-pressed="true">Chat</button><button type="button" data-project-detail="decisions" aria-pressed="false">Decisions<small id="project-decision-count" hidden></small></button><button type="button" data-project-detail="documents" aria-pressed="false">Documents</button><button type="button" data-project-detail="code" aria-pressed="false">Repo</button><button type="button" data-project-detail="skills" aria-pressed="false">Skills</button></nav><header><span class="chat-title">${taskBoard ? "Planner" : "Project agent"}</span><select id="workspace-chats" aria-label="Workspace chat" hidden><option value="">Planner</option></select><button type="button" id="new-chat" hidden>${taskBoard ? "New chat" : "New agent"}</button><button type="button" class="chat-usage" id="chat-usage" hidden>Context</button><button type="button" class="chat-usage" id="parallel-context" hidden>Context</button><details class="row-menu agent-menu-trigger" id="agent-menu-trigger" hidden><summary aria-label="Agent options" title="Agent options">⋯</summary><div id="agent-menu"><button type="button" id="reset-project-chat" hidden>Reset chat</button></div></details></header><nav class="agent-tabs" id="agent-tabs" aria-label="Agent chats" hidden></nav><div id="no-project-agent" class="delivery-agent-empty" hidden><p></p><a href="/board/connect" id="project-connect" hidden>Connect AI</a></div><div class="planner-brief"><button class="brief-line" id="dq-wait" type="button" hidden><span class="brief-label">Needs you</span><span data-decision-title></span></button><div class="brief-line" id="chat-now" aria-live="polite"></div><button type="button" class="wake-pause" id="wake-pause" hidden></button></div><div class="chat-opts" id="chat-opts"><button id="older" type="button" hidden>Load older messages</button></div><div class="chat-log" id="log"></div><div id="parallel-meta" hidden></div><div class="chat-log" id="parallel-log" hidden></div><div class="lean-reply" id="lean-reply" hidden></div><form class="chat-compose" id="chat-compose"${taskBoard ? "" : " hidden"}><textarea id="chat-text" aria-label="Message the planner" rows="3" maxlength="16000" required placeholder="Message the planner"></textarea><div class="compose-bar"><label id="planner-model" class="chip-select"><select id="model" aria-label="Model"><option value="default">Model…</option></select></label><label id="parallel-model-label" class="chip-select" hidden><select id="parallel-model" aria-label="Chat model"><option value="">Model…</option></select></label><output id="chat-status" aria-live="polite"></output><button id="chat-send" type="submit">Send</button></div></form><section class="project-details" id="project-details" aria-label="Project details" hidden></section></section></div>
+<section id="settings" class="settings-page" hidden><form id="floor-form"><h2>App settings</h2><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label>New projects go in <input type="text" name="raysRoot" spellcheck="false"></label><label>New repos go in <input type="text" name="codeRoot" spellcheck="false"></label></div><output></output></form></section></div></div>
+<section class="chat${taskBoard ? "" : " parallel-active"}"><div class="chat-resize" id="chat-resize" title="Drag to resize"></div><header class="project-sidebar-heading" id="project-sidebar-heading" hidden><strong id="sidebar-project-title"></strong></header><nav class="project-detail-tabs" id="project-detail-tabs" aria-label="Project sidebar" hidden><button type="button" data-project-detail="chat" aria-pressed="true">Chat</button><button type="button" data-project-detail="decisions" aria-pressed="false">Decisions<small id="project-decision-count" hidden></small></button><button type="button" data-project-detail="documents" aria-pressed="false">Documents</button><button type="button" data-project-detail="code" aria-pressed="false">Repo</button><button type="button" data-project-detail="skills" aria-pressed="false">Skills</button></nav><header><span class="chat-title">${taskBoard ? "Planner" : "Project agent"}</span><select id="workspace-chats" aria-label="Workspace chat" hidden><option value="">Planner</option></select><button type="button" id="new-chat" hidden>${taskBoard ? "New chat" : "New agent"}</button><button type="button" class="chat-usage" id="chat-usage" hidden>Context</button><button type="button" class="chat-usage" id="parallel-context" hidden>Context</button><details class="row-menu agent-menu-trigger" id="agent-menu-trigger" hidden><summary aria-label="Agent options" title="Agent options">⋯</summary><div id="agent-menu"><button type="button" id="reset-project-chat" hidden>Reset chat</button></div></details></header><nav class="agent-tabs" id="agent-tabs" aria-label="Agent chats" hidden></nav><div id="no-project-agent" class="delivery-agent-empty" hidden><p></p><a href="/board/connect" id="project-connect" hidden>Connect AI</a></div><div class="planner-brief"><button class="brief-line" id="dq-wait" type="button" hidden><span class="brief-label">Needs you</span><span data-decision-title></span></button><div class="brief-line" id="chat-now" aria-live="polite"></div><button type="button" class="wake-pause" id="wake-pause" hidden></button></div><div class="chat-opts" id="chat-opts"><button id="older" type="button" hidden>Load older messages</button></div><div class="chat-log" id="log"></div><div id="parallel-meta" hidden></div><div class="chat-log" id="parallel-log" hidden></div><div class="lean-reply" id="lean-reply" hidden></div><form class="chat-compose" id="chat-compose"${taskBoard ? "" : " hidden"}><textarea id="chat-text" aria-label="Message the planner" rows="3" maxlength="16000" placeholder="Message the planner"></textarea>${CHAT_IMAGE_HTML}<div class="compose-bar">${CHAT_IMAGE_BUTTON}<label id="planner-model" class="chip-select"><select id="model" aria-label="Model"><option value="default">Model…</option></select></label><label id="planner-effort" class="chip-select" hidden><select id="effort" aria-label="Thinking effort"></select></label><label id="parallel-model-label" class="chip-select" hidden><select id="parallel-model" aria-label="Chat model"><option value="">Model…</option></select></label><label id="parallel-effort-label" class="chip-select" hidden><select id="parallel-effort" aria-label="Thinking effort"></select></label><output id="chat-status" aria-live="polite"></output>${chatDictationLanguage(replyLanguage)}${CHAT_DICTATION_BUTTON}<button id="chat-send" type="submit">Send</button></div>${CHAT_DICTATION_STATUS}</form><section class="project-details" id="project-details" aria-label="Project details" hidden></section></section></div>
 ${DELIVERY_DIALOG}
+${WORKSPACE_SETTINGS_DIALOG}
 <dialog id="app-settings-dialog" aria-label="App settings"><button type="button" data-close aria-label="Close" title="Close">×</button></dialog>
 <dialog id="new-chat-dialog" aria-labelledby="new-chat-title"><form>
 <h2 id="new-chat-title">${taskBoard ? "New chat" : "New agent"}</h2>
 <div class="agent-identity">
 <label>${taskBoard ? "Chat name" : "Agent name"}<input name="title" maxlength="160" required autofocus></label>
 <label>Model<select name="model"><option value="">Model…</option></select></label>
+<label hidden>Thinking effort<select name="effort"></select></label>
 </div>
 <output class="bad" aria-live="polite"></output><div class="agent-dialog-actions"><button type="button" data-cancel>Cancel</button><button type="submit" name="create">${taskBoard ? "Create chat" : "Create agent"}</button></div></form></dialog>
 <div id="pveil" hidden></div><aside class="panel" id="panel" role="dialog" aria-modal="true" aria-label="Details" hidden><button class="close" id="pclose" aria-label="Close">×</button><div id="pbody"></div></aside>
-<script>const RAY = ${JSON.stringify(ray).replace(/</g, "\\u003c")};
+<script type="module">const RAY = ${JSON.stringify(ray).replace(/</g, "\\u003c")};
 const TASK_BOARD = ${taskBoard} || location.hash.startsWith("#card");
 var VIEW = ${JSON.stringify(place || "project")};
 ${SHARED_JS}
@@ -768,9 +793,12 @@ function questionnaireHtml(d, answer, ray, disabled, imageBase) {
     const name = esc(q.key), required = q.required ? ' required' : '';
     // Owner 1 Dec "looks terrible": options are plain rows, the chosen one marked; no "No option" row (click a
     // chosen option again to clear it) and no "Answer" label (the note box says what it is).
-    const opts = (q.options || []).map(o => '<label class="question-option"><input type="radio" name="key-' + name + '" value="' + esc(o.key) + '"' + (a.key === o.key ? ' checked' : '') + (q.text ? '' : required) + (disabled ? ' disabled' : '') + '><span>' + esc(o.label) + (o.detail ? '<small>' + esc(o.detail) + '</small>' : '') + (o.images || []).map(img => '<img loading="lazy" alt="' + esc(o.label) + '" src="' + imageBase + encodeURIComponent(img) + '">').join('') + '</span></label>').join('');
-    const note = q.text ? '<textarea name="note-' + name + '" maxlength="12000" rows="2" aria-label="Note" placeholder="' + (q.options?.length ? 'Note' : 'Your answer') + '"' + (!q.options?.length ? required : '') + (disabled ? ' disabled' : '') + '>' + esc(a.note || '') + '</textarea>' : '';
-    return '<fieldset class="questionnaire-question" data-question="' + name + '"' + (disabled ? ' disabled' : '') + '><legend>' + esc(q.question) + '</legend>' + opts + note + '</fieldset>';
+    const opts = (q.options || []).map(o => '<label class="question-option"><input type="radio" name="key-' + name + '" value="' + esc(o.key) + '"' + (a.key === o.key ? ' checked' : '') + (disabled ? ' disabled' : '') + '><span>' + esc(o.label) + (o.detail ? '<small>' + esc(o.detail) + '</small>' : '') + (o.images || []).map(img => '<img loading="lazy" alt="' + esc(o.label) + '" src="' + imageBase + encodeURIComponent(img) + '">').join('') + '</span></label>').join('');
+    const custom = q.options?.length ? customDecisionChoice("key-" + q.key, !a.key && !!a.note, disabled) : "";
+    const hint = q.options?.length ? (q.text ? "Note or your own answer" : "Write your own answer") : "Your answer";
+    const note = '<textarea name="note-' + name + '" maxlength="12000" rows="2" aria-label="' + hint + '" placeholder="' + hint + '"' +
+      (!q.options?.length ? required : '') + (!q.text && q.options?.length ? ' data-custom-answer' : '') + (disabled ? ' disabled' : '') + '>' + esc(a.note || '') + '</textarea>';
+    return '<fieldset class="questionnaire-question" data-question="' + name + '"' + (disabled ? ' disabled' : '') + '><legend>' + esc(q.question) + '</legend>' + opts + custom + note + '</fieldset>';
   }).join('');
 }
 function questionnaireAnswers(d, form) {
@@ -780,6 +808,10 @@ function questionnaireAnswers(d, form) {
     if (q.required && !key && !note?.trim()) throw Error('Answer required: ' + q.question);
     return key || note?.trim() ? [[q.key, {...(key ? {key} : {}), ...(note?.trim() ? {note} : {})}]] : [];
   }));
+}
+function customDecisionChoice(name, checked = false, disabled = false) {
+  return '<label class="question-option"><input type="radio" name="' + esc(name) +
+    '" value="" data-custom-choice' + (checked ? ' checked' : '') + (disabled ? ' disabled' : '') + '><span>Write my own answer</span></label>';
 }
 function decisionHtml(c) {
   if (!c.decision) return "";
@@ -819,7 +851,9 @@ function decisionHtml(c) {
         '<label class="question-option"><input type="radio" name="key" value="' + esc(o.key) + '"><span>' + esc(o.label) +
         (o.detail ? '<small>' + esc(o.detail) + '</small>' : "") + (o.images || []).map(img =>
           '<img loading="lazy" alt="' + esc(o.label) + '" src="/api/decisions/image?ray=' + encodeURIComponent(c.decisionRay || RAY) + '&amp;path=' + encodeURIComponent(img) + '">').join("") + '</span></label>').join("") +
-      (d.allowNote ? '<textarea name="note" maxlength="500" rows="2" aria-label="Note" placeholder="Note"></textarea>' : "") + '</fieldset>' +
+      customDecisionChoice("key") +
+      '<textarea name="note" maxlength="500" rows="2" ' + (d.allowNote ? 'aria-label="Note or your own answer" placeholder="Note or your own answer"' :
+        'aria-label="Write your own answer" placeholder="Write your own answer" data-custom-answer') + '></textarea></fieldset>' +
       '<div class="dec-bar"><button type="button" class="dismiss" data-dismiss="1">Dismiss</button><output aria-live="polite"></output><button type="submit">Answer</button></div></form>') + '</section>';
 }
 function taskRecency(a, b) {
@@ -904,7 +938,50 @@ const docPdf = (x) => x.pdf ? pdfLink(x) : docUrl(x.path) + "&pdf=1";
 const modalLinks = (view, pdf) => '<div class="ctx"><a href="' + esc(view) + '" target="_blank" rel="noopener">Open in new tab</a> · <a href="' + esc(pdf) + '" target="_blank" rel="noopener">PDF</a></div>';
 function decisionLinks(ray, id) {
   const url = "/api/board/project/" + encodeURIComponent(ray) + "/decision?id=" + encodeURIComponent(id);
-  return modalLinks(url, url + "&print=1");
+  return modalLinks("/board/p/" + encodeURIComponent(ray) + "?decision=" + encodeURIComponent(id), url + "&print=1");
+}
+function decisionSharingHtml(c) {
+  if (!c.decisionItem?.decision || P?.decisionEnabled === false) return "";
+  return '<section class="decision-sharing"><div class="decision-share-actions">' +
+    (c.decisionItem.answer ? "" : '<button type="button" data-share-decision>Share link</button>') +
+    '<button type="button" data-revoke-decision hidden>Revoke link</button><output role="status"></output></div>' +
+    '<input class="decision-share-url" readonly hidden aria-label="Decision share link"><div data-decision-responses></div></section>';
+}
+function loadDecisionSharing(c, shareNow = false) {
+  const section = pbody.querySelector(".decision-sharing");
+  if (!section) return;
+  const share = section.querySelector("[data-share-decision]"), revoke = section.querySelector("[data-revoke-decision]");
+  const out = section.querySelector("output"), url = section.querySelector("input");
+  const responses = section.querySelector("[data-decision-responses]");
+  async function action(op) {
+    if (share) share.disabled = true;
+    revoke.disabled = true;
+    out.textContent = "";
+    try {
+      const result = await withPageToken("/api/decisions/share", JSON.stringify({ ray:c.decisionRay || RAY, id:c.decision, op }));
+      const data = await result.json();
+      if (!result.ok) throw Error(data.error || "Could not share this decision.");
+      if (share) share.textContent = data.linked ? "Copy share link" : "Share link";
+      revoke.hidden = !data.linked;
+      responses.innerHTML = data.responses.length ? '<h3>Guest responses</h3><div class="scroll-pane" tabindex="0" aria-label="Guest responses">' +
+        data.responses.map(row => '<div class="decision-guest-response"><strong>' + esc(row.name) + '</strong><p>' +
+          esc(answerText({ decision:c.decisionItem.decision, answer:row.answer })) + '</p></div>').join("") + '</div>' : "";
+      if (op === "create" && data.url) {
+        url.value = data.url;
+        url.hidden = false;
+        try { await navigator.clipboard.writeText(data.url); out.textContent = "Link copied"; }
+        catch { url.select(); }
+      }
+      if (op === "revoke") { url.hidden = true; url.value = ""; out.textContent = "Link revoked"; }
+    } catch (error) { out.textContent = error.message; }
+    finally {
+      if (share) share.disabled = false;
+      revoke.disabled = false;
+    }
+  }
+  if (share) share.onclick = () => void action("create");
+  revoke.onclick = () => void action("revoke");
+  void action(shareNow && share ? "create" : "read");
 }
 function render() {
   if (!TASK_BOARD) {
@@ -1006,7 +1083,7 @@ async function tabs() {
   pickMenu.innerHTML = [...d.projects].sort((a, b) => (Number(b.lastActivity) || 0) - (Number(a.lastActivity) || 0)).map((p) => '<a href="/board/p/' + encodeURIComponent(p.ray) + '"' + (p.ray === RAY ? ' class="on"' : "") + ' title="' + esc(p.ray) + '"><span class="dot ' + p.session + '"></span>' + esc(p.name || p.ray) + '</a>').join("") +
     '<hr><a href="/board/projects">All workspaces</a>' + (d.editEnabled ? '<a href="/board/projects?new=1">+ New workspace</a>' : "") +
     (TASK_BOARD ? "" : (d.editEnabled ? '<div class="workspace-rename">' + inlineBrief("Rename workspace", "title", me?.name || RAY, "Rename workspace", true) + '</div>' : "") +
-      '<a href="' + placeHref("services") + '" data-workspace-services>Services</a><a href="' + placeHref("settings") + '" data-app-settings>App settings</a>');
+      '<a href="' + placeHref("settings") + '" data-app-settings>App settings</a>');
 }
 pickBtn.onclick = (e) => { e.stopPropagation(); pickMenu.hidden = !pickMenu.hidden; pickBtn.setAttribute("aria-expanded", String(!pickMenu.hidden)); };
 document.addEventListener("click", (e) => { if (!pickMenu.hidden && !e.target.closest(".pick")) { pickMenu.hidden = true; pickBtn.setAttribute("aria-expanded", "false"); } });
@@ -1046,11 +1123,9 @@ function loadSettings() {
   const row = (name, on) => { const l = floorForm.elements[name]?.closest("label"); if (l) l.hidden = !on; };
   row("fleet", false); row("raysRoot", false); row("codeRoot", false);
   get("/api/board/projects").then(d => { floorForm.elements.fleet.value = d.fleetLimit ?? ""; row("fleet", d.fleetLimit != null); }).catch(() => {});
-  // Chat context limits are this workspace's own (owner 6 Dec): tokens, estimated at 4 characters each.
-  get("/api/rays/" + encodeURIComponent(RAY) + "/settings").then(w => { floorForm.elements.foldTokens.value = w.foldTokens; floorForm.elements.keepTurns.value = w.keepTurns; floorForm.elements.maxSteps.value = w.maxSteps; floorForm.elements.noProgressSteps.value = w.noProgressSteps; floorForm.elements.foldPercent.value = w.foldPercent; }).catch(() => {});
   get("/api/board/folders").then(f => { if (!f?.raysRoot) return; floorForm.elements.raysRoot.value = f.raysRoot; floorForm.elements.codeRoot.value = f.codeRoot; row("raysRoot", true); row("codeRoot", true); }).catch(() => {});
   for (const el of floorForm.elements) if (el.name) el.disabled = !P?.editEnabled;
-  loadDefaults(); if (!PROVIDERS) checkProviders();
+  loadDefaults();
 }
 floorForm.addEventListener("submit", (e) => e.preventDefault());
 floorForm.addEventListener("change", async (e) => {
@@ -1061,16 +1136,13 @@ floorForm.addEventListener("change", async (e) => {
   if (!input.reportValidity()) return;
   input.disabled = true; output.textContent = "Saving…";
   try {
-    if (["foldTokens", "keepTurns", "maxSteps", "foldPercent", "noProgressSteps"].includes(input.name)) await post("/api/rays/" + encodeURIComponent(RAY) + "/settings", { [input.name]: Number(input.value) });
-    else if (input.name === "floor") { const floor = Number(input.value); await post(API + "/floor", { floor }); P.floor = floor; }
-    else if (input.name === "fleet") await post("/api/board/fleet/jobs", { limit: Number(input.value) });
+    if (input.name === "fleet") await post("/api/board/fleet/jobs", { limit: Number(input.value) });
     else if (input.name === "raysRoot" || input.name === "codeRoot") await post("/api/board/folders", { [input.name]: input.value.trim() });
     output.textContent = "✓ Saved";
   } catch (err) { output.textContent = "Save failed: " + err.message; }
   finally { input.disabled = false; }
 });
-// Owner 2 Dec: Settings has three sections: Provider (sign-in and its check), Defaults for new projects (role models;
-// the default skills live on the shared Skills page), Board. Switches flip in place: no re-render, no re-order; a failed save flips back with the error.
+// App-wide role defaults.
 var DEFAULTS = null;
 async function loadDefaults() {
   const box = document.getElementById("settings-defaults");
@@ -1095,46 +1167,6 @@ async function saveDefaults(patch, control, undo) {
 settings.addEventListener("change", (e) => {
   const r = e.target.closest && e.target.closest("select[data-def-role]");
   if (r) { const before = DEFAULTS?.roles?.[r.dataset.defRole]; saveDefaults({ roles: { [r.dataset.defRole]: { model: r.value } } }, r, () => { if (before) r.value = before.provider === "chatgpt" ? "chatgpt" : before.model; }); return; }
-});
-// Provider: which model services this board can use, checked live; sign-in opens the connect page.
-var PROVIDERS = null, providersBusy = false, modelsRefresh = "";
-function drawProvidersSettings() {
-  const box = document.getElementById("settings-provider"); if (!box) return;
-  const rows = PROVIDERS == null ? [{ provider: "claude", wait: true }, { provider: "codex", wait: true }] : PROVIDERS;
-  // Board design: a ✓ when the provider answers, else one Log in; the last result paints at once and is rechecked quietly.
-  box.innerHTML = rows.map(p => '<div class="lrow"><span class="t">' + (p.provider === "claude" ? "Claude" : "Codex") + (p.wait ? '' : '<small>' + esc(p.ok ? p.model : p.detail || "") + '</small>') + '</span>' +
-    (p.wait ? '<span class="hs">checking…</span>' : p.ok ? '<span class="hs ok" title="Answers">✓</span>' : '<a class="quiet" href="/board/connect" target="_blank" rel="noopener">Log in</a>') + '</div>').join("") +
-    '<div class="row">' + (rows.some(p => !p.wait && !p.ok) ? '<button type="button" class="quiet" id="provider-check"' + (providersBusy ? ' disabled' : '') + '>' + (providersBusy ? 'Checking…' : 'Check again') + '</button>' : '') +
-    // Owner 7 Dec: the model lists are read once a day; Refresh models reads them now.
-    '<button type="button" class="quiet" id="models-refresh"' + (modelsRefresh === "busy" ? ' disabled' : '') + '>' + (modelsRefresh === "busy" ? 'Refreshing…' : 'Refresh models') + '</button>' +
-    (modelsRefresh && modelsRefresh !== "busy" ? '<span class="hs" role="status">' + esc(modelsRefresh) + '</span>' : '') + '</div>';
-}
-async function refreshModels() {
-  if (modelsRefresh === "busy") return;
-  modelsRefresh = "busy"; drawProvidersSettings();
-  try {
-    const r = await withPageToken("/api/rays/" + encodeURIComponent(RAY) + "/model", JSON.stringify({ refresh:true }), AbortSignal.timeout(30000));
-    const d = await r.json(); if (!r.ok) throw Error(d.error || "Could not refresh the models.");
-    modelsRefresh = "✓ " + (d.models || []).length + " models";
-    if (typeof workspaceModels !== "undefined") workspaceModels = undefined;
-  } catch (e) { modelsRefresh = e.message; }
-  drawProvidersSettings();
-}
-async function checkProviders() {
-  if (providersBusy) return; providersBusy = true;
-  if (!PROVIDERS) { try { PROVIDERS = JSON.parse(sessionStorage.getItem("board-providers") || "null"); } catch {} }
-  drawProvidersSettings();
-  try {
-    const r = await fetch("/api/projects/providers", { method: "POST", headers: { "content-type": "application/json", "x-decision-token": DECISION_TOKEN }, body: "{}" });
-    const d = await r.json(); if (!r.ok) throw Error(d.error || "Check failed");
-    PROVIDERS = d.providers || [];
-    try { sessionStorage.setItem("board-providers", JSON.stringify(PROVIDERS)); } catch {}
-  } catch (e) { PROVIDERS = [{ provider: "claude", ok: false, detail: e.message }, { provider: "codex", ok: false, detail: e.message }]; }
-  finally { providersBusy = false; drawProvidersSettings(); }
-}
-settings.addEventListener("click", (e) => {
-  if (e.target.closest && e.target.closest("#provider-check")) checkProviders();
-  if (e.target.closest && e.target.closest("#models-refresh")) refreshModels();
 });
 // Open panels are snapshots. Polling is paused while open; chat polling is independent.
 const panel = document.getElementById("panel"), pbody = document.getElementById("pbody");
@@ -1412,7 +1444,7 @@ function openCard(id, i) {
   const norm = String(c.text || "").trim().replace(/^\\*\\s*/, "").replace(/\\s*\\([^()]*\\)\\s*$/, "").trim();
   const handoff = (P.cardHandoffs || []).find(x => x.card === norm);
   const proof = cardProofHtml(c);
-  const decision = c.decision || c.decisionItem ? decisionHtml(c) : "";
+  const decision = c.decision || c.decisionItem ? decisionHtml(c) + decisionSharingHtml(c) : "";
   const pendingChoice = decision && (!c.decisionItem || decisionOpen(c.decisionItem));
   pbody.innerHTML = '<article class="pcard card-detail"><header><div class="card-result">' + esc(r.title) + '</div><h2>' + esc(norm || c.text) + '</h2>' +
     '<span data-card-state class="card-state ' + esc(state) + '">' + esc(needsVerification ? "Needs verification" : cardStateLabel(state)) + '</span>' +
@@ -1426,6 +1458,7 @@ function openCard(id, i) {
     earlierTasks + (P.editEnabled && !newChatButton.hidden ?
       '<div class="card-chat-actions"><div data-card-chats></div><button type="button" data-card-new-chat>New chat for this card</button></div>' : "") + '</article>';
   pbody.querySelector("[data-card-new-chat]")?.addEventListener("click", () => showNewChat({ result:id, index:i, title:c.text }));
+  loadDecisionSharing(c);
   drawCardChats();
   showPanel();
   if (TASK_BOARD && typeof history !== "undefined") history.replaceState({ ...history.state, boardModal: true }, "", "#card=" + id + "." + i);
@@ -1464,6 +1497,19 @@ pbody.addEventListener("click", e => {
   form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
 });
 function saveCardQuestionnaire(e) {
+  const field = e.target.closest?.("#card-decision-form fieldset");
+  if (field) {
+    const custom = field.querySelector("textarea[data-custom-answer]"), own = field.querySelector("[data-custom-choice]");
+    if (custom && e.target === custom && custom.value.trim()) {
+      if (own) own.checked = true;
+      else {
+        const chosen = field.querySelector("input:checked");
+        if (chosen) chosen.checked = false;
+      }
+    } else if (e.target === own && own.checked && e.type === "change") {
+      field.querySelector("textarea")?.focus();
+    } else if (custom && e.target.type === "radio" && e.target.value && e.target.checked) custom.value = "";
+  }
   const form = e.target.closest?.("form[data-questionnaire]");
   if (!form) return;
   const r = P?.results.find(r => r.id === panelCard?.id), c = panelCard?.c || r?.cards.find(c => c.index === panelCard?.i);
@@ -1648,12 +1694,13 @@ const pveil = document.getElementById("pveil"); pveil.onclick = closePanel;
 /** A decision with no card on this project (or another project's): same modal, decision only. */
 // Owner 1 Dec "clicking on decision still doesn't work": the click did nothing while the project data was still
 // loading (or the decision was not in it). The window now opens at once and the one decision is fetched by itself.
-async function openDecision(ray, id) {
+async function openDecision(ray, id, shareNow = false) {
   const local = ray === RAY && P ? (P.decisionInbox || []).find(x => x.id === id) || P.results.flatMap(r => r.cards).find(c => c.decision === id)?.decisionItem : null;
   const show = (x) => {
     const c = { text: x.decision.title, decision: id, decisionItem: x, decisionRay: ray, jobs: [] };
     if (panelCard?.decisionLoading === id) panelCard = { c }; else beginPanel({ c });
-    pbody.innerHTML = '<div class="pcard">' + decisionHtml(c) + '<div class="dec-links">' + (ray === RAY ? "" : esc(ray) + " · ") + decisionLinks(ray, id) + '</div></div>';
+    pbody.innerHTML = '<div class="pcard">' + decisionSharingHtml(c) + decisionHtml(c) + '<div class="dec-links">' + (ray === RAY ? "" : esc(ray) + " · ") + decisionLinks(ray, id) + '</div></div>';
+    loadDecisionSharing(c, shareNow);
     showPanel();
   };
   if (local?.decision) return show(local);
@@ -1673,8 +1720,9 @@ async function openDecision(ray, id) {
 window.__openDecision = openDecision;
 // Decision ids in the chat open the decision window in place instead of reloading the page.
 document.getElementById("log")?.addEventListener("click", (e) => {
-  const d = e.target.closest && e.target.closest("a[data-decision]");
-  if (!d || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  const d = e.target.closest && e.target.closest("a[href]");
+  if (!d || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  if (openChatDocument(e, d) || !d.dataset.decision) return;
   e.preventDefault(); e.stopPropagation(); openDecision(RAY, d.dataset.decision);
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !panel.hidden) { e.preventDefault(); closePanel(); } });
@@ -1706,20 +1754,23 @@ let chat = { end: 0, before: null, signature: "" };
 let chatLoading = false;
 const compose = document.getElementById("chat-compose"), chatText = document.getElementById("chat-text"), sendBtn = document.getElementById("chat-send"), chatStatus = document.getElementById("chat-status");
 compose.onsubmit = async (e) => {
-  e.preventDefault(); if (sendBtn.disabled || !chatText.value.trim()) return;
-  const id = activeChat, project = selectedProject, text = chatText.value, state = composerState();
+  e.preventDefault();
+  const id = activeChat, project = selectedProject, text = chatText.value, state = composerState(), images = state.images;
+  if (sendBtn.disabled || !text.trim() && !images?.length) return;
   state.sending = true; state.error = false; state.status = "Sending…"; state.text = text;
   paintComposer();
   try {
     if (id) {
-      await sendParallelMessage(id, text, state);
+      await sendParallelMessage(id, text, state, images);
     } else if (!TASK_BOARD) {
-      await sendFirstProjectMessage(project, text, state);
+      await sendFirstProjectMessage(project, text, state, images);
     } else {
       // Preserve the draft if waiting for the planner endpoint times out.
       await Promise.race([modelSave, new Promise((r) => setTimeout(r, 1500))]);
+      const settings = { model:modelSel?.value || "default" };
+      const message = images?.length ? await chatMessageFor(state, text, images, settings) : { ...settings, text };
       let response;
-      try { response = await withPageToken("/api/rays/" + encodeURIComponent(RAY) + "/chat", JSON.stringify({ text, model: modelSel?.value || "default" }), AbortSignal.timeout(60000)); }
+      try { response = await withPageToken("/api/rays/" + encodeURIComponent(RAY) + "/chat", JSON.stringify(message), AbortSignal.timeout(60000)); }
       catch { throw Error("Could not confirm delivery. Your draft is still here."); }
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw Error(response.status === 403 ? "This tab could not connect to the board. Your draft is still here." : result.message || result.error || "Send failed");
@@ -1728,6 +1779,8 @@ compose.onsubmit = async (e) => {
       state.status = result.mode === "lean" ? "Answered from the board" + (result.costUsd ? " · $" + result.costUsd.toFixed(4) : "") : result.mode === "fallback" ? "Not sent to session. Saved to " + result.file + " (" + result.reason + ")." : result.mode === "inbox" ? "Sent · the session gets it after the command it is running" : result.message;
       await loadChat();
     }
+    state.retry = null;
+    clearSentImages(state, images);
     if (state.text === text) state.text = "";
     if (activeChat === id && chatText.value === text) chatText.value = "";
   } catch (err) {
@@ -1845,14 +1898,16 @@ function tickRunning() {
 setInterval(tickRunning, 1000);
 // Owner 8 Dec: a running tool shows its whole command (heredocs included) in a block, and under it the last lines
 // of its output, labelled, in the same block style; the output block follows its newest line.
-function runningTails(tools) {
-  const running = tools.filter(x => x.ok === null && (x.tail || typeof x.input?.command === "string"));
+function runningTails(tools, keepResults = false) {
+  const running = tools.filter(x => (keepResults || x.ok === null) &&
+    (x.tail || typeof x.input?.command === "string" || keepResults && x.tool === "run" && x.result));
   return running.map(x => {
     const cmd = typeof x.input?.command === "string" ? x.input.command.trim() : "";
-    const key = esc("run:" + (x.startedAt || x.name));
+    const key = esc("run:" + (x.id || x.startedAt || x.name));
+    const output = x.ok === null ? x.tail : x.result ?? x.tail;
     return '<div class="trun">' + (running.length > 1 || !cmd ? '<div class="tout-label">' + esc(x.name) + '</div>' : "") +
       (cmd ? '<pre class="tcmd" tabindex="0" aria-label="Command" data-scroll-key="' + key + ':cmd">' + esc(cmd) + '</pre>' : "") +
-      (x.tail ? '<div class="tout-label">Output</div><pre class="tout follow" aria-live="off" data-scroll-key="' + key + ':out">' + esc(x.tail) + '</pre>' : "") + '</div>';
+      (output ? '<div class="tout-label">Output</div><pre class="tout follow" aria-live="off" data-scroll-key="' + key + ':out">' + esc(output) + '</pre>' : "") + '</div>';
   }).join("");
 }
 function toolActivity(t, registry = chatTools) {
@@ -1870,7 +1925,8 @@ function toolActivity(t, registry = chatTools) {
   return '<section class="tool-activity"><div>' +
     n + (n === 1 ? ' tool' : ' tools') + ' · <span class="tool-names">' + esc(namesLabel) + '</span>' +
     (bad ? ' · <span class="bad">' + bad + ' failed</span>' : "") + '</div>' +
-    '<div class="tsteps scroll-pane follow" tabindex="0" aria-label="Tool activity" data-scroll-key="' + esc(id) + '">' + rows + '</div>' + runningTails(tools) + '</section>';
+    '<div class="tsteps scroll-pane follow" tabindex="0" aria-label="Tool activity" data-scroll-key="' + esc(id) + '">' + rows + '</div>' +
+    (t.keepLatest ? runningTails(steps.at(-1).tools, true) : runningTails(tools)) + '</section>';
 
 }
 // Owner 1 Dec: what a turn changed (cards, decisions, tasks, insights) shows under the answer, not as answer lines.
@@ -1938,7 +1994,8 @@ function turnHtml(t) {
       return '<a data-worker-chat="' + esc(id) + '" data-worker-title="' + esc(task.title) +
         '" href="/board/p/' + encodeURIComponent(RAY) + '?worker=' + encodeURIComponent(id) + '">' + esc(task.title) + '</a>';
     })).join("");
-  if (!t.text || !String(t.text).trim()) return tools || ev || inspect ? '<div class="turn ' + t.role + '">' + meta + ev + tools + '</div>' : "";
+  body += chatImagesHtml(t.images);
+  if (!body) return tools || ev || inspect ? '<div class="turn ' + t.role + '">' + meta + ev + tools + '</div>' : "";
   return '<div class="turn ' + t.role + '">' + meta + ev + tools + '<div class="msg" data-scroll-key="message:' + esc(t.role + ':' + t.at) + '">' + body + '</div>' + factsHtml(t.facts) + '</div>';
 }
 // Owner 28 Nov: one live line under the chat: what the session is doing, or a countdown to its next wake-up.
@@ -2083,62 +2140,82 @@ function tracePayload(label, text, fallback) {
       '<p class="mute">' + esc(fallback || "Unavailable") + '</p>') + '</section>';
 }
 function turnTraceHtml(t) {
-  const native = t.provider === "codex";
+  const direct = t.auth === "chatgpt-plan";
+  const native = t.provider === "codex" && !direct;
+  const diagnostics = t.error && t.errorSummary && t.error !== t.errorSummary;
   const money = v => "$" + v.toFixed(v < .01 ? 4 : 3);
-  const estimate = t.estimate?.map(money).join("–") || "Unavailable";
+  const estimate = t.estimate?.map(money).join("–");
+  const billing = t.provider === "codex" && (t.auth === "oauth" || t.auth === "chatgpt-plan") ? "ChatGPT subscription"
+    : t.auth === "oauth" || t.auth === "relay" ? "Subscription" : "";
   const stats = t.input ? [[native ? "Aggregate input tokens" : "Input tokens", fmtN(t.input.total)], ["Fresh input", fmtN(t.input.fresh)], ["Cached input", fmtN(t.input.cached)],
     ...(t.input.written ? [["Cache writes", fmtN(t.input.written)]] : []), ["Output tokens", fmtN(t.output)],
-    ...(t.reasoning ? [[native ? "Of which reasoning" : "Reasoning tokens", fmtN(t.reasoning)]] : []), ["API price estimate", estimate]] : [];
+    ...(t.reasoning ? [[native ? "Of which reasoning" : "Reasoning tokens", fmtN(t.reasoning)]] : []),
+    ...(billing ? [["Billing", billing]] : []),
+    ...(estimate ? [["API price estimate", estimate]] : !billing ? [["API pricing", "No rate configured for " + (t.model || "this model")]] : [])] : [];
   // Owner 7 Dec: each step heads "Step N \u00B7 K tool calls \u00B7 duration \u00B7 cost" with its elapsed time once, its tokens on the
   // line under it, and the tools that ran at the same time in one group.
   let elapsed = 0;
   const steps = (t.steps || []).map((step, i) => {
-    const count = step.tools?.length || 0;
+    const runs = (step.tools || []).filter(t => !["context_fold", "no_progress"].includes(t.name));
+    const notes = (step.tools || []).filter(t => ["context_fold", "no_progress"].includes(t.name));
+    const count = runs.length;
     const calls = count + (count === 1 ? " tool call" : " tool calls");
-    const starts = (step.tools || []).map(tool => tool.startedMs).filter(v => v != null);
+    const starts = runs.map(tool => tool.startedMs).filter(v => v != null);
     const at = starts.length ? Math.min(...starts) : elapsed;
     elapsed = Math.max(elapsed, at) + (step.ms || 0);
     const k = step.tokens;
+    const modelTime = step.modelMs == null ? "" : spanMs(step.modelMs) + " model";
     const caption = native ? "Codex App Server turn " + (i + 1) + " \u00B7 " + calls +
       (count && t.toolExecution === "after-runtime-response" ? " after the turn" : count && t.toolExecution === "inside-codex-turn" ? " during the turn" : "") +
       (step.ms ? " \u00B7 " + spanMs(step.ms) : "") :
-      ["Step " + (i + 1), calls, step.ms ? spanMs(step.ms) : "", k?.estimate ? k.estimate.map(money).join("\u2013") : "", at ? "+" + spanMs(at) : ""].filter(Boolean).join(" \u00B7 ");
+      [(direct ? "GPT response " : "Step ") + (i + 1), calls, modelTime || (step.ms ? spanMs(step.ms) : ""), k?.estimate ? k.estimate.map(money).join("\u2013") : "",
+        direct ? (step.modelStartedMs != null ? "+" + spanMs(step.modelStartedMs) : "") : (at ? "+" + spanMs(at) : "")].filter(Boolean).join(" \u00B7 ");
     const tokenLine = k ? '<p class="trace-meta trace-tokens">' + esc(["Read from cache " + fmtN(k.cached), "written to cache " + fmtN(k.written),
       "input " + fmtN(k.fresh), "output " + fmtN(k.output)].join(" \u00B7 ")) + '</p>' : "";
-    const toolHtml = tool => '<div class="trace-tool"><h4><code>' + esc(tool.name) + '</code>' +
-        (tool.title ? ' ' + esc(tool.title) : '') + '<small>' + esc([tool.error ? "Failed" : "", tool.ms != null ? spanMs(tool.ms) : ""].filter(Boolean).join(" \u00B7 ")) + '</small></h4>' +
-        '<div class="trace-pair"><div><h5>Input</h5><pre>' + esc(tool.args || "Unavailable") + '</pre></div>' +
+    const toolHtml = tool => {
+      const shell = typeof tool.command === "string";
+      return '<div class="trace-tool"><h4><code>' + esc(tool.name) + '</code>' +
+        (tool.title ? ' ' + esc(tool.title) : '') + '<small>' + esc([tool.error ? "Failed" : "", direct && tool.startedMs != null ? "+" + spanMs(tool.startedMs) : "",
+          tool.ms != null ? spanMs(tool.ms) : ""].filter(Boolean).join(" \u00B7 ")) + '</small></h4>' +
+        '<div class="trace-pair"><div><h5>' + (shell ? "Command" : "Input") + '</h5><pre>' + esc(shell ? tool.command : tool.args || "Unavailable") + '</pre></div>' +
         '<div><h5>Output</h5><pre>' + esc(tool.out ?? "Unavailable") + '</pre></div></div></div>';
+    };
     // Tools whose run times overlap ran together: one box per group.
     const groups = [];
-    for (const tool of step.tools || []) {
+    const ordered = [...runs].sort((a,b) => (a.startedMs ?? Infinity) - (b.startedMs ?? Infinity));
+    for (const tool of ordered) {
       const start = tool.startedMs, end = start != null ? start + (tool.ms || 0) : null, last = groups.at(-1);
-      if (last && start != null && last.end != null && start < last.end + 50) { last.tools.push(tool); last.end = Math.max(last.end, end); }
+      if (last && start != null && last.end != null && start < last.end) { last.tools.push(tool); last.end = Math.max(last.end, end); }
       else groups.push({ tools: [tool], end });
     }
-    const tools = groups.map(g => '<div class="trace-tools">' + g.tools.map(toolHtml).join("") + '</div>').join("");
+    const tools = groups.map(g => '<div class="trace-tools">' +
+      (direct && g.tools.length > 1 ? '<p class="trace-meta">Overlapping tool runs</p>' : "") + g.tools.map(toolHtml).join("") + '</div>').join("");
     const capture = step.capture;
     // Owner 7 Dec: each step shows its own text (the last one is the final reply) and Raw replaces the formatted parts.
     const said = step.responseText || (i === t.steps.length - 1 ? t.reply : "");
+    const reply = said ? '<div class="trace-said msg" data-trace-formatted>' + chatMd(said) + '</div>' : "";
     return '<section class="trace-step"><h3>' + esc(caption) + '</h3>' + tokenLine +
+      notes.map(note => '<p class="trace-meta" data-trace-formatted>' + esc(note.title || note.out || note.name) + '</p>').join("") +
+      (direct && count ? reply : "") +
       (tools ? '<div class="trace-groups" data-trace-formatted>' + tools + '</div>' : "") +
-      (said ? '<div class="trace-said msg" data-trace-formatted>' + chatMd(said) + '</div>' : "") + '<div class="trace-pair" data-trace-raw hidden>' +
-      tracePayload(native && capture?.runtimeRequest ? "Codex App Server input" : native ? "Apetown prompt" : "Runtime input", capture?.request,
+      (!direct || !count ? reply : "") + '<div class="trace-pair" data-trace-raw hidden>' +
+      tracePayload(direct ? "Responses API request" : native && capture?.runtimeRequest ? "Codex App Server input" : native ? "Apetown prompt" : "Runtime input", capture?.request,
         capture?.requestOmitted ? "Capture exceeded the size limit or could not be serialized." : "Input was not captured.") +
-      tracePayload(native ? "Codex App Server output" : "Runtime output", capture?.response,
+      tracePayload(direct ? "Responses API response" : native ? "Codex App Server output" : "Runtime output", capture?.response,
         capture?.responseOmitted ? "Capture exceeded the size limit or could not be serialized." : "Output was not captured.") + '</div></section>';
   }).join("");
   // Owner 6 Dec: Copy reference comes first; the formatted view is the default and the runtime payloads show only in Raw.
   return '<div class="pcard trace"><h2>Turn details</h2><button class="trace-copy" type="button" id="copy-ref">Copy reference</button><p class="trace-meta">' +
     esc([t.model, new Date(t.at).toLocaleTimeString(), spanMs(t.ms), t.estimate ? t.estimate.map(money).join("–") : ""].filter(Boolean).join(" · ")) + '</p>' +
-    (steps ? '<label class="sk trace-switch">Raw <input type="checkbox" role="switch" data-trace-switch aria-label="Show raw model input and output"></label>' : '') +
+    (steps || diagnostics ? '<label class="sk trace-switch">Raw <input type="checkbox" role="switch" data-trace-switch aria-label="Show raw turn details"></label>' : '') +
     (native && steps ? '<p class="trace-meta">Codex reports aggregate usage for each turn. Its internal model request count is unavailable. Tool times measure local execution.</p>' : '') +
     (stats.length ? '<dl>' + stats.map(([label, value]) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></div>').join("") + '</dl>' : '') +
-    (native && t.auth === "oauth" && stats.length ? '<p class="mute">ChatGPT sign-in · Actual plan charges are unavailable. The estimate uses published standard and long-context API rates.</p>' : '') +
+    (billing && estimate ? '<p class="mute">The estimate uses API list prices.</p>' : '') +
     '<div data-trace-formatted>' + tracePayload("Recorded input message", t.inputMessage) + '</div>' +
     (steps || (t.reply ? '<section class="trace-step"><h3>Reply</h3><div class="trace-said msg">' + chatMd(t.reply) + '</div></section>' :
       '<p class="mute">' + (t.busy ? "Turn in progress." : "No tool calls were recorded.") + '</p>')) +
-    (t.error ? '<p class="bad">' + esc(t.error) + '</p>' : "") + '</div>';
+    (t.error ? '<p class="bad">' + esc(t.errorSummary || t.error) + '</p>' : "") +
+    (diagnostics ? '<div data-trace-raw hidden>' + tracePayload("Error diagnostics", t.error) + '</div>' : "") + '</div>';
 }
 function wireCopyReference(ref) {
   const raw = pbody.querySelector("[data-trace-switch]");
@@ -2193,7 +2270,7 @@ document.addEventListener("click", async e => {
 });
 // Owner 28 Nov: model switch beside Tools. Shows the model the session runs now; a different choice is saved for the
 // project and used from its next session start (the option then reads "next session").
-const modelSel = document.getElementById("model");
+const modelSel = document.getElementById("model"), plannerEffort = document.getElementById("effort");
 // Owner 29 Nov "where is model selection?": the list takes seconds to load; show the box at once and retry on failure.
 try { if (modelSel && !modelSel.options.length) { const o = document.createElement("option"); o.value = "default"; o.textContent = "Model…"; modelSel.append(o); } } catch {}
 const modelName = (m) => m ? m.replace(/^claude-/, "").replace(/-[0-9]{8}$/, "").replace(/-([0-9]+)-([0-9]+)$/, " $1.$2") : "";
@@ -2201,7 +2278,7 @@ async function loadModel(post) {
   if (!modelSel) return;
   try {
     const url = "/api/rays/" + encodeURIComponent(RAY) + "/model";
-    const r = post ? await withPageToken(url, JSON.stringify({ model: post })) : await fetch(url, { cache: "no-store" });
+    const r = post ? await withPageToken(url, JSON.stringify(post)) : await fetch(url, { cache: "no-store" });
     if (!r.ok) { modelLoaded = false; setTimeout(ensureModel, 15000); return; }
     const m = await r.json();
     const choices = (m.models || []).map(x => [x.id, x.name || x.id]);
@@ -2213,10 +2290,15 @@ async function loadModel(post) {
     modelSel.disabled = options.length === 1;
     modelSel.title = options.length === 1 ? "Only one model is available for this provider" : "Model for the next turn";
     modelSel.value = selected;
+    populateEfforts(plannerEffort, (m.models || []).find(x => x.id === (selected === "default" ? m.defaultModel : selected)), m.effort);
   } catch { modelLoaded = false; setTimeout(ensureModel, 15000); }
 }
 let modelLoaded = false, modelSave = Promise.resolve();
-if (modelSel) { modelSel.onchange = () => { const choice = modelSel.value; modelSave = modelSave.then(() => loadModel(choice)); }; }
+if (modelSel) {
+  const saveChoice = effort => { const choice = { model:modelSel.value, effort }; modelSave = modelSave.then(() => loadModel(choice)); };
+  modelSel.onchange = () => saveChoice("");
+  plannerEffort.onchange = () => saveChoice(plannerEffort.value);
+}
 // Loaded once the chat tab is first shown, not on page load.
 function ensureModel() { if (!modelLoaded && modelSel) { modelLoaded = true; loadModel(); } }
 
@@ -2224,8 +2306,9 @@ function rawCmd() { return false; }
 
 
 let docRequest = 0;
-async function openDocument(relative) {
-  beginPanel({ doc: relative });
+async function openDocument(relative, edit = false) {
+  const session = { doc:relative };
+  beginPanel(session);
   const request = docRequest;
   const item = ["documents", "notes", "plans", "insights", "decisions"].flatMap(key => P?.library?.[key] || []).find(x => x.path === relative) || { path: relative, title: relative.split("/").pop() };
   pbody.innerHTML = '<div class="pcard pdoc"><h2>' + esc(item.title) + '</h2>' + modalLinks(docLink(item), docPdf(item)) +
@@ -2240,10 +2323,13 @@ async function openDocument(relative) {
     const data = JSON.parse(fragment.getElementById("doc-data").textContent);
     const article = document.createElement("article"); article.className="board-document";
     docContent.replaceChildren(article);
+    addDocumentControls(session, docContent, "doc:" + relative, () => openDocument(relative), {
+      edit, parts:data.map(part => ({ ref:"rays:" + part.rel, title:part.rel.split("/").pop() })),
+    });
     await renderBoardDocument(article,data,RAY);
   } catch(err) { if(request===docRequest) docContent.textContent=err.message; }
 }
-pbody.addEventListener("click", e => { const a=e.target.closest(".doc-body a[href], .mdoc a[href], .plinks a[href]"); if(!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)return; const u=new URL(a.href,location.href);
+pbody.addEventListener("click", e => { const a=e.target.closest(".doc-body a[href], .mdoc a[href], .plinks a[href]"); if(!a || a.target || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)return; const u=new URL(a.href,location.href);
   if(u.origin===location.origin && (u.pathname===API+"/doc" || u.pathname==="/board/doc") && u.searchParams.get("path")?.startsWith(RAY+"/")){e.preventDefault();openDocument(u.searchParams.get("path"));} });
 
 // Owner 2 Dec: the side tabs are only what belongs to the project: Chat, Docs, Decisions. Counts show only what
@@ -2272,6 +2358,7 @@ function workerQueue(tasks) {
   });
 }
 function modelOptions(models, sel) {
+  if (/^(?:codex:)?gpt-5\\.6(?:[-.]|$)/i.test(sel)) sel = models?.find(m => /^(?:codex:)?gpt-6\\.2-sol$/.test(m.id))?.id;
   return (models || []).map(m => '<option value="' + esc(m.id) + '"' + (m.id === sel ? " selected" : "") + '>' + esc(m.name) + '</option>').join("") +
     ((models || []).some(m => m.id === sel) || !sel ? "" : '<option value="' + esc(sel) + '" selected>' + esc(sel) + '</option>');
 }
@@ -2331,7 +2418,7 @@ function serviceRows(d) {
     return '<div class="lrow srow' + (x.status === "running" ? ' up' : x.status === "crashed" ? ' bad' : '') + '">' +
       '<button type="button" class="service-summary" data-svc="' + esc(x.name) + '" data-ray="' + esc(p.ray) + '">' +
       // Board design: a service row is its name, address and state; the command, folder and PID are in the opened service.
-      '<span class="service-name" title="' + esc([x.command, cwd].filter(Boolean).join(" in ")) + '">' + esc(x.name) + '</span></button>' +
+      '<span class="service-name" title="' + esc([x.command, cwd].filter(Boolean).join(" in ")) + '">' + esc(x.label || x.name) + '</span></button>' +
       (x.address ? '<a class="addr" href="' + esc(x.address) + '" target="_blank" rel="noopener">' + esc(host) + '</a>' : '') +
       '<span class="hs">' + esc(serviceState(x.status)) + '</span></div>';
   }).join("")).join("");
@@ -2698,7 +2785,7 @@ workspaceLibrary.addEventListener("click", (e) => {
 });
 rpm.addEventListener("click", (e) => { const a = e.target.closest("a[data-doc]"); if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); openDocument(a.dataset.doc); } });
 chatText.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); compose.requestSubmit(); } });
-chatText.addEventListener("input", () => { chatText.style.height = "auto"; chatText.style.height = chatText.scrollHeight + "px"; });
+chatText.addEventListener("input", () => { chatText.style.height = "auto"; chatText.style.height = chatText.scrollHeight + "px"; paintComposer(); });
 // The shared places switch in place (no reload); the address follows, so Back and a pasted link work.
 const placeHref = (v) => v === "project"
   ? "/board/p/" + encodeURIComponent(RAY) + (TASK_BOARD ? "?tasks=1" : "")
@@ -2739,6 +2826,8 @@ window.addEventListener("popstate", () => {
   if (place !== VIEW) showView(place, false);
 });
 ${ROW_MENU_JS}
+${CHAT_IMAGE_CLIENT}
+${CHAT_DICTATION_CLIENT}
 ${PROJECT_CHAT_CLIENT}
 ${DELIVERY_BOARD_CLIENT}
 // Each lane scrolls on its own (owner 7 Dec); a refresh replaces a lane's list, so its scroll position is put back.
@@ -2749,6 +2838,7 @@ ${DELIVERY_BOARD_CLIENT}
     .observe(rpm, { childList: true, subtree: true });
 }
 ${DELIVERY_SIDEBAR_CLIENT}
+${WORKSPACE_SETTINGS_CLIENT}
 ${NOTIFY_CLIENT}
 const oldLibrary = { "#project-documents": "docs", "#project-decisions": "decisions" }[location.hash];
 if (VIEW === "project" && oldLibrary) {
@@ -2758,6 +2848,12 @@ if (VIEW === "project" && oldLibrary) {
 load(true); tabs(); restoreWorkspaceChat(); loadDeliveryBoard();
 setInterval(() => { if (VIEW === "docs" && !document.hidden) loadDocs(); }, 15000);
 showView(VIEW, false);
+restoreWorkspaceSettings();
+{
+  const query = new URLSearchParams(location.search), documentRef = query.get("doc"), edit = query.get("editDoc") === "1";
+  if (documentRef?.startsWith("doc:")) void openDocument(documentRef.slice(4), edit);
+  else if (documentRef) void openSourceInPanel(documentRef, query.get("line"), edit);
+}
 // 29 Nov (desktop: nine board windows hold about 3 GB): a hidden window stops polling and redrawing; it catches up
 // the moment it is shown again.
 const whenShown = (fn) => () => { if (document.visibilityState !== "hidden") fn(); };

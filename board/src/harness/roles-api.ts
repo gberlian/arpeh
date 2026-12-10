@@ -4,13 +4,14 @@
 import path from "node:path";
 import { existsSync } from "node:fs";
 import { readRoles, setRole, type RoleSpec } from "./roles.ts";
+import { CODEX_DEFAULT, legacyGPT } from "./provider.ts";
 
 export type RoleModel = { id: string; name: string; provider: "claude" | "codex" | "chatgpt" };
 const FALLBACK: RoleModel[] = [
   { id: "claude-opus-5-5", name: "Claude Opus 5.5", provider: "claude" },
   { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", provider: "claude" },
   { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", provider: "claude" },
-  { id: "codex:gpt-5.6-sol", name: "GPT-5.6-Sol (Codex)", provider: "codex" },
+  { id:"codex:" + CODEX_DEFAULT, name:CODEX_DEFAULT + " (Codex)", provider:"codex" },
 ];
 let cache: { at: number; models: RoleModel[] } | null = null;
 export async function catalog(url: string): Promise<RoleModel[]> {
@@ -21,7 +22,7 @@ export async function catalog(url: string): Promise<RoleModel[]> {
     const rows = ((await r.json()) as any)?.models;
     if (Array.isArray(rows)) {
       const got = rows.flatMap((m: any) => typeof m?.id !== "string" ? [] : /^claude-/.test(m.id) ? [{ id: m.id, name: String(m.name ?? m.id), provider: "claude" as const }]
-        : m.id.startsWith("codex:") ? [{ id: m.id, name: String(m.name ?? m.id) + " (Codex)", provider: "codex" as const }] : []);
+        : m.id.startsWith("codex:") && !legacyGPT(m.id.slice(6)) ? [{ id: m.id, name: String(m.name ?? m.id) + " (Codex)", provider: "codex" as const }] : []);
       if (got.length) models = got;
     }
   } catch {}

@@ -1,22 +1,24 @@
 // @jsxImportSource jsx-ai
 import { configForModel } from "./model-catalog.ts";
-import { CHARS_PER_TOKEN, midTurnFoldTokens, readWorkspaceSettings } from "../workspace-settings.ts";
+import { CHARS_PER_TOKEN, midTurnFoldTokens, readWorkspaceSettings, turnDurationMs } from "../workspace-settings.ts";
 import { contextPath } from "./chat-context.ts";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { extract, runAgent, type CanonicalToolCall } from "jsx-ai";
-import { readConfig } from "./provider.ts";
+import { readConfig, usesChatGPTPlan, usesClaudeCode } from "./provider.ts";
+import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
+import { callClaudeCode } from "./claude-code.ts";
 import { checkoutPath, checkpointChatContext, getProjectChat, mergeChatProjects, prepareProjectCheckout, runProjectChatTurn, type ChatEvent, type ChatTrace, type ProjectChat } from "./project-chats.ts";
 import { CHAT_BOARD_TOOLS, CHAT_TOOLS, DELIVERY_TOOLS, projectChatOptions, projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
 import { Confined, executeTool } from "./tool-execution.ts";
 import { capturePayload, modelUsage, type RuntimeCapture } from "./turn-trace.ts";
-import { deliveryProjectFolder, publishArtifact } from "../delivery-projects.ts";
+import { deliveryProjectFolder, projectPreviewFile, readDeliveryPreviews } from "../delivery-projects.ts";
 import { ensurePort } from "../project-port.ts";
 import { waitUp } from "./service-tools.ts";
 import { atomicWrite } from "./tasks.ts";
-import { readWorkspaceDocument } from "../project-agent-context.ts";
 import { deliverySkills, projectSkillsOn, readDeliverySkill, readInstalledSkill } from "./skills.ts";
-import { applyBoardVerdict, boardTask, findBoardTask, runBoardValidation, saveBoardTask, withTaskCheck } from "../board-tasks.ts";
+import { applyBoardVerdict, findBoardTask, runBoardValidation, saveBoardTask, taskToolTitle, withTaskCheck } from "../board-tasks.ts";
 import { askDecision, decisionAnswerRead } from "./board-tools.ts";
 import { readDecision } from "../decisions.ts";
 import { boardStatus } from "./board-status.ts";
@@ -32,7 +34,7 @@ const RUNTIME_TOOLS: Record<string, string> = {
 // Calls sent in one step that may run side by side. Owner 7 Dec: bash (run) is the agent's main tool, so its commands from
 // one step run in parallel too (the prompt asks for independent calls only); board writes, checkpoint and task_check
 // still wait for everything before them.
-const READ_TOOLS = new Set(["run", "read_file", "list_dir", "web_fetch", "view_image", "skill_read", "task_info", "document_read", "decision_answer_read", "board_status", "history_search"]);
+const READ_TOOLS = new Set(["run", "read_file", "list_dir", "web_fetch", "view_image", "skill_read", "decision_answer_read", "board_status", "history_search"]);
 
 export function scheduleTools<T>(execute: (call: CanonicalToolCall, step: number) => Promise<T>) {
   let write: Promise<unknown> = Promise.resolve();
@@ -111,9 +113,6 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
       if (otherProject(call.args.project)) return { content: "This agent works only on its own project.", isError: true };
       return { content: boardStatus(root, ray, projectId) };
     }
-    if (call.name === "document_read") {
-      return { content: readWorkspaceDocument(root, ray, String(call.args.path ?? ""), Math.max(0, Number(call.args.offset) || 0)) };
-    }
     if (call.name === "skill_read") {
       const skill = String(call.args.name ?? "");
       if (deliverySkills(root, ray, projectId).some(item => item.name === skill)) return { content: readDeliverySkill(root, ray, projectId, skill) };
@@ -123,9 +122,8 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
       }
       return { content: readInstalledSkill(skill, call.args.file ? String(call.args.file) : undefined) };
     }
-    if (call.name === "task_info" || call.name === "task_check") {
+    if (call.name === "task_check") {
       const taskId = String(call.args.task ?? "");
-      if (call.name === "task_info") return { content: JSON.stringify(boardTask(root, ray, projectId, taskId)) };
       return withTaskCheck(root, ray, projectId, taskId, async task => {
         if (!task.script || !task.verdict) return { content: "The board is still preparing this validator.", isError: true };
         // Owner 7 Dec: task_check only runs the check and records it; the work reaches main through merge.
@@ -134,18 +132,18 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
         return { content: JSON.stringify(verdict), isError: verdict.exit !== 0 };
       });
     }
-    if (call.name === "publish_artifact" || call.name === "serve_preview") {
+    if (call.name === "serve_preview") {
       try {
-        if (call.name === "publish_artifact") {
-          const artifact = publishArtifact(root, ray, projectId, checkout, call.args);
-          return { content: `Delivered "${artifact.title}" for expectation ${artifact.expectation}.` };
-        }
         const command = call.args.command;
         if (typeof command !== "string" || !command.trim()) return { content: "Provide a start command.", isError: true };
-        const dir = deliveryProjectFolder(root, ray, projectId);
-        const port = ensurePort(dir), name = "preview-" + projectId;
-        atomicWrite(path.join(dir, "preview.json"), JSON.stringify({ name, command, cwd: checkout, env: { PORT: String(port) } }));
-        return { content: await waitUp(path.join(root, ray), name) };
+        const label = call.args.name;
+        if (label !== undefined && (typeof label !== "string" || !label.trim())) return { content: "Provide a service name.", isError: true };
+        const file = projectPreviewFile(deliveryProjectFolder(root, ray, projectId), label as string | undefined);
+        const workspace = path.join(root, ray);
+        const port = ensurePort(path.dirname(file), readDeliveryPreviews(workspace).map(spec => Number(spec.env?.PORT)));
+        const name = label ? "preview-" + label + "-" + createHash("sha256").update(projectId).digest("hex").slice(0, 16) : "preview-" + projectId;
+        atomicWrite(file, JSON.stringify({ name, label, command, cwd: checkout, env: { PORT: String(port) } }));
+        return { content: await waitUp(workspace, name) };
       } catch (error) {
         return { content: (error as Error).message, isError: true };
       }
@@ -167,12 +165,10 @@ function recordCodexItems(raw: unknown, step: number, record: (event: ChatEvent)
     const failed = status === "failed" || status === "declined" || typeof exitCode === "number" && exitCode !== 0 || !!error;
     record({ kind: "start", id, step, name: RUNTIME_TOOLS[item.type]!, input });
     const text = typeof output === "string" ? output : JSON.stringify(output ?? "");
-    record({ kind: "end", id, output: text.slice(0, 8000), size: text.length, failed });
+    record({ kind: "end", id, output:text, size:text.length, failed });
   }
 }
 
-/** A turn may run one long command (run takes up to 30 minutes) and still reply. */
-const TURN_MS = 45 * 60_000;
 /** Mid-turn fold threshold for a 200k-token window at the default 90%. The live threshold is the workspace's setting
  * (Settings > Board, a share of the model's window; workspace-settings.ts), estimated from the previous request's size
  * at 4 characters per token. */
@@ -183,11 +179,11 @@ export const foldNote = (tokens: number) =>
 
 if (import.meta.main) {
   const [root, ray, id, turnId] = process.argv.slice(2) as [string, string, string, string];
-  await runProjectChatTurn(root, ray, id, turnId, async ({ context: opening, message, heading, history, model, record, recordTrace, live, stop }) => {
+  await runProjectChatTurn(root, ray, id, turnId, async ({ context: opening, message, heading, history, model, effort, turnStarted, attachments, record, recordTrace, live, stop }) => {
     const saved = readConfig(root, ray);
     if (!saved) throw Error("Connect an AI account for this workspace first.");
-    // The chat's model may be of the other connected provider (owner 7 Dec): its turn uses that provider.
-    const cfg = configForModel(saved, model || saved.model);
+    const selected = configForModel(saved, model);
+    const cfg = { ...selected, effort:selected.provider === "codex" && selected.model === model ? effort : selected.effort };
     const chat = getProjectChat(root, ray, id);
     // A project's agent (one per project) runs its tools after each model response, in the board's own scheduler.
     const projectAgent = !!chat.projectId;
@@ -198,15 +194,18 @@ if (import.meta.main) {
     // 6 Dec: a 429 with a long retry-after held a turn 20 min at 0 tokens. Claude calls go streamed with a first-byte
     // limit and one retry; jsx-ai's own retries are off so the guard is the only policy.
     if (cfg.provider === "claude") { globalThis.fetch = guardedModelFetch(globalThis.fetch); (options as any).retries = 0; }
-    const insideCodexTurn = cfg.provider === "codex" && !projectAgent;
+    const direct = usesChatGPTPlan(cfg);
+    const nativeClaude = usesClaudeCode(cfg);
+    const hostScheduled = projectAgent || direct || nativeClaude;
+    const insideCodexTurn = cfg.provider === "codex" && !direct && !projectAgent;
     const trace: ChatTrace = { model: options.model || cfg.model, provider: cfg.provider, auth: cfg.auth, steps: [],
       toolExecution:insideCodexTurn ? "inside-codex-turn" : "after-runtime-response" };
     const started = Date.now();
-    // The turn ends at its time limit or when the owner stops it (Stop on the board, stop-turn.ts): the model call,
-    // running commands and the Codex turn all listen to this signal.
-    const signal = AbortSignal.any([AbortSignal.timeout(TURN_MS), stop]);
-    // Steps per turn are the workspace's own setting (Settings > Board, default 100; owner 6 Dec).
     const settings = readWorkspaceSettings(path.join(root, ray)), maxSteps = settings.maxSteps;
+    const duration = turnDurationMs(settings);
+    const deadline = duration === undefined ? undefined : AbortSignal.timeout(duration);
+    const signal = deadline ? AbortSignal.any([deadline, stop]) : stop;
+    const timeLimitMessage = "This turn reached its " + settings.maxTurnMinutes + "-minute time limit.";
     const foldAt = midTurnFoldTokens(settings, cfg.provider, options.model || cfg.model);
     const execute = projectChatTools(root, ray, checkout, signal, chat);
     // The opening message (context file + new message) stays fixed for the whole turn, so the provider can cache the
@@ -219,9 +218,7 @@ if (import.meta.main) {
     // Owner 7 Dec: a running command shows its last output lines in the turn while it runs.
     const liveOutput = new LiveOutput(live);
     const executeWithContext = async (call: CanonicalToolCall) => {
-      if (call.name === "run") {
-        try { return await execute(call, liveOutput.sink(call.id)); } finally { liveOutput.end(call.id); }
-      }
+      if (call.name === "run") return execute(call, liveOutput.sink(call.id));
       if (call.name !== "checkpoint") return execute(call);
       try {
         const { summary } = checkpointChatContext(root, ray, id, call.args as Record<string, unknown>);
@@ -259,16 +256,16 @@ if (import.meta.main) {
     };
     const toolStarts = new Map<string, number>();
     const runTool = async (call: CanonicalToolCall, step: number) => {
-      const args = JSON.stringify(call.args ?? {});
       const description = call.args.description;
       const start = performance.now();
       record({ kind: "start", id: call.id, step, at: new Date().toISOString(), name: call.name,
-        title: typeof description === "string" ? description.slice(0, 120) : undefined,
-        input: args.length > 8000 ? args.slice(0, 8000) + "…" : call.args });
+        title:taskToolTitle(root, ray, chat.projectId, call.name, call.args, typeof description === "string" ? description : undefined),
+        input:call.args });
       const result = await executeWithContext(call).catch(error => ({ content: (error as Error).message, isError: true }));
       const output = String(result.content);
       record({ kind:"end", id:call.id, at:new Date().toISOString(), durationMs:performance.now()-start,
-        output:output.slice(0, 8000), size:output.length, failed:!!result.isError });
+        output, size:output.length, failed:!!result.isError });
+      liveOutput.end(call.id);
       guard.toolEnded(call.name, !!result.isError);
       return result;
     };
@@ -276,6 +273,7 @@ if (import.meta.main) {
     const meteredSteps = new Set<number>();
     try {
       const result = await runAgent({
+        ...(direct ? { call:createChatGPTPlanCall() } : nativeClaude ? { call:callClaudeCode } : {}),
         history,
         signal,
         buildPrompt: (messages, { step }) => {
@@ -292,7 +290,7 @@ if (import.meta.main) {
               : message;
             return index === nudgeIndex && typeof shown.content === "string" ? { ...shown, content:shown.content + "\n\n" + nudgeLine } : shown;
           });
-          const prompt = projectChatRequest(system, tools, context, message, heading, turn);
+          const prompt = projectChatRequest(system, tools, context, message, heading, turn, attachments);
           const capture = (trace.steps[step] ??= { index: step, capture: {} }).capture;
           try {
             const extracted = extract(prompt);
@@ -305,61 +303,79 @@ if (import.meta.main) {
           // Keep the meter in the canonical tool result so an ordinary Codex step can continue its thread.
           const includeMeter = !meteredSteps.has(context.step);
           if (includeMeter) meteredSteps.add(context.step);
-          const result = await (projectAgent ? runScheduled(call, context.step) : executeWithContext(call));
-          const output = cfg.provider === "codex" ? result : { content:result.content, isError:result.isError };
+          const result = await (hostScheduled ? runScheduled(call, context.step) : executeWithContext(call));
+          const output = cfg.provider === "codex" || nativeClaude ? result : { content:result.content, isError:result.isError };
           if (includeMeter) {
             const usage = modelUsage({ model:trace.model, provider:trace.provider, usage:context.usage });
             const cost = usage.estimate?.map(value => "$" + value.toFixed(4)).join("–") ?? "unavailable";
-            const meter = `[Runtime meter] Step ${context.step + 1} of ${maxSteps} · prompt ${previousPromptBytes} bytes · cumulative ${usage.input?.total ?? 0} input (${usage.input?.cached ?? 0} cached) / ${usage.output ?? 0} output tokens · API estimate ${cost} · elapsed ${Math.floor((Date.now() - started) / 1000)} s of ${TURN_MS / 60_000} min.`;
+            const limit = duration === undefined ? "" : " of " + settings.maxTurnMinutes + " min";
+            const meter = `[Runtime meter] Step ${context.step + 1} of ${maxSteps} · prompt ${previousPromptBytes} bytes · cumulative ${usage.input?.total ?? 0} input (${usage.input?.cached ?? 0} cached) / ${usage.output ?? 0} output tokens · API estimate ${cost} · elapsed ${Math.floor((Date.now() - started) / 1000)} s${limit}.`;
             return { ...output, content:output.content + "\n\n" + meter };
           }
           return output;
         },
         onEvent: event => {
           const { step } = event.context;
-          if (event.type === "tool_start" && !projectAgent) {
-            const args = JSON.stringify(event.call.args ?? {});
+          if (event.type === "model_start" && direct) {
+            const entry = trace.steps[step] ??= { index:step, capture:{} };
+            entry.modelStartedMs = Date.now() - turnStarted;
+          } else if (event.type === "tool_start" && !hostScheduled) {
             const description = event.call.args?.description;
             toolStarts.set(event.call.id, performance.now());
             record({ kind: "start", id: event.call.id, step, at: new Date().toISOString(), name: event.call.name,
-              title: typeof description === "string" ? description.slice(0, 120) : undefined,
-              input: args.length > 8000 ? args.slice(0, 8000) + "…" : event.call.args });
-          } else if (event.type === "tool_end" && !projectAgent) {
+              title:taskToolTitle(root, ray, chat.projectId, event.call.name, event.call.args, typeof description === "string" ? description : undefined),
+              input:event.call.args });
+          } else if (event.type === "tool_end" && !hostScheduled) {
             const { content, isError } = event.result;
             const start = toolStarts.get(event.call.id);
             toolStarts.delete(event.call.id);
             const output = String(content);
             record({ kind:"end", id:event.call.id, at:new Date().toISOString(),
               durationMs:start == null ? undefined : performance.now()-start,
-              output:output.slice(0, 8000), size:output.length, failed:!!isError });
+              output, size:output.length, failed:!!isError });
+            liveOutput.end(event.call.id);
           } else if (event.type === "model_end") {
             const entry = trace.steps[step] ??= { index: step, capture: {} };
+            if (entry.modelStartedMs != null) entry.modelMs = Date.now() - turnStarted - entry.modelStartedMs;
             const { response } = event;
             if (response.request?.body) {
               const request: RuntimeCapture = { runtimeRequest: true };
               capturePayload(request, "request", response.request.body);
-              if (request.request !== undefined) entry.capture = request;
+              if (direct || request.request !== undefined) entry.capture = request;
             }
             capturePayload(entry.capture, "response", response.raw ?? response);
             entry.responseText = response.text?.slice(0, 8000);
             if (response.usage) entry.modelTokens = { thinkingTokens: 0, ...response.usage };
-            if (cfg.provider === "codex") recordCodexItems(response.raw, step, record);
+            if (cfg.provider === "codex" && !direct) recordCodexItems(response.raw, step, record);
           }
         },
         callOptions: options,
         parallelToolCalls: true,
         nativeToolExecution: insideCodexTurn,
         maxSteps,
-        maxDurationMs: TURN_MS,
-      }).catch(error => { const plain = modelErrorMessage(error); throw plain ? Error(plain) : error; });
+        // The workspace's step limit and the wall-clock deadline bound this turn.
+        maxToolCalls: Number.MAX_SAFE_INTEGER,
+        maxDurationMs: duration,
+      }).catch(error => {
+        if (deadline?.aborted && !stop.aborted) {
+          trace.reason = "max_duration";
+          throw Error(timeLimitMessage + " What it changed so far is kept.");
+        }
+        const plain = modelErrorMessage(error);
+        throw plain ? Error(plain) : error;
+      });
       trace.usage = result.usage;
+      trace.reason = result.reason;
       for (const step of result.steps) if (trace.steps[step.index]) trace.steps[step.index]!.ms = step.durationMs;
       const last = result.steps.at(-1)?.response;
       if (!last?.text?.trim() || !["no_tool_calls", "completed"].includes(result.reason)) {
         // Owner 6 Dec: say plainly why it stopped; the board offers Continue under the message.
-        const why = result.reason === "max_duration" ? "It ran out of time before replying."
-          : result.reason === "aborted" ? "It was stopped before it replied."
-          : /^max_/.test(result.reason) ? "It reached its limit for one turn before replying." : "It stopped before replying.";
+        const why = result.reason === "max_duration" || deadline?.aborted && !stop.aborted ? timeLimitMessage
+          : result.reason === "max_steps" ? "This turn reached the workspace limit of " + maxSteps + " model responses."
+          : result.reason === "max_tool_calls" ? "The next batch exceeded the remaining tool-call budget."
+          : result.reason === "max_output_tokens" ? "This turn reached its output token limit."
+          : result.reason === "max_input_tokens" ? "This turn reached its input token limit."
+          : result.reason === "aborted" ? "This turn was stopped." : "This turn ended before the agent replied.";
         throw Error(why + " What it changed so far is kept.");
       }
       return last.text.trim();

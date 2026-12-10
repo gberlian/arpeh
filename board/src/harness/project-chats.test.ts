@@ -7,6 +7,18 @@ import { handleProjectChats } from "../project-chat-routes.ts";
 import { checkoutOfRepository, checkoutPath, createProjectChat, projectAgentRepository, getProjectChat, listProjectChats, plainGitError, preparingProjects, prepareProjectCheckout, projectChatView } from "./project-chats.ts";
 import { projectChatTools } from "./project-chat-agent.tsx";
 import { chatSetup, projectChatPrompt } from "./project-chat-prompt.ts";
+import { continuationMessage } from "./project-chats.ts";
+
+test("Continue gives the agent the original request and completed tool results", () => {
+  const message = continuationMessage("Complete the catalogue.", [
+    { kind:"start", id:"edit", name:"run", title:"Write recipes", input:{} },
+    { kind:"end", id:"edit", output:"Saved recipes.json", failed:false },
+    { kind:"start", id:"waiting", name:"run", title:"Run integration check", input:{} },
+  ]);
+  expect(message).toContain("Complete the catalogue.");
+  expect(message).toContain("Write recipes\n  Saved recipes.json");
+  expect(message).not.toContain("Run integration check");
+});
 
 test("parallel chats branch from the same commit, retain their own edits, and stay in their workspace", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "apetown-parallel-chats-"));

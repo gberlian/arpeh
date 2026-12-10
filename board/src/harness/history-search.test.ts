@@ -54,6 +54,17 @@ test("text mode searches tool inputs and outputs, filters by kind, and reports n
   expect(() => historySearch(scope, { pattern: "(" })).toThrow(/Bad pattern/);
 });
 
+test("a text match links to the recorded turn with its full input and output", () => {
+  expect(historySearch(scope, { pattern:"217 tests" })).toContain("Turn ID: t1");
+  const turn = historySearch(scope, { turn_id:"t1" });
+  expect(turn).toContain("Checks live on the board, never in GOALS.md cards");
+  expect(turn).toContain('{"command":"bun test"}');
+  expect(turn).toContain("Ran 217 tests across 38 files.");
+  expect(turn).toContain("Understood.");
+  expect(historySearch(scope, { turn_id:"u1" })).toBe("No recorded turn with that ID in scope.");
+  expect(historySearch(scope, { turn_id:"u1", all_chats:true })).toContain("In its repository.");
+});
+
 test("sql mode queries the derived index, scoped to the project by default", () => {
   const owner = historySearch(scope, { sql: "SELECT turn, kind, input FROM events WHERE kind='owner' ORDER BY at" });
   expect(owner).toContain("2 row(s)");

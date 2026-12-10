@@ -13,7 +13,7 @@ import type { BoardFeatures } from "./config.ts";
 import { rmSync } from "node:fs";
 import { deliveryStore, readDeliveryPreviews } from "./delivery-projects.ts";
 
-export type ServiceSpec = { name: string; command: string; cwd?: string; env?: Record<string, string> };
+export type ServiceSpec = { name: string; label?: string; command: string; cwd?: string; env?: Record<string, string> };
 export type ServiceState = { name: string; pid: number | null; wanted: "up" | "down"; status: "running" | "starting" | "crashed" | "stopped";
   restarts: number; startedAt: string | null; lastExit: string | null; signature: string; separateLogs?: boolean };
 export type ServiceRow = { name: string; status: string; pid: number | null; port: number | null; url: string | null; listening: boolean;

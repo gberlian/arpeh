@@ -274,6 +274,25 @@ A shared company is one ray. The guest sees the Result, Purpose, Plan, and only 
 
 The shared editor checks the GOALS.md revision before writing and records audit notes under `plans/`. Coordinate human and agent edits; the revision check is not a filesystem lock across processes. The starter does not import a private handoff ledger; publish reviewed handoff excerpts as documents instead.
 
+### Share a single decision
+
+Once the guest address is configured, open a pending decision and choose **Share link**. Send that link to whoever you want to hear from. Each guest can pick an option or write an answer. Responses appear in the decision's **Guest responses** section. The owner's answer closes the decision and goes to the project chat. **Revoke link** cuts off access while keeping the answers already collected.
+
+For a custom domain, create a Cloudflare Tunnel on the machine that runs Apetown. Map the hostname, for example `velenia.arpeh.xyz`, to `http://127.0.0.1:5200`. The tunnel serves a separate listener for shared decisions. [Cloudflare Tunnel routing](https://developers.cloudflare.com/tunnel/concepts/routing/)
+
+Once the hostname is published, add this to Apetown's `settings.json` and restart the board. The domain map's key is the workspace folder name.
+
+```json
+{
+  "publicDecisions": {
+    "port": 5200,
+    "domains": { "velenia": "velenia.arpeh.xyz" }
+  }
+}
+```
+
+**Share link** in that workspace now generates `https://velenia.arpeh.xyz/decisions/<share-id>`. Anyone who has the URL can send their answer. Apetown creates a random share ID and ties it to the decision and workspace hostname. **Revoke link** invalidates the public link and any Tailscale link for the decision.
+
 ### Project notes, chat and stats
 
 The project page shows Result, Purpose, and the Plan columns. Notes lists dated `-from-` files in `plans/`; Plans lists other plan files; Changes lists `docs/changes/` and exported chat replies. `arpe note TO FROM SLUG FILE` writes a note for another project (`-` reads standard input). Board chat reads local Claude Code transcripts for the configured project folder, clamps replies to five lines, and expands the full text. Recent long replies are exported into `docs/changes/chat/` when chat is read. **Save note** writes a message to Notes; the portable starter does not install the private live-session messaging hook. The agent reads the note on its next turn or resume. A decision inbox **Dismiss** writes an answer with key `dismissed`: no choice was approved. The agent should close that question or ask a new one.

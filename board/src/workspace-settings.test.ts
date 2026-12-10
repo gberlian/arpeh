@@ -1,16 +1,52 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { appendTurnRecord, parseContextFile, renderContextFile } from "jsx-ai";
 import { autoCompact } from "./harness/chat-context.ts";
-import { DEFAULT_FOLD_TOKENS, DEFAULT_KEEP_TURNS, estimateTokens, handleWorkspaceSettings, midTurnFoldTokens, modelContextWindow, readWorkspaceSettings, workspaceDisplayName, writeWorkspaceSettings, workspaceSettingsFile } from "./workspace-settings.ts";
+import { handleChatGPTPlan } from "./chatgpt-plan-routes.ts";
+import { readConfig } from "./harness/provider.ts";
+import { DEFAULT_FOLD_TOKENS, DEFAULT_KEEP_TURNS, estimateTokens, handleWorkspaceSettings, midTurnFoldTokens, modelContextWindow, readWorkspaceSettings, turnDurationMs, workspaceDisplayName, writeWorkspaceSettings, workspaceSettingsFile } from "./workspace-settings.ts";
+
+test("the owner can switch with a working Claude subscription", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "ws-connection-"));
+  try {
+    const dir = path.join(root, "demo", ".board");
+    mkdirSync(dir, { recursive:true });
+    writeFileSync(path.join(dir, "harness.json"), JSON.stringify({ provider:"codex", auth:"oauth", model:"gpt-6.2-astra", workflow:"delivery" }));
+    let works = false;
+    const request = (action?: string, trusted = true) => handleChatGPTPlan(new Request("https://board.example.ts.net/api/rays/demo/chatgpt-plan",
+      action ? { method:"POST", body:JSON.stringify({ action }) } : undefined), root, ["demo"], 5197, trusted, false,
+      async cfg => {
+        assert.equal(cfg.provider, "claude");
+        assert.ok(cfg.auth === "oauth" || cfg.auth === "relay");
+        return { ok:works, model:cfg.model, detail:works ? "OK" : "Sign in first." };
+      });
+    assert.equal((await (await request()).json()).provider, "codex");
+    assert.equal((await request("claude")).status, 409);
+    assert.equal((await request("connect")).status, 403);
+    assert.equal(readConfig(root, "demo")?.provider, "codex");
+
+    works = true;
+    assert.equal((await request("claude", false)).status, 403);
+    const selected = await request("claude");
+    assert.equal(selected.status, 200);
+    assert.equal((await selected.json()).provider, "claude");
+    assert.ok(["oauth","relay"].includes(readConfig(root, "demo")!.auth));
+    assert.equal(readConfig(root, "demo")?.workflow, "delivery");
+    assert.equal((await request("codex")).status, 200);
+    assert.equal(readConfig(root, "demo")?.model, "gpt-6.2-astra");
+  } finally {
+    rmSync(root, { recursive:true, force:true });
+  }
+});
 
 test("defaults: fold past 20k tokens, keep 8 turns, no display name", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "ws-settings-"));
   try {
-    assert.deepEqual(readWorkspaceSettings(dir), { foldTokens: 20_000, keepTurns: 8, maxSteps: 100, foldPercent: 90, noProgressSteps: 15 });
+    assert.deepEqual(readWorkspaceSettings(dir), { foldTokens: 20_000, keepTurns: 8, maxSteps: 100, maxTurnMinutes:90, foldPercent: 90, noProgressSteps: 15 });
+    assert.equal(turnDurationMs(readWorkspaceSettings(dir)), 90 * 60_000);
     assert.equal(DEFAULT_FOLD_TOKENS, 20_000);
     assert.equal(DEFAULT_KEEP_TURNS, 8);
     assert.equal(estimateTokens("x".repeat(4001)), 1001);
@@ -27,6 +63,9 @@ test("display name and limits are stored in the workspace's .board settings; bad
     assert.throws(() => writeWorkspaceSettings(dir, { keepTurns: 0 }), /kept in full/);
     assert.throws(() => writeWorkspaceSettings(dir, { maxSteps: 0 }), /Steps per turn/);
     assert.equal(writeWorkspaceSettings(dir, { maxSteps: 60 }).maxSteps, 60);
+    assert.equal(turnDurationMs(writeWorkspaceSettings(dir, { maxTurnMinutes:180 })), 180 * 60_000);
+    assert.equal(turnDurationMs(writeWorkspaceSettings(dir, { maxTurnMinutes:0 })), undefined);
+    assert.throws(() => writeWorkspaceSettings(dir, { maxTurnMinutes:-1 }), /whole number of minutes/);
     assert.throws(() => writeWorkspaceSettings(dir, { displayName: "<b>" }), /name/);
     writeWorkspaceSettings(dir, { displayName: "" });
     assert.equal(workspaceDisplayName(dir), undefined);

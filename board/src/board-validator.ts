@@ -2,7 +2,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { applyBoardVerdict, boardTasks, isBoardTaskChecking, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
 import { getBoardProject, projectCodeRepository } from "./delivery-projects.ts";
-import { callOptions, readConfig } from "./harness/provider.ts";
+import { callOptions, readConfig, usesChatGPTPlan, usesClaudeCode } from "./harness/provider.ts";
+import { createChatGPTPlanCall } from "./harness/chatgpt-responses.ts";
+import { callClaudeCode } from "./harness/claude-code.ts";
 
 /** A draft that takes longer than this fails with a plain error instead of holding its task (and its workspace) forever. */
 export const DRAFT_TIMEOUT_MS = 150_000;
@@ -63,7 +65,8 @@ export async function draftBoardValidator(root: string, ray: string, task: Board
     jsx("message", { role: "user", children: JSON.stringify({ project: project.title, purpose: project.purpose, expectations: project.expectations, task: task.text, ...(task.details ? { details: task.details } : {}), files, ...(pkg ? { package: pkg } : {}) }) }),
   ] });
   const options = callOptions(cfg);
-  const response = await callLLM(prompt, {
+  const call = usesChatGPTPlan(cfg) ? createChatGPTPlanCall() : usesClaudeCode(cfg) ? callClaudeCode : callLLM;
+  const response = await call(prompt, {
     ...options, model: checkWriterModel(cfg, String(options.model)), timeoutMs: 120_000,
     codex: { workingDirectory: cwd, sandboxMode: "read-only" },
   });

@@ -11,6 +11,7 @@ import {
   type ContextToolRecord, type ContextTurnRecord,
 } from "jsx-ai";
 import { modelUsage } from "./turn-trace.ts";
+import { turnErrorSummary } from "./model-fetch.ts";
 import { splitMessage, stripFooter } from "./chat-text.ts";
 import type { ChatEvent, ChatTrace, ProjectChat } from "./project-chats.ts";
 import { DEFAULT_FOLD_TOKENS, DEFAULT_KEEP_TURNS, estimateTokens } from "../workspace-settings.ts";
@@ -85,7 +86,8 @@ export function storedTurnRecord(turn: StoredTurn, events: readonly ChatEvent[],
     return [record];
   });
   const ms = trace?.ms ?? (turn.endedAt ? Date.parse(turn.endedAt) - Date.parse(turn.at) : undefined);
-  return { at: turn.at, message: turn.text, from: sourceLabel(turn.source), reply: turn.answer, error: turn.error, tools, tokens: tokens(trace),
+  return { at: turn.at, message: turn.text, from: sourceLabel(turn.source), reply: turn.answer,
+    error: turn.error ? turnErrorSummary(turn.error) : undefined, tools, tokens: tokens(trace),
     ms: Number.isFinite(ms) ? ms : undefined, model: trace?.model ?? turn.model };
 }
 

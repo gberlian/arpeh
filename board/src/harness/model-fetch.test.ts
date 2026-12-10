@@ -1,9 +1,16 @@
 import { expect, test } from "bun:test";
-import { ModelCallError, guardedModelFetch, modelErrorMessage } from "./model-fetch.ts";
+import { ModelCallError, guardedModelFetch, modelErrorMessage, turnErrorSummary } from "./model-fetch.ts";
 
 const URL_ = "http://relay.test/anthropic/v1/messages";
 const init = (signal?: AbortSignal): RequestInit => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "m", messages: [] }), signal });
 const noSleep = async () => {};
+
+test("saved Codex startup failures and network failures have distinct short summaries", () => {
+  const startup = "Codex app-server exited before the turn completed (code=1, signal=null).\nError: Missing optional dependency @openai/codex-darwin-arm64\n    at findCodexExecutable (/local/codex.js:108:9)";
+  expect(turnErrorSummary(startup)).toBe("Codex could not start on this turn because its platform binary was missing.");
+  expect(turnErrorSummary("Codex app-server exited before the turn completed: stream disconnected")).toBe("The connection to the model dropped before this turn could finish.");
+  expect(turnErrorSummary("This turn reached the workspace limit of 100 model responses.")).toBe("This turn reached the workspace limit of 100 model responses.");
+});
 
 /** A fetch that never answers until its signal aborts (a relay that holds the call). */
 const hanging = (calls: string[]) => (async (_url: any, i: RequestInit) => {

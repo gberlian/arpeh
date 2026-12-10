@@ -10,6 +10,9 @@ async function inspectArtifact(id) {
   const project = deliveryData?.projects.find(p => p.artifacts.some(a => a.id === id));
   const artifact = project?.artifacts.find(a => a.id === id);
   if (!artifact) return;
+  if (artifact.kind === "note" || /\\.(md|markdown|txt|csv)$/i.test(artifact.filename || "")) {
+    return openSourceInPanel("artifact:" + project.id + "/" + artifact.id);
+  }
   const panelKey = { artifact: id };
   beginPanel(panelKey);
   const card = document.createElement("div");
@@ -19,13 +22,6 @@ async function inspectArtifact(id) {
   card.append(title);
   pbody.replaceChildren(card);
   showPanel();
-  if (artifact.kind === "note") {
-    const note = document.createElement("div");
-    note.className = "msg delivery-artifact-note";
-    card.append(note);
-    await renderProjectMarkdown(note, artifact.text);
-    return;
-  }
   const url = deliveryUrl + "/" + project.id + "/artifacts/" + artifact.id;
   if (/\\.(png|jpe?g|gif|webp)$/i.test(artifact.filename)) {
     const image = document.createElement("img");
@@ -70,14 +66,16 @@ function projectDecisionsHtml(project) {
     }).filter(Boolean).join(" · ") : answer?.note) || "Answered";
   };
   const rows = projectDecisions(project).sort((a,b) => Number(decisionOpen(b)) - Number(decisionOpen(a))).map(item =>
-    '<button type="button" class="decision-row" data-project-decision="' + esc(item.id) + '">' +
+    '<div class="decision-entry"><button type="button" class="decision-row" data-project-decision="' + esc(item.id) + '">' +
     '<span class="decision-title">' + esc(item.decision?.title || "Unavailable decision") + '</span><span class="decision-choice"' +
-    (decisionOpen(item) ? ' data-pending' : '') + '>' + esc(choice(item)) + '</span></button>').join("");
+    (decisionOpen(item) ? ' data-pending' : '') + '>' + esc(choice(item)) + '</span></button>' +
+    (P?.editEnabled && decisionOpen(item) && !item.answer ? '<button type="button" class="quiet" data-project-share="' + esc(item.id) +
+      '" aria-label="Share ' + esc(item.decision.title) + '">Share</button>' : "") + '</div>').join("");
   return projectDetailAction("decision", "New decision") +
     (rows ? '<div class="project-records">' + rows + '</div>' : (P?.editEnabled ? "" : '<p class="mute">No decisions yet.</p>'));
 }
 function projectDocuments(project) {
-  const documents = previewOptions(project).filter(file => /\\.(md|txt|csv)$/i.test(file.name) && !file.repeat);
+  const documents = previewOptions(project).filter(file => /\\.(md|markdown|txt|csv)$/i.test(file.name) && !file.repeat);
   for (const note of project.artifacts.filter(artifact => artifact.kind === "note").reverse()) {
     documents.push({ key:"note:" + note.id, title:note.title, name:"note.md", text:note.text });
   }
@@ -146,78 +144,131 @@ function loadSidebarDocuments(project) {
   }
 }
 async function openSidebarDocument(doc) {
-  const session = { projectDocument:doc.key };
-  beginPanel(session);
-  panel.classList.add("wide");
-  pbody.innerHTML = '<div class="pcard"><h2>' + esc(doc.title) + '</h2><div class="board-document">Loading…</div></div>';
-  showPanel();
-  const area = pbody.querySelector(".board-document");
-  try {
-    const { text, parts } = await readSidebarDocument(doc);
-    if (panelCard !== session) return;
-    const project = deliveryData?.projects.find(item => item.id === selectedProject);
-    // The document's source reference: embeds resolve relative to it, and Edit saves to it.
-    const ref = parts ? (parts.length === 1 && parts[0].rel ? "rays:" + parts[0].rel : "")
-      : doc.key.startsWith("note:") ? "" : project?.repository && doc.name ? "repo:" + project.id + "/" + doc.name : "";
-    if (parts) {
-      area.replaceChildren();
-      await renderBoardDocument(area, parts, RAY);
-    } else await renderProjectMarkdown(area, text, ref || "rays:" + RAY + "/note.md");
-    // Owner 7 Dec: a repository document built from a workspace source is read-only here; Edit opens its source, and
-    // saving it builds and commits the repository file.
-    if (doc.source) {
-      const built = document.createElement("p");
-      built.className = "mute document-built";
-      built.textContent = "Built from " + doc.source.replace(/^rays:[^/]+\\//, "") + " in the workspace";
-      area.before(built);
-      addDocumentEdit(session, doc.source, () => openSidebarDocument(doc));
-    } else if (ref &&/\\.(md|markdown|txt)$/i.test(ref)) addDocumentEdit(session, ref, () => openSidebarDocument(doc));
-  } catch (error) { if (panelCard === session) area.textContent = error.message; }
+  if (doc.key.startsWith("doc:")) return openDocument(doc.name);
+  const project = deliveryData?.projects.find(item => item.id === selectedProject);
+  if (!project) return;
+  const isRepository = doc.repository || doc.key.startsWith("repo:");
+  const ref = doc.source || (isRepository ? "repo:" + project.id + "/" + doc.name :
+    "artifact:" + project.id + "/" + doc.key.split(":")[1]);
+  return openSourceInPanel(ref);
 }
-// Documents have an Edit and Save mode (owner 6 Dec): Edit swaps the reader for the document's own text, Save writes it
-// back to its file and shows the document again.
-function addDocumentEdit(session, ref, reopen) {
-  if (!P?.editEnabled || panelCard !== session) return;
-  const card = pbody.querySelector(".pcard");
-  const actions = document.createElement("div");
-  actions.className = "task-detail-actions document-actions";
-  actions.innerHTML = '<button type="button" class="quiet" data-edit-document>Edit</button>';
-  card.append(actions);
-  actions.querySelector("button").onclick = async () => {
-    const area = card.querySelector(".board-document");
+function documentReference(ref) {
+  const url = new URL("/board/p/" + encodeURIComponent(RAY), location.origin);
+  url.searchParams.set("doc", ref);
+  if (TASK_BOARD) url.searchParams.set("tasks", "1");
+  return url;
+}
+function openChatDocument(event, link) {
+  const url = new URL(link.href, location.href);
+  const local = host => ["localhost", "127.0.0.1", "[::1]"].includes(host);
+  if (url.origin !== location.origin && !(local(url.hostname) && local(location.hostname) &&
+      ["http:", "https:"].includes(url.protocol))) return false;
+  const m = /^\\/api\\/rays\\/([^/]+)\\/projects\\/([a-z0-9-]+)\\/preview\\/(.+)$/.exec(url.pathname);
+  if (m && m[1] === encodeURIComponent(RAY)) {
+    let name;
+    try { name = decodeURIComponent(m[3]); } catch { return false; }
+    if (!/\\.(md|markdown|txt|csv)$/i.test(name)) return false;
+    const project = deliveryData?.projects.find(item => item.id === m[2]);
+    const source = project?.previews.find(file => file.name === name)?.source;
+    event.preventDefault();
+    void openSourceInPanel(source || "repo:" + m[2] + "/" + name);
+    return true;
+  }
+  if ((url.pathname === "/board/doc" || url.pathname === API + "/doc") && url.searchParams.get("path")?.startsWith(RAY + "/")) {
+    event.preventDefault();
+    void openDocument(url.searchParams.get("path"));
+    return true;
+  }
+  const ref = url.searchParams.get("doc");
+  if (url.pathname === "/board/p/" + encodeURIComponent(RAY) && ref) {
+    event.preventDefault();
+    if (ref.startsWith("doc:")) void openDocument(ref.slice(4));
+    else void openSourceInPanel(ref);
+    return true;
+  }
+  return false;
+}
+function addDocumentControls(session, area, ref, reopen, { parts = [], edit = false } = {}) {
+  if (panelCard !== session) return;
+  const card = pbody.querySelector(".pcard"), actions = document.createElement("div");
+  actions.className = "document-actions";
+  const editable = parts.length > 0 && P?.editEnabled !== false;
+  actions.innerHTML = (editable ? '<label class="sk document-source-switch">' +
+    '<input type="checkbox" role="switch" data-doc-source><span>Markdown source</span></label>' : "") +
+    '<button type="button" class="quiet" data-copy-document>Copy reference</button>';
+  card.querySelector("h2").after(actions);
+  const copy = actions.querySelector("[data-copy-document]");
+  copy.onclick = () => copyDocumentReference(documentReference(ref).href, copy);
+  if (!editable) return;
+  const source = actions.querySelector("[data-doc-source]");
+  const editArea = document.createElement("div");
+  editArea.hidden = true;
+  area.after(editArea);
+  let form, loading = false;
+  function showSource(show) {
+    area.hidden = show;
+    editArea.hidden = !show;
+    source.checked = show;
+    session.editing = show;
+  }
+  const url = "/api/rays/" + encodeURIComponent(RAY) + "/source";
+  const openSource = async () => {
+    showSource(true);
+    if (form || loading) { form?.elements.text?.focus(); return; }
+    if (parts.length > 1) {
+      const chapters = document.createElement("ul");
+      for (const part of parts) {
+        const link = document.createElement("a");
+        link.href = documentReference(part.ref).href;
+        link.textContent = part.title;
+        link.onclick = e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); void openSourceInPanel(part.ref, 0, true); };
+        const li = document.createElement("li");
+        li.append(link); chapters.append(li);
+      }
+      editArea.replaceChildren(chapters);
+      return;
+    }
+    loading = true;
+    editArea.textContent = "Loading source…";
+    const ref = parts[0].ref;
     try {
-      const response = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/source?" + new URLSearchParams({ ref }), { cache:"no-store" });
-      const source = await response.json();
-      if (!response.ok) throw Error(source.error || "Could not open the document for editing.");
+      const response = await fetch(url + "?" + new URLSearchParams({ ref }), { cache:"no-store", signal:AbortSignal.timeout(8000) });
+      const doc = await response.json();
+      if (!response.ok) throw Error(doc.error || "Could not open the document source.");
       if (panelCard !== session) return;
-      session.editing = true;
-      const form = document.createElement("form");
+      form = document.createElement("form");
       form.className = "task-edit document-edit";
-      form.innerHTML = '<textarea name="text" rows="24" spellcheck="true" aria-label="Document text" class="check-editor"></textarea>' +
-        '<div class="task-detail-actions"><button type="submit">Save</button><button type="button" class="quiet" data-cancel>Cancel</button></div><output class="bad" role="status"></output>';
-      form.elements.text.value = source.text;
-      area.replaceWith(form);
-      actions.remove();
-      form.elements.text.focus();
-      form.querySelector("[data-cancel]").onclick = () => { session.editing = false; reopen(); };
+      form.innerHTML = '<textarea name="text" rows="24" wrap="soft" spellcheck="false" aria-label="Markdown source" class="check-editor"></textarea>' +
+        '<div class="task-detail-actions"><button type="submit">Save</button></div><output class="bad" role="status"></output>';
+      form.elements.text.value = doc.text;
+      editArea.replaceChildren(form);
+      if (!editArea.hidden) form.elements.text.focus();
+      if (!doc.editable) {
+        form.elements.text.readOnly = true;
+        form.querySelector('[type="submit"]').remove();
+        return;
+      }
       form.onsubmit = async e => {
         e.preventDefault();
         for (const control of form.elements) control.disabled = true;
+        const text = form.elements.text.value;
         try {
-          await projectAction("/api/rays/" + encodeURIComponent(RAY) + "/source", { ref, text:form.elements.text.value });
+          await projectAction(url, { ref, text, before:doc.version });
           session.editing = false;
           documentPreviews.clear();
-          if (panelCard === session) reopen();
+          if (panelCard === session) await reopen();
+          void loadDeliveryBoard();
         } catch (error) {
           form.querySelector("output").textContent = error.message;
           for (const control of form.elements) control.disabled = false;
         }
       };
-    } catch (error) { card.querySelector(".board-document").prepend(Object.assign(document.createElement("p"), { className:"bad", textContent:error.message })); }
+    } catch (error) { if (panelCard === session) editArea.textContent = error.message; }
+    finally { loading = false; }
   };
+  source.onchange = () => { if (source.checked) void openSource(); else showSource(false); };
+  if (edit) void openSource();
 }
-// The summary page's Edit (owner 7 Dec): its HTML source in the documents' editor; Save writes it into the project's
-// repository, commits only that file, and reloads the summary frame.
 async function openSummaryEditor(projectId) {
   if (!P?.editEnabled) return;
   const session = { summary:projectId };
@@ -227,31 +278,52 @@ async function openSummaryEditor(projectId) {
   showPanel();
   const card = pbody.querySelector(".pcard"), url = deliveryUrl + "/" + encodeURIComponent(projectId) + "/summary";
   try {
-    const response = await fetch(url, { cache:"no-store" });
-    const page = await response.json();
-    if (!response.ok) throw Error(page.error || "Could not open the result page.");
+    const read = async source => {
+      const response = await fetch(url + "?" + new URLSearchParams({ source }), { cache:"no-store" });
+      const page = await response.json();
+      if (!response.ok) throw Error(page.error || "Could not open the Result source.");
+      return page;
+    };
+    const page = await read("auto");
     if (panelCard !== session) return;
     session.editing = true;
     const form = document.createElement("form");
     form.className = "task-edit document-edit";
-    form.innerHTML = '<textarea name="text" rows="24" spellcheck="false" aria-label="Result page HTML" class="check-editor"></textarea>' +
+    form.innerHTML = '<label>Source <select name="source"><option value="tsx">index.tsx</option><option value="html">index.html</option></select></label>' +
+      '<textarea name="text" rows="24" wrap="soft" spellcheck="false" aria-label="Result source" class="check-editor"></textarea>' +
       '<div class="task-detail-actions"><button type="submit">Save</button><button type="button" class="quiet" data-cancel>Cancel</button></div><output class="bad" role="status"></output>';
-    form.elements.text.value = page.text;
+    const input = form.elements.text, select = form.elements.source, out = form.querySelector("output");
+    const drafts = new Map([[page.source, page.text]]);
+    let selected = page.source;
+    input.value = drafts.get(selected);
+    select.value = selected;
     card.querySelector(".board-document").replaceWith(form);
-    form.elements.text.focus();
+    input.focus();
+    select.onchange = async () => {
+      const next = select.value;
+      drafts.set(selected, input.value);
+      for (const control of form.elements) control.disabled = true;
+      out.textContent = "";
+      try {
+        if (!drafts.has(next)) drafts.set(next, (await read(next)).text);
+        selected = next;
+        input.value = drafts.get(selected);
+      } catch (error) { out.textContent = error.message; select.value = selected; }
+      finally { for (const control of form.elements) control.disabled = false; }
+    };
     form.querySelector("[data-cancel]").onclick = () => { session.editing = false; closePanel(); };
     form.onsubmit = async e => {
       e.preventDefault();
       for (const control of form.elements) control.disabled = true;
       try {
-        await projectAction(url, { text:form.elements.text.value });
+        await projectAction(url, { source:selected, text:input.value });
         session.editing = false;
         if (panelCard === session) closePanel();
         const frame = rpm.querySelector('.delivery-preview[data-summary] iframe');
         if (frame) frame.src = frame.src.replace(/([?&]v=)[^&]*/, "$1" + Date.now());
         void loadDeliveryBoard();
       } catch (error) {
-        form.querySelector("output").textContent = error.message;
+        out.textContent = error.message;
         for (const control of form.elements) control.disabled = false;
       }
     };
@@ -273,7 +345,7 @@ function openSummaryReader(projectId) {
   showPanel();
 }
 // A click on an embed opens its source in the same reader, at the quoted lines.
-async function openSourceInPanel(source, start) {
+async function openSourceInPanel(source, start, edit = false) {
   const session = { source };
   beginPanel(session);
   panel.classList.add("wide");
@@ -286,7 +358,7 @@ async function openSourceInPanel(source, start) {
     if (!response.ok) throw Error(doc.error || "Could not open the source.");
     if (panelCard !== session) return;
     pbody.querySelector("h2").textContent = doc.title;
-    if (/\\.(md|markdown)$/i.test(source)) await renderProjectMarkdown(area, doc.text, source);
+    if (source.startsWith("artifact:") || /\\.(md|markdown)$/i.test(source)) await renderProjectMarkdown(area, doc.text, source);
     else {
       const pre = document.createElement("pre");
       pre.className = "source-lines";
@@ -301,7 +373,7 @@ async function openSourceInPanel(source, start) {
     const line = Number(start);
     const target = line > 1 && area.querySelector('[data-line="' + line + '"]');
     if (target) { target.classList.add("hit"); target.scrollIntoView({ block:"center" }); }
-    if (/\\.(md|markdown|txt)$/i.test(source)) addDocumentEdit(session, source, () => openSourceInPanel(source, start));
+    addDocumentControls(session, area, source, () => openSourceInPanel(source, start), { edit, parts:doc.editable ? [{ ref:source }] : [] });
   } catch (error) { if (panelCard === session) area.textContent = error.message; }
 }
 function projectCodeHtml(project, repo) {
@@ -387,6 +459,7 @@ async function loadProjectDetail(force = false) {
   finally { detailRequests.delete(key); renderProjectDetails(); }
 }
 function showProjectDetails(kind) {
+  if (kind !== "chat") cancelChatDictation();
   if (TASK_BOARD) return;
   projectDetail = kind;
   projectDetails.scrollTop = 0;
@@ -417,10 +490,11 @@ projectDetails.onclick = e => {
   const target = e.target.closest("button,a");
   const project = deliveryData?.projects.find(item => item.id === selectedProject);
   if (!target || !project) return;
-  const { projectDecision, projectCreate, projectDocument, openArtifact, projectSkill } = target.dataset;
+  const { projectDecision, projectShare, projectCreate, projectDocument, openArtifact, projectSkill } = target.dataset;
   if (target.dataset.skillArchive || target.dataset.skillDelete) { void skillAction(project, target); return; }
   if (target.hasAttribute("data-more-commits")) { void loadMoreCommits(project); return; }
-  if (projectDecision) void openDecision(RAY, projectDecision);
+  if (projectShare) void openDecision(RAY, projectShare, true);
+  else if (projectDecision) void openDecision(RAY, projectDecision);
   else if (projectCreate) openProjectRecordForm(project.id, projectCreate);
   else if (projectDocument) {
     const doc = projectDocuments(project).find(item => item.key === projectDocument);

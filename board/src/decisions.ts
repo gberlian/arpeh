@@ -116,7 +116,7 @@ export function validateAnswer(raw: unknown, decision: Decision): DecisionAnswer
       const q = decision.questions.find(q => q.key === key);
       if (!q || !object(value)) issue(`invalid answer for question: ${key}`);
       if (value.key !== undefined && (typeof value.key !== "string" || !q.options?.some(o => o.key === value.key))) issue(`invalid option for question: ${key}`);
-      if (value.note !== undefined && (typeof value.note !== "string" || value.note.length > 12000 || value.note.includes("\0") || !q.text)) issue(`invalid text for question: ${key}`);
+      if (value.note !== undefined && (typeof value.note !== "string" || value.note.length > 12000 || value.note.includes("\0") || value.key !== undefined && !q.text)) issue(`invalid text for question: ${key}`);
       const note = typeof value.note === "string" && value.note.trim() ? value.note : undefined;
       if (value.key !== undefined || note !== undefined) answers[key] = {...(value.key === undefined ? {} : {key:value.key as string}), ...(note === undefined ? {} : {note})};
     }
@@ -127,11 +127,11 @@ export function validateAnswer(raw: unknown, decision: Decision): DecisionAnswer
     issue("answer must contain string key and note");
   const key = raw.key, note = raw.note;
   if (note.length > 500 || note.includes("\0")) issue("answer note must be at most 500 characters");
-  if (!decision.allowNote && note.trim()) issue("notes are disabled for this decision");
+  if (key && !decision.allowNote && note.trim()) issue("notes are disabled for this decision");
   // Owner 27 Nov: "some decisions I have nothing to say to": "dismissed" is always allowed and means drop the question.
   if (key === "dismissed") return { key, note: note.trim() && decision.allowNote ? note : "", at: timestamp(raw.at, "answer.at") };
   if (key && !decision.options.some((o) => o.key === key)) issue(`answer key is not an option: ${key}`);
-  if (!key && (!decision.allowNote || !note.trim())) issue("choose an option or enter a note");
+  if (!key && !note.trim()) issue("choose an option or write your own answer");
   return { key, note, at: timestamp(raw.at, "answer.at") };
 }
 /** A saved answer. 1 Dec: a session wrote a questionnaire answer by hand as {key, note}, and the decision showed

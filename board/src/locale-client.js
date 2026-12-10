@@ -9,8 +9,7 @@
   // Interface text only. Project content (goals, cards, chat, documents, names, decision questions and options,
   // code, model names) is never translated, even when it happens to equal a label.
   const blocked = 'script,style,textarea,pre,code,[contenteditable],[data-no-translate],.msg,.turn,.goal-text,.questionnaire-question,.question-option,#decision-slot,.pick,#pick-btn,#pick-menu,#settings-project-h,#model,.pcard,.title,.vision,h1,.name,.pdoc,.doc-body,.msgdoc,.mdoc,.board-document,.insight,.lrow,.codeblock,.check-output,.diff,.tool,.lean-reply,.chip-select option,select[name=model],.prow .vision';
-  // The provider state word sits in a list row but is interface text, not content.
-  const translatable = el => el && (el.matches?.('#settings-provider .hs') || !el.closest(blocked));
+  const translatable = el => el && !el.closest(blocked);
   // A label that means different things in different places has a key with its element id: "#wake-pause Resume".
   function russian(source, el) {
     const key = source.trim();

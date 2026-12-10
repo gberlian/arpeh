@@ -177,3 +177,15 @@ export function modelErrorMessage(error: unknown): string | null {
   for (let e: any = error, i = 0; e && i < 5; e = e.cause, i++) if (e instanceof ModelCallError || e?.name === "ModelCallError") return e.message;
   return null;
 }
+
+/** A saved error can outlive the problem. Describe what happened on that turn and keep stderr in the trace. */
+export function turnErrorSummary(error: string): string {
+  if (/Missing optional dependency @openai\/codex-/.test(error))
+    return "Codex could not start on this turn because its platform binary was missing.";
+  if (/\b(?:ECONNRESET|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|ENOTFOUND|EAI_AGAIN)\b|network (?:error|is unreachable|connection (?:was )?lost)|stream disconnected|socket hang up|(?:AI service could not be reached|fetch failed)/i.test(error))
+    return "The connection to the model dropped before this turn could finish.";
+  if (/Codex app-server exited/i.test(error))
+    return "Codex stopped before it could reply.";
+  const line = error.split(/\r?\n/).map(value => value.trim()).find(Boolean);
+  return line && line.length <= 240 ? line : "The turn stopped before replying. See Turn details for the error.";
+}

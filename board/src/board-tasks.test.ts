@@ -88,13 +88,13 @@ test("a project's agent checks, merges and reads documents only for its own proj
     // The agent works only on its own project.
     const other = await run({ name: "board_status", id: "other", args: { project: sibling.id } });
     expect([other.isError, other.content]).toEqual([true, "This agent works only on its own project."]);
-    // document_read: the workspace's Markdown documents, never its hidden folders.
+    // The agent uses its shell to read the workspace's document and saved check.
     mkdirSync(path.join(root, ray, "docs"), { recursive: true });
-    writeFileSync(path.join(root, ray, "docs", "brief.md"), "# Brief\nWrite for new members.\n");
-    expect((await run({ name: "document_read", id: "doc", args: { path: "docs/brief.md" } })).content).toBe("# Brief\nWrite for new members.\n");
-    for (const hidden of [".board/harness/chats/" + agent.id + "/chat.json", ".board/x.md", "../outside.md"]) {
-      expect((await run({ name: "document_read", id: "hidden", args: { path: hidden } })).content).toBe("This document is unavailable.");
-    }
+    const brief = path.join(root, ray, "docs", "brief.md");
+    writeFileSync(brief, "# Brief\nWrite for new members.\n");
+    const doc = await run({ name:"run", id:"doc", args:{ command:"cat -- '" + brief.replace(/'/g, "'\\''") + "'" } });
+    expect(doc.content).toContain("# Brief\nWrite for new members.");
+    expect((await run({ name:"document_read", id:"old-doc", args:{ path:"docs/brief.md" } })).isError).toBe(true);
     // Owner 8 Dec: a title edits in place at any time and keeps the card's check, its verdict, its runs and its lane.
     const before = boardTask(root, ray, project.id, task.id);
     expect(before.runs?.at(-1)?.exit).toBe(0);
@@ -132,7 +132,7 @@ test("independent reads overlap while writes form a barrier between tool substep
   });
   const run = (id: string, name: string) => schedule({ id, name, args: {} }, 0);
   const yieldTick = () => new Promise<void>(resolve => setTimeout(resolve, 0));
-  const first = run("first", "read_file"), second = run("second", "task_info"),
+  const first = run("first", "read_file"), second = run("second", "board_status"),
     write = run("write", "write_file"), last = run("last", "read_file");
   await yieldTick();
   expect(started).toEqual(["first", "second"]);

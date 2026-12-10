@@ -30,10 +30,11 @@ export function portFree(port: number): boolean {
 }
 
 /** The project's port; allocates and stores one the first time. */
-export function ensurePort(projectDir: string): number {
+export function ensurePort(projectDir: string, reserved: readonly number[] = []): number {
   const have = readPort(projectDir);
   if (have) return have;
   const taken = takenBySiblings(projectDir), span = PORT_MAX - PORT_MIN + 1;
+  for (const port of reserved) taken.add(port);
   const start = hash(path.basename(projectDir).toLowerCase()) % span;
   for (let i = 0; i < span; i++) {
     const port = PORT_MIN + ((start + i) % span);

@@ -1,5 +1,5 @@
 import { projectAgentRepository, type ProjectChat } from "./project-chats.ts";
-import { contextPrompt, type CallOptions, type ExtractedMessage, type FragmentNode, type ToolNode } from "jsx-ai";
+import { contextPrompt, type CallOptions, type ExtractedMessage, type FragmentNode, type MessageAttachment, type ToolNode } from "jsx-ai";
 import { jsx } from "jsx-ai/jsx-runtime";
 import { callOptions, type HarnessConfig } from "./provider.ts";
 import { replyInstruction } from "./reply-language.ts";
@@ -8,18 +8,25 @@ import { deliveryContext, getBoardProject } from "../delivery-projects.ts";
 import { projectAgentContext } from "../project-agent-context.ts";
 import { HISTORY_SEARCH_DESCRIPTION } from "./history-search.ts";
 import { OUTSIDE_COMMITS_LINE } from "./outside-commits.ts";
+import { MODEL_CALL_TIMEOUT_MS } from "../workspace-settings.ts";
 
 export const CHAT_BOARD_TOOLS = new Set(["card_list", "result_add", "card_add", "card_acceptance"]);
 // Owner 6 Dec: the lean tool set is the only one. bash (run) covers reading, listing, writing and fetching files.
 export const CHAT_TOOLS = new Set(["run", "skill_read", "view_image", "checkpoint", "board_card", "history_search", ...CHAT_BOARD_TOOLS]);
 
 /** A project's agent (one per project, owner 7 Dec): its own project's board, checks, merge and the workspace documents. */
-export const DELIVERY_TOOLS = new Set(["run", "skill_read", "view_image", "merge", "publish_artifact", "serve_preview", "ask_decision", "decision_answer_read", "board_status", "board_card", "board_requirement_add", "check_save", "checkpoint", "task_info", "task_check", "document_read", "history_search"]);
+export const DELIVERY_TOOLS = new Set(["run", "skill_read", "view_image", "merge", "serve_preview", "ask_decision", "decision_answer_read", "board_status", "board_card", "board_requirement_add", "check_save", "checkpoint", "task_check", "history_search"]);
 
 /** Owner 6 Dec: every chat sends the system text, the native tools and ONE user message: the chat's context file and
  * the new message. The current turn's own tool calls and results follow as ordinary provider messages. */
-export function projectChatRequest(system: string, tools: FragmentNode, context: string, message: string, heading?: string, turn: readonly ExtractedMessage[] = []) {
-  return contextPrompt({ system, tools, context, message, heading, turn });
+export function projectChatRequest(system: string, tools: FragmentNode, context: string, message: string, heading?: string,
+  turn: readonly ExtractedMessage[] = [], attachments: readonly MessageAttachment[] = []) {
+  const prompt = contextPrompt({ system, tools, context, message, heading, turn });
+  if (!attachments.length || !Array.isArray(prompt.props.children)) return prompt;
+  const index = prompt.props.children.findIndex(node => node.type === "message" && node.props.role === "user");
+  const children = prompt.props.children.map((node, i) => i === index && node.type === "message"
+    ? { ...node, props:{ ...node.props, attachments } } : node);
+  return { ...prompt, props:{ ...prompt.props, children } };
 }
 
 /** checkpoint rewrites the agent's own context file: working memory, older turn records, and this turn's bulky output. */
@@ -38,6 +45,8 @@ export const historySearchTool = () => jsx("tool", {
   name:"history_search", description:HISTORY_SEARCH_DESCRIPTION,
   children:[
     jsx("param", { name:"pattern", type:"string", children:"Text mode: a regular expression, e.g. checks? (live|belong)|where.*checks" }),
+    jsx("param", { name:"turn_id", type:"string", children:"Read a recorded turn by the ID shown in a history match." }),
+    jsx("param", { name:"offset", type:"number", children:"Turn mode: character offset shown at the end of the preceding page." }),
     jsx("param", { name:"sql", type:"string", children:"SQL mode instead: one SELECT over events, e.g. SELECT turn, at, input FROM events WHERE kind='owner' AND input LIKE '%check%' ORDER BY at" }),
     jsx("param", { name:"kinds", type:"string", children:"Text mode: only these kinds, comma-separated (owner, board, reply, tool_end, check, merge, stop)." }),
     jsx("param", { name:"all_chats", type:"boolean", children:"Search every chat of the workspace, not only this project's." }),
@@ -46,8 +55,8 @@ export const historySearchTool = () => jsx("tool", {
   ],
 }) as ToolNode;
 
-/** Owner 7 Dec: summaries lose the owner's exact words; claims about the past are checked in the raw history. */
-export const HISTORY_LINE = "Before you state what the owner asked or decided, or what an earlier turn did, check the raw history with history_search (your context file holds only summaries) and quote the owner's exact words when they matter. Before you say something was never said or done, search again with all_chats: true, which holds the workspace's older history.";
+/** Exact wording from a folded turn can be looked up when the current context is missing it. */
+export const HISTORY_LINE = "Use the current message and the conversation already in your context. Use history_search only when you need a detail missing from that context, such as the exact wording of an older request that was folded. Read the board for current requirements and decisions.";
 
 /** Owner 7 Dec: a message about another project made the agent try three refused board calls with its ID. */
 const OWN_PROJECT = "Your own project's ID (the default).";
@@ -86,10 +95,11 @@ export const requirementAddTool = () => jsx("tool", {
 
 /** check_save: the card's Edit check, for the agent (owner 7 Dec): replaces the check, runs it, keeps the run history. */
 export const checkSaveTool = () => jsx("tool", {
-  name:"check_save", description:"Write or replace the check of one card, as the owner can with the card's Edit check. The command is saved, the check runs at once on the project's repository, and the result is returned and added to the card's run history. " + REAL_CHECK + " Use it when the owner asks for a better or a new check; read the current one with board_status first.",
+  name:"check_save", description:"Write or replace a card's check, run it at once on the project's repository, and record the result in its run history. " + REAL_CHECK + " Read the card's current script from its task file before replacing it.",
   children:[
     jsx("param", { name:"project", type:"string", children:OWN_PROJECT }),
     jsx("param", { name:"card", type:"string", required:true, children:"The card's ID from board_status, or the start of its text." }),
+    jsx("param", { name:"description", type:"string", children:"If helpful, briefly explain what this check changes or proves." }),
     jsx("param", { name:"script", type:"string", required:true, children:"The check: one bash command run in the project's repository, e.g. bun test or curl -sf https://example.com/ >/dev/null." }),
   ],
 }) as ToolNode;
@@ -126,13 +136,15 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
       "Use bash (run) in your own checkout. Give a test run or a build the time it needs (up to 1800 s, named in reason), everything else 60 s or less. The inbox, cards, checks and decisions the owner asks about are the Apetown board: read them with board_status, not files in the checkout.",
       BATCH_LINE,
       OTHER_PROJECTS_LINE,
-      "The live project requirements below are authoritative. For a failing one, read its saved check (a bash command) with task_info, implement what it asks, and run it on your checkout with task_check; only the saved check decides the card's verdict.",
+      "The live project requirements below are authoritative. Use run with cat to read the task JSON by its ID in the task folder listed below. Its script field is the saved check. Use task_check to run it on your checkout when you need a recorded verdict before integration. The board runs saved checks after the turn.",
       "Change requirements and checks yourself with board_requirement_add, check_save and board_card; a check runs the real code, tests or URL, never a grep of the source. A requirement is an outcome the project delivers to users or the owner, as its result says (published version matches, the site shows X, a user can do Y), never one commit or function, never a check that is a subset of another (the all-tests card covers unit behaviour). Unsure? Don't add it; say so in your reply.",
       "At the end of every turn the board commits what is uncommitted in your checkout (your reply's first line is the message), rebases your branch onto the project's main branch and fast-forwards main; merge does that sooner. After a conflict the next turn starts by asking you to resolve it. A public document with its source in the workspace (docs/projects/<repository>/<path>) is rebuilt into your checkout before each merge, so edits to the built file are overwritten. Use serve_preview for an app that needs a server, and skill_read with a listed name to open a project skill.",
-      "Keep the project's result page, .apetown/index.html in its repository, up to date and committed: the one HTML page the owner sees on the board as its result, built from live parts: frames of the project's live site or previews, and inline scripts that on load fetch the status endpoint below, registry.npmjs.org and api.github.com and show what they return. Static text is a sentence or two on what the project makes, never a hand-written 'where it stands' that goes stale. Start from the board's starter, built that way. npm and GitHub refuse frames: link them. The owner may edit the page too (commits 'Result page edited by the owner'): keep their changes.",
+      "Keep the project's Result up to date and committed. Its entry module is .apetown/index.tsx. Write JSX components there and import { Fragment, h, render } from \"/board/vendor/tradjs-render.js\". Apetown compiles project .apetown/*.tsx modules and supplies a starter HTML shell with an #app mount point. Override it with .apetown/index.html when you need your own shell, and load ./index.tsx as a module. Preserve any Result changes the owner committed.",
+      "The Result shows live project status and may frame each app the project runs. Start apps as separate services with serve_preview and give each a stable name and a titled iframe. Use links for npm and GitHub.",
       "The page reads live status on load from GET /api/rays/" + ray + "/projects/" + projectId + "/status (from the page: fetch(\"../../status\")): head commit, package version and the npm version, Markdown document count and words, each project address with its HTTP status, and the last check results. A requirement's check can often be one line: curl -s <endpoint>?wait=1 piped into a one-line assertion on the JSON.",
       OUTSIDE_COMMITS_LINE,
-      "ask_decision offers concrete alternatives side by side (code variants, UI looks, post wordings; any number, several questions in one), never a permission gate; routine work, tested releases of this package included, you do and report. Publish project notes with publish_artifact (kind note); read the workspace's Markdown documents (README.md, docs/...) with document_read.",
+      "ask_decision offers concrete alternatives side by side (code variants, UI looks, post wordings; any number, several questions in one), never a permission gate; routine work, tested releases of this package included, you do and report. Read documents with shell commands. Project Markdown files at the repository root or under docs/ and chapters/ appear in Documents after they reach main. Put project notes under docs/ and link to them in your reply.",
+      "Lead with the recommendation when the owner asks for a plan. Use their stated preferences to explain the few changes that matter. For a sequence, use a short numbered list that fits in chat. Distinguish proposed choices from the owner's past choices, and give quantities or totals only when you have the inputs to support them. Link to board pages and previews with root-relative URLs such as /board/p/" + ray + " so they open on the owner's device.",
       CONTEXT_LINE,
       HISTORY_LINE,
       replyInstruction(cfg.replyLanguage),
@@ -157,9 +169,10 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
 }
 
 export function projectChatOptions(cfg: HarnessConfig, checkout: string): CallOptions {
+  const options = callOptions(cfg);
   return {
-    ...callOptions(cfg),
-    timeoutMs: 10 * 60_000,
-    codex: { workingDirectory:checkout, sandboxMode:"read-only" },
+    ...options,
+    timeoutMs: MODEL_CALL_TIMEOUT_MS,
+    codex: { ...options.codex, workingDirectory:checkout, sandboxMode:"read-only" },
   };
 }

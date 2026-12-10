@@ -6,6 +6,7 @@ import { safeUnder } from "./docs-page.ts";
 import { atomicWrite } from "./harness/tasks.ts";
 import { parseRpm } from "./rpm.ts";
 import type { ServiceSpec } from "./services.ts";
+import { compileResultModule } from "./result-jsx.ts";
 
 export const DELIVERY_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export const deliveryStore = (workspace: string) => path.join(workspace, ".board", "projects");
@@ -177,11 +178,23 @@ export function updateDeliveryProject(root: string, ray: string, id: string, inp
 function artifactFolder(root: string, ray: string, id: string) {
   return path.join(deliveryProjectFolder(root, ray, id), "artifacts");
 }
+type PreviewSpec = ServiceSpec & { port?: number; microphone?: boolean };
+export const PREVIEW_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
+export function projectPreviewFile(dir: string, name?: string) {
+  if (!name) return path.join(dir, "preview.json");
+  if (!PREVIEW_NAME.test(name)) throw new DeliveryError("Use 1–32 lowercase letters, digits or hyphens for a service name.");
+  return path.join(dir, "previews", name, "preview.json");
+}
+function previewSpecs(dir: string) {
+  const names = entries(path.join(dir, "previews")).filter(name => PREVIEW_NAME.test(name));
+  return [projectPreviewFile(dir), ...names.sort().map(name => projectPreviewFile(dir, name))]
+    .flatMap(file => read<Partial<PreviewSpec>>(file) ?? []);
+}
 export function readDeliveryPreviews(workspace: string): ServiceSpec[] {
   const dir = deliveryStore(workspace);
   return entries(dir).filter(id => DELIVERY_ID.test(id) || /^\d{1,12}$/.test(id)).flatMap(id => {
-    const spec = read<ServiceSpec>(path.join(dir, id, "preview.json"));
-    return typeof spec?.name === "string" && typeof spec.command === "string" ? [spec] : [];
+    return previewSpecs(path.join(dir, id)).filter((spec): spec is PreviewSpec =>
+      typeof spec.name === "string" && typeof spec.command === "string");
   });
 }
 export function projectPreviewSettings(root: string, ray: string, id: string) {
@@ -189,6 +202,22 @@ export function projectPreviewSettings(root: string, ray: string, id: string) {
   const port = Number(spec?.port ?? spec?.env?.PORT);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) return {};
   return { port, microphone:spec?.microphone === true };
+}
+export function projectPreviewAddresses(root: string, ray: string, id: string, host = "127.0.0.1") {
+  const addresses = new Map<string, string>();
+  const published = projectPreviewUrl(root, ray, id);
+  if (published) {
+    const url = new URL(published);
+    if (["127.0.0.1", "localhost"].includes(url.hostname)) url.hostname = host;
+    addresses.set(url.href, url.host);
+  }
+  for (const spec of previewSpecs(deliveryProjectFolder(root, ray, id))) {
+    const port = Number(spec.port ?? spec.env?.PORT);
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) continue;
+    const url = new URL("http://" + host + ":" + port + "/");
+    addresses.set(url.href, spec.label || addresses.get(url.href) || url.host);
+  }
+  return Array.from(addresses, ([url, label]) => ({ url, label }));
 }
 export function listArtifacts(root: string, ray: string, id: string) {
   const dir = artifactFolder(root, ray, id);
@@ -250,7 +279,7 @@ export function publishArtifact(root: string, ray: string, projectId: string, ch
 
 const previewTypes: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
-  ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8", ".csv": "text/plain; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8", ".markdown": "text/plain; charset=utf-8", ".csv": "text/plain; charset=utf-8",
 };
 const webTypes: Record<string, string> = {
   ...previewTypes, ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -269,20 +298,26 @@ export const OUTCOME_POLICY = "default-src 'none'; script-src 'unsafe-inline' 's
   "frame-src http: https:; font-src 'self'; media-src 'self' http: https:; base-uri 'none'; form-action 'none'";
 
 export function repositoryPreviews(repo: string, published: string[] = []) {
-  const documents = (dir: string) => {
-    const folder = safeUnder(repo, dir);
-    return folder && statSync(folder).isDirectory()
-      ? entries(folder).filter(name => /\.(md|txt|csv)$/i.test(name) && !name.startsWith(".")).slice(0, 40).map(name => dir + "/" + name)
-      : [];
+  const documents = (dir: string, recursive: boolean): string[] => {
+    let children;
+    try { children = readdirSync(path.join(repo, dir), { withFileTypes:true }); } catch { return []; }
+    return children.sort((a, b) => a.name.localeCompare(b.name)).flatMap(entry => {
+      if (entry.name.startsWith(".") || entry.name === "node_modules") return [];
+      const relative = dir ? dir + "/" + entry.name : entry.name;
+      if (recursive && entry.isDirectory()) return documents(relative, true);
+      return entry.isFile() && /\.(md|markdown|txt|csv)$/i.test(entry.name) ? [relative] : [];
+    });
   };
   // 6 Dec: the project list is polled every 2 s and the JS realpath walk (an lstat per path part, twice per name)
   // was half its time: the native realpath, the repository resolved once. Windows paths compare without case, as the
   // JS walk kept the asked-for spelling.
   let realRepo: string; try { realRepo = realpathSync.native(repo); } catch { return []; }
   const same = (a: string, b: string) => process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
-  return [...new Set([OUTCOME_PAGE, "index.html", "public/index.html", "README.md", "README.txt", ...published, ...documents("docs"),
-    // A book's chapters are its documents too (owner 7 Dec: the spec book's chapters live in their own repository).
-    ...documents("chapters")])].flatMap(name => {
+  const nested = ["docs", "chapters"].flatMap(dir => {
+    const folder = safeUnder(repo, dir);
+    return folder && same(realpathSync.native(folder), path.join(realRepo, dir)) ? documents(dir, true) : [];
+  });
+  return [...new Set([OUTCOME_PAGE, "index.html", "public/index.html", "README.md", "README.txt", ...published, ...documents("", false), ...nested])].flatMap(name => {
     if (!isPreviewPath(name) || (!Object.hasOwn(previewTypes, path.extname(name).toLowerCase()) && !/\.html$/i.test(name))) return [];
     const file = safeUnder(repo, name);
     return file && same(realpathSync.native(file), path.join(realRepo, name)) && statSync(file).isFile()
@@ -317,24 +352,37 @@ function isPreviewPath(relativePath: string) {
 export function openRepositoryPreview(root: string, ray: string, id: string, relativePath: string) {
   getBoardProject(root, ray, id);
   const repo = projectCodeRepository(root, ray, id);
-  const type = webTypes[path.extname(relativePath).toLowerCase()];
+  const tsx = relativePath.startsWith(".apetown/") && /\.tsx$/i.test(relativePath);
+  const type = tsx ? "text/javascript; charset=utf-8" : webTypes[path.extname(relativePath).toLowerCase()];
   const allowed = isPreviewPath(relativePath);
   const candidate = repo && type && allowed ? safeUnder(repo, relativePath) : null;
   const file = candidate && realpathSync(candidate) === path.join(realpathSync(repo!), relativePath) ? candidate : null;
   if (!file || !statSync(file).isFile() || statSync(file).size > 25 * 1024 * 1024) throw new DeliveryError("Preview file not found.", 404);
-  return new Response(readFileSync(file), { headers: {
+  let body: string | Buffer;
+  if (tsx) {
+    try { body = compileResultModule(readFileSync(file, "utf8")); }
+    catch (error) { throw new DeliveryError("Could not compile the Result JSX: " + (error as Error).message, 422); }
+  } else body = readFileSync(file);
+  return new Response(body, { headers: {
     "Content-Type": type!, "Content-Security-Policy": relativePath.startsWith(".apetown/") ? OUTCOME_POLICY : previewPolicy, "X-Content-Type-Options": "nosniff",
     "Cache-Control": "private, no-store",
   } });
 }
 
-export function openArtifact(root: string, ray: string, projectId: string, id: string) {
+export function storedArtifact(root: string, ray: string, projectId: string, id: string) {
   getBoardProject(root, ray, projectId);
   if (!DELIVERY_ID.test(id)) throw new DeliveryError("Artifact not found.", 404);
   const dir = path.join(artifactFolder(root, ray, projectId), id);
-  const artifact = read<Artifact>(path.join(dir, "artifact.json"));
+  const metadata = path.join(dir, "artifact.json");
+  const artifact = read<Artifact>(metadata);
+  if (!artifact) throw new DeliveryError("Artifact not found.", 404);
+  return { artifact, metadata, file:path.join(dir, "content") };
+}
+
+export function openArtifact(root: string, ray: string, projectId: string, id: string) {
+  const { artifact, file } = storedArtifact(root, ray, projectId, id);
   if (artifact?.kind !== "file") throw new DeliveryError("File artifact not found.", 404);
-  const content = readFileSync(path.join(dir, "content"));
+  const content = readFileSync(file);
   const ext = path.extname(artifact.filename).toLowerCase();
   const type = ext === ".html" ? webTypes[ext] : previewTypes[ext];
   const filename = encodeURIComponent(artifact.filename).replace(/['()]/g, char => "%" + char.charCodeAt(0).toString(16));
@@ -352,16 +400,14 @@ export function deliveryContext(root: string, ray: string, id: string) {
   const { vision, purpose } = parseRpm(readFileSync(path.join(root, ray, "GOALS.md"), "utf8"), ray);
   const board = boardProjects(root, ray).map(p => "- " + p.title + " (" + p.id + ")");
   const artifacts = listArtifacts(root, ray, id);
-  const repository = projectCodeRepository(root, ray, id);
-  const files = repository ? repositoryPreviews(repository, artifacts.flatMap(item => item.kind === "file" ? [item.source] : [])) : [];
-  const preview = selectProjectPreview(project, artifacts, files, projectPreviewSettings(root, ray, id).port, projectPreviewUrl(root, ray, id));
   const deliveries = [
-    ...(preview ? ["Current preview: " + preview.description] : []),
+    "Status page: " + OUTCOME_PAGE,
+    ...projectPreviewAddresses(root, ray, id).map(service => "App service " + service.label + ": " + service.url),
     ...artifacts.map(a => `Published for expectation ${a.expectation}: ${a.title} (${a.kind === "file" ? a.source : a.kind === "link" ? a.url : "note"})`),
   ];
   return [
     `## Workspace board\nWorkspace: ${ray}\nVision: ${vision}\nPurpose: ${purpose}\nProjects:\n${board.join("\n")}`,
     `## Your project\n${project.title}${project.purpose ? "\n\nPurpose, in the owner's words: " + project.purpose : ""}\n\nExpectations:\n${project.expectations.map((text, i) => `${i + 1}. ${text}`).join("\n")}`,
-    "## Project preview and artifacts\n" + (deliveries.length ? deliveries.join("\n") : "No preview or published artifacts."),
+    "## Project status and artifacts\n" + deliveries.join("\n"),
   ].join("\n\n");
 }
