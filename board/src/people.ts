@@ -143,7 +143,7 @@ export function memberMay(workspace: string, method: string, p: string, query: U
   if (PEOPLE_ROUTE.test(p)) return false;
   if (method === "GET" || method === "HEAD") {
     if (own("/board/p/") || own("/api/rays/") || own("/api/board/project/")) return true;
-    if (p.startsWith("/board/vendor/") || ["/board/notifications.js", "/board/sw.js", "/board/manifest.webmanifest", "/board/icon.svg", "/api/board/themes", "/api/board/projects"].includes(p)) return true;
+    if (p.startsWith("/board/vendor/") || p.startsWith("/board/client/") || ["/board/notifications.js", "/board/sw.js", "/board/manifest.webmanifest", "/board/icon.svg", "/api/board/themes", "/api/board/projects"].includes(p)) return true;
     if (p === "/api/board/subscription-usage") return query.get("workspace") === workspace;
     if (p === "/api/decisions/image") return query.get("ray") === workspace;
     if (p === "/api/board/shared/services") return query.get("project") === workspace;

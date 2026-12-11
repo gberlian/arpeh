@@ -55,6 +55,8 @@ import { handleServicesApi } from './services-api.ts';
 import { activeServices, startServiceManager } from './services.ts';
 import { handleDocsList } from './docs-list.ts';
 import { startJobScanStore } from './jobs-cache-store.ts';
+import { buildBoardClients } from './client-entry.ts';
+const browserBundles = await buildBoardClients();
 const markdownModule = readFileSync(new URL(import.meta.resolve("markdown-it/browser")));
 const tradjsRenderer = readFileSync(new URL("./vendor/tradjs-render.js", import.meta.url));
 import { seedBundledSkills } from "./harness/skills.ts";
@@ -222,6 +224,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};c
         : Response.json({error:'Forbidden'},{status:403});
     }
     else if (p==='/shutdown' && req.method==='POST' && req.headers.authorization===`Bearer ${s.token}`) {r=Response.json({ok:true});res.once('finish',()=>{setTimeout(()=>process.exit(0),1500).unref();closeGuests();server.close();server.closeAllConnections();alt.close();alt.closeAllConnections();});}
+    else if(req.method==='GET' && browserBundles.has(p)) r=new Response(browserBundles.get(p),{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-cache'}});
     else if(p==='/board/vendor/markdown-it.js' && req.method==='GET') r=new Response(markdownModule,{headers:{'content-type':'text/javascript; charset=utf-8'}});
     else if(p==='/board/vendor/tradjs-render.js' && req.method==='GET') r=new Response(tradjsRenderer,{headers:{'content-type':'text/javascript; charset=utf-8'}});
     else if(p==='/board/sharing'||p==='/api/companies'||p.startsWith('/api/companies/')){

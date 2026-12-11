@@ -1,3 +1,5 @@
+import { MAX_CHAT_IMAGE_BYTES, MAX_CHAT_IMAGES } from "../chat-image-limits.ts";
+export { CHAT_IMAGE_TYPES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_IMAGES } from "../chat-image-limits.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -13,9 +15,6 @@ const formats = {
 } as const;
 type Format = keyof typeof formats;
 const extensions = Object.keys(formats) as Format[];
-export const CHAT_IMAGE_TYPES = extensions.map(ext => formats[ext].mime);
-export const MAX_CHAT_IMAGES = 4;
-export const MAX_CHAT_IMAGE_BYTES = 8 * 1024 * 1024;
 export const MAX_CHAT_IMAGE_JSON = Math.ceil(MAX_CHAT_IMAGE_BYTES / 3) * 4 + 128 * 1024;
 export const CHAT_IMAGE_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/chat-images\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(png|jpg|gif|webp))$/;
 export const CHAT_IMAGE_SEND_ROUTE = /^\/api\/(?:rays\/[a-z0-9-]+\/(?:chat|chats\/[a-z0-9-]+|projects\/[a-z0-9-]+\/chat)|board\/project\/[a-z0-9-]+\/chat)$/;

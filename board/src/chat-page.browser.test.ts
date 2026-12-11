@@ -5,6 +5,9 @@ import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { projectPage, projectsPage } from "./projects-page.ts";
 
+import { buildBoardClients } from "./client-entry.ts";
+const clientBundles = buildBoardClients();
+
 const PORT = process.env.APETOWN_BOARD_PORT || "5197", RAY = process.env.APETOWN_BOARD_WORKSPACE || "arpeh";
 const url = "http://127.0.0.1:" + PORT + "/board/p/" + RAY;
 const CHROME = process.env.HARNESS_CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -27,11 +30,14 @@ const FAKE_EVENTS = [
 async function withPage(running: boolean, work: (page: any, browser: any, reopen: () => Promise<void>) => Promise<void>) {
   const live = await fetch(url, { signal:AbortSignal.timeout(4000) }).then(r => r.ok ? r.text() : "", () => "");
   if (!live || !existsSync(CHROME)) { console.log("skipped: no running board or no Chrome on this machine"); return; }
-  const token = JSON.parse(/let DECISION_TOKEN = ("[^"]*")/.exec(live)?.[1] || '""');
+  const json = /id="board-page-data">([^<]*)</.exec(live)?.[1];
+  const token = json ? JSON.parse(json).token : JSON.parse(/let DECISION_TOKEN = ("[^"]*")/.exec(live)?.[1] || '""');
+  const bundles = await clientBundles;
   const puppeteer = (await import("puppeteer-core")).default;
   const browser = await puppeteer.launch({ executablePath:CHROME, headless:true, args:["--no-sandbox"] });
   try {
     const page = await browser.newPage();
+    page.on("pageerror", error => console.error("Browser error:", error.message));
     await page.setViewport({ width:1400, height:1000 });
     // The page opens the first project listed; the tests need the one with cards and turns (10 Dec: a new empty project came first).
     const listed = await fetch(new URL("/api/rays/" + RAY + "/projects", url), { signal:AbortSignal.timeout(8000) }).then(r => r.json()).then(d => d.projects || [], () => []);
@@ -43,6 +49,8 @@ async function withPage(running: boolean, work: (page: any, browser: any, reopen
         const u = r.url().split("#")[0];
         if (r.isNavigationRequest() && u.split("?")[0] === url) return r.respond({ status:200, contentType:"text/html; charset=utf-8", body:injectSidebar(projectPage(RAY, token), { guest:false, name:"Tester", workspace:null }) });
         if (r.isNavigationRequest() && u === new URL("/board/projects", url).href) return r.respond({ status:200, contentType:"text/html; charset=utf-8", body:projectsPage(token) });
+        const bundle = bundles.get(new URL(u).pathname);
+        if (bundle) return r.respond({ status:200, contentType:"text/javascript", body:await bundle.text() });
         if (intercept && await intercept(r, u)) return;
         if (r.method() !== "GET" && r.method() !== "HEAD" && !/\/(source|doc|turns)\b/.test(u) && !(/\/context$/.test(u) && (r.postData() || "{}") === "{}") && !u.includes("token")) return r.respond({ status:400, contentType:"application/json", body:'{"error":"test: nothing is sent"}' });
         if (running && r.method() === "GET" && /\/chats\/[^/?]+(\?|$)/.test(u)) {
@@ -538,3 +546,42 @@ test("the History tab lists a document's changes with their added and removed li
     } finally { intercept = null; }
   });
 }, 60000);
+
+
+test("opening a document or its Book tab does not request a PDF; selecting PDF loads it once", async () => {
+  await withPage(false, async (page) => {
+    let pdfRequests = 0;
+    intercept = (request, url) => {
+      if (url.includes("/pdf?")) {
+        pdfRequests++;
+        void request.respond({ status:200, contentType:"text/html", body:"PDF preview fixture" });
+      } else if (url.includes("/book?")) {
+        void request.respond({ status:200, contentType:"text/html", body:"Book preview fixture" });
+      } else if (url.includes("/source?")) {
+        void request.respond({ status:200, contentType:"application/json", body:JSON.stringify({ title:"Probe", text:"Hello", editable:true, version:"v" }) });
+      } else return false;
+      return true;
+    };
+    try {
+      await page.evaluate(() => {
+        const link = document.createElement("a");
+        link.setAttribute("href", "docs/probe.md");
+        document.getElementById("parallel-log")!.prepend(link);
+        link.click();
+      });
+      await page.waitForSelector("[data-doc-tab=pdf]", { timeout:10000 });
+      expect(await page.$('iframe[title="PDF"]')).toBeNull();
+      await page.click("[data-doc-tab=book]");
+      await page.waitForSelector('iframe[title="Book"]');
+      expect(pdfRequests).toBe(0);
+      const preview = page.waitForResponse((response: { url: () => string }) => response.url().includes("/pdf?"), { timeout: 10_000 });
+      await page.click("[data-doc-tab=pdf]");
+      await preview;
+      expect(pdfRequests).toBe(1);
+      await page.click("[data-doc-tab=read]");
+      await page.click("[data-doc-tab=pdf]");
+      expect(pdfRequests).toBe(1);
+      expect(await page.$eval(".document-pdf-get a", (link: HTMLAnchorElement) => new URL(link.href).searchParams.get("download"))).toBe("1");
+    } finally { intercept = null; }
+  });
+}, 60_000);

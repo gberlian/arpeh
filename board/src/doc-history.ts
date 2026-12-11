@@ -4,7 +4,8 @@ import path from "node:path";
 
 /** Owner 11 Dec: the document window's History tab. Every change of one file, newest first, read from the Git
  * repository the file lies in (the workspace's own, or a project's); an edit not committed yet comes first. */
-export type DocChange = { hash: string; at: string; author: string; subject: string; added: number; removed: number; diff: string };
+import type { DocChange } from "./doc-history-types";
+export type { DocChange } from "./doc-history-types";
 const MAX_DIFF = 200_000;
 
 function change(hash: string, at: string, author: string, subject: string, patch: string): DocChange {

@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { turnNotice } from "./harness/project-chats.ts";
-import { BOARD_SW, NOTIFY_CLIENT, boardManifest } from "./turn-notify-client.ts";
+import { BOARD_SW, boardManifest } from "./turn-notify-client.ts";
 
 test("a finished turn gives its reply's first line; a running one gives nothing", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "notify-"));
@@ -21,8 +21,7 @@ test("the checks after a turn give how many failed", () => {
   expect(turnNotice(dir, undefined).checks).toBeUndefined();
 });
 
-test("the client and service worker scripts parse; the manifest starts at the workspace", () => {
-  expect(() => new Function(NOTIFY_CLIENT)).not.toThrow();
+test("the service worker script parses; the manifest starts at the workspace", () => {
   expect(() => new Function(BOARD_SW)).not.toThrow();
   expect(JSON.parse(boardManifest("coordinator")).start_url).toBe("/board/p/coordinator");
   expect(JSON.parse(boardManifest("../x")).start_url).toBe("/board/projects");

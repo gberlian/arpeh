@@ -14,6 +14,7 @@
     "board/src/",
     "!board/src/**/*.test.*",
     "board/tsconfig.json",
+    "board/tsconfig.client.json",
     "templates/AGENTS-RULES.md",
     "templates/GOALS.md",
     "templates/change-note.md",
