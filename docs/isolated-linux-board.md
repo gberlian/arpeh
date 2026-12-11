@@ -2,51 +2,69 @@
 
 ## Host and release
 
-Use a new dedicated Linux host, not the Mac, and not a Velenie production or test deployment host. Ubuntu 24.04 LTS, x86-64 or ARM64, is the target; use 2 vCPU, 4 GB RAM and 30 GB disk as a starting size for one active turn. The acceptance below must pass on the actual host. The team listener tests use real board listeners and a real worker process, but the turn test substitutes a fixed provider response.
+Use a dedicated **Ubuntu 24.04 LTS amd64 (x86-64)** VPS: proposed **2 vCPU, 4 GiB RAM, 40 GB SSD** for one active turn. It is separate from the Mac and from Velenie's production and test bot hosts. The planned teammate hostname is **`velenie-board.arpeh.xyz`**; it is not live.
 
-Get `arpeh-team-linux.tar.gz`, its SHA-256 file and the full source commit from the private ARPEH Result handoff. Verify the reported digest through that separate handoff. This archive includes the locked dependencies manifest, not dependencies, existing accounts, workspaces, credentials or Git history. Do not use the invite pilot archive or install a different commit from npm or GitHub.
+Velenie Infra provisions the VPS, creates a named key-only admin and verifies the SSH host key fingerprint against the VPS console before the first SSH connection or file transfer. Do not disable host key checking. Keep SSH restricted to approved operators or networks; the cofounder needs only the browser login.
 
-Install `ca-certificates curl git unzip` and **Bun 1.2.21** from the Bun release for the host architecture (`bun-linux-x64.zip` or `bun-linux-aarch64.zip`, release `bun-v1.2.21`; use `bun-linux-x64-baseline.zip` for an x86-64 host without AVX2). Install the `bun` executable root-owned at `/opt/arpeh/bin/bun`. Verify its version before installing the board. Install an approved Claude Code Linux CLI release in `/opt/arpeh/bin/claude` or an installation on the service PATH below; record `claude --version` in the acceptance report. A separate deployment provider login with working model access is needed; no Mac login copies or production credentials. This is the Claude path; another provider needs its own end-to-end acceptance.
+Transfer `arpeh-team-linux.tar.gz` and its checksum privately to that admin. Compare the digest with the one shown in the private ARPEH Result before extracting. The archive contains one source revision and its lockfile, not dependencies, accounts, workspaces, credentials or Git history. Do not use the old invite pilot or substitute the public npm or GitHub version.
+
+Install `ca-certificates curl git unzip` and **Bun 1.2.21**, using the official [`bun-linux-x64-baseline.zip`](https://github.com/oven-sh/bun/releases/download/bun-v1.2.21/bun-linux-x64-baseline.zip) release asset. The baseline build does not require AVX2. Install `bun` root-owned at `/opt/arpeh/bin/bun`. Install an approved Claude Code Linux x86-64 CLI release at `/opt/arpeh/bin/claude` or on the service PATH. Record the CLI version at acceptance. Use a separate deployment provider login with access to the selected model, never a copy of the Mac login or production credentials. Another provider needs its own acceptance run.
 
 ## Install
 
-Run on a fresh isolated host; stop on any failed command. Substitute the assigned lowercase DNS name for `team.example.org`.
+Run from the private transfer directory on the fresh VPS. Stop on any failed command.
 
 ```bash
+set -euo pipefail
+(. /etc/os-release; test "$ID:$VERSION_ID" = ubuntu:24.04)
+test "$(dpkg --print-architecture)" = amd64
+test "$(/opt/arpeh/bin/bun --version)" = 1.2.21
 sha256sum --check arpeh-team-linux.tar.gz.sha256
 sudo useradd --system --user-group --create-home --home-dir /var/lib/arpeh --shell /usr/sbin/nologin arpeh
 sudo chmod 0700 /var/lib/arpeh
-/opt/arpeh/bin/bun --version # 1.2.21
 build=$(mktemp -d)
+trap 'rm -rf -- "$build"' EXIT
 tar --extract --gzip --file=arpeh-team-linux.tar.gz --directory="$build"
 (cd "$build/board" && /opt/arpeh/bin/bun install --frozen-lockfile)
 sudo mkdir -m 0755 /opt/arpeh/current
 sudo cp -RP "$build/." /opt/arpeh/current/
 sudo chown -hR root:root /opt/arpeh/current
 sudo chmod -R a+rX,go-w /opt/arpeh/current
-rm -rf -- "$build"
 cd /opt/arpeh/current
 sudo -u arpeh -H env PATH=/opt/arpeh/bin:/usr/bin:/bin \
-  /opt/arpeh/bin/bun deploy/linux/init-team.ts team.example.org
+  /opt/arpeh/bin/bun deploy/linux/init-team.ts velenie-board.arpeh.xyz
 sudo -u arpeh -H git config --global user.name 'ARPEH Test Board'
 sudo -u arpeh -H git config --global user.email 'arpeh-test@localhost'
 sudo install -m 0644 deploy/linux/arpeh-team.service /etc/systemd/system/arpeh-team.service
+sudo systemd-analyze verify /etc/systemd/system/arpeh-team.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now arpeh-team
 curl -fsS http://127.0.0.1:5195/health
 ```
 
-Keep `/opt/arpeh` root-owned. The agent can read and write the board service user's files in `/var/lib/arpeh`; its browser login does not sandbox its shell. No sudo, production mounts, Docker socket, inherited cloud identity, or credentials that grant production or broad deployment access. Restrict operator SSH; only the HTTPS proxy should serve the board publicly. Keep the proxy process, TLS material and deployment service outside the board account. Use a separate Velenie test identity and test infrastructure. Keep encrypted backups of the board data restricted to the host operator; agree how long approved conversation copies and chat history are kept.
+Keep `/opt/arpeh` root-owned. The browser login restricts the teammate UI, not the agent shell. The agent can read and write the board service user's files in `/var/lib/arpeh` and reach the host's loopback listeners. Dedicate the entire installation to this project; do not put other workspaces or private owner data on it. No sudo, production mounts, Docker socket, inherited cloud identity, or credentials that grant production or broad deployment access. Restrict operator SSH; only the HTTPS proxy should serve the board publicly. Keep the proxy process, TLS material and deployment service outside the board account. Use a separate Velenie test identity and test infrastructure. Keep encrypted backups of the board data restricted to the host operator; agree how long approved conversation copies and chat history are kept.
 
-Proxy `https://team.example.org` to **127.0.0.1:5196** only. Preserve `Host: team.example.org` and `Origin`, disable caching, and do not forward public requests to **5195**. Restrict and rate-limit the sign-in route at the edge. The owner connects with `ssh -N -L 5195:127.0.0.1:5195 operator@host` and opens `http://127.0.0.1:5195/board`; the local port must also be 5195. Do not expose the owner listener on the public proxy. Sign in to Claude Code as `arpeh` using the dedicated deployment account, or use the owner's **Settings → Subscriptions** sign-in. Never paste provider or host credentials into chat.
+## Private owner access and public routing
+
+The owner connects from their own device with `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:5195:127.0.0.1:5195 <named-admin>@<verified-vps>` and opens `http://127.0.0.1:5195/board`. Keep the local port at 5195; do not bind the forward to a public interface. Use the owner's **Settings → Subscriptions** sign-in or authenticate Claude Code as `arpeh` against the dedicated deployment account. Do not paste credentials into chat.
+
+Once the loopback checks pass, Velenie Infra supplies ARPEH Infra only the approved route: `velenie-board.arpeh.xyz` → `http://127.0.0.1:5196` **on the VPS connector host**. Keep the dedicated connector outside the `arpeh` service account. Do not send connector tokens, SSH keys or provider credentials in the routing handoff. ARPEH Infra owns the `arpeh.xyz` hostname route. Preserve the public `Host` and browser `Origin`, bypass caching and rate-limit sign-in at the edge. Do not route any public request to port 5195 or open either board port at the firewall.
 
 ## Accept before inviting
 
-1. Run `cd /opt/arpeh/current/board && /opt/arpeh/bin/bun test src/people-accounts.integration.test.ts src/teammate-turn.integration.test.ts`. Both suites use fresh fixture paths and do not contact the provider. Verify both board ports listen only on loopback and the owner route is not reachable through external HTTPS.
-2. From the private owner board, create one workspace and a project named **Velenie3Bot test**, choose the deployment subscription and a model it can use, and enable the project agent. Use **workspace folder → People → Add teammate** to create a disposable account. In two fresh browser profiles on a different network, sign in over HTTPS, change the temporary password once, and confirm the other profile can sign in with the new password. Check that the workspace settings and any second workspace are not accessible from the teammate account.
-3. From the teammate browser, ask about a harmless, approved sample with a known answer. Verify the selected provider returns a complete reply in that project, under the teammate's displayed name, with no credential, model, or worker error. A fixture reply, merely queued turn, or a progress sentence is not acceptance.
-4. Confirm the test bot's revision, deployment time and health against a deploy receipt generated by Velenie's test service and open the test bot link. Restart the board and confirm the account and completed chat persist. Revoke the disposable account from **People** and check both browsers lose access. Revocation does not cancel an already running turn; the owner can stop that separately.
-5. Record the board commit, Bun and provider CLI versions, Linux architecture, public hostname and the above outcomes, without passwords or conversation contents. Create the real teammate account only after the checks pass.
+1. Run the account and worker fixtures on the VPS. The board and worker are real; the answer is simulated. Check with `ss -ltn '( sport = :5195 or sport = :5196 )'`: 5195 may listen on `127.0.0.1` and `::1`; 5196 must listen only on `127.0.0.1`. There must be no non-loopback binds. Confirm upstream `/sign-in` serves the login form with the approved host and `/api/board/me` is denied without a login:
+
+   ```bash
+   cd /opt/arpeh/current/board
+   /opt/arpeh/bin/bun test src/people-accounts.integration.test.ts src/teammate-turn.integration.test.ts
+   curl -fsS -H 'Host: velenie-board.arpeh.xyz' http://127.0.0.1:5196/sign-in
+   test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: velenie-board.arpeh.xyz' http://127.0.0.1:5196/api/board/me)" = 403
+   ```
+
+2. After routing, check from outside the VPS that `https://velenie-board.arpeh.xyz/sign-in` shows the login with a valid TLS certificate, `/board` redirects a signed-out browser to sign-in, `/api/board/me` returns 403 when signed out, and the owner UI is not routed publicly. Verify it opens through the SSH forward.
+3. From the private owner board, create a workspace and the **Velenie3Bot test** project, select the dedicated subscription and model, and enable the agent. Use **workspace folder → People → Add teammate** for a disposable login. Sign in over public HTTPS in one browser, change the temporary password, then sign in on a second browser with the new password. Verify neither can open owner settings or another workspace.
+4. From the teammate browser, ask about a harmless, approved sample with a known answer. Verify the selected provider returns a complete reply in the project under the teammate's displayed name. A fixture reply, a queued turn, or a progress sentence does not count. Verify the test redeploy receipt's revision, time and health, and open the test bot link.
+5. Restart the service and confirm account and chat persistence. Revoke the disposable account in **People** and confirm both browsers lose access. Revocation does not stop an already running turn; the owner can stop it separately. Record commit, Bun and provider CLI versions, Linux version/architecture, hostname and each outcome, without passwords or conversation contents. Create the cofounder's account only after all checks pass.
 
 ## Velenie inputs
 
