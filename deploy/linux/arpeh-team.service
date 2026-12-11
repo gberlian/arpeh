@@ -1,0 +1,26 @@
+[Unit]
+Description=ARPEH isolated team board
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=arpeh
+Group=arpeh
+WorkingDirectory=/opt/arpeh/current
+Environment=HOME=/var/lib/arpeh
+Environment=APETOWN_HOME=/var/lib/arpeh/state
+Environment=PATH=/opt/arpeh/bin:/var/lib/arpeh/.local/bin:/usr/local/bin:/usr/bin:/bin
+StateDirectory=arpeh
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ExecStart=/opt/arpeh/bin/bun /opt/arpeh/current/board/src/server.ts
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=30s
+
+[Install]
+WantedBy=multi-user.target

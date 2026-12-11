@@ -11,6 +11,8 @@ Old People invites and sessions no longer work. Create new accounts rather than 
 
 ## Independent deployment
 
+For an always-on isolated host, use the [pinned Linux deployment and acceptance guide](isolated-linux-board.md).
+
 Teammate accounts protect web access to one workspace. They do not sandbox agent shell commands, change which provider identity runs a turn, or stop an already running turn when access is revoked. Use an independent deployment with its own files and provider identity; only give its system user access to files, secrets and targets the agents should be able to use. Do not expose an owner's personal installation for team use.
 
 On the independent deployment, add this to the ARPEH settings and restart:
