@@ -235,9 +235,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
     } else if (!artifact && action === "artifacts") {
       const input = await req.json().catch(() => null);
       if (!input || typeof input !== "object") throw new DeliveryError("Enter a note.");
-      return Response.json(publishArtifact(root, ray!, id, path.join(root, ray!), {
-        kind: "note", expectation: 1, title: input.title, value: input.text,
-      }), { status: 201 });
+      return Response.json((await import("./note-docs.ts")).saveNoteDocument(path.join(root, ray!), input.title, input.text), { status: 201 });
     } else if (!artifact && action === "enable") {
       // Makes sure the project has its agent chat; no message is sent.
       const chat = await enableDeliveryAgent(root, ray!, getDeliveryProject(root, ray!, id));

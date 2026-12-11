@@ -5,21 +5,40 @@ import { renderMarkdown } from 'md-aio/render';
 const articleCss = readFileSync(new URL(import.meta.resolve('md-aio/render/article.css')), 'utf8');
 const esc = (s) => String(s).split('&').join('&amp;').split('<').join('&lt;');
 const BOOK_CSS = [
-  'html,body{height:100%;margin:0}body{overflow:hidden}',
-  '.md-aio-article.book{height:100vh;box-sizing:border-box;max-width:none;margin:0;padding:28px 36px 44px;column-width:34rem;column-gap:56px;column-fill:auto;column-rule:1px solid rgba(128,128,128,.25);overflow-x:auto;overflow-y:hidden;line-height:var(--book-line,1.7)}',
-  '.book img{max-height:70vh}.book :is(h1,h2,h3){break-after:avoid}.book :is(pre,table,figure,blockquote){break-inside:avoid}.book-part + .book-part{break-before:column}',
-  '.pager{position:fixed;bottom:8px;right:14px;font:12px system-ui,sans-serif;opacity:.6}',
-  '@media(max-width:700px){body{overflow:auto}.md-aio-article.book{height:auto;columns:1;column-width:auto;overflow:visible;padding:16px}}',
+  'html,body{height:100%;margin:0}body{overflow:hidden;background:#fff}@media(prefers-color-scheme:dark){body{background:#151c26}}',
+  '.md-aio-article.book{height:100vh;box-sizing:border-box;width:100%;max-width:none;margin:0;background:none;padding:28px 36px 52px;columns:2;column-gap:56px;column-fill:auto;column-rule:1px solid rgba(128,128,128,.25);overflow:visible;line-height:var(--book-line,1.7);transition:transform .25s ease}',
+  '.book img{max-height:70vh;max-width:100%}.book :is(h1,h2,h3){break-after:avoid}.book :is(pre,table,figure,blockquote){break-inside:avoid}.book pre{white-space:pre-wrap;overflow-wrap:anywhere}.book-part + .book-part{break-before:column}',
+  '.pager{position:fixed;bottom:10px;left:0;right:0;display:flex;justify-content:center;align-items:center;gap:14px;font:12px system-ui,sans-serif}.pager span{opacity:.65;min-width:9em;text-align:center}',
+  '.pager button{width:30px;height:26px;border:1px solid rgba(128,128,128,.4);border-radius:4px;background:none;color:inherit;font:16px system-ui,sans-serif;cursor:pointer}.pager button:disabled{opacity:.3;cursor:default}',
+  '@media(max-width:900px){.md-aio-article.book{columns:1;padding:16px 20px 52px}}',
 ].join('');
 const PRINT_CSS = 'html,body{margin:0;background:#fff;color:#111}.md-aio-article{max-width:none;margin:0;padding:0}img{max-width:100%}:is(h1,h2,h3){break-after:avoid}:is(pre,figure,img,tr){break-inside:avoid}.book-part + .book-part{break-before:page}';
+/** Owner 11 Dec: two pages side by side and no scrolling; the arrows, the keys or the wheel turn both pages at once. */
 function reader() {
-  var b = document.getElementById('book'), p = document.getElementById('pager');
+  var b = document.getElementById('book'), label = document.getElementById('pages'), prev = document.getElementById('prev'), next = document.getElementById('next'), spread = 0, turned = 0;
   try { var l = Number(localStorage.getItem('arpeh-doc-line-height')); if (l >= 1.2 && l <= 2.4) b.style.setProperty('--book-line', String(l)); } catch (e) {}
-  var go = function (d) { b.scrollBy({ left: d * Math.max(200, b.clientWidth * 0.9), behavior: 'smooth' }); };
-  addEventListener('wheel', function (e) { if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && b.scrollWidth > b.clientWidth + 4) { e.preventDefault(); b.scrollLeft += e.deltaY; } }, { passive: false });
+  var pad = function () { var s = getComputedStyle(b); return parseFloat(s.paddingLeft) + parseFloat(s.paddingRight); };
+  var per = function () { return innerWidth <= 900 ? 1 : 2; };
+  var step = function () { return b.clientWidth - pad() + 56; };
+  var count = function () { return Math.max(1, Math.ceil((b.scrollWidth - pad() + 56) / step() - 0.05)); };
+  var show = function () {
+    var n = count(), first;
+    spread = Math.max(0, Math.min(spread, n - 1));
+    b.style.transform = 'translateX(' + -spread * step() + 'px)';
+    first = spread * per() + 1;
+    label.textContent = per() === 2 ? 'Pages ' + first + '–' + (first + 1) + ' of ' + n * 2 : 'Page ' + first + ' of ' + n;
+    prev.disabled = spread === 0; next.disabled = spread >= n - 1;
+  };
+  var go = function (d) { spread += d; show(); };
+  prev.onclick = function () { go(-1); }; next.onclick = function () { go(1); };
+  addEventListener('wheel', function (e) {
+    e.preventDefault();
+    var d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX, now = Date.now();
+    if (Math.abs(d) < 12 || now - turned < 400) return;
+    turned = now; go(d > 0 ? 1 : -1);
+  }, { passive: false });
   addEventListener('keydown', function (e) { if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); go(1); } else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); go(-1); } });
-  var show = function () { var n = Math.max(1, Math.ceil(b.scrollWidth / b.clientWidth)); p.textContent = n > 1 ? 'Page ' + (Math.round(b.scrollLeft / b.clientWidth) + 1) + ' of ' + n + ' · scroll or use the arrow keys' : ''; };
-  b.addEventListener('scroll', show); addEventListener('resize', show); show();
+  addEventListener('resize', show); addEventListener('load', show); show();
 }
 /** `input`: Markdown text, or the parts of a document ({ ref, text, title }); `ray` resolves their relative images. */
 export function bookHtml(input, ray = '', print = false) {
@@ -31,5 +50,5 @@ export function bookHtml(input, ray = '', print = false) {
     const local = (u) => !!rel && !u.startsWith('/') && !u.startsWith('#') && !u.includes(':');
     return '<section class=book-part>' + renderMarkdown(String(part.text || ''), { rewriteLink: (u, c) => c.kind === 'image' && local(u) ? asset(u) : u }).html + '</section>';
   }).join('');
-  return '<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><base target=_blank><title>' + esc(parts[0]?.title || 'Book') + '</title><style>' + articleCss + (print ? PRINT_CSS : BOOK_CSS) + '</style></head><body><article class="md-aio-article' + (print ? '' : ' book') + '" id=book>' + body + '</article>' + (print ? '' : '<div class=pager id=pager></div><script>(' + reader.toString() + ')();</script>') + '</body></html>';
+  return '<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><base target=_blank><title>' + esc(parts[0]?.title || 'Book') + '</title><style>' + articleCss + (print ? PRINT_CSS : BOOK_CSS) + '</style></head><body><article class="md-aio-article' + (print ? '' : ' book') + '" id=book>' + body + '</article>' + (print ? '' : '<div class=pager><button type=button id=prev aria-label="Previous pages">‹</button><span id=pages></span><button type=button id=next aria-label="Next pages">›</button></div><script>(' + reader.toString() + ')();</script>') + '</body></html>';
 }

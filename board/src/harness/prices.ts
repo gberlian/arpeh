@@ -23,6 +23,17 @@ export const PRICES: Record<string, readonly [number, number, number, number, nu
   "claude-sonnet-4-5": [3, .3, 3.75, 6, 15],
   "claude-sonnet-4": [3, .3, 3.75, 6, 15],
   "claude-haiku-4-5": [1, .1, 1.25, 2, 5],
+  // OpenAI API rates, read 11 Dec 2026 from LiteLLM's public price list; OpenAI bills no cache write.
+  "gpt-6.2-astra": [8, .4, 0, 0, 40],
+  "gpt-6.2-sol": [2, .1, 0, 0, 10],
+  "gpt-6.1-sol": [2, .1, 0, 0, 10],
+  "gpt-6.1-terra": [1, .05, 0, 0, 5],
+  "gpt-6-astra": [10, 1, 0, 0, 50],
+  "gpt-6-sol": [2, .2, 0, 0, 10],
+  "gpt-6-luna": [.1, .01, 0, 0, .5],
+  "gpt-5.5": [5, .5, 0, 0, 30],
+  "gpt-5.2": [1.75, .175, 0, 0, 14],
+  "gpt-5.2-codex": [1.75, .175, 0, 0, 14],
 };
 
 export type TurnUsage = { inputTokens: number; outputTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number };

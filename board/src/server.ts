@@ -261,10 +261,11 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};c
     } else if(p==='/api/board/subscription-usage'&&req.method==='GET') {
       // Owner 10 Dec: the Claude subscription's 5-hour and weekly quota above the chat. ?refresh asks Claude Code again, at most once a minute.
       // ?workspace reads the subscription that workspace uses; without it, the board default.
+      if(u.searchParams.get('provider')==='codex'){const gpt=await (await import('./harness/chatgpt-usage.ts')).chatGPTUsage();r=Response.json(gpt??{error:'ChatGPT reports usage only to the Codex app. Sign in to Codex on the board host with the same ChatGPT account.'},{headers:{'cache-control':'no-store'}});}else{
       const quotaWs=projectNames(s.root).find(n=>n===u.searchParams.get('workspace')),quotaOf=subscriptionInUse('claude',quotaWs),askQuota=()=>probeClaudeCodeQuota(quotaWs);
       let quota=await subscriptionUsage(askQuota,false,Date.now(),quotaOf);
       if(quota&&u.searchParams.has('refresh')&&Date.now()-quota.at>60_000)quota=await subscriptionUsage(askQuota,true,Date.now(),quotaOf);
-      r=Response.json(quota??{error:'Claude Code did not report the subscription quota. Check its sign-in on the board host.'},{headers:{'cache-control':'no-store'}});
+      r=Response.json(quota??{error:'Claude Code did not report the subscription quota. Check its sign-in on the board host.'},{headers:{'cache-control':'no-store'}});}
     } else if(p==='/api/board/subscriptions') {
       // Owner 10 Dec: sign in to Claude or ChatGPT subscriptions from the board, keep several and choose the one agents use.
       // With a workspace: that workspace's own choice; without: the board default.
@@ -303,7 +304,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};c
       r=Response.json(config.integrations.usageProxy.enabled?await sessionUsage({...s,usageProxyDb:config.integrations.usageProxy.path},p.split('/')[3]!):null);
     } else if(p.startsWith('/api/board/shared/')) {
       r=(await handleSharedApi(await request(req),config))??new Response('not found',{status:404});
-    } else if(/^\/api\/rays\/[\w.-]+\/(?:embed|source|book|pdf)$/.test(p)) {
+    } else if(/^\/api\/rays\/[\w.-]+\/(?:embed|source|book|pdf|history)$/.test(p)) {
       r=(await handleDocSources(await request(req),{rays:s.root,code:configuredRepoRoot()??DEFAULTS.codeRoot},projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')),s.port))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/settings$/.test(p)) {
       r=(await handleWorkspaceSettings(await request(req),s.root,projectNames(s.root),owner))??new Response('not found',{status:404});

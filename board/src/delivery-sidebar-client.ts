@@ -194,6 +194,13 @@ function openChatDocument(event, link) {
   }
   return false;
 }
+function historyNode(commit, i) {
+  const facts = [new Date(commit.at).toLocaleString([], { dateStyle:"medium", timeStyle:"short" }), commit.author, commit.part, commit.hash.length === 40 ? commit.hash.slice(0, 7) : "", commit.diff ? "+" + commit.added + " −" + commit.removed : ""];
+  return h("section", { key:"change:" + i, class:"doc-change" },
+    h("header", { key:"head" }, h("b", { key:"subject" }, commit.subject), h("span", { key:"facts", class:"mute" }, facts.filter(Boolean).join(" · "))),
+    commit.diff ? h("pre", { key:"diff" }, commit.diff.split(String.fromCharCode(10)).map((line, n) =>
+      h("span", { key:"line:" + n, class:line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : line.startsWith("@@") ? "hunk" : "same" }, line || " "))) : null);
+}
 function addDocumentControls(session, area, ref, reopen, { parts = [], edit = false } = {}) {
   if (panelCard !== session) return;
   const card = pbody.querySelector(".pcard"), actions = document.createElement("div");
@@ -204,6 +211,7 @@ function addDocumentControls(session, area, ref, reopen, { parts = [], edit = fa
       h("button", { key:"read", type:"button", role:"tab", "data-doc-tab":"read", "aria-selected":"true" }, "Document"),
       h("button", { key:"book", type:"button", role:"tab", "data-doc-tab":"book", "aria-selected":"false" }, "Book"),
       h("button", { key:"pdf", type:"button", role:"tab", "data-doc-tab":"pdf", "aria-selected":"false" }, "PDF"),
+      h("button", { key:"history", type:"button", role:"tab", "data-doc-tab":"history", "aria-selected":"false" }, "History"),
       editable ? h("button", { key:"source", type:"button", role:"tab", "data-doc-tab":"source", "aria-selected":"false" }, "Markdown source") : null) : null,
     h("button", { key:"copy", type:"button", class:"quiet", "data-copy-document":"1" }, "Copy reference")));
   card.querySelector("h2").after(actions);
@@ -211,12 +219,27 @@ function addDocumentControls(session, area, ref, reopen, { parts = [], edit = fa
   copy.onclick = () => copyDocumentReference(documentReference(ref).href, copy);
   // Owner 11 Dec: tabs. Document (as rendered), Book (md-aio's book mode) and, for the owner, the Markdown source.
   const tabButtons = Array.from(actions.querySelectorAll("[data-doc-tab]"));
-  const editArea = document.createElement("div"), bookArea = document.createElement("div"), pdfArea = document.createElement("div");
-  editArea.hidden = bookArea.hidden = pdfArea.hidden = true;
-  area.after(editArea, bookArea, pdfArea);
+  const editArea = document.createElement("div"), bookArea = document.createElement("div"), pdfArea = document.createElement("div"), historyArea = Object.assign(document.createElement("div"), { className:"doc-history" });
+  editArea.hidden = bookArea.hidden = pdfArea.hidden = historyArea.hidden = true;
+  area.after(editArea, bookArea, pdfArea, historyArea);
   let form, loading = false, openSource = () => {};
+  // Owner 11 Dec: every change of the document on one page, newest first (a book: of all its chapters).
+  async function loadHistory() {
+    historyArea.append(...tradNodes(h("p", { key:"loading", class:"mute" }, "Loading…")));
+    try {
+      const refs = parts.slice(0, 20), all = [];
+      for (const part of refs) {
+        const response = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/history?" + new URLSearchParams({ ref:part.ref }), { cache:"no-store" });
+        const data = await response.json();
+        if (!response.ok) throw Error(data.error || "Could not read the history.");
+        for (const commit of data.commits || []) all.push({ ...commit, part:refs.length > 1 ? part.title || "" : "" });
+      }
+      all.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+      historyArea.replaceChildren(...tradNodes(...(all.length ? all.map(historyNode) : [h("p", { key:"none", class:"mute" }, "No recorded changes.")])));
+    } catch (error) { historyArea.replaceChildren(...tradNodes(h("p", { key:"error" }, error.message))); }
+  }
   function showDocTab(tab) {
-    area.hidden = tab !== "read"; editArea.hidden = tab !== "source"; bookArea.hidden = tab !== "book"; pdfArea.hidden = tab !== "pdf";
+    area.hidden = tab !== "read"; editArea.hidden = tab !== "source"; bookArea.hidden = tab !== "book"; pdfArea.hidden = tab !== "pdf"; historyArea.hidden = tab !== "history";
     session.editing = tab === "source";
     for (const b of tabButtons) b.setAttribute("aria-selected", String(b.dataset.docTab === tab));
     if (tab === "book" && !bookArea.firstChild) {
@@ -232,6 +255,7 @@ function addDocumentControls(session, area, ref, reopen, { parts = [], edit = fa
         h("p", { key:"get", class:"document-pdf-get" }, h("a", { href:src + "&download=1", download:"" }, "Download PDF")),
         h("iframe", { key:"pdf", title:"PDF", class:"document-book-frame", src })));
     }
+    if (tab === "history" && !historyArea.firstChild) void loadHistory();
     if (tab === "source") void openSource();
   }
   for (const b of tabButtons) b.onclick = () => showDocTab(b.dataset.docTab);
@@ -686,7 +710,11 @@ function openNoteForm(project) {
   form.onsubmit = async e => {
     e.preventDefault();
     save.disabled = true;
-    try { await post({ title:title.value, text:text.value }); await done(); } catch (error) { fail(error); }
+    try {
+      const saved = await post({ title:title.value, text:text.value });
+      await done();
+      if (saved && saved.path) void openDocument(RAY + "/" + saved.path);
+    } catch (error) { fail(error); }
   };
 }
 function openProjectRecordForm(project, kind) {

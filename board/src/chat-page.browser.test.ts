@@ -516,3 +516,25 @@ test("the Add note window imports a chosen file into its fields", async () => {
     } finally { rmSync(file, { force:true }); }
   });
 }, 60000);
+
+test("the History tab lists a document's changes with their added and removed lines", async () => {
+  await withPage(false, async (page) => {
+    const commits = [{ hash:"a".repeat(40), at:"2026-12-10T10:00:00Z", author:"Tester", subject:"PROBE change", added:1, removed:1, diff:"@@ -1 +1 @@\n-old line\n+new line" }];
+    intercept = (r, u) => u.includes("/history?") ? (r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ commits }) }), true)
+      : u.includes("/source?") ? (r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ title:"Probe document", text:"Hello\n", editable:true, version:"v" }) }), true) : false;
+    try {
+      await page.evaluate('(() => { const a = document.createElement("a"); a.setAttribute("href", "docs/onboarding.md"); a.target = "_blank"; a.textContent = "docs/onboarding.md"; document.getElementById("parallel-log").prepend(a); a.click(); })()');
+      await page.waitForSelector("#pbody [data-doc-tab=history]", { timeout:15000 });
+      expect(await page.evaluate('[...document.querySelectorAll("#pbody [data-doc-tab]")].map(b => b.textContent).join("|")')).toContain("PDF|History");
+      await page.evaluate('document.querySelector("#pbody [data-doc-tab=history]").click()');
+      await page.waitForFunction('!!document.querySelector("#pbody .doc-history .doc-change pre")', { timeout:10000 });
+      const seen = await page.evaluate('(() => { const c = document.querySelector("#pbody .doc-history .doc-change"); return { subject:c.querySelector("b").textContent, add:c.querySelector("pre .add").textContent, del:c.querySelector("pre .del").textContent, facts:c.querySelector("header span").textContent }; })()') as any;
+      expect(seen.subject).toBe("PROBE change");
+      expect(seen.add).toBe("+new line");
+      expect(seen.del).toBe("-old line");
+      expect(seen.facts).toContain("Tester");
+      expect(seen.facts).toContain("+1 −1");
+      console.log("history tab: one page of changes, each with date, author, message and its added and removed lines");
+    } finally { intercept = null; }
+  });
+}, 60000);

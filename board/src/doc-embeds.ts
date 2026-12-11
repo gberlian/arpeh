@@ -195,8 +195,11 @@ export function resolveEmbed(roots: Roots, ray: string, from: string, ref: strin
     start: span.start, end: span.end, text: span.text, kind: md && parsed.kind !== "lines" ? "md" : "code", lang: languageOf(file) };
 }
 
+/** Built PDFs, kept while their documents' text is unchanged (owner 11 Dec: do not rebuild an unchanged document). */
+const pdfCache = new Map<string, Uint8Array>();
+
 export async function handleDocSources(req: Request, roots: Roots, names: string[], trusted: boolean, port = 0): Promise<Response | null> {
-  const url = new URL(req.url), m = /^\/api\/rays\/([\w.-]+)\/(embed|source|book|pdf)$/.exec(url.pathname);
+  const url = new URL(req.url), m = /^\/api\/rays\/([\w.-]+)\/(embed|source|book|pdf|history)$/.exec(url.pathname);
   if (!m) return null;
   const json = (d: unknown, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
   const [, ray, kind] = m;
@@ -218,15 +221,23 @@ export async function handleDocSources(req: Request, roots: Roots, names: string
       // Owner 11 Dec: documents are Markdown; the PDF tab prints one from the Markdown on request.
       const refs = url.searchParams.getAll("ref").slice(0, 80);
       if (!refs.length) return json({ error: "No document." }, 400);
-      readSource(roots, ray!, refs[0]!);
+      const stamp = ray + "|" + refs.map(ref => ref + ":" + readSource(roots, ray!, ref).version).join("|");
       const query = new URLSearchParams({ print: "1" });
       for (const ref of refs) query.append("ref", ref);
       const name = (refs[0]!.split("/").at(-1) || "document").replace(/\.(md|markdown)$/i, "").replace(/[^\w.-]+/g, "-") || "document";
-      let pdf: Uint8Array;
-      try { pdf = await (await import("./doc-pdf.ts")).documentPdf("http://127.0.0.1:" + port + "/api/rays/" + encodeURIComponent(ray!) + "/book?" + query); }
+      let pdf = pdfCache.get(stamp);
+      if (!pdf) try { pdf = await (await import("./doc-pdf.ts")).documentPdf("http://127.0.0.1:" + port + "/api/rays/" + encodeURIComponent(ray!) + "/book?" + query); }
       catch (error) { return json({ error: "Could not build the PDF: " + (error instanceof Error ? error.message : String(error)) }, 503); }
+      pdfCache.delete(stamp); pdfCache.set(stamp, pdf!);
+      if (pdfCache.size > 12) pdfCache.delete(pdfCache.keys().next().value!);
       return new Response(pdf, { headers: { "content-type": "application/pdf", "cache-control": "no-store",
         "content-disposition": (url.searchParams.get("download") === "1" ? "attachment" : "inline") + '; filename="' + name + '.pdf"' } });
+    }
+    if (req.method === "GET" && kind === "history") {
+      // Owner 11 Dec: the History tab, every change of the document from its repository.
+      const ref = url.searchParams.get("ref") ?? "";
+      if (ref.startsWith("artifact:")) return json({ commits: [] });
+      return json({ commits: (await import("./doc-history.ts")).documentHistory(sourceFile(roots, ray!, ref)) });
     }
     if (req.method === "GET" && kind === "book") {
       // Owner 11 Dec: the document window's Book tab, rendered with md-aio.

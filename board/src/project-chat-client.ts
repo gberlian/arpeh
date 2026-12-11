@@ -28,7 +28,7 @@ const parallelEffort = document.getElementById("parallel-effort");
 const parallelModelLabel = document.getElementById("parallel-model-label");
 const contextButton = document.getElementById("parallel-context");
 // Owner 10 Dec: the Claude subscription's 5-hour and weekly usage sits next to Context; a click opens the details.
-const quotaButton = Object.assign(document.createElement("button"), { type: "button", className: "chat-usage", id: "subscription-quota", hidden: true, title: "Claude subscription usage" });
+const quotaButton = Object.assign(document.createElement("button"), { type: "button", className: "chat-usage", id: "subscription-quota", hidden: true, title: "Subscription usage" });
 let quotaData = null, quotaProvider = "";
 // A window whose reset time has passed starts again from zero.
 const quotaNow = w => !w ? null : w.resetsAt && w.resetsAt <= Date.now() ? 0 : w.percent;
@@ -42,20 +42,22 @@ function quotaReset(ms) {
   return "resets in " + left + " · " + new Date(ms).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
 }
 function drawQuotaButton() {
-  // Owner 11 Dec: these are the Claude subscription's limits; a chat running on ChatGPT does not show them.
-  if (quotaProvider === "codex") { quotaButton.hidden = true; return; }
+  // Owner 11 Dec: a chat running on ChatGPT shows the ChatGPT subscription's limits (one weekly window on most plans).
   if (quotaData && quotaData.pending) { quotaButton.hidden = false; quotaButton.textContent = "5h … · week …"; quotaButton.classList.remove("warn"); return; }
   const q = quotaData, ok = !!q && !q.error && !!(q.fiveHour || q.weekly);
   quotaButton.hidden = !ok;
   if (!ok) return;
-  const label = "5h " + quotaPct(q.fiveHour) + " · week " + quotaPct(q.weekly);
+  const label = quotaProvider === "codex" ? [q.fiveHour && "5h " + quotaPct(q.fiveHour), q.weekly && "week " + quotaPct(q.weekly)].filter(Boolean).join(" · ") : "5h " + quotaPct(q.fiveHour) + " · week " + quotaPct(q.weekly);
   if (quotaButton.textContent !== label) quotaButton.textContent = label;
   quotaButton.classList.toggle("warn", Math.max(quotaNow(q.fiveHour) ?? 0, quotaNow(q.weekly) ?? 0) >= 80);
 }
 async function loadQuota(refresh) {
   try {
-    const response = await fetch("/api/board/subscription-usage?workspace=" + encodeURIComponent(RAY) + (refresh ? "&refresh=1" : ""), { cache: "no-store" });
-    quotaData = await response.json();
+    const asked = quotaProvider;
+    const response = await fetch("/api/board/subscription-usage?workspace=" + encodeURIComponent(RAY) + (asked === "codex" ? "&provider=codex" : "") + (refresh ? "&refresh=1" : ""), { cache: "no-store" });
+    const data = await response.json();
+    if (asked !== quotaProvider) return quotaData;
+    quotaData = data;
   } catch { if (quotaData && quotaData.pending) { quotaData = null; drawQuotaButton(); } return quotaData; }
   drawQuotaButton();
   return quotaData;
@@ -77,8 +79,8 @@ function quotaNode(q, loading, busy, refresh) {
     : "Extra usage beyond the plan is off" + (q.extraUsage?.reason === "org_level_disabled" ? " (disabled for the organisation)." : ".");
   const at = new Date(q.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return h("div", { class:"pcard usage" }, title,
-    h("p", { key:"about", class:"mute" }, "The Claude subscription the agents use now. Every workspace and agent on this board shares these limits."), rows,
-    h("p", { key:"extra" }, extra), h("p", { key:"at", class:"mute" }, "Reported by Claude at " + at + ". It updates with every agent reply."),
+    h("p", { key:"about", class:"mute" }, q.provider === "codex" ? "The ChatGPT subscription this chat uses" + (q.plan ? " (" + q.plan + " plan)." : ".") : "The Claude subscription the agents use now. Every workspace and agent on this board shares these limits."), rows,
+    q.provider === "codex" ? null : h("p", { key:"extra" }, extra), h("p", { key:"at", class:"mute" }, q.provider === "codex" ? "Reported by ChatGPT at " + at + "." : "Reported by Claude at " + at + ". It updates with every agent reply."),
     h("p", { key:"refresh" }, h("button", { key:"button", type:"button", "data-quota-refresh":"1", disabled:busy, onClick:refresh }, busy ? "Refreshing…" : "Refresh")));
 }
 quotaButton.onclick = async () => {
@@ -444,7 +446,11 @@ async function loadParallelChat() {
     const data = response.data;
     if (request !== parallelRequest) return;
     const completed = activeChatData?.busy && !data.busy;
-    if (quotaProvider !== (data.provider || "")) { quotaProvider = data.provider || ""; drawQuotaButton(); }
+    if (quotaProvider !== (data.provider || "")) {
+      const was = quotaProvider;
+      quotaProvider = data.provider || "";
+      if (was === "codex" || quotaProvider === "codex") { quotaData = null; drawQuotaButton(); void loadQuota(); } else drawQuotaButton();
+    }
     // A reply just ended: its quota reading is new.
     if (completed) void loadQuota();
     if (workspaceCatalog && (workspaceCatalog.provider !== data.provider || workspaceCatalog.auth !== data.auth)) {
