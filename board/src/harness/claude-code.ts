@@ -23,12 +23,13 @@ export function partialText(json: string): string {
 
 // Owner 10 Dec ("Thinking · 5 min 26 s - how can i be sure its actually doing something"): the reply is read as it
 // streams, so the chat can show the thinking-token estimate and the text written so far.
-async function readOutput(stream: ReadableStream<Uint8Array>, onProgress?: (p: ModelProgress) => void) {
-  if (!onProgress) return new Response(stream).text();
+async function readOutput(stream: ReadableStream<Uint8Array>, onProgress?: (p: ModelProgress) => void, onChunk?: () => void) {
+  if (!onProgress && !onChunk) return new Response(stream).text();
   const decoder = new TextDecoder();
   let output = "", rest = "", json = "", text = "", thinking = 0;
   for await (const chunk of stream as unknown as AsyncIterable<Uint8Array>) {
     const piece = decoder.decode(chunk, { stream:true });
+    onChunk?.();
     output += piece; rest += piece;
     const lines = rest.split("\n"); rest = lines.pop() ?? "";
     let changed = false;
@@ -42,19 +43,19 @@ async function readOutput(stream: ReadableStream<Uint8Array>, onProgress?: (p: M
         else if (d?.type === "input_json_delta") { json += d.partial_json ?? ""; changed = true; }
       } catch { /* Not a progress line. */ }
     }
-    if (changed) { try { onProgress({ thinkingTokens:thinking, chars:text.length + json.length, text:text || partialText(json) }); } catch {} }
+    if (changed && onProgress) { try { onProgress({ thinkingTokens:thinking, chars:text.length + json.length, text:text || partialText(json) }); } catch {} }
   }
   return output;
 }
 
-async function runClaudeCode(input: string, args: string[], signal: AbortSignal, cwd?: string, onProgress?: (p: ModelProgress) => void, workspace = workspaceOfFolder(cwd)) {
+async function runClaudeCode(input: string, args: string[], signal: AbortSignal, cwd?: string, onProgress?: (p: ModelProgress) => void, workspace = workspaceOfFolder(cwd), onChunk?: () => void) {
   // The workspace's own subscription, else the board default (owner 10 Dec).
   const { ANTHROPIC_API_KEY: _apiKey, ANTHROPIC_AUTH_TOKEN: _authToken, ...env } = process.env.APETOWN_PIN_SUBSCRIPTIONS === "1" ? process.env : applySubscriptionEnv({ ...process.env }, workspace);
   const child = Bun.spawn([
     "claude", "-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--strict-mcp-config",
     "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", ...(onProgress ? ["--include-partial-messages"] : []), ...args,
   ], { cwd, env, stdin:Buffer.from(input), stdout:"pipe", stderr:"ignore", signal });
-  const [output, status] = await Promise.all([readOutput(child.stdout, onProgress), child.exited]);
+  const [output, status] = await Promise.all([readOutput(child.stdout, onProgress, onChunk), child.exited]);
   if (signal.aborted) throw signal.reason;
   return { output, status };
 }
@@ -119,12 +120,17 @@ export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {
     }
   }
   const input = JSON.stringify({ type:"user", message:{ role:"user", content } }) + "\n";
-  const timeout = AbortSignal.timeout(options.timeoutMs ?? 120_000);
-  const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
-  const { output, status } = await runClaudeCode(input, args, signal, cwd, onProgress).catch(error => {
+  // Owner 11 Dec ("why timed out?"): a long answer that is still being written is not stopped. The limit counts
+  // silence: every piece of output restarts it, and the turn's own time limit still bounds the whole turn.
+  const limitMs = options.timeoutMs ?? 120_000, idle = new AbortController();
+  const silent = () => idle.abort(Error("The AI model sent nothing for " + Math.max(1, Math.round(limitMs / 60_000)) + " min, so this answer was stopped. What it changed so far is kept."));
+  let timer = setTimeout(silent, limitMs);
+  const touch = () => { clearTimeout(timer); timer = setTimeout(silent, limitMs); };
+  const signal = options.signal ? AbortSignal.any([idle.signal, options.signal]) : idle.signal;
+  const { output, status } = await runClaudeCode(input, args, signal, cwd, onProgress, undefined, touch).catch(error => {
     if (signal.aborted) throw signal.reason;
     throw Error("Claude Code could not start. Make sure the claude command is installed on the board host.");
-  });
+  }).finally(() => clearTimeout(timer));
   noteQuota(output, undefined, process.env.APETOWN_CLAUDE_SUBSCRIPTION || subscriptionInUse("claude", workspaceOfFolder(cwd)));
   const result = output.split("\n").reverse().find(line => line.includes('"type":"result"'));
   if (!result) throw Error("Claude Code exited before returning a reply. Check its local sign-in.");

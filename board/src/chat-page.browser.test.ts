@@ -430,3 +430,11 @@ test("the personal sidebar is hidden until its arrow is clicked and holds the na
     console.log("sidebar: hidden by default, opens on the arrow, name + theme + language + line spacing + stats + all workspaces");
   });
 }, 120000);
+
+test("a finished message keeps Delete in a three-dot menu on its row, hidden until the row is hovered", async () => {
+  await withPage(false, async (page) => {
+    await page.waitForFunction('!!document.querySelector("#parallel-log .agent-turn-activity")', { timeout:15000 });
+    const r = await page.evaluate('(() => { const m = document.querySelector("#parallel-log .agent-turn-activity details.turn-menu"); return { menu:!!m, del:!!(m && m.querySelector("[data-delete-turn]")), loose:document.querySelectorAll("#parallel-log .turn.session > [data-delete-turn]").length, opacity:m ? getComputedStyle(m.querySelector("summary")).opacity : "" }; })()') as any;
+    expect(r).toEqual({ menu:true, del:true, loose:0, opacity:"0" });
+  });
+}, 60000);

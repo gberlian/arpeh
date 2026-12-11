@@ -49,7 +49,7 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
   <label><span>Turn deadline<small id="turn-deadline-hint">0 means no deadline. Applies to new turns.</small></span><span class="setting-value"><input type="number" name="maxTurnMinutes" min="0" max="${MAX_TURN_MINUTES}" required aria-describedby="turn-deadline-hint"><i>min</i></span></label>
   <label><span>Ask the agent to reply after steps without a file change<small>0 means never.</small></span><span class="setting-value"><input type="number" name="noProgressSteps" min="0" max="500"><i>steps</i></span></label>
   <output role="status"></output>
-  <p class="mute settings-footnote">Fixed limits: one model response ${MODEL_CALL_TIMEOUT_MS / 60_000} min · a shell command ${RUN_DEFAULT_S} s by default, up to ${RUN_MAX_S / 60} min · a requirement check ${CHECK_TIMEOUT_MS / 1000} s.</p>
+  <p class="mute settings-footnote">Fixed limits: a model response that sends nothing for ${MODEL_CALL_TIMEOUT_MS / 60_000} min is stopped · a shell command ${RUN_DEFAULT_S} s by default, up to ${RUN_MAX_S / 60} min · a requirement check ${CHECK_TIMEOUT_MS / 1000} s.</p>
 </form>
 </section>
 </dialog>

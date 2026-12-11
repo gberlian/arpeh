@@ -267,6 +267,9 @@ dialog#delivery-dialog { width:min(480px, calc(100vw - 32px)); padding:0; }
 .agent-turn-activity button:hover { color:var(--text); text-decoration:underline; background:transparent; }
 .agent-turn-activity time { font-size:.88em; }
 .agent-turn-activity button time { color:var(--mute); }
+.agent-turn-activity .turn-menu summary { opacity:0; }
+.agent-turn-activity:hover .turn-menu summary, .agent-turn-activity .turn-menu:is([open],:focus-within) summary { opacity:1; }
+@media (hover:none) { .agent-turn-activity .turn-menu summary { opacity:1; } }
 details.earlier { border-bottom:1px solid var(--rule); margin:0 0 12px; padding-bottom:6px; }
 details.earlier > summary { cursor:pointer; color:var(--mute); padding:6px 0; list-style:none; }
 details.earlier > summary::-webkit-details-marker { display:none; }

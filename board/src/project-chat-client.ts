@@ -629,8 +629,9 @@ function chatTurnNode(data, turn, isLast) {
   const stamp = new Date(at).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" });
   // Owner 6 Dec: the whole line (tools, time, duration, price) opens the turn's details, with or without tools.
   const toolLabel = starts.length ? starts.length + (starts.length === 1 ? " tool" : " tools") : "";
-  const usd = turn.auth === "apikey" && turn.usd?.length ? "$" + turn.usd.map(v => v.toFixed(v < .01 ? 4 : 2)).join("–") : "";
-  const facts = live ? ["Working…"] : [toolLabel, spanMs(turn.ms), usd].filter(Boolean);
+  const usd = turn.usd?.length ? (turn.auth === "apikey" ? "$" : "≈ $") + turn.usd.map(v => v.toFixed(v < .01 ? 4 : 2)).join("–") : "";
+  // Owner 11 Dec: the row shows the price (an API list-price estimate on a subscription); the tool count only when no price is known.
+  const facts = live ? ["Working…"] : [usd || toolLabel, spanMs(turn.ms)].filter(Boolean);
   const message = (who, html) => {
     const key = "message:" + who + ":" + turn.id;
     return h("div", { key:who, class:"msg" + (openMessages.has(key) ? " open" : ""), "data-scroll-key":key, ref:rawHtml(html) });
@@ -643,8 +644,11 @@ function chatTurnNode(data, turn, isLast) {
   return h("div", { key:turn.id, class:"ex", id:"turn-" + turn.id, "data-agent-turn":turn.id },
     start ? null : h("div", { key:"asked", class:"turn " + (turn.source ? "board-event" : "owner") }, turn.by ? h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, turn.by) : null, message("owner", incoming())),
     h("div", { key:"session", class:"turn session" },
-      h("div", { key:"meta", class:"agent-turn-activity" }, h("button", { type:"button", "data-chat-turn":turn.id },
-        facts.join(" · ") + (facts.length ? " · " : ""), h("time", { datetime:at }, stamp))),
+      h("div", { key:"meta", class:"agent-turn-activity" }, h("button", { key:"open", type:"button", "data-chat-turn":turn.id },
+        facts.join(" · ") + (facts.length ? " · " : ""), h("time", { datetime:at }, stamp)),
+        // Owner 11 Dec: Delete sits in a three-dot menu that shows when the pointer is on this row.
+        !live && P?.editEnabled ? h("details", { key:"menu", class:"row-menu turn-menu" }, h("summary", { key:"s", "aria-label":"Message actions" }, "⋯"),
+          h("div", { key:"d" }, h("button", { type:"button", "data-delete-turn":turn.id }, "Delete message"))) : null),
       tools,
       // Owner 7 Dec: a fold in the middle of a turn shows as a line in that turn, in plain words.
       folds.map((e, i) => h("p", { key:"fold:" + i, class:"turn-fold" }, e.title)),
@@ -652,8 +656,7 @@ function chatTurnNode(data, turn, isLast) {
       turn.error ? h("p", canResume ? { key:"error", class:"bad", role:"status" } : { key:"error", class:"mute" }, plainStop(turn.error)) : null,
       turn.error && canResume ? h("button", { key:"continue", type:"button", class:"quiet", "data-continue-turn":turn.id }, starts.length ? "Continue" : "Retry") : null,
       turn.error && canResume ? h("output", { key:"continue-out", class:"mute", "aria-live":"polite" }) : null,
-      // Owner 10 Dec: a failed message can be deleted right in the chat; any finished one from its details window.
-      turn.error && !live && P?.editEnabled ? h("button", { key:"delete", type:"button", class:"quiet", "data-delete-turn":turn.id }, "Delete") : null));
+      null));
 }
 function drawParallelChat(data) {
   parallelTools.clear();
