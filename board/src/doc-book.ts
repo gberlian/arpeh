@@ -11,6 +11,7 @@ const BOOK_CSS = [
   '.pager{position:fixed;bottom:8px;right:14px;font:12px system-ui,sans-serif;opacity:.6}',
   '@media(max-width:700px){body{overflow:auto}.md-aio-article.book{height:auto;columns:1;column-width:auto;overflow:visible;padding:16px}}',
 ].join('');
+const PRINT_CSS = 'html,body{margin:0;background:#fff;color:#111}.md-aio-article{max-width:none;margin:0;padding:0}img{max-width:100%}:is(h1,h2,h3){break-after:avoid}:is(pre,figure,img,tr){break-inside:avoid}.book-part + .book-part{break-before:page}';
 function reader() {
   var b = document.getElementById('book'), p = document.getElementById('pager');
   try { var l = Number(localStorage.getItem('arpeh-doc-line-height')); if (l >= 1.2 && l <= 2.4) b.style.setProperty('--book-line', String(l)); } catch (e) {}
@@ -21,7 +22,7 @@ function reader() {
   b.addEventListener('scroll', show); addEventListener('resize', show); show();
 }
 /** `input`: Markdown text, or the parts of a document ({ ref, text, title }); `ray` resolves their relative images. */
-export function bookHtml(input, ray = '') {
+export function bookHtml(input, ray = '', print = false) {
   const parts = typeof input === 'string' ? [{ ref: '', text: input }] : input;
   const body = parts.map((part) => {
     const rel = String(part.ref || '').startsWith('rays:') ? String(part.ref).slice(5) : '';
@@ -30,5 +31,5 @@ export function bookHtml(input, ray = '') {
     const local = (u) => !!rel && !u.startsWith('/') && !u.startsWith('#') && !u.includes(':');
     return '<section class=book-part>' + renderMarkdown(String(part.text || ''), { rewriteLink: (u, c) => c.kind === 'image' && local(u) ? asset(u) : u }).html + '</section>';
   }).join('');
-  return '<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><base target=_blank><title>' + esc(parts[0]?.title || 'Book') + '</title><style>' + articleCss + BOOK_CSS + '</style></head><body><article class="md-aio-article book" id=book>' + body + '</article><div class=pager id=pager></div><script>(' + reader.toString() + ')();</script></body></html>';
+  return '<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><base target=_blank><title>' + esc(parts[0]?.title || 'Book') + '</title><style>' + articleCss + (print ? PRINT_CSS : BOOK_CSS) + '</style></head><body><article class="md-aio-article' + (print ? '' : ' book') + '" id=book>' + body + '</article>' + (print ? '' : '<div class=pager id=pager></div><script>(' + reader.toString() + ')();</script>') + '</body></html>';
 }

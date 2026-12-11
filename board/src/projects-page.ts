@@ -557,7 +557,7 @@ aside.panel h2 { font-size:calc(18px * var(--font-scale)); font-weight:500; marg
 .card-decision .question-option:hover { border-color:var(--mute); color:var(--text); }
 .card-decision .question-option:has(input:checked) { border-color:var(--done); color:var(--text); background:color-mix(in srgb, var(--done) 10%, transparent); }
 .card-decision .question-option input { accent-color:var(--done); margin:3px 0 0; flex:none; }
-.card-decision .question-option small { display:block; color:var(--mute); margin-top:2px; }
+.card-decision .question-option small { display:block; color:var(--mute); margin-top:2px; } .question-option > span { min-width:0; } .question-option small { white-space:pre-wrap; } .question-option pre.decision-code { margin:6px 0 2px; padding:8px 10px; border:1px solid var(--rule); border-radius:6px; font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre; overflow-x:auto; color:var(--text); }
 .card-decision fieldset[disabled] .question-option { cursor:default; }
 .card-decision textarea { display:block; width:100%; min-height:0; resize:vertical; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:8px; padding:8px 12px; font:inherit; margin:6px 0 0; }
 .card-decision img { width:min(100%,240px); display:block; margin:6px 0; }
@@ -900,6 +900,12 @@ function questionnaireAnswers(d, form) {
   }));
 }
 function decisionOptionImages(o, src) { return (o.images || []).map(img => h('img', { loading:'lazy', alt:String(o.label), src:src(img) })); }
+// Owner 11 Dec: an option shows the alternative itself; a fenced block in its detail is drawn as code.
+function decisionDetail(detail) {
+  if (!detail) return null;
+  const fence = String.fromCharCode(96).repeat(3), nl = String.fromCharCode(10);
+  return String(detail).split(fence).map((part, i) => i % 2 ? h('pre', { class:'decision-code' }, h('code', null, part.slice(part.indexOf(nl) + 1).trimEnd())) : part.trim() ? h('small', null, part.trim()) : null);
+}
 function customDecisionChoiceNode(name, checked = false, disabled = false) {
   return h('label', { class:'question-option' }, h('input', { type:'radio', name, value:'', 'data-custom-choice':'1', checked:checked ? true : undefined, disabled:disabled ? true : undefined }), h('span', null, 'Write my own answer'));
 }
@@ -910,7 +916,7 @@ function questionnaireNodes(d, answer, disabled, imageBase) {
     // clear it) and no "Answer" label (the note box says what it is).
     const opts = (q.options || []).map(o => h('label', { class:'question-option' },
       h('input', { type:'radio', name:'key-' + q.key, value:o.key, checked:a.key === o.key ? true : undefined, disabled:disabled ? true : undefined }),
-      h('span', null, String(o.label), o.detail ? h('small', null, String(o.detail)) : null, decisionOptionImages(o, img => imageBase + encodeURIComponent(img)))));
+      h('span', null, String(o.label), decisionDetail(o.detail), decisionOptionImages(o, img => imageBase + encodeURIComponent(img)))));
     const custom = q.options?.length ? customDecisionChoiceNode('key-' + q.key, !a.key && !!a.note, disabled) : null;
     const hint = q.options?.length ? (q.text ? 'Note or your own answer' : 'Write your own answer') : 'Your answer';
     const note = h('textarea', { name:'note-' + q.key, maxlength:'12000', rows:'2', 'aria-label':hint, placeholder:hint, required:!q.options?.length && q.required ? true : undefined,
@@ -951,7 +957,7 @@ function decisionNode(c) {
       h('textarea', { name:'note', maxlength:'500', rows:'3', required:true, 'aria-label':'Your answer', placeholder:'Your answer' }), bar()) :
     h('form', { id:'card-decision-form' }, h('fieldset', { class:'questionnaire-question' },
       d.options.map(o => h('label', { class:'question-option' }, h('input', { type:'radio', name:'key', value:o.key }),
-        h('span', null, String(o.label), o.detail ? h('small', null, String(o.detail)) : null, decisionOptionImages(o, img => '/api/decisions/image?ray=' + encodeURIComponent(ray) + '&path=' + encodeURIComponent(img))))),
+        h('span', null, String(o.label), decisionDetail(o.detail), decisionOptionImages(o, img => '/api/decisions/image?ray=' + encodeURIComponent(ray) + '&path=' + encodeURIComponent(img))))),
       customDecisionChoiceNode('key'),
       h('textarea', { name:'note', maxlength:'500', rows:'2', 'aria-label':hint, placeholder:hint, 'data-custom-answer':d.allowNote ? undefined : '1' })), bar()));
 }

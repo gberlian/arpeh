@@ -7,7 +7,7 @@ import { WORKSPACE_REPO_ROUTE, workspaceRepoResponse } from './repos-tab.ts';
 import { JOIN_ROUTE, MEMBER_HEADER, PEOPLE_ROUTE, acceptInvite, handlePeople, joinCookie, memberMay, memberOfRequest, personByToken, relinkPerson, inviteAddress, setInviteAddress, tailscaleAddress, throughTailscale } from './people.ts';
 import { userInfo as osUserInfo } from 'node:os';
 import { injectSidebar } from './personal-sidebar.ts';
-import { joinPage, landingPage } from './public-pages.ts';
+import { boardGatePage, joinPage } from './public-pages.ts';
 import { workspaceDisplayName } from './workspace-settings.ts';
 import { request as forwardRequest } from 'node:http';
 import { StatsCache } from './stats.ts';
@@ -122,7 +122,7 @@ const publicHosts=()=>{let extra='';try{const a=inviteAddress(installDir());extr
 if(publicBoard&&process.env.NODE_ENV!=='test')createServer((req,res)=>{
   if(!publicHosts().includes(req.headers.host||'')||!req.url?.startsWith('/')||req.url.startsWith('//')){res.writeHead(404).end();return;}
   if(req.method==='GET'&&req.url.split('?')[0]==='/'&&!/(?:^|; ?)arpeh_member=/.test(req.headers.cookie||'')){
-    res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=300','x-content-type-options':'nosniff'}).end(landingPage());return;
+    res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=300','x-content-type-options':'nosniff'}).end(boardGatePage());return;
   }
   const headers:Record<string,string|string[]>={};
   for(const [k,v] of Object.entries(req.headers))if(v!==undefined&&!/^(tailscale-|x-forwarded-|forwarded$|cf-|cdn-loop$|x-arpeh-|host$|connection$)/i.test(k))headers[k]=v;
@@ -303,8 +303,8 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};c
       r=Response.json(config.integrations.usageProxy.enabled?await sessionUsage({...s,usageProxyDb:config.integrations.usageProxy.path},p.split('/')[3]!):null);
     } else if(p.startsWith('/api/board/shared/')) {
       r=(await handleSharedApi(await request(req),config))??new Response('not found',{status:404});
-    } else if(/^\/api\/rays\/[\w.-]+\/(?:embed|source|book)$/.test(p)) {
-      r=(await handleDocSources(await request(req),{rays:s.root,code:configuredRepoRoot()??DEFAULTS.codeRoot},projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||''))))??new Response('not found',{status:404});
+    } else if(/^\/api\/rays\/[\w.-]+\/(?:embed|source|book|pdf)$/.test(p)) {
+      r=(await handleDocSources(await request(req),{rays:s.root,code:configuredRepoRoot()??DEFAULTS.codeRoot},projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')),s.port))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/settings$/.test(p)) {
       r=(await handleWorkspaceSettings(await request(req),s.root,projectNames(s.root),owner))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/skills$/.test(p)||p==='/api/board/defaults') {

@@ -37,7 +37,7 @@ export function commitMessage(summary: string) {
   const text = summary.replace(/\r\n/g, "\n").trim();
   const raw = text.split("\n").find(l => l.trim()) ?? "";
   const first = raw.replace(/^[#>*\-\s]+/, "").replace(/[*_`]/g, "").trim();
-  const subject = (first || "Agent turn").slice(0, 72);
+  const subject = (first || "Agent turn").slice(0, 300);
   const body = text !== raw.trim() ? text.slice(0, 2000) : "";
   return body ? subject + "\n\n" + body : subject;
 }

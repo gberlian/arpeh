@@ -70,7 +70,7 @@ function validateOptions(raw: unknown): DecisionOption[] {
     if (entry.images !== undefined && (!Array.isArray(entry.images) || entry.images.length > 12))
       issue(`options[${i}].images must be an array of at most 12 paths`);
     const images = entry.images === undefined ? undefined : (entry.images as unknown[]).map((p) => relPath(p));
-    const detail = entry.detail === undefined ? undefined : string(entry.detail, `options[${i}].detail`, 2500);
+    const detail = entry.detail === undefined ? undefined : string(entry.detail, `options[${i}].detail`, 6000);
     return { key, label, ...(images === undefined ? {} : { images }), ...(detail === undefined ? {} : { detail }) };
   });
 }

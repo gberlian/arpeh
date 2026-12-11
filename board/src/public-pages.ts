@@ -20,3 +20,7 @@ export const GITHUB_URL = "https://github.com/gberlian/apetown";
 export function landingPage(): string {
   return shell("ARPEH: lead AI agents with clarity", `<main><p class="eyebrow">ARPEH</p><h1>Describe the vision. Lead agents to deliver it.</h1><p>ARPEH (Agentic Results-driven Purpose-oriented Execution Harness) is a board that runs on your own computer. You write what a workspace is for; every project in it gets its own agent, repository, requirements and result.</p><ul><li><b>Requirements with checks.</b> Each requirement has a command that proves it, so passing and failing are facts, not claims.</li><li><b>Decisions that never block.</b> Agents take the option they recommend, keep working and record the alternatives for you to answer later.</li><li><b>Your own subscription.</b> Agents run on your Claude or ChatGPT plan, with no API key.</li><li><b>Shared with people.</b> Invite someone by link to read a workspace, write to its agents and answer decisions under their name.</li></ul><a class="go" href="${GITHUB_URL}">View on GitHub</a><small>Open source. Runs locally with Bun.</small></main>`);
 }
+/** Owner 11 Dec: the board's public address is the host's own board for invited people, never the landing page. */
+export function boardGatePage(): string {
+  return shell("ARPEH board", `<main class="card"><p class="eyebrow">ARPEH</p><h1>Private board</h1><p>Open your invite link to sign in on this device.</p></main>`);
+}

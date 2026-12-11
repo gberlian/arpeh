@@ -86,7 +86,7 @@ export function HarnessTools() {
         <param name="result" type="number" required>Result number</param>
         <param name="now" type="string" required>The new Now sentence</param>
       </tool>
-      <tool name="ask_decision" description="Offer the owner concrete alternatives (code variants, UI looks, post wordings), never for permission. Question with options, or questions: several, each with options, answered together.">
+      <tool name="ask_decision" description="Offer the owner concrete alternatives (code variants, UI looks, post wordings), never for permission. Show each alternative itself in its option's detail: the code snippet in a fenced block, the exact wording, or an image. Question with options, or questions: several, each with options, answered together.">
         <param name="description" type="string" required>{DESCRIBE}</param>
         <param name="title" type="string" required>Short title</param>
         <param name="question" type="string">The question, with the context the owner needs</param>

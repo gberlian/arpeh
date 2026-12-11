@@ -203,6 +203,7 @@ function addDocumentControls(session, area, ref, reopen, { parts = [], edit = fa
     parts.length ? h("div", { key:"tabs", class:"document-tabs", role:"tablist" },
       h("button", { key:"read", type:"button", role:"tab", "data-doc-tab":"read", "aria-selected":"true" }, "Document"),
       h("button", { key:"book", type:"button", role:"tab", "data-doc-tab":"book", "aria-selected":"false" }, "Book"),
+      h("button", { key:"pdf", type:"button", role:"tab", "data-doc-tab":"pdf", "aria-selected":"false" }, "PDF"),
       editable ? h("button", { key:"source", type:"button", role:"tab", "data-doc-tab":"source", "aria-selected":"false" }, "Markdown source") : null) : null,
     h("button", { key:"copy", type:"button", class:"quiet", "data-copy-document":"1" }, "Copy reference")));
   card.querySelector("h2").after(actions);
@@ -210,18 +211,26 @@ function addDocumentControls(session, area, ref, reopen, { parts = [], edit = fa
   copy.onclick = () => copyDocumentReference(documentReference(ref).href, copy);
   // Owner 11 Dec: tabs. Document (as rendered), Book (md-aio's book mode) and, for the owner, the Markdown source.
   const tabButtons = Array.from(actions.querySelectorAll("[data-doc-tab]"));
-  const editArea = document.createElement("div"), bookArea = document.createElement("div");
-  editArea.hidden = bookArea.hidden = true;
-  area.after(editArea, bookArea);
+  const editArea = document.createElement("div"), bookArea = document.createElement("div"), pdfArea = document.createElement("div");
+  editArea.hidden = bookArea.hidden = pdfArea.hidden = true;
+  area.after(editArea, bookArea, pdfArea);
   let form, loading = false, openSource = () => {};
   function showDocTab(tab) {
-    area.hidden = tab !== "read"; editArea.hidden = tab !== "source"; bookArea.hidden = tab !== "book";
+    area.hidden = tab !== "read"; editArea.hidden = tab !== "source"; bookArea.hidden = tab !== "book"; pdfArea.hidden = tab !== "pdf";
     session.editing = tab === "source";
     for (const b of tabButtons) b.setAttribute("aria-selected", String(b.dataset.docTab === tab));
     if (tab === "book" && !bookArea.firstChild) {
       const query = new URLSearchParams();
       for (const part of parts) query.append("ref", part.ref);
       bookArea.append(...tradNodes(h("iframe", { key:"book", title:"Book", class:"document-book-frame", src:"/api/rays/" + encodeURIComponent(RAY) + "/book?" + query.toString() })));
+    }
+    if (tab === "pdf" && !pdfArea.firstChild) {
+      const query = new URLSearchParams();
+      for (const part of parts) query.append("ref", part.ref);
+      const src = "/api/rays/" + encodeURIComponent(RAY) + "/pdf?" + query.toString();
+      pdfArea.append(...tradNodes(
+        h("p", { key:"get", class:"document-pdf-get" }, h("a", { href:src + "&download=1", download:"" }, "Download PDF")),
+        h("iframe", { key:"pdf", title:"PDF", class:"document-book-frame", src })));
     }
     if (tab === "source") void openSource();
   }
