@@ -255,6 +255,8 @@ If a card is done without proof, open it and request the actual output or file. 
 
 ## Share a project with one person
 
+For teammates who need to work with agents, use [teammate accounts](team-accounts.md). The company links below are a separate, limited way to publish a result.
+
 A shared company is one ray. The guest sees the Result, Purpose, Plan, and only the artifacts and decisions you publish. The owner board, other projects, chat, stats, and agent controls are not exposed.
 
 1. Install the kit using the command above. Create a project with `arpe new demo2 "A small demo"` or use the installed `demo`. Review its GOALS.md, including every plan card and proof label. Do not share credentials or sensitive text.

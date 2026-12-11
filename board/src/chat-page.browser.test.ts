@@ -314,27 +314,31 @@ test("settings has tabs, a plain name field with both languages, and one shared 
   } finally { intercept = null; }
 }, 120000);
 
-test("the People window lists the workspace's people with their links and adds a person by name", async () => {
-  const people: any[] = [{ id:"a1", name:"Anna", at:"2026-12-10T00:00:00Z", path:"/join/x", link:"https://mac.example.ts.net/join/x" }];
-  let sent: any = null;
-  intercept = async (r, u) => {
+test("the People window creates a teammate login without an invite link", async () => {
+  const people = [{ id: "a1", name: "Anna", username: "anna", mustChange: false }];
+  let sent: any;
+  intercept = (r, u) => {
     if (!/\/api\/rays\/[^/]+\/people$/.test(u)) return false;
-    if (r.method() === "POST") { sent = JSON.parse(r.postData() || "{}"); people.push({ id:"b2", name:sent.name, at:"", path:"/join/y", link:"https://mac.example.ts.net/join/y" }); }
-    r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ host:"mac.example.ts.net", served:true, people }) });
+    if (r.method() === "POST") { sent = JSON.parse(r.postData() || "{}"); people.push({ id: "b2", name: sent.name, username: sent.username, mustChange: true }); }
+    r.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ signIn: "https://team.example.org/sign-in", people }) });
     return true;
   };
   try {
-    await withPage(false, async (page) => {
+    await withPage(false, async page => {
       await page.evaluate('document.getElementById("workspace-location").click(); document.getElementById("folder-people-tab").click()');
-      await waitOpen(page, "workspace-repo-dialog");
-      await page.waitForFunction('document.querySelectorAll("#people-list .people-row").length === 1', { timeout:15000 });
-      expect(await page.evaluate('document.querySelector("#people-list .people-row code").textContent')).toBe("https://mac.example.ts.net/join/x");
-      await page.evaluate('(() => { const f = document.getElementById("people-add"); f.elements.name.value = "Boris"; f.requestSubmit(); })()');
-      await page.waitForFunction('document.querySelectorAll("#people-list .people-row").length === 2', { timeout:8000 });
-      expect(sent).toEqual({ action:"add", name:"Boris" });
+      await page.waitForFunction('document.querySelectorAll("#people-list .people-row").length === 1', { timeout: 10000 });
+      expect(await page.evaluate('document.querySelector("#people-list .people-row code").textContent')).toBe("anna");
+      await page.click(".team-account-header button");
+      await page.type('.team-account-dialog input[name="name"]', "Boris");
+      await page.type('.team-account-dialog input[name="username"]', "boris");
+      await page.type('.team-account-dialog input[name="password"]', "test temporary password");
+      await page.click('.team-account-dialog button[type="submit"]');
+      await page.waitForFunction('document.querySelectorAll("#people-list .people-row").length === 2', { timeout: 8000 });
+      expect(sent).toEqual({ action: "add", name: "Boris", username: "boris", password: "test temporary password" });
+      expect(await page.$('.team-account-dialog input[type="password"]')).toBeNull();
     });
   } finally { intercept = null; }
-}, 120000);
+}, 30000);
 
 test("switches subscription in place and keeps the draft and explicit thinking controls", async () => {
   let provider = "codex", effort = "low";

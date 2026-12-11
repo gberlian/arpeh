@@ -34,8 +34,8 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
   <div class="settings-manage"><button type="button" data-open-subscriptions>Manage subscriptions</button><span class="mute">Sign in to another account, sign out, or change the board default.</span></div>
 </section>
 <section id="settings-sharing" role="tabpanel" aria-labelledby="settings-sharing-tab" hidden>
-<form id="invite-address-form"><div class="settings-fields">
-  <label class="settings-field"><span>Address for invite links<small>The address people open to accept an invite, for example gberlian.arpeh.xyz. One address serves every workspace on this board.</small></span><input type="text" name="address" spellcheck="false" autocomplete="off" data-no-translate></label>
+<form id="team-address-form"><div class="settings-fields">
+  <label class="settings-field"><span>Teammate sign-in address<small>Use an HTTPS address routed to this deployment’s team listener. It does not enable teammate access.</small></span><input type="text" name="address" spellcheck="false" autocomplete="off" data-no-translate></label>
 </div><output role="status"></output></form>
 </section>
 <section id="settings-chat" role="tabpanel" aria-labelledby="settings-chat-tab" hidden>
@@ -68,11 +68,9 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 <section id="workspace-repo-body" role="tabpanel" aria-labelledby="folder-repo-tab"></section>
 <section id="workspace-services-body" role="tabpanel" aria-labelledby="folder-services-tab" hidden></section>
 <section id="workspace-people-body" role="tabpanel" aria-labelledby="folder-people-tab" hidden>
-<p class="mute">Invite someone to work in this workspace under their name.</p>
-<div class="people-permissions"><div><strong>Everyone you invite can</strong><span>Read the board, chats, message logs, documents and services</span><span>Write to the agents and switch the chat model</span><span>Answer decisions</span></div><div><strong>Only you can</strong><span>Change settings, subscriptions and people</span><span>Edit requirements, documents and the Result</span><span>Stop, reset or delete chat messages</span></div></div>
-<form id="people-add"><input name="name" maxlength="60" required autocomplete="off" placeholder="Name, for example Oleg" aria-label="Name of the person"><button type="submit" class="primary-action">Add person</button></form>
+<p class="mute">Teammates can sign in on any device to this workspace. Agent commands still run with the board’s system permissions.</p>
+<div class="people-permissions"><div><strong>Teammates can</strong><span>Read the board, chats, message logs, documents and services</span><span>Write to the agents and switch the chat model</span><span>Answer decisions</span></div><div><strong>Only you can</strong><span>Change settings, subscriptions and people</span><span>Edit requirements, documents and the Result</span><span>Stop, reset or delete chat messages</span></div></div>
 <div id="people-list"></div>
-<output id="people-status" role="status"></output>
 </section>
 </dialog>`;
 
@@ -94,7 +92,6 @@ export const SUBSCRIPTIONS_CSS = `.subscription-group { display:grid; gap:5px; m
 `;
 
 export const WORKSPACE_SETTINGS_CSS = `
-#people-add { display:flex; gap:8px; margin:16px 0 12px; }
 #workspace-repo-dialog { width:min(640px,calc(100vw - 24px)); max-height:calc(100dvh - 30px); box-sizing:border-box; padding:22px; overflow:auto; }
 #workspace-repo-dialog { min-height:min(400px,75dvh); width:min(680px,calc(100vw - 24px)); }
 #workspace-folder-path { display:block; color:var(--mute); overflow-wrap:anywhere; }
@@ -105,9 +102,8 @@ export const WORKSPACE_SETTINGS_CSS = `
 .workspace-repo h3 { margin:16px 0 4px; }
 #workspace-settings-name :is(.inline-input,.inline-value) { font:inherit; color:inherit; }
 #workspace-repo-body { margin-top:16px; }
-#people-add input { flex:1; min-width:0; }
-.people-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:4px 8px; align-items:center; padding:8px 0; border-top:1px solid var(--line, rgba(128,128,128,.3)); }
-.people-row code { grid-column:1 / -1; overflow-wrap:anywhere; font-size:calc(12px * var(--font-scale)); color:var(--mute); }
+.people-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; align-items:center; padding:8px 0; border-top:1px solid var(--line, rgba(128,128,128,.3)); }
+.people-row code { overflow-wrap:anywhere; font-size:calc(12px * var(--font-scale)); color:var(--mute); }
 #workspace-people-body output { display:block; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
 .turn-by { display:block; margin:0 0 2px; font-size:calc(11px * var(--font-scale)); font-weight:600; color:var(--mute); }
 #subscriptions-dialog { width:min(510px,calc(100vw - 24px)); max-height:calc(100dvh - 30px); box-sizing:border-box; padding:22px; overflow:auto; }
@@ -184,12 +180,10 @@ ${SUBSCRIPTIONS_CSS}.workspace-subscription-list { display:grid; gap:8px; margin
 #workspace-services-body .srow.up .hs { color:var(--done); }
 #workspace-services-body .srow.bad .hs { color:var(--hot); }
 #workspace-services-body .srow .addr { font-family:monospace; font-size:calc(12px * var(--font-scale)); }
-#workspace-people-body #people-add input { min-height:32px; box-sizing:border-box; }
 .people-row { padding:10px 0; }
 .people-who { display:grid; gap:2px; min-width:0; }
 .people-who small { color:var(--mute); }
 .people-permissions { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:8px 0 12px; padding:10px 12px; border:1px solid var(--rule); border-radius:8px; font-size:calc(13px * var(--font-scale)); } .people-permissions div { display:grid; gap:3px; align-content:start; } .people-permissions span { color:var(--mute); }
-.people-row.joined .people-who small { color:var(--done); }
 @media (max-width:480px) {
   #workspace-settings-dialog { padding:16px; }
   .workspace-toolbar { gap:4px; }
@@ -199,3 +193,15 @@ ${SUBSCRIPTIONS_CSS}.workspace-subscription-list { display:grid; gap:8px; margin
 
 
 /** The subscriptions list with sign-in: needs h, tradRender, withPageToken and the #board-subscriptions elements. */
+
+export const TEAM_PEOPLE_CSS = `
+.team-account-header {display:flex; flex-wrap:wrap; gap:10px; align-items:end; margin:14px 0}
+.team-account-header label {flex:1 1 205px; display:grid; gap:4px; font-size:.9em}
+.team-account-header input, .team-account-dialog input {font:inherit; color:var(--text); background:var(--ink); border:1px solid var(--rule); padding:8px; border-radius:6px; width:100%; box-sizing:border-box}
+.team-account-dialog {color:var(--text); background:var(--row); border:1px solid var(--rule); border-radius:12px; padding:20px; width:min(410px, calc(100vw - 54px));}
+.team-account-dialog::backdrop {background:#0008}
+.team-account-dialog form, .team-account-dialog label {display:grid; gap:8px}
+.team-account-dialog form {gap:12px}
+.team-account-dialog form p {margin:0}
+.team-account-dialog small {color:var(--mute)}
+`;

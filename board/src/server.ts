@@ -1,15 +1,14 @@
 #!/usr/bin/env bun
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { Companies, ownerLogin, ownerRequest, tailnetOwner } from './companies.ts';
+import { Companies, ownerRequest, tailnetOwner } from './companies.ts';
 import { WORKSPACE_REPO_ROUTE, workspaceRepoResponse } from './repos-tab.ts';
-import { JOIN_ROUTE, MEMBER_HEADER, PEOPLE_ROUTE, acceptInvite, handlePeople, joinCookie, memberMay, memberOfRequest, personByToken, relinkPerson, inviteAddress, setInviteAddress, tailscaleAddress, throughTailscale } from './people.ts';
+import { MEMBER_HEADER, PEOPLE_ROUTE, memberMay, teamAddress, setTeamAddress } from './people.ts';
+import { TeamAccounts, sessionToken } from './team-accounts.ts';
+import { handleTeamPeople, teamAccess } from './team-routes.ts';
 import { userInfo as osUserInfo } from 'node:os';
 import { injectSidebar } from './personal-sidebar.ts';
-import { boardGatePage, joinPage } from './public-pages.ts';
-import { workspaceDisplayName } from './workspace-settings.ts';
-import { request as forwardRequest } from 'node:http';
 import { StatsCache } from './stats.ts';
 import { sendNote } from './ray-note.ts';
 import { sessionUsage } from './session-usage.ts';
@@ -114,84 +113,46 @@ const publicGuest=publicPort===undefined?null:createServer(async(req,res)=>{
   try { await send(res,await decisionSharing.publicGuest(await request(req))); }
   catch(error) { res.writeHead((error as {status?:number})?.status===413?413:404).end(); }
 });
-// Owner 11 Dec: the board's public address (arpeh.xyz through a tunnel). It shows the landing page, and lets in only
-// invite links and people who accepted one: every request is handed to the board marked as coming from the internet,
-// so the board treats it exactly like a Tailscale Funnel request (a person of one workspace, or refused).
-const PUBLIC_VIA_HOST='public.arpeh.ts.net';
-const publicBoard=s.publicBoard&&Number.isInteger(s.publicBoard.port)&&s.publicBoard.port!==s.port&&/^[a-z0-9.-]+$/i.test(s.publicBoard.host||'')?s.publicBoard:null;
-/** The public listener answers on the address from the settings file and on the invite address the host set in app settings. */
-const publicHosts=()=>{let extra='';try{const a=inviteAddress(installDir());extra=a?new URL(a).host:'';}catch{}return extra?[publicBoard!.host,extra]:[publicBoard!.host];};
-if(publicBoard&&process.env.NODE_ENV!=='test')createServer((req,res)=>{
-  if(!publicHosts().includes(req.headers.host||'')||!req.url?.startsWith('/')||req.url.startsWith('//')){res.writeHead(404).end();return;}
-  if(req.method==='GET'&&req.url.split('?')[0]==='/'&&!/(?:^|; ?)arpeh_member=/.test(req.headers.cookie||'')){
-    res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=300','x-content-type-options':'nosniff'}).end(boardGatePage());return;
-  }
-  const headers:Record<string,string|string[]>={};
-  for(const [k,v] of Object.entries(req.headers))if(v!==undefined&&!/^(tailscale-|x-forwarded-|forwarded$|cf-|cdn-loop$|x-arpeh-|host$|connection$)/i.test(k))headers[k]=v;
-  headers.host=PUBLIC_VIA_HOST;headers['tailscale-funnel-request']='?1';
-  if(req.headers.origin==='https://'+req.headers.host)headers.origin='https://'+PUBLIC_VIA_HOST;
-  const up=forwardRequest({host:'127.0.0.1',port:s.port,method:req.method,path:req.url,headers},answer=>{res.writeHead(answer.statusCode||502,answer.headers);answer.pipe(res);});
-  up.on('error',()=>{if(!res.headersSent)res.writeHead(502);res.end();});
-  req.pipe(up);
-}).listen(publicBoard.port,'127.0.0.1');
-const guestListeners=[[guest,s.sharePort],[publicGuest,publicPort]] as const;
+// The reverse proxy forwards this loopback listener over HTTPS. It can never authenticate an owner.
+const publicBoard=s.publicBoard&&Number.isInteger(s.publicBoard.port)&&s.publicBoard.port>=1&&s.publicBoard.port<=65535&&/^[a-z0-9.-]+$/i.test(s.publicBoard.host||'')?s.publicBoard:null;
+if(publicBoard&&[s.port,s.sharePort,publicPort].includes(publicBoard.port))throw Error("The public board needs its own loopback port.");
+const teamAccounts=new TeamAccounts(installDir());
+const publicHosts=()=>{const alternate=teamAddress(installDir());return [publicBoard?.host, alternate?new URL(alternate).host:undefined].filter(Boolean);};
+const teamSignIn=()=>publicBoard?.teamAccounts===true?(teamAddress(installDir())||'https://'+publicBoard.host)+'/sign-in':null;
+const teamListener=publicBoard?createServer((req,res)=>void serveBoard(req,res,true)):null;
+const guestListeners=[[guest,s.sharePort],[publicGuest,publicPort],[teamListener,publicBoard?.port]] as const;
 const closeGuests=()=>{for(const [listener] of guestListeners){listener?.close();listener?.closeAllConnections();}};
 
 const html=(body:string)=>new Response(body,{headers:{'content-type':'text/html; charset=utf-8'}});
 const esc=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
-const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};const server=createServer(async(req,res)=>{
+const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};async function serveBoard(req:IncomingMessage,res:ServerResponse,team=false){
   try {
-    // Reject DNS rebinding and non-loopback Host values.
     const host=req.headers.host;
-    // The owner through Tailscale Serve (signed-in login matches, never Funnel) is the owner too; those pages are https.
-    let tailnet=!!host&&tailnetOwner(host.replace(/:\d+$/,''),{get:k=>{const v=req.headers[k];return v===undefined?null:String(v);},has:k=>req.headers[k]!==undefined},req.socket.remoteAddress);
-    // Owner 10 Dec: a person the owner added to a workspace opens their personal link on the board's Tailscale address;
-    // that browser is then that person, for that workspace only (people.ts). Not through Funnel (the public internet).
+    if(!req.url?.startsWith('/')||req.url.startsWith('//')){res.writeHead(403).end();return;}
+    if(team&&!publicHosts().includes(host)){res.writeHead(404).end();return;}
+    const base=new URL(`http://${host}`), u=new URL(req.url,base), p=u.pathname;
+    if(u.origin!==base.origin){res.writeHead(403).end();return;}
+    const peer=req.socket.remoteAddress;
+    let tailnet=!team&&!!host&&tailnetOwner(host.replace(/:\d+$/,''),{get:k=>{const v=req.headers[k];return v===undefined?null:String(v);},has:k=>req.headers[k]!==undefined},peer);
     delete req.headers[MEMBER_HEADER];
-    // Owner 10 Dec: from the public internet (Tailscale Funnel) a link works only for a workspace with public links on.
-    const peer=req.socket.remoteAddress, fromInternet=req.headers['tailscale-funnel-request']!==undefined, viaTailscale=throughTailscale(host,peer);
-    const joining=req.method==='GET'||req.method==='POST'?JOIN_ROUTE.exec((req.url||'').split('?')[0]!):null;
-    if(joining){
-      // Owner 11 Dec: the link first shows an invite the person accepts; accepting works once and signs in that browser.
-      const page=(status:number,body:string)=>res.writeHead(status,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-robots-tag':'noindex'}).end(body);
-      if(!viaTailscale)res.writeHead(404,{'content-type':'text/plain; charset=utf-8'}).end('This link does not work here. Open it on the address the workspace owner sent, or ask them for a new link.');
-      else if(req.method==='GET'){const hit=personByToken(installDir(),joining[1]!);page(hit?200:404,joinPage(hit?{name:hit.person.name,workspace:workspaceDisplayName(path.join(s.root,hit.workspace))||hit.workspace}:null));}
-      else{req.resume();const done=acceptInvite(installDir(),joining[1]!);
-        if(done)res.writeHead(303,{'set-cookie':joinCookie(done.session),location:'/board/p/'+done.workspace,'cache-control':'no-store','referrer-policy':'no-referrer'}).end();else page(404,joinPage(null));}
-      return;
-    }
-    // A browser that accepted an invite is that person, also on the owner's own Tailscale network (owner 11 Dec: a link
-    // opened in a private window on the owner's Mac sent messages without the person's name).
-    const member=viaTailscale?memberOfRequest(installDir(),host,req.headers.cookie,peer):null;
+    if(team)for(const key of Object.keys(req.headers))if(/^(tailscale-|x-forwarded-|forwarded$|cf-|cdn-loop$|x-arpeh-|authorization$)/i.test(key))delete req.headers[key];
+    if(!tailnet&&!team&&(Object.keys(req.headers).some(k=>/^(tailscale-|x-forwarded-|forwarded$)/i.test(k))||![`${loopback}:${s.port}`,`127.0.0.1:${s.port}`,`[::1]:${s.port}`].includes(host||''))){res.writeHead(403).end();return;}
+    const selfOrigin=team||tailnet?`https://${host}`:`http://${host}`;
+    const sameOrigin=req.headers.origin===selfOrigin;
+    if(!team&&p.startsWith('/join/')){await send(res,new Response('Invite links are no longer used. Ask the workspace owner for a teammate login.',{status:410}));return;}
+    const access=team?await teamAccess({path:p,method:req.method,enabled:publicBoard?.teamAccounts===true,sameOrigin,request:()=>request(req,'https'),accounts:teamAccounts,token:sessionToken(req.headers.cookie),workspaceExists:name=>projectNames(s.root).includes(name)}):null;
+    if(access?.response){await send(res,access.response);return;}
+    const member=access?.member??null;
     if(member){
-      const mePath=(req.url||'').split('?')[0];
-      // Who is signed in on this device (the personal sidebar; the page hides the owner's controls from an invited person).
-      if(mePath==='/api/board/me'&&req.method==='GET'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'}).end(JSON.stringify({guest:true,name:member.person.name,workspace:member.workspace}));return;}
-      // Log out (owner 11 Dec): this device is signed out; the owner gives a new invite link to sign in again.
-      if(mePath==='/api/board/logout'&&req.method==='POST'){
-        req.resume();
-        if(req.headers.origin!=='https://'+host){res.writeHead(403,{'content-type':'application/json'}).end(JSON.stringify({error:'Forbidden'}));return;}
-        try{relinkPerson(installDir(),member.workspace,member.person.id);}catch{}
-        res.writeHead(200,{'content-type':'application/json','cache-control':'no-store','set-cookie':'arpeh_member=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'}).end('{"ok":true}');return;
-      }
-    }
-    if(member){
-      const asked=new URL(req.url||'/','http://board');
-      if(!memberMay(member.workspace,req.method||'GET',asked.pathname,asked.searchParams)){
-        if(req.method==='GET'&&(asked.pathname==='/'||asked.pathname.startsWith('/board')))res.writeHead(302,{location:'/board/p/'+member.workspace}).end();
-        else res.writeHead(403,{'content-type':'application/json'}).end(JSON.stringify({error:'Only the workspace owner can do this.'}));
+      if(!memberMay(member.workspace,req.method||'GET',p,u.searchParams)||(!['GET','HEAD'].includes(req.method||'')&&!sameOrigin)){
+        if(req.method==='GET'&&p.startsWith('/board/'))res.writeHead(302,{location:'/board/p/'+member.workspace,'cache-control':'no-store'}).end();
+        else await send(res,Response.json({error:'Forbidden'},{status:403}));
         return;
       }
-      req.headers[MEMBER_HEADER]=encodeURIComponent(member.person.name);
-      // From here the request is handled like the owner's own Tailscale request; memberMay above is what limits it.
-      req.headers['tailscale-user-login']=ownerLogin();
-      delete req.headers['tailscale-funnel-request'];
+      req.headers[MEMBER_HEADER]=encodeURIComponent(member.name);
+      // Downstream workspace routes only run after the teammate allowlist.
       tailnet=true;
     }
-    if(!req.url?.startsWith('/')||req.url.startsWith('//')||(!tailnet&&Object.keys(req.headers).some(k=>/^(tailscale-|x-forwarded-|forwarded$)/i.test(k)))){res.writeHead(403).end();return;}
-    if (!tailnet&&![`${loopback}:${s.port}`,`${[127,0,0,1].join(".")}:${s.port}`,`[::1]:${s.port}`].includes(host || '')) {res.writeHead(403).end();return;}
-    const selfOrigin=tailnet?`https://${host}`:`http://${host}`;
-    const u=new URL(req.url || '/',`http://${host}`); const p=u.pathname;
     const image=CHAT_IMAGE_ROUTE.exec(p);
     const began=performance.now();let sent=0;res.once('finish',()=>noteRequest(req.method||'GET',p,performance.now()-began,res.statusCode,sent));
     if(req.method!=='GET'&&req.method!=='HEAD'&&p!=='/api/board/repository-folders'){clearFolderMemo();clearAnswers();if(!/\/(?:chat|model|wake|page-token)$/.test(p))routeCache.invalidate();}
@@ -247,16 +208,14 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};c
     } else if(PEOPLE_ROUTE.test(p)) {
       // The owner's list of people a workspace is shared with; never answered to one of those people.
       const ws=PEOPLE_ROUTE.exec(p)![1]!;
-      r=member||!projectNames(s.root).includes(ws)?Response.json({error:'Not found.'},{status:404}):await handlePeople(await request(req),installDir(),ws,s.port,req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')),publicBoard?'https://'+publicBoard.host:undefined);
+      r=member||!projectNames(s.root).includes(ws)?Response.json({error:'Not found.'},{status:404}):await handleTeamPeople(await request(req),teamAccounts,ws,teamSignIn(),sameOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')));
     } else if(p==='/api/board/me'&&req.method==='GET') {
       r=Response.json({guest:false,name:(()=>{try{return osUserInfo().username;}catch{return 'Owner';}})(),workspace:null},{headers:{'cache-control':'no-store'}});
-    } else if(p==='/api/board/invite-address'&&(req.method==='GET'||req.method==='POST')) {
-      // Owner 11 Dec: the host sets the address invite links use; empty means the public address from settings, else Tailscale.
-      if(req.method==='POST'&&!(req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||''))))r=Response.json({error:'Forbidden'},{status:403});
+    } else if(p==='/api/board/team-address'&&(req.method==='GET'||req.method==='POST')) {
+      if(req.method==='POST'&&!(sameOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||''))))r=Response.json({error:'Forbidden'},{status:403});
       else try{
-        if(req.method==='POST'){const b=await (await request(req)).json().catch(()=>null) as {address?:unknown}|null;setInviteAddress(installDir(),b?.address);}
-        const ts=await tailscaleAddress(s.port);
-        r=Response.json({address:inviteAddress(installDir()),fallback:publicBoard?'https://'+publicBoard.host:ts.host?'https://'+ts.host:null},{headers:{'cache-control':'no-store'}});
+        if(req.method==='POST'){const b=await (await request(req)).json().catch(()=>null) as {address?:unknown}|null;setTeamAddress(installDir(),b?.address);}
+        r=Response.json({address:teamAddress(installDir()),fallback:publicBoard?'https://'+publicBoard.host:null,enabled:publicBoard?.teamAccounts===true});
       }catch(error){r=Response.json({error:error instanceof Error?error.message:String(error)},{status:400});}
     } else if(p==='/api/board/running-turns'&&req.method==='GET') {
       // Turns running anywhere: restart only when this is empty (src/wait-idle.ts waits for it; owner 7 Dec).
@@ -308,7 +267,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};c
     } else if(p.startsWith('/api/board/shared/')) {
       r=(await handleSharedApi(await request(req),config))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/(?:embed|source|book|pdf|history)$/.test(p)) {
-      r=(await handleDocSources(await request(req),{rays:s.root,code:configuredRepoRoot()??DEFAULTS.codeRoot},projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')),s.port))??new Response('not found',{status:404});
+      r=(await handleDocSources(await request(req),{rays:s.root,code:configuredRepoRoot()??DEFAULTS.codeRoot,team:!!member},projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')),s.port))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/settings$/.test(p)) {
       r=(await handleWorkspaceSettings(await request(req),s.root,projectNames(s.root),owner))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/skills$/.test(p)||p==='/api/board/defaults') {
@@ -335,10 +294,10 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};c
       const ray=p.split('/')[4]!;r=projectNames(s.root).includes(ray)?await answerByRevision(asking,'cc:'+ray+u.search,chatRevision(s,ray),()=>chatFor(s,ray,u.searchParams.has("before")?Math.max(0,Math.floor(Number(u.searchParams.get("before")))||0):null,Number(u.searchParams.get("limit")||100))):new Response('not found',{status:404});
     }
     else if(p==='/api/decisions/answer' && req.method==='POST') {
-      const q=await request(req);
-      // A person answers only their own workspace's decisions.
+      const q=await request(req,member?'https':'http');
+      // A teammate answers only their own workspace's decisions.
       const foreign=member?await q.clone().json().then((b:{ray?:unknown})=>b?.ray!==member.workspace,()=>true):false;
-      r=foreign?Response.json({error:'Only the workspace owner can do this.'},{status:403}):(await handleDecisionsApi(q,u,decisions,loopback,req.socket.remoteAddress))!;
+      r=foreign?Response.json({error:'Forbidden'},{status:403}):(await handleDecisionsApi(q,new URL(q.url),decisions,member?base.hostname:loopback,peer))!;
     } else if(req.method!=='GET') r=new Response('read only',{status:405});
     else if (['/','/board','/board/projects','/board/all'].includes(p)) {
       // Initial HTML also exposes the real project names before browser JS loads.
@@ -354,10 +313,11 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};c
     // A person sees their own workspace in the workspace list, nothing else.
     if(member&&p==='/api/board/projects'&&req.method==='GET'&&r.status===200){try{const d=await r.json() as {projects?:{ray?:string}[]};r=Response.json({...d,projects:(d.projects||[]).filter(x=>x.ray===member.workspace),editEnabled:false});}catch{r=Response.json({projects:[],editEnabled:false});}}
     // Every board page carries the board's theme (colours, fonts, size, the Apetown layout) and the English/Russian switch.
-    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');r=new Response(injectSidebar(injectLocale(injectTheme(await r.text(),readThemes(config.dataDir),true,p==='/board/diff'&&u.searchParams.get('embed')==='1'),config.features?.settingsLanguage),member?{guest:true,name:member.person.name,workspace:member.workspace}:{guest:false,name:ownerName(),workspace:null}),{status:r.status,headers});}
+    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');r=new Response(injectSidebar(injectLocale(injectTheme(await r.text(),readThemes(config.dataDir),true,p==='/board/diff'&&u.searchParams.get('embed')==='1'),config.features?.settingsLanguage),member?{guest:true,name:member.name,username:member.username,workspace:member.workspace}:{guest:false,name:ownerName(),workspace:null}),{status:r.status,headers});}
     res.writeHead(r.status,{...Object.fromEntries(r.headers),'cache-control':'no-store','x-content-type-options':'nosniff'});const out=Buffer.from(await r.arrayBuffer());sent=out.length;res.end(out);
   } catch(e){console.error(e);if(!res.headersSent)res.writeHead((e as {status?:number})?.status===413?413:500);res.end((e as {status?:number})?.status===413?'Request too large':'board error');}
-});
+}
+const server=createServer((req,res)=>void serveBoard(req,res));
 server.on('error',e=>{console.error(e);process.exitCode=1;});
 // 'localhost' may resolve to ::1 only, and then the numeric loopback address was refused (1 Dec): listen on both loopbacks.
 const alt=createServer((q,r)=>{server.emit('request',q,r);});alt.on('error',()=>{});

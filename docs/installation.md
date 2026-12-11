@@ -33,4 +33,4 @@ On Windows use `.\install.ps1 -Legacy -Root '.\my-rays' -Demo`. Open the printed
 
 Use `node tools/screenshots.mjs` from the repository to capture the legacy exercise in Chrome, Chromium, or Edge. Set `CHROME_PATH` if automatic browser discovery fails. For captures of a managed install, run `node tools/capture-managed-board.mjs http://localhost:5195`.
 
-For guest invitations and access settings, see [Share a project with one person](GUIDE.md#share-a-project-with-one-person). For configuration and development verification, see [Contributing](../CONTRIBUTING.md) and [board verification](../board/VERIFICATION.md).
+For persistent team access on an independent installation, see [Teammate accounts](team-accounts.md). For configuration and development verification, see [Contributing](../CONTRIBUTING.md) and [board verification](../board/VERIFICATION.md).

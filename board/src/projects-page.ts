@@ -6,7 +6,7 @@ import { DELIVERY_BOARD_CSS, DELIVERY_DIALOG } from "./delivery-board-client.ts"
 import { ROW_MENU_CSS } from "./row-menu.ts";
 import { CHAT_IMAGE_BUTTON, CHAT_IMAGE_HTML, CHAT_IMAGE_CSS } from "./chat-image-client.ts";
 import { CHAT_DICTATION_BUTTON, CHAT_DICTATION_STATUS, CHAT_DICTATION_CSS, chatDictationLanguage } from "./chat-dictation-client.ts";
-import { WORKSPACE_SETTINGS_BUTTON, WORKSPACE_SETTINGS_DIALOG, WORKSPACE_SETTINGS_CSS, SUBSCRIPTIONS_CSS } from "./workspace-settings-client.ts";
+import { WORKSPACE_SETTINGS_BUTTON, WORKSPACE_SETTINGS_DIALOG, WORKSPACE_SETTINGS_CSS, TEAM_PEOPLE_CSS, SUBSCRIPTIONS_CSS } from "./workspace-settings-client.ts";
 import { NOTIFY_CSS, appHead } from "./turn-notify-client.ts";
 /** HTML for /board/projects and /board/p/<ray>. Same palette and type as /board: dense, few words. */
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
@@ -14,7 +14,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const HEAD = (title: string, extra = "") => `<!doctype html><html lang="en"><head><meta charset="utf-8">${extra}
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
-<style>::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--scrollbar);border-radius:8px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-hover);background-clip:padding-box}*{scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}${CSS}${NOTIFY_CSS}${DOC_STYLE}${DELIVERY_BOARD_CSS}${ROW_MENU_CSS}${WORKSPACE_SETTINGS_CSS}${CHAT_IMAGE_CSS}${CHAT_DICTATION_CSS}</style></head>`;
+<style>::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--scrollbar);border-radius:8px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-hover);background-clip:padding-box}*{scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}${CSS}${NOTIFY_CSS}${DOC_STYLE}${DELIVERY_BOARD_CSS}${ROW_MENU_CSS}${WORKSPACE_SETTINGS_CSS}${TEAM_PEOPLE_CSS}${CHAT_IMAGE_CSS}${CHAT_DICTATION_CSS}</style></head>`;
 
 const CSS = `
 

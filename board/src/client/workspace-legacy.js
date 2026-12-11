@@ -1,3 +1,4 @@
+import { mountTeamPeople } from "./team-people";
 import { mountSubscriptions } from "./subscriptions.js";
 // The old controller still shares state across chat, cards and settings. Keep new UI in imported components.
 import { h, render as tradRender, Fragment } from "tradjs/client";
@@ -5188,21 +5189,21 @@ settingsTabs.forEach((button, i) => {
     if (next >= 0) { e.preventDefault(); openSettingsTab(settingsTabs[next].dataset.settingsTab, true); }
   };
 });
-// Owner 11 Dec: the address invite links use sits in the Sharing tab; one address serves the whole board.
-const inviteForm = document.getElementById("invite-address-form");
-async function loadInviteAddress() {
-  if (!inviteForm) return;
-  const input = inviteForm.elements.address, out = inviteForm.querySelector("output");
-  const show = d => { input.value = d.address || ""; input.placeholder = d.fallback || "No address yet"; out.textContent = d.address ? "" : d.fallback ? "Not set: links use " + d.fallback : "Not set, and Tailscale is not running on this computer: links have no address."; };
-  inviteForm.onsubmit = e => e.preventDefault();
+// The sign-in address is shared across workspaces on this installation.
+const teamAddressForm = document.getElementById("team-address-form");
+async function loadTeamAddress() {
+  if (!teamAddressForm) return;
+  const input = teamAddressForm.elements.address, out = teamAddressForm.querySelector("output");
+  const show = d => { input.value = d.address || ""; input.placeholder = d.fallback || "No address yet"; out.textContent = !d.enabled ? "Teammate sign-in is disabled on this installation." : !d.address && d.fallback ? "Sign-in uses " + d.fallback + "." : ""; };
+  teamAddressForm.onsubmit = e => e.preventDefault();
   input.disabled = typeof P !== "undefined" && P?.editEnabled === false;
-  try { const r = await fetch("/api/board/invite-address", { cache:"no-store" }); const d = await r.json(); if (!r.ok) throw Error(d.error || "Unavailable"); show(d); } catch (e) { out.textContent = e.message; }
+  try { const r = await fetch("/api/board/team-address", { cache:"no-store" }); const d = await r.json(); if (!r.ok) throw Error(d.error || "Unavailable"); show(d); } catch (e) { out.textContent = e.message; }
   input.onchange = async () => {
     out.textContent = "Saving…";
     try {
-      const r = await withPageToken("/api/board/invite-address", JSON.stringify({ address:input.value.trim() }));
+      const r = await withPageToken("/api/board/team-address", JSON.stringify({ address:input.value.trim() }));
       const d = await r.json(); if (!r.ok) throw Error(d.error || "Not saved");
-      show(d); if (d.address) out.textContent = "Saved. Invite links use this address.";
+      show(d); if (d.address) out.textContent = "Saved.";
     } catch (e) { out.textContent = e.message; }
   };
 }
@@ -5222,7 +5223,7 @@ function openWorkspaceSettings(outcome) {
   feedback.classList.remove("bad");
   workspaceSettingsDialog.showModal();
   openSettingsTab(outcome ? "subscriptions" : "general");
-  void loadInviteAddress();
+  void loadTeamAddress();
   workspaceSubscriptionData = null; drawWorkspaceSubscriptions(); workspaceSubscriptionsNote(""); void loadWorkspaceSubscriptions();
   fetch(workspaceApi + "/chatgpt-plan", { cache:"no-store" }).then(async r => {
     if (!r.ok) throw Error(r.status === 403 ? "Open the board on the computer running Apetown to change the model connection." : "Could not load the model connection.");
@@ -5264,58 +5265,7 @@ function refreshWorkspaceConnectionControls() {
   else showPendingModel();
   void refreshSubscriptionQuota();
 }
-// Owner 10 Dec: People, next to Services and Settings: add a person by name and send them their own link.
-const peopleList = document.getElementById("people-list");
-const peopleStatus = document.getElementById("people-status");
-const peopleForm = document.getElementById("people-add");
-let peopleData = null;
-function peopleNote(text, error = false) { peopleStatus.textContent = text; peopleStatus.classList.toggle("bad", error); }
-function drawPeople() {
-  const d = peopleData;
-  if (!d) { tradRender(h("p", { class:"mute" }, "Loading people…"), peopleList); return; }
-  // Owner 11 Dec: links always open from any network (no switch), and a link is an invite accepted once.
-  const where = !d.origin ? "Tailscale is not running on this computer, so the links have no address yet."
-    : d.anyNetwork ? "A link opens from any network and works once: the person accepts the invite, and that device stays signed in."
-    : "A link works once. For now it opens only on your Tailscale network.";
-  const day = at => new Date(at).toLocaleDateString([], { month:"short", day:"numeric" });
-  tradRender(h("div", { class:"people-rows" },
-    h("p", { key:"where", class:"mute" }, where),
-    d.people.length ? null : h("p", { key:"none", class:"mute" }, "Nobody is added yet."),
-    d.people.map(p => h("div", { key:"person:" + p.id, class:"people-row" + (p.joined ? " joined" : "") },
-      h("div", { key:"who", class:"people-who" }, h("strong", { key:"name", "data-no-translate":"" }, p.name),
-        h("small", { key:"state" }, (p.joined ? "Joined " + day(p.joined) : "Invite not accepted yet") + " · Member")),
-      p.joined ? h("button", { key:"relink", type:"button", onClick:() => changePeople({ action:"relink", id:p.id }, "New link for " + p.name + ". The device they used before is signed out.") }, "New link")
-        : h("button", { key:"copy", type:"button", onClick:() => copyPersonLink(p) }, "Copy link"),
-      h("button", { key:"remove", type:"button", class:"quiet", onClick:() => changePeople({ action:"remove", id:p.id }, "Removed " + p.name + ". Their link and sign-in no longer work.") }, "Remove"),
-      p.joined ? null : h("code", { key:"link", "data-no-translate":"" }, p.link || p.path)))), peopleList);
-}
-async function copyPersonLink(p) {
-  if (!p.link) { peopleNote("This link has no address yet: Tailscale is not running on this computer.", true); return; }
-  try { await navigator.clipboard.writeText(p.link); peopleNote("Copied the link for " + p.name + "."); }
-  catch { peopleNote("Select the link under the name and copy it."); }
-}
-async function loadPeople() {
-  try {
-    const r = await fetch(workspaceApi + "/people", { cache:"no-store" });
-    if (!r.ok) throw Error(r.status === 403 || r.status === 404 ? "Only the workspace owner manages people." : "Could not load the people.");
-    peopleData = await r.json(); drawPeople();
-  } catch (error) { tradRender(null, peopleList); peopleNote(error.message, true); }
-}
-async function changePeople(body, done) {
-  peopleNote("Saving…");
-  try {
-    const r = await withPageToken(workspaceApi + "/people", JSON.stringify(body), AbortSignal.timeout(20000));
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw Error(data.error || "Could not update the people.");
-    peopleData = data; drawPeople(); peopleNote(done);
-    return true;
-  } catch (error) { peopleNote(error.message, true); return false; }
-}
-peopleForm.addEventListener("submit", async e => {
-  e.preventDefault();
-  const input = peopleForm.elements.name, name = input.value.trim();
-  if (name && await changePeople({ action:"add", name }, "Added " + name + ". Copy their link and send it to them.")) input.value = "";
-});
+const loadTeamPeople = mountTeamPeople(document.getElementById("people-list"), workspaceApi + "/people", withPageToken);
 // Owner 10 Dec: the workspace's own repository (private: documents, decisions, plans) has its own window.
 const repoDialog = document.getElementById("workspace-repo-dialog");
 const repoBody = document.getElementById("workspace-repo-body");
@@ -5353,7 +5303,7 @@ function openFolderTab(button, focus = false) {
   if (focus) button.focus();
   if (button.dataset.folderTab === "repo") { workspaceRepo = null; workspaceRepoError = ""; drawWorkspaceRepo(); void loadWorkspaceRepo(); }
   if (button.dataset.folderTab === "services") loadBoardServices(document.getElementById("workspace-services-body"), () => repoDialog.close());
-  if (button.dataset.folderTab === "people") { peopleData = null; drawPeople(); peopleNote(""); void loadPeople(); }
+  if (button.dataset.folderTab === "people") void loadTeamPeople();
 }
 folderTabs.forEach((button, i) => {
   button.onclick = () => openFolderTab(button);

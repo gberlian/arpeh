@@ -24,7 +24,7 @@ import { atomicWrite } from "./harness/tasks.ts";
 import { DeliveryError, projectCodeRepository, storedArtifact } from "./delivery-projects.ts";
 import { locate, publishSavedSource, rootOf, workspaceSourceRoots } from "./doc-build.ts";
 
-export type Roots = { rays: string; code?: string };
+export type Roots = { rays: string; code?: string; team?: boolean };
 export class SourceError extends Error { status: number; constructor(message: string, status = 400) { super(message); this.status = status; } }
 const MAX_BYTES = 2_000_000;
 const EDITABLE = /\.(md|markdown|txt)$/i;
@@ -57,9 +57,15 @@ export function sourceFile(roots: Roots, ray: string, ref: string): string {
   if (!base || /\0/.test(rel) || /^[a-z]:|^[\\/]/i.test(rel)) throw new SourceError("Unknown source.");
   const abs = path.resolve(base, ...rel.split("/"));
   if (!within(path.resolve(base), abs)) throw new SourceError("That file is outside what the board may open.", 403);
+  if (roots.team && m[1] === "rays" && !within(path.resolve(roots.rays, ray), abs)) throw new SourceError("That file is outside this workspace.", 403);
+  if (roots.team && m[1] === "code" && !rootOf(allowed(roots, ray).filter(r => r.kind === "repo"), abs)) throw new SourceError("That file is outside this workspace’s repositories.", 403);
   if (m[1] === "code" && !rootOf(allowed(roots, ray), abs)) throw new SourceError("That file is outside this workspace's repositories.", 403);
   if (!existsSync(abs)) throw new SourceError("File not found.", 404);
   const real = realpathSync.native(abs), realBase = realpathSync.native(base);
+  if (roots.team) {
+    const scoped = m[1] === "rays" ? path.resolve(roots.rays, ray) : m[1] === "repo" ? base : rootOf(allowed(roots, ray).filter(r => r.kind === "repo"), abs)?.dir;
+    if (!scoped || !within(realpathSync.native(scoped), real)) throw new SourceError("That file is outside this workspace.", 403);
+  }
   if (!within(realBase, real) && !same(real, abs)) throw new SourceError("That file is outside what the board may open.", 403);
   return abs;
 }
@@ -221,12 +227,18 @@ export async function handleDocSources(req: Request, roots: Roots, names: string
       // Owner 11 Dec: documents are Markdown; the PDF tab prints one from the Markdown on request.
       const refs = url.searchParams.getAll("ref").slice(0, 80);
       if (!refs.length) return json({ error: "No document." }, 400);
-      const stamp = ray + "|" + refs.map(ref => ref + ":" + readSource(roots, ray!, ref).version).join("|");
+      const parts = refs.map(ref => readSource(roots, ray!, ref));
+      const stamp = `${roots.team ? "team:" : "owner:"}${ray}|` + parts.map(part => part.ref + ":" + part.version).join("|");
       const query = new URLSearchParams({ print: "1" });
       for (const ref of refs) query.append("ref", ref);
       const name = (refs[0]!.split("/").at(-1) || "document").replace(/\.(md|markdown)$/i, "").replace(/[^\w.-]+/g, "-") || "document";
       let pdf = pdfCache.get(stamp);
-      if (!pdf) try { pdf = await (await import("./doc-pdf.ts")).documentPdf("http://127.0.0.1:" + port + "/api/rays/" + encodeURIComponent(ray!) + "/book?" + query); }
+      if (!pdf) try {
+        const { documentPdf } = await import("./doc-pdf.ts");
+        pdf = roots.team
+          ? await documentPdf({ html: (await import("./doc-book.ts")).bookHtml(parts, ray!, true) })
+          : await documentPdf("http://127.0.0.1:" + port + "/api/rays/" + encodeURIComponent(ray!) + "/book?" + query);
+      }
       catch (error) { return json({ error: "Could not build the PDF: " + (error instanceof Error ? error.message : String(error)) }, 503); }
       pdfCache.delete(stamp); pdfCache.set(stamp, pdf!);
       if (pdfCache.size > 12) pdfCache.delete(pdfCache.keys().next().value!);

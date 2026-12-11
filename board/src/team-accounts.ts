@@ -1,0 +1,146 @@
+import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+export const TEAM_COOKIE = "__Host-arpeh_team";
+const SESSION_AGE = 30 * 86400;
+const HASH_OPTIONS = { algorithm: "argon2id", memoryCost: 19456, timeCost: 2 } as const;
+const SESSION_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const hashToken = (value: string) => createHash("sha256").update(value).digest("hex");
+const validPassword = (value: unknown): value is string => typeof value === "string" && value.length >= 12 && value.length <= 128 && !!value.trim();
+const loginName = (value: unknown) => typeof value === "string" ? value.trim().toLowerCase() : "";
+const validLogin = (value: string) => /^[a-z0-9][a-z0-9._-]{2,39}$/.test(value);
+const usedPassword = (value: unknown) => { if (!validPassword(value)) throw new AccountError("Use a password of 12–128 characters."); return value; };
+
+type Session = { digest: string; expires: number };
+type Account = { id: string; name: string; username: string; workspace: string; passwordHash: string; mustChange: boolean; sessions: Session[] };
+export type TeamMember = { id: string; name: string; username: string; workspace: string; mustChange: boolean };
+const profile = ({ id, name, username, workspace, mustChange }: Account): TeamMember => ({ id, name, username, workspace, mustChange });
+export class AccountError extends Error { constructor(message: string, readonly status = 400) { super(message); } }
+export const sessionCookie = (token = "") => `${TEAM_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${token ? SESSION_AGE : 0}`;
+export function sessionToken(cookie: string | undefined): string {
+  const token = cookie?.split(";").map(part => part.trim()).find(part => part.startsWith(TEAM_COOKIE + "="))?.slice(TEAM_COOKIE.length + 1) ?? "";
+  return SESSION_PATTERN.test(token) ? token : "";
+}
+
+export class TeamAccounts {
+  private readonly file: string;
+  private busy = 0;
+  private windowEnds = 0;
+  private attempts = 0;
+  private failures = new Map<string, number>();
+  private dummyHash?: string;
+
+  constructor(private readonly dir: string) { this.file = path.join(dir, "team-accounts.json"); }
+
+  private read(): Account[] {
+    try { const parsed: unknown = JSON.parse(readFileSync(this.file, "utf8")); if (!Array.isArray(parsed)) throw Error("Invalid team account store"); return parsed; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
+  }
+  private save(accounts: Account[]) {
+    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    const tmp = this.file + "." + randomBytes(8).toString("hex") + ".tmp";
+    writeFileSync(tmp, JSON.stringify(accounts) + "\n", { flag: "wx", mode: 0o600 });
+    renameSync(tmp, this.file);
+  }
+  private async expensive<T>(task: () => Promise<T>): Promise<T> {
+    if (this.busy >= 2) throw new AccountError("Too many requests. Try again shortly.", 429);
+    this.busy++;
+    try { return await task(); } finally { this.busy--; }
+  }
+  private beginAttempt(username: string) {
+    const now = Date.now();
+    if (now >= this.windowEnds) { this.windowEnds = now + 60_000; this.failures.clear(); this.attempts = 0; }
+    if (this.attempts >= 60 || (this.failures.get(username) ?? 0) >= 8) throw new AccountError("Too many attempts. Try again in a minute.", 429);
+    this.attempts++;
+    this.failures.set(username, (this.failures.get(username) ?? 0) + 1);
+  }
+  private issue(account: Account): string {
+    const token = randomBytes(32).toString("base64url"), now = Date.now();
+    account.sessions = [...account.sessions.filter(s => s.expires > now).slice(-31), { digest: hashToken(token), expires: now + SESSION_AGE * 1000 }];
+    return token;
+  }
+  private bySession(accounts: Account[], token: string): Account | undefined {
+    if (!SESSION_PATTERN.test(token)) return;
+    const digest = hashToken(token), now = Date.now();
+    return accounts.find(account => account.sessions.some(s => s.expires > now && s.digest === digest));
+  }
+  list(workspace: string): TeamMember[] { return this.read().filter(a => a.workspace === workspace).map(profile); }
+  member(token: string): TeamMember | null {
+    if (!token) return null;
+    const account = this.bySession(this.read(), token);
+    return account ? profile(account) : null;
+  }
+  async add(workspace: string, input: { name?: unknown; username?: unknown; password?: unknown }) {
+    const name = typeof input.name === "string" ? input.name.replace(/[\u0000-\u001f\u007f]/g, " ").trim() : "";
+    if (!name || name.length > 60) throw new AccountError("Enter a display name of up to 60 characters.");
+    const username = loginName(input.username);
+    if (!validLogin(username)) throw new AccountError("Use 3–40 letters, numbers, dots, underscores or hyphens for the login. Start with a letter or number.");
+    const password = usedPassword(input.password);
+    const check = (accounts: Account[]) => {
+      if (accounts.some(a => a.username === username)) throw new AccountError("That login is already in use on this board.", 409);
+      if (accounts.filter(a => a.workspace === workspace).length >= 50) throw new AccountError("A workspace holds up to 50 teammate accounts.");
+    };
+    check(this.read());
+    const passwordHash = await this.expensive(() => Bun.password.hash(password, HASH_OPTIONS));
+    const accounts = this.read(); check(accounts);
+    accounts.push({ id: randomBytes(16).toString("hex"), name, username, workspace, passwordHash, mustChange: true, sessions: [] });
+    this.save(accounts);
+  }
+  async reset(workspace: string, id: unknown, value: unknown) {
+    const password = usedPassword(value);
+    if (!this.list(workspace).some(a => a.id === id)) throw new AccountError("Teammate not found in this workspace.", 404);
+    const passwordHash = await this.expensive(() => Bun.password.hash(password, HASH_OPTIONS));
+    const accounts = this.read(), account = accounts.find(a => a.workspace === workspace && a.id === id);
+    if (!account) throw new AccountError("Teammate not found in this workspace.", 404);
+    account.passwordHash = passwordHash; account.mustChange = true; account.sessions = [];
+    this.save(accounts);
+  }
+  revoke(workspace: string, id: unknown) {
+    const accounts = this.read(), keep = accounts.filter(a => a.workspace !== workspace || a.id !== id);
+    if (keep.length === accounts.length) throw new AccountError("Teammate not found in this workspace.", 404);
+    this.save(keep);
+  }
+  async signIn(name: unknown, password: unknown, workspaceExists: (workspace: string) => boolean) {
+    const username = loginName(name);
+    this.beginAttempt(validLogin(username) ? username : "");
+    const rejected = () => new AccountError("Incorrect login or password.", 401);
+    if (!validLogin(username) || !validPassword(password)) throw rejected();
+    const initial = this.read().find(a => a.username === username);
+    const ok = await this.expensive(async () => {
+      const hash = initial?.passwordHash ?? (this.dummyHash ??= await Bun.password.hash(randomBytes(32).toString("hex"), HASH_OPTIONS));
+      return Bun.password.verify(password, hash);
+    });
+    const accounts = this.read(), account = initial && accounts.find(a => a.id === initial.id);
+    // A password reset or revocation while verification was in flight invalidates that attempt.
+    if (!ok || !account || account.passwordHash !== initial?.passwordHash || !workspaceExists(account.workspace)) throw rejected();
+    this.failures.delete(username);
+    const token = this.issue(account); this.save(accounts);
+    return { token, member: profile(account) };
+  }
+  async change(token: string, current: unknown, next: unknown, confirmation: unknown) {
+    const newPassword = usedPassword(next);
+    if (newPassword !== confirmation) throw new AccountError("The new passwords don’t match.");
+    if (current === newPassword) throw new AccountError("Choose a different password.");
+    const initial = this.bySession(this.read(), token);
+    if (!initial) throw new AccountError("Sign in again to change your password.", 401);
+    this.beginAttempt(initial.username);
+    if (!validPassword(current)) throw new AccountError("The current password is incorrect.", 400);
+    const passwordHash = await this.expensive(async () => {
+      if (!await Bun.password.verify(current, initial.passwordHash)) throw new AccountError("The current password is incorrect.", 400);
+      return Bun.password.hash(newPassword, HASH_OPTIONS);
+    });
+    const accounts = this.read(), account = this.bySession(accounts, token);
+    if (!account || account.passwordHash !== initial.passwordHash) throw new AccountError("Sign in again to change your password.", 401);
+    this.failures.delete(account.username);
+    account.passwordHash = passwordHash; account.mustChange = false; account.sessions = [];
+    const fresh = this.issue(account); this.save(accounts);
+    return { token: fresh, member: profile(account) };
+  }
+  signOut(token: string) {
+    const accounts = this.read(), account = this.bySession(accounts, token);
+    if (!account) return;
+    account.sessions = account.sessions.filter(s => s.digest !== hashToken(token));
+    this.save(accounts);
+  }
+}
