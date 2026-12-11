@@ -636,7 +636,7 @@ export function projectsPage(token = ""): string {
 <main class="list" id="list"></main>
 <div style="padding:0 18px" id="connected-companies"></div></section>
 <section class="home-section" id="home-settings"><h2>Board settings</h2><p class="home-note">These apply to every workspace on this computer.</p>
-<section id="settings" class="settings-page"><form id="floor-form"><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label hidden>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label hidden>Workspaces folder <input type="text" name="raysRoot" spellcheck="false" required><output id="workspace-folder-status" aria-live="polite"></output></label><label hidden>New project repositories <input type="text" name="codeRoot" spellcheck="false" required></label></div></form></section></section>
+<section id="settings" class="settings-page"><form id="floor-form"><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label hidden>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label hidden>Workspaces folder <input type="text" name="raysRoot" spellcheck="false" required><output id="workspace-folder-status" aria-live="polite"></output></label><label hidden>New project repositories <input type="text" name="codeRoot" spellcheck="false" required></label></div></form><form id="invite-address-form"><h3>Invites</h3><div class="set-list"><label>Address for invite links <input type="text" name="address" spellcheck="false" autocomplete="off" aria-describedby="invite-address-note"><output aria-live="polite"></output></label></div><p class="home-note" id="invite-address-note">The address people open to accept an invite, for example gberlian.arpeh.xyz. Leave it empty for the default: the Tailscale address of this computer, or the public address from the settings file of the board.</p></form></section></section>
 <section class="home-section" id="home-subscriptions"><h2>Default subscriptions</h2><p class="home-note">Every workspace sends its requests through the one marked Board default, unless it picked its own in its settings.</p>
 <div id="board-subscriptions"></div>
 <output id="board-subscriptions-status" role="status"></output></section>
@@ -758,7 +758,24 @@ function homeBoard(d) {
     workspaceFolderStatus.textContent = folderStatus(f);
     floorForm.elements.raysRoot.closest("label").hidden = false; floorForm.elements.codeRoot.closest("label").hidden = false;
   }).catch(() => {});
-  loadDefaults(); loadSubscriptions();
+  loadDefaults(); loadSubscriptions(); loadInviteAddress();
+}
+// Owner 11 Dec: the host sets the address invite links use.
+const inviteForm = document.getElementById("invite-address-form");
+async function loadInviteAddress() {
+  if (!inviteForm) return;
+  const input = inviteForm.elements.address, out = inviteForm.querySelector("output");
+  const show = d => { input.value = d.address || ""; input.placeholder = d.fallback || "No address yet"; out.textContent = d.address ? "" : d.fallback ? "Not set: links use " + d.fallback : "Not set, and Tailscale is not running on this computer: links have no address."; };
+  inviteForm.onsubmit = e => e.preventDefault();
+  try { const r = await fetch("/api/board/invite-address", { cache:"no-store" }); const d = await r.json(); if (!r.ok) throw Error(d.error || "Unavailable"); show(d); } catch (e) { out.textContent = e.message; }
+  input.onchange = async () => {
+    out.textContent = "Saving…";
+    try {
+      const r = await withPageToken("/api/board/invite-address", JSON.stringify({ address:input.value.trim() }));
+      const d = await r.json(); if (!r.ok) throw Error(d.error || "Not saved");
+      show(d); if (d.address) out.textContent = "Saved. Invite links use this address.";
+    } catch (e) { out.textContent = e.message; }
+  };
 }
 async function loadDefaults() {
   const box = document.getElementById("settings-defaults");
@@ -1117,7 +1134,7 @@ function render() {
       backlog, r.now ? h('div', { class:'rnow' }, h('b', null, 'Now:'), ' ' + r.now) : null);
   });
   rpm.replaceChildren(...tradNodes(...head, ...results));
-  document.getElementById("chat-compose").hidden = !P.editEnabled || P.deliveryWorkflow;
+  document.getElementById("chat-compose").hidden = !(P.editEnabled || window.__arpehMe?.guest) || P.deliveryWorkflow;
   if (P.deliveryWorkflow) document.getElementById("new-chat").hidden = true;
   openRequestedActivity();
   if (VIEW === "settings") for (const el of floorForm.elements) if (el.name) el.disabled = !P.editEnabled;
@@ -1150,7 +1167,7 @@ async function load(force) {
     const getRows = async (url,key) => { try { const r=await fetch(url,{cache:"no-store"}); return r.ok ? (await r.json())[key] : null; } catch { return null; } };
     if (TASK_BOARD) [next.tasks,next.workers,next.cardHandoffs] = await Promise.all([getRows("/api/rays/"+encodeURIComponent(RAY)+"/tasks","tasks"),getRows("/api/workers","workers"),getRows("/api/board/rays/"+encodeURIComponent(RAY)+"/card-handoffs","cards")]);
     if (panelCard || editing() || (!force && document.activeElement?.closest("#floor-form"))) return;
-    P = next; render(); if (TASK_BOARD && P.editEnabled && typeof ensureModel === "function") setTimeout(ensureModel, 1500);
+    P = next; if (window.__arpehMe?.guest) P.editEnabled = false; render(); if (TASK_BOARD && P.editEnabled && typeof ensureModel === "function") setTimeout(ensureModel, 1500);
     if (initialCard) {
       const wanted = initialCard; initialCard = null;
       if (P.results.some(r => r.id === wanted.id && r.cards.some(c => c.index === wanted.i))) {
@@ -1178,9 +1195,8 @@ async function tabs() {
   const me = d.projects.find((p) => p.ray === RAY); if (me) document.getElementById("pick-dot").className = "dot" + (me.turns ? " running" : "");
   pickMenu.replaceChildren(...tradNodes(
     ...[...d.projects].sort((a, b) => (Number(b.lastActivity) || 0) - (Number(a.lastActivity) || 0)).map((p) => h("a", { key:"p:" + p.ray, href:"/board/p/" + encodeURIComponent(p.ray), class:p.ray === RAY ? "on" : undefined, title:p.ray + (p.turns ? " · agent responding" : " · no agent responding") }, h("span", { class:"dot" + (p.turns ? " running" : "") }), String(p.name || p.ray))),
-    h("hr", { key:"rule" }),
-    d.editEnabled ? h("a", { key:"new", href:"/board/projects?new=1" }, "+ New workspace") : null,
-    h("a", { key:"home", href:"/board/projects" }, "All workspaces")));
+    d.editEnabled ? h("hr", { key:"rule" }) : null,
+    d.editEnabled ? h("a", { key:"new", href:"/board/projects?new=1" }, "+ New workspace") : null));
 }
 pickBtn.onclick = (e) => { e.stopPropagation(); pickMenu.hidden = !pickMenu.hidden; pickBtn.setAttribute("aria-expanded", String(!pickMenu.hidden)); };
 document.addEventListener("click", (e) => { if (!pickMenu.hidden && !e.target.closest(".pick")) { pickMenu.hidden = true; pickBtn.setAttribute("aria-expanded", "false"); } });

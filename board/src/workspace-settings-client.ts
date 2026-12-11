@@ -18,7 +18,7 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
   <div class="settings-fields">
   <label class="settings-field"><span>Workspace name</span><input id="workspace-name-input" maxlength="80" autocomplete="off" data-no-translate></label>
   <label class="settings-field"><span>Agents reply in<small>The language of replies, decisions and summaries.</small></span><select id="workspace-reply-language" data-no-translate><option value="">Not set</option>${REPLY_OPTIONS}</select></label>
-  <label class="settings-field"><span>Interface language<small>The board's own buttons and labels, on this device.</small></span><select id="workspace-interface-language" data-no-translate><option value="en">English</option><option value="ru">Русский</option></select></label>
+
   <!-- DICTATION -->
   </div>
   <output id="workspace-general-status" role="status"></output>
@@ -62,7 +62,8 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 <section id="workspace-repo-body" role="tabpanel" aria-labelledby="folder-repo-tab"></section>
 <section id="workspace-services-body" role="tabpanel" aria-labelledby="folder-services-tab" hidden></section>
 <section id="workspace-people-body" role="tabpanel" aria-labelledby="folder-people-tab" hidden>
-<p class="mute">Invite someone to read this workspace, write to its agents and answer decisions under their name.</p>
+<p class="mute">Invite someone to work in this workspace under their name.</p>
+<div class="people-permissions"><div><strong>Everyone you invite can</strong><span>Read the board, chats, message logs, documents and services</span><span>Write to the agents and switch the chat model</span><span>Answer decisions</span></div><div><strong>Only you can</strong><span>Change settings, subscriptions and people</span><span>Edit requirements, documents and the Result</span><span>Stop, reset or delete chat messages</span></div></div>
 <form id="people-add"><input name="name" maxlength="60" required autocomplete="off" placeholder="Name, for example Oleg" aria-label="Name of the person"><button type="submit" class="primary-action">Add person</button></form>
 <div id="people-list"></div>
 <output id="people-status" role="status"></output>
@@ -181,6 +182,7 @@ ${SUBSCRIPTIONS_CSS}.workspace-subscription-list { display:grid; gap:8px; margin
 .people-row { padding:10px 0; }
 .people-who { display:grid; gap:2px; min-width:0; }
 .people-who small { color:var(--mute); }
+.people-permissions { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:8px 0 12px; padding:10px 12px; border:1px solid var(--rule); border-radius:8px; font-size:calc(13px * var(--font-scale)); } .people-permissions div { display:grid; gap:3px; align-content:start; } .people-permissions span { color:var(--mute); }
 .people-row.joined .people-who small { color:var(--done); }
 @media (max-width:480px) {
   #workspace-settings-dialog { padding:16px; }
@@ -200,7 +202,7 @@ const workspaceApi = "/api/rays/" + encodeURIComponent(RAY);
 // Owner 11 Dec: General holds the name as a plain text field, the language agents reply in and the interface language.
 const workspaceNameInput = document.getElementById("workspace-name-input");
 const workspaceReplyLanguage = document.getElementById("workspace-reply-language");
-const workspaceInterfaceLanguage = document.getElementById("workspace-interface-language");
+
 const workspaceGeneralStatus = document.getElementById("workspace-general-status");
 function workspaceGeneralNote(text, error = false) {
   workspaceGeneralStatus.textContent = text;
@@ -228,12 +230,7 @@ workspaceReplyLanguage.onchange = async () => {
     workspaceGeneralNote("Saved. Agents use it from their next reply.");
   } catch (error) { workspaceGeneralNote(error.message, true); }
 };
-workspaceInterfaceLanguage.onchange = () => {
-  const value = workspaceInterfaceLanguage.value, own = document.querySelector("[data-language] select");
-  if (own) { own.value = value; own.dispatchEvent(new Event("change")); return; }
-  try { localStorage.setItem("ray-board-language", value); } catch {}
-  location.reload();
-};
+
 let workspaceConnection;
 function workspaceStatus(text, error = false) {
   workspaceProviderStatus.textContent = text;
@@ -366,7 +363,7 @@ function openWorkspaceSettings(outcome) {
   if (workspaceSettingsDialog.open) return;
   workspaceNameInput.value = document.getElementById("pick-name").textContent || RAY;
   workspaceNameInput.disabled = workspaceReplyLanguage.disabled = TASK_BOARD || P?.editEnabled === false;
-  try { workspaceInterfaceLanguage.value = localStorage.getItem("ray-board-language") === "ru" ? "ru" : "en"; } catch {}
+  
   workspaceGeneralNote("");
   workspaceConnection = null;
   workspaceStatus("");
@@ -533,7 +530,7 @@ function drawPeople() {
     d.people.length ? null : h("p", { key:"none", class:"mute" }, "Nobody is added yet."),
     d.people.map(p => h("div", { key:"person:" + p.id, class:"people-row" + (p.joined ? " joined" : "") },
       h("div", { key:"who", class:"people-who" }, h("strong", { key:"name", "data-no-translate":"" }, p.name),
-        h("small", { key:"state" }, p.joined ? "Joined " + day(p.joined) : "Invite not accepted yet")),
+        h("small", { key:"state" }, (p.joined ? "Joined " + day(p.joined) : "Invite not accepted yet") + " · Member")),
       p.joined ? h("button", { key:"relink", type:"button", onClick:() => changePeople({ action:"relink", id:p.id }, "New link for " + p.name + ". The device they used before is signed out.") }, "New link")
         : h("button", { key:"copy", type:"button", onClick:() => copyPersonLink(p) }, "Copy link"),
       h("button", { key:"remove", type:"button", class:"quiet", onClick:() => changePeople({ action:"remove", id:p.id }, "Removed " + p.name + ". Their link and sign-in no longer work.") }, "Remove"),

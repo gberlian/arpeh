@@ -200,26 +200,35 @@ function addDocumentControls(session, area, ref, reopen, { parts = [], edit = fa
   actions.className = "document-actions";
   const editable = parts.length > 0 && P?.editEnabled !== false;
   actions.append(...tradNodes(
-    editable ? h("label", { key:"switch", class:"sk document-source-switch" }, h("input", { key:"input", type:"checkbox", role:"switch", "data-doc-source":"1" }), h("span", { key:"text" }, "Markdown source")) : null,
+    parts.length ? h("div", { key:"tabs", class:"document-tabs", role:"tablist" },
+      h("button", { key:"read", type:"button", role:"tab", "data-doc-tab":"read", "aria-selected":"true" }, "Document"),
+      h("button", { key:"book", type:"button", role:"tab", "data-doc-tab":"book", "aria-selected":"false" }, "Book"),
+      editable ? h("button", { key:"source", type:"button", role:"tab", "data-doc-tab":"source", "aria-selected":"false" }, "Markdown source") : null) : null,
     h("button", { key:"copy", type:"button", class:"quiet", "data-copy-document":"1" }, "Copy reference")));
   card.querySelector("h2").after(actions);
   const copy = actions.querySelector("[data-copy-document]");
   copy.onclick = () => copyDocumentReference(documentReference(ref).href, copy);
-  if (!editable) return;
-  const source = actions.querySelector("[data-doc-source]");
-  const editArea = document.createElement("div");
-  editArea.hidden = true;
-  area.after(editArea);
-  let form, loading = false;
-  function showSource(show) {
-    area.hidden = show;
-    editArea.hidden = !show;
-    source.checked = show;
-    session.editing = show;
+  // Owner 11 Dec: tabs. Document (as rendered), Book (md-aio's book mode) and, for the owner, the Markdown source.
+  const tabButtons = Array.from(actions.querySelectorAll("[data-doc-tab]"));
+  const editArea = document.createElement("div"), bookArea = document.createElement("div");
+  editArea.hidden = bookArea.hidden = true;
+  area.after(editArea, bookArea);
+  let form, loading = false, openSource = () => {};
+  function showDocTab(tab) {
+    area.hidden = tab !== "read"; editArea.hidden = tab !== "source"; bookArea.hidden = tab !== "book";
+    session.editing = tab === "source";
+    for (const b of tabButtons) b.setAttribute("aria-selected", String(b.dataset.docTab === tab));
+    if (tab === "book" && !bookArea.firstChild) {
+      const query = new URLSearchParams();
+      for (const part of parts) query.append("ref", part.ref);
+      bookArea.append(...tradNodes(h("iframe", { key:"book", title:"Book", class:"document-book-frame", src:"/api/rays/" + encodeURIComponent(RAY) + "/book?" + query.toString() })));
+    }
+    if (tab === "source") void openSource();
   }
+  for (const b of tabButtons) b.onclick = () => showDocTab(b.dataset.docTab);
+  if (!editable) return;
   const url = "/api/rays/" + encodeURIComponent(RAY) + "/source";
-  const openSource = async () => {
-    showSource(true);
+  openSource = async () => {
     if (form || loading) { form?.elements.text?.focus(); return; }
     if (parts.length > 1) {
       const chapters = document.createElement("ul");
@@ -274,8 +283,7 @@ function addDocumentControls(session, area, ref, reopen, { parts = [], edit = fa
     } catch (error) { if (panelCard === session) editArea.textContent = error.message; }
     finally { loading = false; }
   };
-  source.onchange = () => { if (source.checked) void openSource(); else showSource(false); };
-  if (edit) void openSource();
+  if (edit) showDocTab("source");
 }
 async function openSummaryEditor(projectId, session, area, showPreview) {
   if (!P?.editEnabled) return;

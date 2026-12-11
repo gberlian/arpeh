@@ -196,7 +196,7 @@ export function resolveEmbed(roots: Roots, ray: string, from: string, ref: strin
 }
 
 export async function handleDocSources(req: Request, roots: Roots, names: string[], trusted: boolean): Promise<Response | null> {
-  const url = new URL(req.url), m = /^\/api\/rays\/([\w.-]+)\/(embed|source)$/.exec(url.pathname);
+  const url = new URL(req.url), m = /^\/api\/rays\/([\w.-]+)\/(embed|source|book)$/.exec(url.pathname);
   if (!m) return null;
   const json = (d: unknown, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
   const [, ray, kind] = m;
@@ -213,6 +213,13 @@ export async function handleDocSources(req: Request, roots: Roots, names: string
         return new Response(null, { status:302, headers:{ location, "cache-control":"no-store" } });
       }
       return json(resolveEmbed(roots, ray!, from, ref, url.searchParams.get("include") === "1"));
+    }
+    if (req.method === "GET" && kind === "book") {
+      // Owner 11 Dec: the document window's Book tab, rendered with md-aio.
+      const refs = url.searchParams.getAll("ref").slice(0, 80);
+      if (!refs.length) return json({ error: "No document." }, 400);
+      const { bookHtml } = await import("./doc-book.ts");
+      return new Response(bookHtml(refs.map(ref => readSource(roots, ray!, ref)), ray!), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
     if (req.method === "GET") return json(readSource(roots, ray!, url.searchParams.get("ref") ?? ""));
     if (req.method !== "POST" || kind !== "source") return json({ error: "method not allowed" }, 405);

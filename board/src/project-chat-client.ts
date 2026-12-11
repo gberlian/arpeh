@@ -335,7 +335,7 @@ function paintComposer() {
   parallelModelLabel.hidden = TASK_BOARD && !activeChat;
   if (!TASK_BOARD) {
     const ready = !!activeChat || !!selectedProject && !!deliveryData?.connected;
-    compose.hidden = !P?.editEnabled || !ready;
+    compose.hidden = !(P?.editEnabled || window.__arpehMe?.guest) || !ready;
     noProjectAgent.hidden = ready;
     // Owner 6 Dec: the message box stays at the bottom of an empty chat, and Context is there before the first message.
     parallelLog.hidden = !activeChat && !ready;
@@ -603,7 +603,7 @@ function toolActivityNode(t, registry) {
 }
 function chatTurnNode(data, turn, isLast) {
   const live = data.busy && isLast;
-  const canResume = isLast && !data.busy && P?.editEnabled;
+  const canResume = isLast && !data.busy && (P?.editEnabled || window.__arpehMe?.guest);
   const direct = turn.auth === "chatgpt-plan";
   const starts = turn.events.filter(event => event.kind === "start" && !["context_fold", "no_progress"].includes(event.name));
   let tools = null;

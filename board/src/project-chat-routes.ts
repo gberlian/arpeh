@@ -27,13 +27,20 @@ export async function handleProjectChats(req: Request, root: string, names: stri
     if (id && section === "context" && !turnId) {
       // POST {} reads the Context view; POST { text } saves the owner's edit of the context file.
       const input = await req.json().catch(() => ({}));
-      if (input && typeof input === "object" && typeof input.text === "string") return Response.json(saveChatContext(root, ray, id, input.text));
+      if (input && typeof input === "object" && typeof input.text === "string") {
+        // An invited person reads the context; only the owner edits it.
+        if (memberName(req)) throw new ChatError("Only the owner edits the context.", 403);
+        return Response.json(saveChatContext(root, ray, id, input.text));
+      }
       return Response.json(await projectChatContext(root, ray, id));
     }
     if (id && section === "turns" && turnId) {
       // POST {} reads the turn's details; POST { delete:true } deletes the finished message (owner 10 Dec).
       const asked = await req.json().catch(() => null);
-      if (asked && typeof asked === "object" && asked.delete === true) return Response.json(deleteChatTurn(root, ray, id, turnId));
+      if (asked && typeof asked === "object" && asked.delete === true) {
+        if (memberName(req)) throw new ChatError("Only the owner deletes messages.", 403);
+        return Response.json(deleteChatTurn(root, ray, id, turnId));
+      }
       return Response.json(projectChatTurnDetails(root, ray, id, turnId));
     }
     // Owner 7 Dec: Stop ends a running turn (model call, commands), records it as stopped by the owner and merges what

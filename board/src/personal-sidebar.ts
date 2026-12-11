@@ -1,0 +1,84 @@
+// @ts-nocheck
+/** Owner 11 Dec: a personal sidebar on every board page, hidden until its arrow is clicked: who is signed in, Log out
+ * (an invited person), settings of this device (theme, interface language, document line spacing) and personal links.
+ * For an invited person it also hides the controls only the owner may use. */
+export type Me = { guest: boolean; name: string; workspace: string | null };
+const CSS = [
+  '#personal-sidebar-toggle{position:fixed;left:0;bottom:18px;z-index:60;width:18px;height:46px;padding:0;border:1px solid var(--rule);border-left:0;border-radius:0 8px 8px 0;background:var(--row);color:var(--mute);font:inherit;line-height:1;cursor:pointer;opacity:.8}',
+  '#personal-sidebar-toggle:hover,#personal-sidebar-toggle[aria-expanded=true]{opacity:1;color:var(--text)}',
+  '#personal-sidebar-toggle[aria-expanded=true]{left:280px}',
+  '#personal-sidebar{position:fixed;left:0;top:0;bottom:0;z-index:59;width:280px;max-width:86vw;box-sizing:border-box;padding:18px 16px;background:var(--row);color:var(--text);border-right:1px solid var(--rule);box-shadow:8px 0 24px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:12px;overflow:auto;font:400 calc(14px * var(--font-scale,1))/1.4 var(--font,system-ui)}',
+  '#personal-sidebar[hidden]{display:none}',
+  '#personal-sidebar .ps-who strong{display:block;font-size:1.2em}#personal-sidebar small{color:var(--mute)}',
+  '#personal-sidebar h3{margin:8px 0 0;font-size:.8em;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}',
+  '#personal-sidebar label{display:grid;gap:4px;color:var(--mute);font-size:.92em}',
+  '#personal-sidebar select{font:inherit;color:var(--text);background:var(--ink);border:1px solid var(--rule);border-radius:6px;padding:6px 8px}',
+  '#personal-sidebar nav{display:grid;margin-top:6px;border-top:1px solid var(--rule);padding-top:8px}#personal-sidebar nav a{color:var(--text);text-decoration:none;padding:6px 0}#personal-sidebar nav a:hover{text-decoration:underline}',
+  '#personal-sidebar .ps-out{margin-top:auto;align-self:flex-start}',
+  '@media print{#personal-sidebar,#personal-sidebar-toggle{display:none}}',
+  'html[data-arpeh-guest] :is(#open-workspace-settings,#workspace-location,[data-delete-turn],#reset-project-chat,#stop-turn,#project-connect){display:none!important}',
+].join('');
+function client() {
+  if (window.top !== window || (window.__boardTheme && window.__boardTheme.embedded) || document.getElementById('personal-sidebar')) return;
+  var me = window.__arpehMe || {}, root = document.documentElement;
+  if (me.guest) root.setAttribute('data-arpeh-guest', '1');
+  var LINE = 'arpeh-doc-line-height', THEME = 'arpeh-my-theme', LANG = 'ray-board-language';
+  var get = function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+  var set = function (k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} };
+  var themes = function () { var b = window.__boardTheme; return b ? b.builtins.concat((b.state && b.state.themes) || []) : []; };
+  function applyMine() {
+    var l = Number(get(LINE));
+    if (l >= 1.2 && l <= 2.4) root.style.setProperty('--document-line-height', String(l)); else root.style.removeProperty('--document-line-height');
+    var name = get(THEME), t = themes().find(function (x) { return x.name === name; });
+    if (!t) return;
+    for (var k in t.tokens) root.style.setProperty('--' + k, t.tokens[k]);
+    root.dataset.boardTheme = t.name;
+    var layout = document.getElementById('apetown-theme'); if (layout) layout.media = t.name === 'Apetown' ? 'all' : 'not all';
+  }
+  applyMine();
+  document.addEventListener('DOMContentLoaded', applyMine);
+  var mk = function (tag, attrs, text) { var el = document.createElement(tag); for (var k in attrs) el.setAttribute(k, attrs[k]); if (text) el.textContent = text; return el; };
+  var field = function (label, name, options, value) {
+    var wrap = mk('label', {}, label), select = mk('select', { 'data-ps': name, 'data-no-translate': '' });
+    options.forEach(function (o) { select.appendChild(mk('option', { value: o[0] }, o[1])); });
+    select.value = value; wrap.appendChild(select); return [wrap, select];
+  };
+  var side = mk('aside', { id: 'personal-sidebar', 'aria-label': 'Your space' }); side.hidden = true;
+  var toggle = mk('button', { type: 'button', id: 'personal-sidebar-toggle', 'aria-controls': 'personal-sidebar', 'aria-expanded': 'false', 'aria-label': 'Your space', title: 'Your space' }, '›');
+  var who = mk('div', { 'class': 'ps-who' });
+  who.appendChild(mk('strong', { 'data-no-translate': '' }, me.name || 'You'));
+  who.appendChild(mk('small', {}, me.guest ? 'Invited to this workspace' : 'Owner of this board'));
+  side.appendChild(who);
+  side.appendChild(mk('h3', {}, 'Your settings on this device'));
+  var theme = field('Theme', 'theme', [['', 'Board default']].concat(themes().map(function (t) { return [t.name, t.name]; })), get(THEME));
+  theme[1].onchange = function () { set(THEME, theme[1].value); if (theme[1].value) applyMine(); else location.reload(); };
+  var lang = field('Interface language', 'language', [['en', 'English'], ['ru', 'Русский']], get(LANG) === 'ru' ? 'ru' : 'en');
+  lang[1].onchange = function () { set(LANG, lang[1].value); location.reload(); };
+  var line = field('Document line spacing', 'line', [['1.45', 'Compact'], ['', 'Normal'], ['1.9', 'Relaxed'], ['2.1', 'Wide']], get(LINE));
+  line[1].onchange = function () { set(LINE, line[1].value); applyMine(); };
+  side.appendChild(theme[0]); side.appendChild(lang[0]); side.appendChild(line[0]);
+  var nav = mk('nav', { 'aria-label': 'Your pages' });
+  if (me.guest) nav.appendChild(mk('a', { href: '/board/p/' + encodeURIComponent(me.workspace || '') }, 'Workspace board'));
+  else { nav.appendChild(mk('a', { href: '/board/stats' }, 'Your stats')); nav.appendChild(mk('a', { href: '/board/projects' }, 'All workspaces')); }
+  side.appendChild(nav);
+  if (me.guest) {
+    var out = mk('button', { type: 'button', 'class': 'ps-out' }, 'Log out');
+    out.onclick = function () {
+      out.disabled = true;
+      fetch('/api/board/logout', { method: 'POST' }).then(function (r) { if (!r.ok) throw Error('failed'); location.href = '/'; }).catch(function () { out.disabled = false; out.textContent = 'Could not log out, try again'; });
+    };
+    side.appendChild(out);
+    side.appendChild(mk('small', {}, 'After logging out you need a new invite link from the owner.'));
+  }
+  var open = function (on) { side.hidden = !on; toggle.setAttribute('aria-expanded', String(on)); toggle.textContent = on ? '‹' : '›'; };
+  toggle.onclick = function (e) { e.stopPropagation(); open(side.hidden); };
+  document.addEventListener('click', function (e) { if (!side.hidden && !side.contains(e.target)) open(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !side.hidden) open(false); });
+  document.body.appendChild(side); document.body.appendChild(toggle);
+}
+export function injectSidebar(html: string, me: Me): string {
+  const at = html.toLowerCase().lastIndexOf('</body>');
+  if (at < 0) return html;
+  const data = JSON.stringify(me).split('<').join(String.fromCharCode(92) + 'u003c');
+  return html.slice(0, at) + '<style>' + CSS + '</style><script>window.__arpehMe=' + data + ';(' + client.toString() + ')();</script>' + html.slice(at);
+}

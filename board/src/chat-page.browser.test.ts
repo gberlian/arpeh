@@ -1,3 +1,4 @@
+import { injectSidebar } from "./personal-sidebar.ts";
 /** Owner 10 Dec: the chat behaviours the owner sees, checked in a real browser. The page is this checkout's, its data
  * comes from the running board (skipped when no board or no Chrome is on this machine). Nothing is sent or saved. */
 import { expect, test } from "bun:test";
@@ -40,7 +41,7 @@ async function withPage(running: boolean, work: (page: any, browser: any, reopen
     page.on("request", async (r: any) => {
       try {
         const u = r.url().split("#")[0];
-        if (r.isNavigationRequest() && u.split("?")[0] === url) return r.respond({ status:200, contentType:"text/html; charset=utf-8", body:projectPage(RAY, token) });
+        if (r.isNavigationRequest() && u.split("?")[0] === url) return r.respond({ status:200, contentType:"text/html; charset=utf-8", body:injectSidebar(projectPage(RAY, token), { guest:false, name:"Tester", workspace:null }) });
         if (r.isNavigationRequest() && u === new URL("/board/projects", url).href) return r.respond({ status:200, contentType:"text/html; charset=utf-8", body:projectsPage(token) });
         if (intercept && await intercept(r, u)) return;
         if (r.method() !== "GET" && r.method() !== "HEAD" && !/\/(source|doc|turns)\b/.test(u) && !(/\/context$/.test(u) && (r.postData() || "{}") === "{}") && !u.includes("token")) return r.respond({ status:400, contentType:"application/json", body:'{"error":"test: nothing is sent"}' });
@@ -285,7 +286,7 @@ test("settings has tabs, a plain name field with both languages, and one shared 
       await openWorkspaceSettings(page);
       expect(await page.evaluate(`Array.from(document.querySelectorAll("#workspace-settings-dialog [data-settings-tab]"), b => b.textContent)`)).toEqual(["General", "Subscriptions", "Chat"]);
       expect(await page.evaluate(`["settings-general", "settings-subscriptions", "settings-chat"].map(id => document.getElementById(id).hidden)`)).toEqual([false, true, true]);
-      expect(await page.evaluate(`document.getElementById("workspace-name-input").tagName + document.querySelectorAll("#settings-general #workspace-reply-language, #settings-general #workspace-interface-language").length`)).toBe("INPUT2");
+      expect(await page.evaluate(`document.getElementById("workspace-name-input").tagName + document.querySelectorAll("#settings-general #workspace-reply-language, #settings-general #workspace-interface-language").length`)).toBe("INPUT1");
       await page.evaluate(`document.querySelector("[data-settings-tab=subscriptions]").click()`);
       expect(await page.evaluate(`["settings-general", "settings-subscriptions", "settings-chat"].map(id => document.getElementById(id).hidden)`)).toEqual([true, false, true]);
       const rows = `Array.from(document.querySelectorAll("#workspace-subscriptions input[name=workspace-subscription]"), i => i.value + (i.checked ? "*" : "")).join(" ")`;
@@ -395,7 +396,7 @@ test("workspace header opens the three workspace tabs", async () => {
       expect(await page.evaluate('document.getElementById("workspace-people-body").hidden')).toBe(false);
       await page.evaluate('document.querySelector("#workspace-repo-dialog [data-close]").click()');
       await page.click('#pick-btn');
-      expect(await page.evaluate('Array.from(document.querySelector("#pick-menu").children).slice(-2).map(e => e.textContent.replace(/^. /,""))')).toEqual(["New workspace", "All workspaces"]);
+      expect(await page.evaluate('Array.from(document.querySelector("#pick-menu").children).slice(-2).map(e => e.textContent.replace(/^. /,""))')).toEqual(["", "New workspace"]);
     });
   } finally { intercept = null; }
 }, 120000);
@@ -414,3 +415,18 @@ test("Result has Refresh and Expand, then Preview, Edit and Open in new tab", as
     expect(await page.$eval('#result-edit-tab', (n: any) => n.getAttribute('aria-selected'))).toBe('true');
   });
 }, 34000);
+
+test("the personal sidebar is hidden until its arrow is clicked and holds the name, personal settings and links", async () => {
+  await withPage(false, async (page) => {
+    expect(await page.evaluate('document.getElementById("personal-sidebar").hidden')).toBe(true);
+    await page.evaluate('document.getElementById("personal-sidebar-toggle").click()');
+    expect(await page.evaluate('document.getElementById("personal-sidebar").hidden')).toBe(false);
+    const text = await page.evaluate('document.getElementById("personal-sidebar").textContent');
+    for (const word of ["Tester", "Theme", "Interface language", "Document line spacing", "Your stats", "All workspaces"]) expect(text).toContain(word);
+    await page.evaluate('(() => { const s = document.querySelector("#personal-sidebar [data-ps=line]"); s.value = "1.9"; s.dispatchEvent(new Event("change")); })()');
+    expect(await page.evaluate('document.documentElement.style.getPropertyValue("--document-line-height")')).toBe("1.9");
+    await page.evaluate('document.body.click()');
+    expect(await page.evaluate('document.getElementById("personal-sidebar").hidden')).toBe(true);
+    console.log("sidebar: hidden by default, opens on the arrow, name + theme + language + line spacing + stats + all workspaces");
+  });
+}, 120000);

@@ -239,6 +239,9 @@ export const DOC_STYLE = `.board-document { max-width: 76ch; margin: 0 auto; pad
 .doc-embed.broken { cursor: default; color: var(--hot); }
 .source-lines { font: calc(13px * var(--font-scale))/1.5 ui-monospace, Consolas, monospace; white-space: pre; overflow: auto; } .source-lines .hit { background: var(--row); }
 .document-actions { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:8px 0 14px; }
+.board-document { line-height:var(--document-line-height, 1.7); }
+.document-tabs { display:inline-flex; gap:2px; border-bottom:1px solid var(--rule); } .document-tabs button { border:0; border-bottom:2px solid transparent; border-radius:0; background:none; color:var(--mute); padding:6px 12px; font:inherit; cursor:pointer; }
+.document-tabs button[aria-selected=true] { color:var(--text); border-bottom-color:var(--done); } .document-book-frame { display:block; width:100%; height:72vh; border:1px solid var(--rule); border-radius:6px; background:#fff; }
 .document-source-switch { display:inline-flex; gap:8px; padding:6px 0; min-height:32px; box-sizing:border-box; color:var(--soft); }
 .document-source-switch input:focus-visible { outline:2px solid var(--done); outline-offset:3px; }
 .document-source-switch:has(input:checked) { color:var(--text); }

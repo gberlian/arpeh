@@ -3,7 +3,7 @@
  * they see its board, write to its agents and answer its decisions, and their messages carry their name. */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { execFile } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { LOOPBACK } from "./project-port.ts";
 
@@ -146,11 +146,31 @@ export function memberMay(workspace: string, method: string, p: string, query: U
     if (p.startsWith("/board/vendor/") || ["/board/notifications.js", "/board/sw.js", "/board/manifest.webmanifest", "/board/icon.svg", "/api/board/themes", "/api/board/projects"].includes(p)) return true;
     if (p === "/api/board/subscription-usage") return query.get("workspace") === workspace;
     if (p === "/api/decisions/image") return query.get("ray") === workspace;
+    if (p === "/api/board/shared/services") return query.get("project") === workspace;
     return false;
   }
   if (method !== "POST") return false;
   if (p === "/api/board/page-token" || p === "/api/decisions/answer") return true; // the answer's workspace is checked on its body
-  return new RegExp("^/api/rays/" + workspace + "/(?:projects/[a-z0-9-]+/chat|chats/[a-z0-9-]+)$").test(p);
+  return new RegExp("^/api/rays/" + workspace + "/(?:projects/[a-z0-9-]+/(?:chat|enable)|chats/[a-z0-9-]+(?:/(?:model|context|turns/[a-z0-9-]+))?)$").test(p);
+}
+
+/** Owner 11 Dec: the address invite links use is the host's own choice (app settings). Empty: the board's public address
+ * from its settings file when it has one, else this computer's Tailscale name. Nothing is built in. */
+const addressFile = (dir: string) => path.join(dir, "invite-address.json");
+export function inviteAddress(dir: string): string | null {
+  try { const v = JSON.parse(readFileSync(addressFile(dir), "utf8")).origin; return typeof v === "string" && new URL(v).origin === v ? v : null; } catch { return null; }
+}
+export function setInviteAddress(dir: string, value: unknown): string | null {
+  const text = String(value ?? "").trim();
+  if (!text) { rmSync(addressFile(dir), { force: true }); return null; }
+  let url: URL;
+  try { url = new URL(/^[a-z][a-z0-9+.-]*:[/][/]/i.test(text) ? text : "https://" + text); } catch { throw Error("Enter an address such as gberlian.arpeh.xyz."); }
+  if (url.protocol !== "https:" || url.pathname !== "/" || url.search || url.hash || url.username || url.password) throw Error("Enter an https address without a path, such as gberlian.arpeh.xyz.");
+  mkdirSync(dir, { recursive: true });
+  const tmp = addressFile(dir) + "." + process.pid + ".tmp";
+  writeFileSync(tmp, JSON.stringify({ origin: url.origin }, null, 2) + "\n", { mode: 0o600 });
+  renameSync(tmp, addressFile(dir));
+  return url.origin;
 }
 
 export const memberName = (req: Request) => { try { return decodeURIComponent(req.headers.get(MEMBER_HEADER) ?? "").slice(0, 60) || undefined; } catch { return undefined; } };
@@ -175,8 +195,9 @@ export async function handlePeople(req: Request, dir: string, workspace: string,
   const answer = async () => {
     const { host, served, funnel } = await tailscaleAddress(port);
     // The address people open: the board's public address (arpeh.xyz) when it has one, else this computer's Tailscale name.
-    const origin = publicOrigin || (host ? "https://" + host + (funnel ? ":" + PUBLIC_PORT : "") : null);
-    return Response.json({ host, served, origin, anyNetwork: !!publicOrigin || funnel, public: { on: true, reachable: !!publicOrigin || funnel, port: PUBLIC_PORT },
+    const saved = inviteAddress(dir);
+    const origin = saved || publicOrigin || (host ? "https://" + host + (funnel ? ":" + PUBLIC_PORT : "") : null);
+    return Response.json({ host, served, origin, anyNetwork: !!(saved || publicOrigin) || funnel, public: { on: true, reachable: !!(saved || publicOrigin) || funnel, port: PUBLIC_PORT },
       people: listPeople(dir, workspace).map(p => ({ id: p.id, name: p.name, at: p.at, joined: p.joinedAt ?? null,
         path: p.session ? null : "/join/" + p.token, link: !p.session && origin ? origin + "/join/" + p.token : null })) }, { headers: { "cache-control": "no-store" } });
   };

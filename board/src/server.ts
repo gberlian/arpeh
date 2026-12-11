@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Companies, ownerLogin, ownerRequest, tailnetOwner } from './companies.ts';
 import { WORKSPACE_REPO_ROUTE, workspaceRepoResponse } from './repos-tab.ts';
-import { JOIN_ROUTE, MEMBER_HEADER, PEOPLE_ROUTE, acceptInvite, handlePeople, joinCookie, memberMay, memberOfRequest, personByToken, throughTailscale } from './people.ts';
+import { JOIN_ROUTE, MEMBER_HEADER, PEOPLE_ROUTE, acceptInvite, handlePeople, joinCookie, memberMay, memberOfRequest, personByToken, relinkPerson, inviteAddress, setInviteAddress, tailscaleAddress, throughTailscale } from './people.ts';
+import { userInfo as osUserInfo } from 'node:os';
+import { injectSidebar } from './personal-sidebar.ts';
 import { joinPage, landingPage } from './public-pages.ts';
 import { workspaceDisplayName } from './workspace-settings.ts';
 import { request as forwardRequest } from 'node:http';
@@ -117,15 +119,17 @@ const PUBLIC_VIA_HOST='public.arpeh.ts.net';
 const publicBoard=s.publicBoard&&Number.isInteger(s.publicBoard.port)&&s.publicBoard.port!==s.port&&/^[a-z0-9.-]+$/i.test(s.publicBoard.host||'')?s.publicBoard:null;
 /** The landing page lives in its own project; read it on each visit so its updates show without a board change, built-in page if missing. */
 const publicLanding=()=>{const f=(publicBoard as any)?.landingFile;if(typeof f==='string'&&f){try{return readFileSync(f,'utf8');}catch{}}return landingPage();};
+/** The public listener answers on the address from the settings file and on the invite address the host set in app settings. */
+const publicHosts=()=>{let extra='';try{const a=inviteAddress(installDir());extra=a?new URL(a).host:'';}catch{}return extra?[publicBoard!.host,extra]:[publicBoard!.host];};
 if(publicBoard&&process.env.NODE_ENV!=='test')createServer((req,res)=>{
-  if(req.headers.host!==publicBoard.host||!req.url?.startsWith('/')||req.url.startsWith('//')){res.writeHead(404).end();return;}
+  if(!publicHosts().includes(req.headers.host||'')||!req.url?.startsWith('/')||req.url.startsWith('//')){res.writeHead(404).end();return;}
   if(req.method==='GET'&&req.url.split('?')[0]==='/'&&!/(?:^|; ?)arpeh_member=/.test(req.headers.cookie||'')){
     res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=300','x-content-type-options':'nosniff'}).end(publicLanding());return;
   }
   const headers:Record<string,string|string[]>={};
   for(const [k,v] of Object.entries(req.headers))if(v!==undefined&&!/^(tailscale-|x-forwarded-|forwarded$|cf-|cdn-loop$|x-arpeh-|host$|connection$)/i.test(k))headers[k]=v;
   headers.host=PUBLIC_VIA_HOST;headers['tailscale-funnel-request']='?1';
-  if(req.headers.origin==='https://'+publicBoard.host)headers.origin='https://'+PUBLIC_VIA_HOST;
+  if(req.headers.origin==='https://'+req.headers.host)headers.origin='https://'+PUBLIC_VIA_HOST;
   const up=forwardRequest({host:'127.0.0.1',port:s.port,method:req.method,path:req.url,headers},answer=>{res.writeHead(answer.statusCode||502,answer.headers);answer.pipe(res);});
   up.on('error',()=>{if(!res.headersSent)res.writeHead(502);res.end();});
   req.pipe(up);
@@ -135,7 +139,7 @@ const closeGuests=()=>{for(const [listener] of guestListeners){listener?.close()
 
 const html=(body:string)=>new Response(body,{headers:{'content-type':'text/html; charset=utf-8'}});
 const esc=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
-const server=createServer(async(req,res)=>{
+const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};const server=createServer(async(req,res)=>{
   try {
     // Reject DNS rebinding and non-loopback Host values.
     const host=req.headers.host;
@@ -159,6 +163,18 @@ const server=createServer(async(req,res)=>{
     // A browser that accepted an invite is that person, also on the owner's own Tailscale network (owner 11 Dec: a link
     // opened in a private window on the owner's Mac sent messages without the person's name).
     const member=viaTailscale?memberOfRequest(installDir(),host,req.headers.cookie,peer):null;
+    if(member){
+      const mePath=(req.url||'').split('?')[0];
+      // Who is signed in on this device (the personal sidebar; the page hides the owner's controls from an invited person).
+      if(mePath==='/api/board/me'&&req.method==='GET'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'}).end(JSON.stringify({guest:true,name:member.person.name,workspace:member.workspace}));return;}
+      // Log out (owner 11 Dec): this device is signed out; the owner gives a new invite link to sign in again.
+      if(mePath==='/api/board/logout'&&req.method==='POST'){
+        req.resume();
+        if(req.headers.origin!=='https://'+host){res.writeHead(403,{'content-type':'application/json'}).end(JSON.stringify({error:'Forbidden'}));return;}
+        try{relinkPerson(installDir(),member.workspace,member.person.id);}catch{}
+        res.writeHead(200,{'content-type':'application/json','cache-control':'no-store','set-cookie':'arpeh_member=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'}).end('{"ok":true}');return;
+      }
+    }
     if(member){
       const asked=new URL(req.url||'/','http://board');
       if(!memberMay(member.workspace,req.method||'GET',asked.pathname,asked.searchParams)){
@@ -231,6 +247,16 @@ const server=createServer(async(req,res)=>{
       // The owner's list of people a workspace is shared with; never answered to one of those people.
       const ws=PEOPLE_ROUTE.exec(p)![1]!;
       r=member||!projectNames(s.root).includes(ws)?Response.json({error:'Not found.'},{status:404}):await handlePeople(await request(req),installDir(),ws,s.port,req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')),publicBoard?'https://'+publicBoard.host:undefined);
+    } else if(p==='/api/board/me'&&req.method==='GET') {
+      r=Response.json({guest:false,name:(()=>{try{return osUserInfo().username;}catch{return 'Owner';}})(),workspace:null},{headers:{'cache-control':'no-store'}});
+    } else if(p==='/api/board/invite-address'&&(req.method==='GET'||req.method==='POST')) {
+      // Owner 11 Dec: the host sets the address invite links use; empty means the public address from settings, else Tailscale.
+      if(req.method==='POST'&&!(req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||''))))r=Response.json({error:'Forbidden'},{status:403});
+      else try{
+        if(req.method==='POST'){const b=await (await request(req)).json().catch(()=>null) as {address?:unknown}|null;setInviteAddress(installDir(),b?.address);}
+        const ts=await tailscaleAddress(s.port);
+        r=Response.json({address:inviteAddress(installDir()),fallback:publicBoard?'https://'+publicBoard.host:ts.host?'https://'+ts.host:null},{headers:{'cache-control':'no-store'}});
+      }catch(error){r=Response.json({error:error instanceof Error?error.message:String(error)},{status:400});}
     } else if(p==='/api/board/running-turns'&&req.method==='GET') {
       // Turns running anywhere: restart only when this is empty (src/wait-idle.ts waits for it; owner 7 Dec).
       r=Response.json({turns:projectNames(s.root).flatMap(ray=>{try{return runningTurns(s.root,ray);}catch{return [];}})},{headers:{'cache-control':'no-store'}});
@@ -279,7 +305,7 @@ const server=createServer(async(req,res)=>{
       r=Response.json(config.integrations.usageProxy.enabled?await sessionUsage({...s,usageProxyDb:config.integrations.usageProxy.path},p.split('/')[3]!):null);
     } else if(p.startsWith('/api/board/shared/')) {
       r=(await handleSharedApi(await request(req),config))??new Response('not found',{status:404});
-    } else if(/^\/api\/rays\/[\w.-]+\/(?:embed|source)$/.test(p)) {
+    } else if(/^\/api\/rays\/[\w.-]+\/(?:embed|source|book)$/.test(p)) {
       r=(await handleDocSources(await request(req),{rays:s.root,code:configuredRepoRoot()??DEFAULTS.codeRoot},projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||''))))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/settings$/.test(p)) {
       r=(await handleWorkspaceSettings(await request(req),s.root,projectNames(s.root),owner))??new Response('not found',{status:404});
@@ -326,7 +352,7 @@ const server=createServer(async(req,res)=>{
     // A person sees their own workspace in the workspace list, nothing else.
     if(member&&p==='/api/board/projects'&&req.method==='GET'&&r.status===200){try{const d=await r.json() as {projects?:{ray?:string}[]};r=Response.json({...d,projects:(d.projects||[]).filter(x=>x.ray===member.workspace),editEnabled:false});}catch{r=Response.json({projects:[],editEnabled:false});}}
     // Every board page carries the board's theme (colours, fonts, size, the Apetown layout) and the English/Russian switch.
-    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');r=new Response(injectLocale(injectTheme(await r.text(),readThemes(config.dataDir),true,p==='/board/diff'&&u.searchParams.get('embed')==='1'),config.features?.settingsLanguage),{status:r.status,headers});}
+    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');r=new Response(injectSidebar(injectLocale(injectTheme(await r.text(),readThemes(config.dataDir),true,p==='/board/diff'&&u.searchParams.get('embed')==='1'),config.features?.settingsLanguage),member?{guest:true,name:member.person.name,workspace:member.workspace}:{guest:false,name:ownerName(),workspace:null}),{status:r.status,headers});}
     res.writeHead(r.status,{...Object.fromEntries(r.headers),'cache-control':'no-store','x-content-type-options':'nosniff'});const out=Buffer.from(await r.arrayBuffer());sent=out.length;res.end(out);
   } catch(e){console.error(e);if(!res.headersSent)res.writeHead((e as {status?:number})?.status===413?413:500);res.end((e as {status?:number})?.status===413?'Request too large':'board error');}
 });
