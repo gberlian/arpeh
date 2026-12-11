@@ -67,6 +67,12 @@ export const DELIVERY_BOARD_CSS = `
 .project-details h3 { color:var(--soft); font-size:1em; margin:14px 0 6px; }
 .project-details h3:first-child { margin-top:0; }
 .project-details p { margin:4px 0 10px; }
+.project-details .repo-facts { display:grid; margin:0 0 12px; border:1px solid var(--rule); border-radius:8px; background:var(--ink); }
+.project-details .repo-fact { display:grid; grid-template-columns:120px minmax(0,1fr); gap:12px; margin:0; padding:9px 12px; align-items:center; }
+.project-details .repo-fact + .repo-fact { border-top:1px solid var(--rule); }
+.project-details .repo-fact > span { color:var(--mute); }
+.project-details .repo-fact code { overflow-wrap:anywhere; }
+.project-details .repo-fact select { width:100%; max-width:340px; min-height:32px; padding:5px 8px; background:var(--row); color:var(--text); border:1px solid var(--rule); border-radius:6px; font:inherit; }
 .project-details .detail-list { list-style:none; padding:0; margin:0; }
 .project-details .detail-row { display:flex; align-items:baseline; justify-content:space-between; gap:10px; padding:9px 0; border-bottom:1px solid var(--rule); overflow-wrap:anywhere; }
 .project-details .detail-row :is(button,a) { text-align:left; }

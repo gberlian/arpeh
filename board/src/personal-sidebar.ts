@@ -50,8 +50,9 @@ function client() {
   who.appendChild(mk('small', {}, me.guest ? 'Invited to this workspace' : 'Owner of this board'));
   side.appendChild(who);
   side.appendChild(mk('h3', {}, 'Your settings on this device'));
-  var theme = field('Theme', 'theme', [['', 'Board default']].concat(themes().map(function (t) { return [t.name, t.name]; })), get(THEME));
-  theme[1].onchange = function () { set(THEME, theme[1].value); if (theme[1].value) applyMine(); else location.reload(); };
+  var boardTheme = (window.__boardTheme && window.__boardTheme.state && window.__boardTheme.state.active) || root.dataset.boardTheme || '';
+  var theme = field('Theme', 'theme', themes().map(function (t) { return [t.name, t.name]; }), get(THEME) || boardTheme);
+  theme[1].onchange = function () { var own = theme[1].value !== boardTheme; set(THEME, own ? theme[1].value : ''); if (own) applyMine(); else location.reload(); };
   var lang = field('Interface language', 'language', [['en', 'English'], ['ru', 'Русский']], get(LANG) === 'ru' ? 'ru' : 'en');
   lang[1].onchange = function () { set(LANG, lang[1].value); location.reload(); };
   var line = field('Document line spacing', 'line', [['1.45', 'Compact'], ['', 'Normal'], ['1.9', 'Relaxed'], ['2.1', 'Wide']], get(LINE));

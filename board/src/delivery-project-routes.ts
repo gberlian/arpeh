@@ -18,7 +18,7 @@ import { answerBySignature } from "./conditional.ts";
 import { children, fingerprint } from "./change-gate.ts";
 import { lastTurnChecks } from "./turn-checks.ts";
 import { runningTurns } from "./harness/project-chats.ts";
-import { OUTCOME_PAGE, privateResultPath, projectMainBranch, projectMainRef, projectRepoBranches, repositoryPreviewFile, setProjectMainBranch } from "./delivery-projects.ts";
+import { OUTCOME_PAGE, privateResultPath, projectMainBranch, projectMainRef, projectRemoteBranches, projectRepoBranches, repositoryPreviewFile, setProjectMainBranch } from "./delivery-projects.ts";
 import { starterOutcomeModule, starterOutcomePage, starterVersion } from "./outcome-starter.ts";
 import { OUTCOME_MODULE } from "./result-jsx.ts";
 import { readSummaryPage, saveSummaryPage } from "./summary-page.ts";
@@ -63,8 +63,8 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
         // The Repo tab: where the repository is, its remote, branch, last commit and uncommitted changes (owner 6 Dec).
         const remote = dir ? (await gitQueued(dir, ["remote", "get-url", "origin"])).stdout.trim() : "";
         if (!dir) return Response.json({ repo: null });
-        const [row, page, branches] = await Promise.all([repoRowAsync(dir, 1), repoCommits(dir, 0, undefined, projectMainRef(root, ray!, id)), projectRepoBranches(dir)]);
-        return Response.json({ repo: { ...row, ...page, remote, branches, mainBranch:projectMainBranch(root, ray!, id) ?? null } });
+        const [row, page, branches, remoteBranches] = await Promise.all([repoRowAsync(dir, 1), repoCommits(dir, 0, undefined, projectMainRef(root, ray!, id)), projectRepoBranches(dir), projectRemoteBranches(dir)]);
+        return Response.json({ repo: { ...row, ...page, remote, branches, remoteBranches, mainBranch:projectMainBranch(root, ray!, id) ?? null } });
       }
       if (id && action === "skills") {
         getBoardProject(root, ray!, id);

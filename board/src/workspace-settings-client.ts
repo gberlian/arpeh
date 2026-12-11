@@ -13,6 +13,7 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 <button id="settings-general-tab" type="button" role="tab" data-settings-tab="general" aria-controls="settings-general" aria-selected="true">General</button>
 <button id="settings-subscriptions-tab" type="button" role="tab" data-settings-tab="subscriptions" aria-controls="settings-subscriptions" aria-selected="false" tabindex="-1">Subscriptions</button>
 <button id="settings-chat-tab" type="button" role="tab" data-settings-tab="chat" aria-controls="settings-chat" aria-selected="false" tabindex="-1">Chat</button>
+<button id="settings-sharing-tab" type="button" role="tab" data-settings-tab="sharing" aria-controls="settings-sharing" aria-selected="false" tabindex="-1">Sharing</button>
 </div>
 <section id="settings-general" role="tabpanel" aria-labelledby="settings-general-tab">
   <div class="settings-fields">
@@ -31,6 +32,11 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
   <output id="workspace-provider-status" role="status"></output>
   <div id="workspace-model-tools" hidden><button type="button" class="quiet" id="workspace-refresh-models">Refresh models</button><output role="status"></output></div>
   <div class="settings-manage"><button type="button" data-open-subscriptions>Manage subscriptions</button><span class="mute">Sign in to another account, sign out, or change the board default.</span></div>
+</section>
+<section id="settings-sharing" role="tabpanel" aria-labelledby="settings-sharing-tab" hidden>
+<form id="invite-address-form"><div class="settings-fields">
+  <label class="settings-field"><span>Address for invite links<small>The address people open to accept an invite, for example gberlian.arpeh.xyz. One address serves every workspace on this board.</small></span><input type="text" name="address" spellcheck="false" autocomplete="off" data-no-translate></label>
+</div><output role="status"></output></form>
 </section>
 <section id="settings-chat" role="tabpanel" aria-labelledby="settings-chat-tab" hidden>
 <form id="workspace-chat-settings">
@@ -359,6 +365,24 @@ settingsTabs.forEach((button, i) => {
     if (next >= 0) { e.preventDefault(); openSettingsTab(settingsTabs[next].dataset.settingsTab, true); }
   };
 });
+// Owner 11 Dec: the address invite links use sits in the Sharing tab; one address serves the whole board.
+const inviteForm = document.getElementById("invite-address-form");
+async function loadInviteAddress() {
+  if (!inviteForm) return;
+  const input = inviteForm.elements.address, out = inviteForm.querySelector("output");
+  const show = d => { input.value = d.address || ""; input.placeholder = d.fallback || "No address yet"; out.textContent = d.address ? "" : d.fallback ? "Not set: links use " + d.fallback : "Not set, and Tailscale is not running on this computer: links have no address."; };
+  inviteForm.onsubmit = e => e.preventDefault();
+  input.disabled = typeof P !== "undefined" && P?.editEnabled === false;
+  try { const r = await fetch("/api/board/invite-address", { cache:"no-store" }); const d = await r.json(); if (!r.ok) throw Error(d.error || "Unavailable"); show(d); } catch (e) { out.textContent = e.message; }
+  input.onchange = async () => {
+    out.textContent = "Saving…";
+    try {
+      const r = await withPageToken("/api/board/invite-address", JSON.stringify({ address:input.value.trim() }));
+      const d = await r.json(); if (!r.ok) throw Error(d.error || "Not saved");
+      show(d); if (d.address) out.textContent = "Saved. Invite links use this address.";
+    } catch (e) { out.textContent = e.message; }
+  };
+}
 function openWorkspaceSettings(outcome) {
   if (workspaceSettingsDialog.open) return;
   workspaceNameInput.value = document.getElementById("pick-name").textContent || RAY;
@@ -375,6 +399,7 @@ function openWorkspaceSettings(outcome) {
   feedback.classList.remove("bad");
   workspaceSettingsDialog.showModal();
   openSettingsTab(outcome ? "subscriptions" : "general");
+  void loadInviteAddress();
   workspaceSubscriptionData = null; drawWorkspaceSubscriptions(); workspaceSubscriptionsNote(""); void loadWorkspaceSubscriptions();
   fetch(workspaceApi + "/chatgpt-plan", { cache:"no-store" }).then(async r => {
     if (!r.ok) throw Error(r.status === 403 ? "Open the board on the computer running Apetown to change the model connection." : "Could not load the model connection.");

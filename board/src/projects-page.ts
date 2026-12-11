@@ -1,3 +1,4 @@
+import { boardNav } from "./board-nav.ts";
 import { REPLY_LANGUAGES, type ReplyLanguage } from "./harness/reply-language.ts";
 import { CHAT_MARKDOWN_JS } from "./session-chat-render.ts";
 import { PROJECT_CHAT_CLIENT } from "./project-chat-client.ts";
@@ -30,7 +31,7 @@ button:hover { background:var(--row); color:var(--text); }
    hover, no pointer, no click. Code that marks a button busy sets its disabled attribute; this makes that visible. */
 button:disabled, button[aria-disabled="true"] { opacity:.5 !important; cursor:default !important; pointer-events:none !important; }
 nav.top { display:flex; gap:14px; align-items:center; padding:10px 18px; border-bottom:1px solid var(--rule); background:var(--row); }
-nav.top a { color:var(--soft); text-decoration:none; } nav.top a:hover { color:var(--text); }
+nav.top a { color:var(--soft); text-decoration:none; } nav.top a:hover, nav.top [aria-current] { color:var(--text); } nav.top [aria-current] { font-weight:600; }
 nav.top > a { display:inline-block; } nav.top > a::first-letter { text-transform:uppercase; } /* all, docs, stats sat lowercase beside Projects and Sessions */
 nav.top .grow { flex:1; }
 nav.top .tabs { display:inline-flex; align-items:center; gap:6px; color:var(--mute); font-size:calc(13px * var(--font-scale)); }
@@ -621,7 +622,7 @@ async function post(url, body, headers = {}) {
 
 export function projectsPage(token = ""): string {
   return `${HEAD("Workspaces")}<body>
-<nav class="top"><a href="/board/projects" aria-current="page">Workspaces</a><a href="/board/sharing">Sharing</a><a href="/board/stats">Stats</a><span class="grow"></span><button id="new" hidden>New workspace</button></nav>
+${boardNav('workspaces', '<button id="new" hidden>New workspace</button>')}
 <style>${SUBSCRIPTIONS_CSS}
 .home-section { max-width:1400px; margin:0 auto; }
 .home-section > h2 { margin:26px 18px 8px; font-size:calc(18px * var(--font-scale)); font-weight:600; }
@@ -636,7 +637,7 @@ export function projectsPage(token = ""): string {
 <main class="list" id="list"></main>
 <div style="padding:0 18px" id="connected-companies"></div></section>
 <section class="home-section" id="home-settings"><h2>Board settings</h2><p class="home-note">These apply to every workspace on this computer.</p>
-<section id="settings" class="settings-page"><form id="floor-form"><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label hidden>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label hidden>Workspaces folder <input type="text" name="raysRoot" spellcheck="false" required><output id="workspace-folder-status" aria-live="polite"></output></label><label hidden>New project repositories <input type="text" name="codeRoot" spellcheck="false" required></label></div></form><form id="invite-address-form"><h3>Invites</h3><div class="set-list"><label>Address for invite links <input type="text" name="address" spellcheck="false" autocomplete="off" aria-describedby="invite-address-note"><output aria-live="polite"></output></label></div><p class="home-note" id="invite-address-note">The address people open to accept an invite, for example gberlian.arpeh.xyz. Leave it empty for the default: the Tailscale address of this computer, or the public address from the settings file of the board.</p></form></section></section>
+<section id="settings" class="settings-page"><form id="floor-form"><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label hidden>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label hidden>Workspaces folder <input type="text" name="raysRoot" spellcheck="false" required><output id="workspace-folder-status" aria-live="polite"></output></label><label hidden>New project repositories <input type="text" name="codeRoot" spellcheck="false" required></label></div></form></section></section>
 <section class="home-section" id="home-subscriptions"><h2>Default subscriptions</h2><p class="home-note">Every workspace sends its requests through the one marked Board default, unless it picked its own in its settings.</p>
 <div id="board-subscriptions"></div>
 <output id="board-subscriptions-status" role="status"></output></section>
@@ -758,24 +759,7 @@ function homeBoard(d) {
     workspaceFolderStatus.textContent = folderStatus(f);
     floorForm.elements.raysRoot.closest("label").hidden = false; floorForm.elements.codeRoot.closest("label").hidden = false;
   }).catch(() => {});
-  loadDefaults(); loadSubscriptions(); loadInviteAddress();
-}
-// Owner 11 Dec: the host sets the address invite links use.
-const inviteForm = document.getElementById("invite-address-form");
-async function loadInviteAddress() {
-  if (!inviteForm) return;
-  const input = inviteForm.elements.address, out = inviteForm.querySelector("output");
-  const show = d => { input.value = d.address || ""; input.placeholder = d.fallback || "No address yet"; out.textContent = d.address ? "" : d.fallback ? "Not set: links use " + d.fallback : "Not set, and Tailscale is not running on this computer: links have no address."; };
-  inviteForm.onsubmit = e => e.preventDefault();
-  try { const r = await fetch("/api/board/invite-address", { cache:"no-store" }); const d = await r.json(); if (!r.ok) throw Error(d.error || "Unavailable"); show(d); } catch (e) { out.textContent = e.message; }
-  input.onchange = async () => {
-    out.textContent = "Saving…";
-    try {
-      const r = await withPageToken("/api/board/invite-address", JSON.stringify({ address:input.value.trim() }));
-      const d = await r.json(); if (!r.ok) throw Error(d.error || "Not saved");
-      show(d); if (d.address) out.textContent = "Saved. Invite links use this address.";
-    } catch (e) { out.textContent = e.message; }
-  };
+  loadDefaults(); loadSubscriptions();
 }
 async function loadDefaults() {
   const box = document.getElementById("settings-defaults");
@@ -3121,7 +3105,7 @@ export function decisionInboxPage(items: { ray: string; id: string; title: strin
       `<div class="drow" data-ray="${esc(ray)}" data-id="${esc(x.id)}"><a class="dmain" href="/board/p/${encodeURIComponent(ray)}?decision=${encodeURIComponent(x.id)}"><b>${esc(x.title)}</b><span>${esc(x.question.replace(/\s+/g, " "))}</span></a>` +
       `<time datetime="${esc(x.createdAt)}">${esc(when(x.createdAt))}</time><details class="row-menu"><summary aria-label="Actions for ${esc(x.title)}">⋯</summary><div><button type="button" data-dismiss>Dismiss</button><output></output></div></details></div>`).join("") + `</section>`).join("");
   return `${HEAD("Decisions")}<body>
-<nav class="top"><a href="/board/projects">Workspaces</a><span class="grow"></span></nav>
+${boardNav('')}
 <style>
 .dinbox { max-width:900px; margin:0 auto; padding:8px 18px 40px; } .dinbox > h1 { font-size:calc(20px * var(--font-scale)); font-weight:600; margin:18px 0 6px; }
 .dgroup h2 { font-size:calc(14px * var(--font-scale)); font-weight:500; margin:22px 0 4px; } .dgroup h2 a { color:var(--mute); text-decoration:none; } .dgroup h2 a:hover { color:var(--text); }

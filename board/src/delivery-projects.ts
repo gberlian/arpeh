@@ -52,10 +52,19 @@ export async function projectRepoBranches(repo: string) {
   const result = await gitQueued(repo, ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/"]);
   return result.stdout.trim().split(/\r?\n/).filter(name => name && !name.startsWith("apetown-chat/"));
 }
+/** Branches that exist only on the remote; choosing one creates the local branch that follows it. */
+export async function projectRemoteBranches(repo: string) {
+  const local = new Set(await projectRepoBranches(repo));
+  const result = await gitQueued(repo, ["for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes/origin/"]);
+  return result.stdout.trim().split(/\r?\n/).filter(name => name && name !== "HEAD" && !name.startsWith("apetown-chat/") && !local.has(name));
+}
 export async function setProjectMainBranch(root: string, ray: string, id: string, branch: unknown) {
   getBoardProject(root, ray, id);
   const repo = projectCodeRepository(root, ray, id);
   if (!repo) throw new DeliveryError("This project has no repository.", 404);
+  if (typeof branch === "string" && branch && !(await projectRepoBranches(repo)).includes(branch) && (await projectRemoteBranches(repo)).includes(branch)) {
+    try { await gitQueued(repo, ["branch", "--track", branch, "origin/" + branch]); } catch {}
+  }
   if (typeof branch !== "string" || branch && !(await projectRepoBranches(repo)).includes(branch)) throw new DeliveryError("Choose an existing local branch.");
   const file = mainBranchesFile(root, ray), branches = read<Record<string, string>>(file) ?? {};
   if (branch) branches[id] = branch;

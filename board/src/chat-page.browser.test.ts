@@ -284,7 +284,7 @@ test("settings has tabs, a plain name field with both languages, and one shared 
   try {
     await withPage(false, async (page) => {
       await openWorkspaceSettings(page);
-      expect(await page.evaluate(`Array.from(document.querySelectorAll("#workspace-settings-dialog [data-settings-tab]"), b => b.textContent)`)).toEqual(["General", "Subscriptions", "Chat"]);
+      expect(await page.evaluate(`Array.from(document.querySelectorAll("#workspace-settings-dialog [data-settings-tab]"), b => b.textContent)`)).toEqual(["General", "Subscriptions", "Chat", "Sharing"]);
       expect(await page.evaluate(`["settings-general", "settings-subscriptions", "settings-chat"].map(id => document.getElementById(id).hidden)`)).toEqual([false, true, true]);
       expect(await page.evaluate(`document.getElementById("workspace-name-input").tagName + document.querySelectorAll("#settings-general #workspace-reply-language, #settings-general #workspace-interface-language").length`)).toBe("INPUT1");
       await page.evaluate(`document.querySelector("[data-settings-tab=subscriptions]").click()`);

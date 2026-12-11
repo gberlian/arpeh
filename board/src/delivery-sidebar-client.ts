@@ -418,7 +418,8 @@ function projectCodeNodes(project, repo) {
       P?.editEnabled && repo.branches?.length ? h('label', { class:'repo-fact' }, h('span', null, 'Main branch'),
         h('select', { 'data-project-main-branch':project.id, 'aria-label':'Main branch' },
           h('option', { value:'', selected:!repo.mainBranch ? true : undefined }, 'Follow checked-out branch'),
-          repo.branches.map(branch => h('option', { key:branch, value:branch, selected:repo.mainBranch === branch ? true : undefined }, branch))))
+          repo.branches.map(branch => h('option', { key:branch, value:branch, selected:repo.mainBranch === branch ? true : undefined }, branch)),
+          repo.remoteBranches?.length ? h('optgroup', { key:'remote', label:'Only on the remote' }, repo.remoteBranches.map(branch => h('option', { key:'r:' + branch, value:branch }, branch))) : null))
         : repo.mainBranch ? fact('Main branch', repo.mainBranch) : null,
       last ? fact('Last commit', last.subject + ' · ' + shortDate(last.at)) : null,
       fact('Changes', repo.dirty ? repo.dirty + ' uncommitted file' + (repo.dirty === 1 ? '' : 's') : 'None uncommitted')),
