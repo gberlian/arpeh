@@ -447,3 +447,72 @@ test("a click on a project's Purpose opens its edit field", async () => {
     expect(await page.evaluate(() => document.querySelector(".delivery-project .inline-input")?.getAttribute("aria-label"))).toBe("Edit purpose");
   });
 }, 60000);
+
+import { rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import nodePath from "node:path";
+
+test("a transclusion is a framed container that folds and unfolds", async () => {
+  await withPage(false, async (page) => {
+    intercept = (r, u) => u.includes("/embed?") ? (r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ kind:"md", title:"Return policy", label:"Gift returns", source:"rays:" + RAY + "/README.md", start:3, text:"PROBE pulled-in text" }) }), true) : false;
+    try {
+      const embedOnly = intercept!;
+      intercept = (r, u) => u.includes("/source?") ? (r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ title:"Probe document", text:"Before\n\n![[README.md#Gift returns]]\n", editable:false }) }), true) : embedOnly(r, u);
+      await page.evaluate('(() => { const a = document.createElement("a"); a.setAttribute("href", "docs/onboarding.md"); a.target = "_blank"; a.textContent = "docs/onboarding.md"; document.getElementById("parallel-log").prepend(a); a.click(); })()');
+      await page.waitForFunction('(document.querySelector("#pbody details.doc-embed .doc-embed-body")?.textContent || "").includes("PROBE")', { timeout:15000 });
+      // The frame's colour is a theme variable; the board adds the theme when it serves the page, this test page has none.
+      await page.evaluate('document.documentElement.style.setProperty("--rule", "#2C2C2C")');
+      const state = () => page.evaluate('(() => { const e = document.querySelector("#pbody details.doc-embed"); return e && { open:e.open, name:e.querySelector("summary .doc-embed-name").textContent, link:e.querySelector("summary a.doc-embed-source").textContent, body:e.querySelector(".doc-embed-body").textContent.trim(), border:getComputedStyle(e).borderTopStyle }; })()') as Promise<any>;
+      expect(await state()).toEqual({ open:true, name:"Return policy · Gift returns", link:"Open", body:"PROBE pulled-in text", border:"solid" });
+      await page.evaluate('document.querySelector("#pbody summary .doc-embed-name").click()');
+      expect((await state()).open).toBe(false);
+      await page.evaluate('document.querySelector("#pbody summary .doc-embed-name").click()');
+      expect((await state()).open).toBe(true);
+      console.log("transclusion: framed, source name and Open link in the header, folds and unfolds on a header click");
+    } finally { intercept = null; }
+  });
+}, 60000);
+
+test("the documents list sorts by date by default and by size on request", async () => {
+  await withPage(false, async (page) => {
+    const items = [
+      { kind:"document", title:"PROBE small new", path:RAY + "/docs/probe-a.md", date:"2026-12-10", mtime:Date.now() - 1000, preview:"", size:100 },
+      { kind:"document", title:"PROBE big old", path:RAY + "/docs/probe-b.md", date:"2026-12-01", mtime:Date.now() - 9e8, preview:"", size:50000 }];
+    intercept = (r, u) => u.endsWith("/api/rays/" + RAY + "/docs") ? (r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ items }) }), true) : false;
+    try {
+      await page.evaluate('document.querySelector("#places a[data-place=docs]").click()');
+      await page.waitForFunction('document.querySelectorAll("#workspace-library a.fold").length === 2', { timeout:15000 });
+      const titles = () => page.evaluate('[...document.querySelectorAll("#workspace-library a.fold .ft")].map(e => e.textContent)');
+      expect(await titles()).toEqual(["PROBE small new", "PROBE big old"]);
+      expect(await page.evaluate('document.querySelector("#workspace-library [data-docs-sort=date]").getAttribute("aria-pressed")')).toBe("true");
+      await page.evaluate('document.querySelector("#workspace-library [data-docs-sort=size]").click()');
+      await sleep(300);
+      expect(await titles()).toEqual(["PROBE big old", "PROBE small new"]);
+      const text = await page.evaluate('document.getElementById("workspace-library").textContent');
+      expect(text).toContain("49 KB");
+      expect(text).toContain("100 B");
+      console.log("documents: newest first by default, largest first on request, sizes shown");
+    } finally { intercept = null; }
+  });
+}, 60000);
+
+test("the Add note window imports a chosen file into its fields", async () => {
+  await withPage(false, async (page) => {
+    const file = nodePath.join(tmpdir(), "probe-import-" + Date.now() + ".md");
+    writeFileSync(file, ["# PROBE imported title", "", "PROBE imported body.", ""].join(String.fromCharCode(10)));
+    try {
+      await page.evaluate('document.querySelector("[data-project-detail=documents]").click()');
+      await page.waitForSelector("[data-project-create=note]", { timeout:10000 });
+      await page.evaluate('document.querySelector("[data-project-create=note]").click()');
+      await page.waitForSelector("#pbody form.note-form [data-note-import]", { timeout:10000 });
+      expect(await page.evaluate('[...document.querySelectorAll("#pbody .note-form [name]")].map(e => e.name + ":" + e.tagName)')).toEqual(["title:INPUT", "text:TEXTAREA"]);
+      expect(await page.evaluate('document.querySelector("#pbody .note-import").textContent')).toBe("Import files");
+      const input = await page.$("#pbody [data-note-import]");
+      await input.uploadFile(file);
+      await page.waitForFunction('document.querySelector("#pbody .note-form [name=title]").value === "PROBE imported title"', { timeout:10000 });
+      expect(await page.evaluate('document.querySelector("#pbody .note-form [name=text]").value')).toContain("PROBE imported body.");
+      await page.screenshot({ path:"/tmp/shot-note.png" });
+      console.log("note window: title, large text field, Import files; a chosen file fills both fields");
+    } finally { rmSync(file, { force:true }); }
+  });
+}, 60000);

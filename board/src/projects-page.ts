@@ -434,6 +434,9 @@ aside.panel[hidden], #pveil[hidden] { display:none; }
 .workspace-library .library-group + .library-group { margin-top:24px; }
 .workspace-library h2 { font-size:16px; margin:12px 0 8px; }
 .workspace-library h3 { font-size:14px; margin:12px 0 6px; color:var(--soft); }
+.library-tools { display:flex; gap:14px; align-items:baseline; margin:0 0 6px; font-size:calc(13px * var(--font-scale)); }
+.library-tools button { background:none; border:0; padding:0; color:var(--mute); font:inherit; cursor:pointer; } .library-tools button:hover { color:var(--text); }
+.library-tools button[aria-pressed=true] { color:var(--text); text-decoration:underline; text-underline-offset:4px; }
 .library-strip { display:flex; align-items:stretch; gap:10px; overflow-x:auto; padding-bottom:8px; }
 .library-strip > * { flex:0 0 auto; max-width:min(280px, 80%); }
 .library-strip > :is(.fold,.lrow) { width:240px; border:1px solid var(--rule); padding:10px; border-radius:6px; }
@@ -2851,15 +2854,20 @@ async function loadDocs() {
 const itemTime = (x) => x.mtime != null ? x.mtime : (Date.parse(x.date) || 0);
 const newest = (items) => [...items].sort((a, b) => itemTime(b) - itemTime(a) || String(b.path).localeCompare(String(a.path)));
 const KIND_WORD = { note: "note", plan: "plan", insight: "insight" };
+// Owner 11 Dec: the Documents list sorts by date (default) or by size; the choice is remembered per browser.
+var docsSort = "date";
+try { if (localStorage.getItem("board-docs-sort") === "size") docsSort = "size"; } catch {}
+const docSizeText = (n) => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + " KB" : (n / 1048576).toFixed(1) + " MB";
 const dayOf = (x) => x.mtime != null ? shortDate(x.mtime) : /^\\d{4}-\\d{2}-\\d{2}$/.test(x.date || "") ? shortDate(x.date + "T12:00:00") : x.date || "";
 function docRowNode(x) { return foldRowNode(x, String(x.text || "").replace(/\\s+/g, " ").trim(), ""); }
 const decisionOpen = (x) => !!x?.decision && (x.applicationPending || x.state === "pending" && !x.answer);
-function foldRowNode(x, preview, kind) {
+function foldRowNode(x, preview, kind, size) {
   return h('a', { class:'fold', 'data-doc':x.path, href:docLink(x) }, h('span', { class:'ft' }, String(x.title), kind ? h('i', null, String(kind)) : null),
-    h('time', null, String(dayOf(x))), preview ? h('p', null, String(preview)) : null);
+    h('time', null, String(dayOf(x)) + (size ? ' · ' + size : '')), preview ? h('p', null, String(preview)) : null);
 }
 function docsRowNodes(items) {
-  return [...items.slice(0, docsShown).map(x => foldRowNode(x, x.preview, KIND_WORD[x.kind] || '')),
+  const sorted = docsSort === "size" ? [...items].sort((a, b) => (b.size || 0) - (a.size || 0)) : items;
+  return [...sorted.slice(0, docsShown).map(x => foldRowNode(x, x.preview, KIND_WORD[x.kind] || '', x.size != null ? docSizeText(x.size) : '')),
     items.length > docsShown ? h('button', { type:'button', class:'quiet more', 'data-more':'docs' }, 'More') : null];
 }
 function decisionRowNodes(resultId, decisions, records) {
@@ -2917,7 +2925,9 @@ function renderLibrary() {
     if (!rows.length) return null;
     return h('section', { class:'library-group' }, title ? h('h2', null, String(title)) : null, h('div', { class:showDocs ? 'library-strip' : 'decision-list' }, rows));
   }).filter(Boolean);
-  update(...(content.length ? content : [h('p', { class:'empty' }, showDocs ? 'No documents yet.' : 'No decisions yet.')]));
+  const tools = showDocs && docs.length > 1 ? [h('div', { class:'library-tools', role:'group', 'aria-label':'Sort documents' },
+    ['date', 'size'].map(key => h('button', { type:'button', 'data-docs-sort':key, 'aria-pressed':String(docsSort === key) }, key === 'date' ? 'Newest' : 'Largest')))] : [];
+  update(...tools, ...(content.length ? content : [h('p', { class:'empty' }, showDocs ? 'No documents yet.' : 'No decisions yet.')]));
 }
 // Owner 27 Nov: the chat column is resizable; the width is remembered per browser.
 (function () {
@@ -2992,6 +3002,8 @@ function openJob(name, ray, job) {
 workspaceLibrary.addEventListener("click", (e) => {
   if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
   if (e.target.closest("button[data-more]")) { docsShown += 60; renderLibrary(); return; }
+  const sort = e.target.closest("button[data-docs-sort]");
+  if (sort) { docsSort = sort.dataset.docsSort; try { localStorage.setItem("board-docs-sort", docsSort); } catch {} renderLibrary(); return; }
   const decision = e.target.closest("a[data-decision]");
   if (decision) { e.preventDefault(); openDecision(RAY, decision.dataset.decision); return; }
   const doc = e.target.closest("a[data-doc]");

@@ -276,7 +276,7 @@ export function publishArtifact(root: string, ray: string, projectId: string, ch
   const project = getBoardProject(root, ray, projectId);
   const { kind, expectation: slot } = input;
   const expectation = typeof slot === "number" || typeof slot === "string" && /^\d+$/.test(slot) ? Number(slot) : NaN;
-  const title = artifactValue(input.title, 160), value = artifactValue(input.value, 16000);
+  const title = artifactValue(input.title, 160), value = artifactValue(input.value, input.kind === "note" ? 200_000 : 16000);
   if (!Number.isInteger(expectation) || expectation < 1 || expectation > Math.max(1, project.expectations.length)) {
     throw new DeliveryError("Choose an expectation by its number in this project.");
   }

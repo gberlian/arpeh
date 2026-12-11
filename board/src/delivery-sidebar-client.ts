@@ -386,7 +386,7 @@ function openSummaryReader(projectId) {
   showPreview();
   showPanel();
 }
-// A click on an embed opens its source in the same reader, at the quoted lines.
+// The Open link in an embed's header opens its source in the same reader, at the quoted lines.
 async function openSourceInPanel(source, start, edit = false) {
   const session = { source };
   beginPanel(session);
@@ -536,6 +536,7 @@ projectDetails.onclick = e => {
   if (target.hasAttribute("data-more-commits")) { void loadMoreCommits(project); return; }
   if (projectShare) void openDecision(RAY, projectShare, true);
   else if (projectDecision) void openDecision(RAY, projectDecision);
+  else if (projectCreate === "note") openNoteForm(project.id);
   else if (projectCreate) openProjectRecordForm(project.id, projectCreate);
   else if (projectDocument) {
     const doc = projectDocuments(project).find(item => item.key === projectDocument);
@@ -635,11 +636,59 @@ async function skillAction(project, button) {
   }
 }
 const projectRecordForms = {
-  note: { title:"Add note", action:"artifacts", fields:[["title","Title",160],["text","Note",16000,5]] },
   decision: { title:"New decision", action:"decisions",
     fields:[["title","Title",160],["question","Question",2000,3],["choices","Choices, one per line",2000,4]] },
   skill: { title:"Add skill", action:"skills", fields:[["name","Name (lowercase and hyphens)",64],["description","When to use it",240],["text","Instructions",16000,7]] },
 };
+// Owner 11 Dec: the note window is a title, a large text field and file import: one file fills the fields for
+// editing, several files are saved as one note each. Files can also be dropped onto the window.
+const NOTE_MAX = 200000;
+function noteFromFile(name, text) {
+  if (text.length > NOTE_MAX) throw Error(name + " is over " + NOTE_MAX.toLocaleString() + " characters.");
+  const heading = text.split(String.fromCharCode(10)).find(line => line.startsWith("# "));
+  return { title:(heading ? heading.slice(2).trim() : name.replace(/[.][^.]+$/, "").replace(/[-_]+/g, " ")).slice(0, 160), text };
+}
+function openNoteForm(project) {
+  const session = { project, kind:"note" };
+  beginPanel(session);
+  panel.classList.add("wide");
+  panelRender(h("div", { class:"pcard" }, h("form", { key:"form", class:"note-form" },
+    h("input", { key:"title", name:"title", class:"note-title", maxlength:"160", required:true, placeholder:"Title", "aria-label":"Title" }),
+    h("textarea", { key:"text", name:"text", rows:"16", maxlength:String(NOTE_MAX), required:true, placeholder:"Markdown", "aria-label":"Note" }),
+    h("div", { key:"actions", class:"note-actions" },
+      h("label", { key:"import", class:"note-import" }, "Import files", h("input", { type:"file", accept:".md,.markdown,.txt,text/markdown,text/plain", multiple:true, hidden:true, "data-note-import":"1" })),
+      h("output", { key:"out", role:"status" }),
+      h("button", { key:"save", type:"submit" }, "Save")))));
+  showPanel();
+  const form = pbody.querySelector("form"), out = form.querySelector("output"), save = form.querySelector("button[type=submit]");
+  const title = form.querySelector("[name=title]"), text = form.querySelector("[name=text]");
+  title.focus();
+  const post = note => projectAction(deliveryUrl + "/" + project + "/artifacts", note);
+  const done = async () => { if (panelCard === session) closePanel(); await loadDeliveryBoard(); };
+  const fail = error => { out.className = "bad"; out.textContent = error.message; save.disabled = false; };
+  const importFiles = async files => {
+    const list = [...files].filter(file => /[.](md|markdown|txt)$/i.test(file.name));
+    out.className = ""; out.textContent = "";
+    if (!list.length) return fail(Error("Choose Markdown or text files."));
+    try {
+      const notes = [];
+      for (const file of list) notes.push(noteFromFile(file.name, await file.text()));
+      if (notes.length === 1) { title.value = notes[0].title; text.value = notes[0].text; text.focus(); text.setSelectionRange(0, 0); text.scrollTop = 0; return; }
+      save.disabled = true;
+      for (let i = 0; i < notes.length; i++) { out.textContent = "Saving " + (i + 1) + " of " + notes.length; await post(notes[i]); }
+      await done();
+    } catch (error) { fail(error); }
+  };
+  form.querySelector("[data-note-import]").onchange = e => { void importFiles(e.target.files); e.target.value = ""; };
+  form.ondragover = e => { e.preventDefault(); form.classList.add("drop"); };
+  form.ondragleave = () => form.classList.remove("drop");
+  form.ondrop = e => { e.preventDefault(); form.classList.remove("drop"); void importFiles(e.dataTransfer.files); };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    save.disabled = true;
+    try { await post({ title:title.value, text:text.value }); await done(); } catch (error) { fail(error); }
+  };
+}
 function openProjectRecordForm(project, kind) {
   const spec = projectRecordForms[kind];
   if (!spec) return;

@@ -175,6 +175,12 @@ aside.panel .pcard.task-detail h2 .inline-value { font:inherit; color:inherit; h
 .check-run-row .pass { color:var(--pass); } .check-run-row .fail { color:var(--hot); }
 .check-run-row time { color:var(--mute); font-size:.9em; font-variant-numeric:tabular-nums; }
 .task-edit { display:grid; gap:8px; margin-top:14px; }
+.note-form { display:grid; gap:10px; border-radius:6px; }
+.note-form.drop { outline:2px dashed var(--mute); outline-offset:6px; }
+.note-form .note-title { width:100%; box-sizing:border-box; color:var(--text); background:none; border:0; border-bottom:1px solid var(--rule); border-radius:0; padding:6px 0; font:600 calc(18px * var(--font-scale))/1.3 var(--font); outline:none; }
+.note-form textarea { width:100%; box-sizing:border-box; min-height:50vh; resize:vertical; color:var(--text); background:var(--ink); border:1px solid var(--rule); border-radius:6px; padding:10px; font:inherit; line-height:1.6; }
+.note-actions { display:flex; align-items:center; gap:12px; } .note-actions output { flex:1; color:var(--mute); } .note-actions output.bad { color:var(--hot); }
+.note-import { color:var(--soft); cursor:pointer; text-decoration:underline; text-underline-offset:3px; } .note-import:hover { color:var(--text); }
 .task-edit textarea { width:100%; resize:vertical; color:var(--text); background:var(--ink); border:1px solid var(--rule); border-radius:6px; padding:8px; font:inherit; }
 .task-edit .task-detail-actions { margin:0; }
 .task-edit textarea.check-editor { font:13px/1.45 ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace; white-space:pre; overflow:auto; }

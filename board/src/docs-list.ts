@@ -10,7 +10,7 @@ import path from "node:path";
 import { summarizeDoc } from "./doc-summary.ts";
 
 export type DocKind = "document" | "note" | "plan" | "insight";
-export type DocItem = { kind: DocKind; title: string; path: string; date: string; mtime: number; preview: string };
+export type DocItem = { kind: DocKind; title: string; path: string; date: string; mtime: number; size: number; preview: string };
 
 const RAY = /^[A-Za-z0-9][\w.-]*$/;
 const PREVIEW = 300;
@@ -71,13 +71,13 @@ export function docsList(root: string, ray: string, now = Date.now()): DocItem[]
   }
   const items: DocItem[] = singles.map((f) => {
     const s = summary(f), at = f.kind === "document" ? f.mtime : stamp(path.basename(f.rel), f.mtime);
-    return { kind: f.kind, title: s.title, path: ray + "/" + f.rel, date: new Date(at).toISOString().slice(0, 10), mtime: at, preview: s.preview };
+    return { kind: f.kind, title: s.title, path: ray + "/" + f.rel, date: new Date(at).toISOString().slice(0, 10), mtime: at, size: f.size, preview: s.preview };
   });
   for (const [rel, chapters] of books) {
     chapters.sort((a, b) => a.rel.localeCompare(b.rel));
     const at = Math.max(...chapters.map((c) => c.mtime)), first = summary(chapters[0]!);
     items.push({ kind: "document", title: rel.split("/").at(-1)!.replace(/[-_]+/g, " "), path: ray + "/" + rel, date: new Date(at).toISOString().slice(0, 10), mtime: at,
-      preview: `${chapters.length} chapters. ${first.preview}`.slice(0, PREVIEW) });
+      size: chapters.reduce((n, c) => n + c.size, 0), preview: `${chapters.length} chapters. ${first.preview}`.slice(0, PREVIEW) });
   }
   items.sort((a, b) => b.mtime - a.mtime || b.path.localeCompare(a.path));
   listCache.set(key, { at: now, sig, items });

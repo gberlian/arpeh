@@ -231,9 +231,16 @@ export const DOC_STYLE = `.board-document { max-width: 76ch; margin: 0 auto; pad
 .board-document table { border-collapse: collapse; font: calc(15px * var(--font-scale))/1.4 var(--font); } .board-document td, .board-document th { border: 1px solid var(--rule); padding: 4px 8px; }
 .part + .part { border-top: 1px solid var(--rule); margin-top: 40px; padding-top: 8px; }
 .raw { white-space: pre-wrap; }
-.doc-embed { margin: 14px 0; padding: 8px 14px; border: 1px solid var(--rule); border-radius: 6px; cursor: pointer; }
-.doc-embed:hover { border-color: var(--mute); }
-.doc-embed-source { display: block; font: 600 calc(13px * var(--font-scale))/1.4 var(--font); color: var(--soft); text-decoration: none; margin-bottom: 4px; }
+.doc-embed { margin: 14px 0; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.doc-embed > summary { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: var(--row); cursor: pointer; list-style: none; font: 600 calc(13px * var(--font-scale))/1.4 var(--font); color: var(--soft); }
+.doc-embed > summary::-webkit-details-marker { display: none; }
+.doc-embed > summary::before { content: "▸"; color: var(--mute); }
+.doc-embed[open] > summary::before { content: "▾"; }
+.doc-embed[open] > summary { border-bottom: 1px solid var(--rule); }
+.doc-embed-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-embed-body { padding: 10px 14px; max-height: 60vh; overflow: auto; }
+.doc-embed > summary:hover { color: var(--text); }
+.doc-embed-source { color: var(--mute); font-weight: 400; text-decoration: none; }
 .doc-embed-source:hover { color: var(--text); text-decoration: underline; }
 .doc-embed-body > :first-child { margin-top: 0; } .doc-embed-body > :last-child { margin-bottom: 0; }
 .doc-embed.broken { cursor: default; color: var(--hot); }
@@ -306,7 +313,7 @@ for (const p of parts) {
 }
 }
 // Embeds (owner 6 Dec): a paragraph that is only ![[path#Heading]], ![[path#"phrase"]] or ![[path#L10-L20]] shows the
-// live text of its source, read now through the board (doc-embeds.ts); a click on the embed opens the source.
+// live text of its source, read now through the board (doc-embeds.ts); its header folds it and holds the link that opens the source.
 async function finishDocumentMarkdown(container, from, ray, md) {
   wireDocumentLinks(container, from, ray);
   await renderEmbeds(container, from, ray, md);
@@ -315,17 +322,21 @@ async function renderEmbeds(container, from, ray, md, depth = 0) {
   if (!md) return;
   const jobs = [...container.querySelectorAll("[data-doc-embed]")].map(async p => {
     const ref = p.dataset.docEmbed;
-    const figure = document.createElement("figure");
+    const figure = document.createElement("details");
+    figure.open = depth === 0;
     figure.className = "doc-embed";
     figure.append(Object.assign(document.createElement("a"), { className:"doc-embed-source", href:"#" }), Object.assign(document.createElement("div"), { className:"doc-embed-body", textContent:"…" }));
     p.replaceWith(figure);
-    const link = figure.firstChild, body = figure.lastChild;
-    link.textContent = ref;
+    const link = figure.firstChild, body = figure.lastChild, head = document.createElement("summary"), name = Object.assign(document.createElement("span"), { className:"doc-embed-name" });
+    head.append(name, link);
+    figure.prepend(head);
+    name.textContent = ref;
+    link.textContent = "Open";
     try {
       const r = await fetch("/api/rays/" + encodeURIComponent(ray) + "/embed?" + new URLSearchParams({ from, ref, ...(p.hasAttribute("data-doc-include") ? { include:"1" } : {}) }), { cache: "no-store" });
       const e = await r.json();
       if (!r.ok || e.error) throw Error(e.error || "Embed unavailable");
-      link.textContent = e.title + (e.label ? " · " + e.label : "");
+      name.textContent = e.title + (e.label ? " · " + e.label : "");
       link.dataset.source = e.source;
       link.dataset.start = e.start;
       link.title = "Open " + e.source.replace(/^\\w+:/, "");
@@ -343,9 +354,8 @@ async function renderEmbeds(container, from, ray, md, depth = 0) {
         pre.append(code);
         body.replaceChildren(pre);
       }
-      figure.onclick = (event) => {
+      link.onclick = (event) => {
         if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        if (event.target.closest("a")) return;
         event.preventDefault();
         openEmbedSource(ray, e.source, e.start);
       };
