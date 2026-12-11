@@ -29,7 +29,7 @@ const parallelModelLabel = document.getElementById("parallel-model-label");
 const contextButton = document.getElementById("parallel-context");
 // Owner 10 Dec: the Claude subscription's 5-hour and weekly usage sits next to Context; a click opens the details.
 const quotaButton = Object.assign(document.createElement("button"), { type: "button", className: "chat-usage", id: "subscription-quota", hidden: true, title: "Claude subscription usage" });
-let quotaData = null;
+let quotaData = null, quotaProvider = "";
 // A window whose reset time has passed starts again from zero.
 const quotaNow = w => !w ? null : w.resetsAt && w.resetsAt <= Date.now() ? 0 : w.percent;
 const quotaPct = w => w ? Math.round(quotaNow(w)) + "%" : "–";
@@ -42,6 +42,8 @@ function quotaReset(ms) {
   return "resets in " + left + " · " + new Date(ms).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
 }
 function drawQuotaButton() {
+  // Owner 11 Dec: these are the Claude subscription's limits; a chat running on ChatGPT does not show them.
+  if (quotaProvider === "codex") { quotaButton.hidden = true; return; }
   if (quotaData && quotaData.pending) { quotaButton.hidden = false; quotaButton.textContent = "5h … · week …"; quotaButton.classList.remove("warn"); return; }
   const q = quotaData, ok = !!q && !q.error && !!(q.fiveHour || q.weekly);
   quotaButton.hidden = !ok;
@@ -442,6 +444,9 @@ async function loadParallelChat() {
     const data = response.data;
     if (request !== parallelRequest) return;
     const completed = activeChatData?.busy && !data.busy;
+    if (quotaProvider !== (data.provider || "")) { quotaProvider = data.provider || ""; drawQuotaButton(); }
+    // A reply just ended: its quota reading is new.
+    if (completed) void loadQuota();
     if (workspaceCatalog && (workspaceCatalog.provider !== data.provider || workspaceCatalog.auth !== data.auth)) {
       workspaceModels = workspaceCatalog = undefined;
       parallelModel.removeAttribute("data-chat");
@@ -629,8 +634,10 @@ function chatTurnNode(data, turn, isLast) {
   const stamp = new Date(at).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" });
   // Owner 6 Dec: the whole line (tools, time, duration, price) opens the turn's details, with or without tools.
   const toolLabel = starts.length ? starts.length + (starts.length === 1 ? " tool" : " tools") : "";
-  const usd = turn.usd?.length ? (turn.auth === "apikey" ? "$" : "≈ $") + turn.usd.map(v => v.toFixed(v < .01 ? 4 : 2)).join("–") : "";
+  const usd = turn.usd?.length ? "$" + turn.usd.map(v => v.toFixed(v < .01 ? 4 : 2)).join("–") : "";
   // Owner 11 Dec: the row shows the price (an API list-price estimate on a subscription); the tool count only when no price is known.
+  // Owner 11 Dec: the row links to the commit this message merged; it opens in the commit window.
+  const mergedTo = data.projectId ? [...turn.events].reverse().map(e => e.kind === "end" && typeof e.output === "string" ? /^Merged .*[.]{2}([0-9a-f]{7,40})[)]/.exec(e.output) : null).find(Boolean)?.[1] : "";
   const facts = live ? ["Working…"] : [usd || toolLabel, spanMs(turn.ms)].filter(Boolean);
   const message = (who, html) => {
     const key = "message:" + who + ":" + turn.id;
@@ -646,6 +653,8 @@ function chatTurnNode(data, turn, isLast) {
     h("div", { key:"session", class:"turn session" },
       h("div", { key:"meta", class:"agent-turn-activity" }, h("button", { key:"open", type:"button", "data-chat-turn":turn.id },
         facts.join(" · ") + (facts.length ? " · " : ""), h("time", { datetime:at }, stamp)),
+        mergedTo ? h("a", { key:"commit", "data-turn-commit":mergedTo, title:"Open the commit this message made", href:"/board/diff?" + new URLSearchParams({ ray:RAY, project:data.projectId, hash:mergedTo }).toString(),
+          onClick:e => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); openCommitDiff(e.currentTarget); } }, "commit " + mergedTo.slice(0, 7)) : null,
         // Owner 11 Dec: Delete sits in a three-dot menu that shows when the pointer is on this row.
         !live && P?.editEnabled ? h("details", { key:"menu", class:"row-menu turn-menu" }, h("summary", { key:"s", "aria-label":"Message actions" }, "⋯"),
           h("div", { key:"d" }, h("button", { type:"button", "data-delete-turn":turn.id }, "Delete message"))) : null),

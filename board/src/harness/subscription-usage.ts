@@ -1,3 +1,6 @@
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { installDir } from "../config.ts";
 /**
  * The Claude subscription's quota (owner 10 Dec: 5-hour and weekly usage above the chat, details on click).
  * The signed-in Claude Code reports it with every reply as a rate_limit_event line; the board keeps the newest one.
@@ -9,9 +12,26 @@ export type SubscriptionUsage = {
 };
 
 const LABELS: Record<string, string> = { five_hour: "5-hour", seven_day: "Weekly", seven_day_opus: "Weekly, Opus", seven_day_sonnet: "Weekly, Sonnet" };
-const STALE_MS = 30 * 60_000;
+const STALE_MS = 5 * 60_000;
 // One reading per subscription (owner 10 Dec: each workspace can use its own).
 const latest = new Map<string, SubscriptionUsage>();
+// Owner 11 Dec: each turn runs in its own process, so a reading is also kept in a file the board's process reads.
+const quotaFile = () => process.env.APETOWN_QUOTA_FILE || path.join(installDir(), "subscriptions", "usage.json");
+function readShared(): Record<string, SubscriptionUsage> {
+  try { const all = JSON.parse(readFileSync(quotaFile(), "utf8")); return all && typeof all === "object" ? all : {}; } catch { return {}; }
+}
+function writeShared(all: Record<string, SubscriptionUsage>) {
+  try {
+    const file = quotaFile(), tmp = file + "." + process.pid + ".tmp";
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(tmp, JSON.stringify(all));
+    renameSync(tmp, file);
+  } catch { /* the reading stays in memory */ }
+}
+function newest(account: string) {
+  const mine = latest.get(account), shared = readShared()[account];
+  return shared && (!mine || shared.at > mine.at) ? shared : mine;
+}
 const pending = new Map<string, Promise<unknown>>();
 
 /** The newest quota report in a Claude Code stream-json output, or null when it has none. */
@@ -40,13 +60,17 @@ export function parseQuota(output: string, at = Date.now()): SubscriptionUsage |
 /** Keep the quota report from a Claude Code reply, if it has one, for the subscription that made it. */
 export function noteQuota(output: string, at = Date.now(), account = ""): SubscriptionUsage | null {
   const found = parseQuota(output, at);
-  if (found) latest.set(account, found);
+  if (found) {
+    latest.set(account, found);
+    const all = readShared();
+    if (!all[account] || all[account].at <= found.at) { all[account] = found; writeShared(all); }
+  }
   return found;
 }
 
-/** The newest reading of one subscription. Asks Claude Code for one (probe) when there is none, it is over 30 minutes old, or refresh is set. */
+/** The newest reading of one subscription. Asks Claude Code for one (probe) when there is none, it is over 5 minutes old, or refresh is set. */
 export async function subscriptionUsage(probe: () => Promise<unknown>, refresh = false, now = Date.now(), account = ""): Promise<SubscriptionUsage | null> {
-  const held = latest.get(account);
+  const held = newest(account);
   if (refresh || !held || now - held.at > STALE_MS) {
     let ask = pending.get(account);
     if (!ask) {
@@ -55,8 +79,11 @@ export async function subscriptionUsage(probe: () => Promise<unknown>, refresh =
     }
     await ask;
   }
-  return latest.get(account) ?? null;
+  return newest(account) ?? null;
 }
 export const forgetQuota = (account?: string) => {
-  if (account === undefined) { latest.clear(); pending.clear(); } else { latest.delete(account); pending.delete(account); }
+  if (account === undefined) { latest.clear(); pending.clear(); writeShared({}); return; }
+  latest.delete(account); pending.delete(account);
+  const all = readShared();
+  if (account in all) { delete all[account]; writeShared(all); }
 };

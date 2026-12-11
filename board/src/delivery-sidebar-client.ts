@@ -414,13 +414,11 @@ function projectCodeNodes(project, repo) {
   // The Repo tab (owner 6 Dec): where the repository is, its remote, branch, last commit and uncommitted changes.
   const last = repo.commits[0];
   const fact = (label, value) => h('div', { class:'repo-fact' }, h('span', null, label), h('code', { title:String(value) }, String(value)));
-  return [h('div', { class:'repo-facts' }, fact('Folder', repo.path), repo.remote ? fact('Remote', repo.remote) : null, repo.branch ? fact('Checked out', repo.branch) : null,
-      P?.editEnabled && repo.branches?.length ? h('label', { class:'repo-fact' }, h('span', null, 'Main branch'),
-        h('select', { 'data-project-main-branch':project.id, 'aria-label':'Main branch' },
-          h('option', { value:'', selected:!repo.mainBranch ? true : undefined }, 'Follow checked-out branch'),
-          repo.branches.map(branch => h('option', { key:branch, value:branch, selected:repo.mainBranch === branch ? true : undefined }, branch)),
-          repo.remoteBranches?.length ? h('optgroup', { key:'remote', label:'Only on the remote' }, repo.remoteBranches.map(branch => h('option', { key:'r:' + branch, value:branch }, branch))) : null))
-        : repo.mainBranch ? fact('Main branch', repo.mainBranch) : null,
+  return [h('div', { class:'repo-facts' }, fact('Folder', repo.path), repo.remote ? fact('Remote', repo.remote) : null, h('div', { class:'repo-fact' }, h('span', null, 'Branch'), h('div', { class:'repo-branch' },
+        h('code', { title:String(repo.mainBranch || repo.branch || '') }, String(repo.mainBranch || repo.branch || 'None')),
+        repo.mainBranch && repo.branch && repo.mainBranch !== repo.branch ? h('small', { class:'mute' }, 'the folder is on ' + repo.branch) : null,
+        // Owner 11 Dec: the branch and its switch share one row; the choice is made in a window.
+        P?.editEnabled && (repo.branches?.length || repo.remoteBranches?.length) ? h('button', { type:'button', class:'quiet', 'data-project-branch-switch':project.id, title:'Switch branch', 'aria-label':'Switch branch' }, '⇄') : null)),
       last ? fact('Last commit', last.subject + ' · ' + shortDate(last.at)) : null,
       fact('Changes', repo.dirty ? repo.dirty + ' uncommitted file' + (repo.dirty === 1 ? '' : 's') : 'None uncommitted')),
     repo.error ? h('p', { class:'bad' }, String(repo.error)) : null,
@@ -562,19 +560,42 @@ function updateSkillCache(project, change) {
   data.skills = change(data.skills);
   if (projectDetail === "skills" && selectedProject === project) projectDetails.rendered = projectSkillsHtml(data.skills);
 }
-projectDetails.addEventListener("change", async e => {
-  const select = e.target.closest?.("[data-project-main-branch]");
-  if (!select) return;
-  const id = select.dataset.projectMainBranch, key = id + ":code", data = detailCache.get(key);
-  if (!data?.repo) return;
-  select.disabled = true;
-  try {
-    await projectAction(deliveryUrl + "/" + id + "/code", { mainBranch:select.value });
-    if (selectedProject === id && projectDetail === "code") await loadProjectDetail(true);
-    else detailCache.delete(key);
-  } catch (error) { data.repo.error = error.message; data.at = Date.now(); renderProjectDetails(); }
-  finally { select.disabled = false; }
+projectDetails.addEventListener("click", e => {
+  const button = e.target.closest?.("[data-project-branch-switch]");
+  const id = button?.dataset.projectBranchSwitch, repo = id && detailCache.get(id + ":code")?.repo;
+  if (repo) openBranchDialog(id, repo);
 });
+/** The window where the owner picks the branch a project's work and comparisons use. */
+function openBranchDialog(id, repo) {
+  let dialog = document.getElementById("project-branch-dialog");
+  if (!dialog) {
+    dialog = Object.assign(document.createElement("dialog"), { id:"project-branch-dialog" });
+    dialog.setAttribute("aria-label", "Switch branch");
+    dialog.addEventListener("click", e => { if (e.target === dialog) dialog.close(); });
+    document.body.append(dialog);
+  }
+  const current = repo.mainBranch || "";
+  const lock = on => { for (const b of dialog.querySelectorAll("button")) b.disabled = on; };
+  const pick = async value => {
+    lock(true);
+    try {
+      await projectAction(deliveryUrl + "/" + id + "/code", { mainBranch:value });
+      dialog.close();
+      detailCache.delete(id + ":code");
+      if (selectedProject === id && projectDetail === "code") await loadProjectDetail(true);
+    } catch (error) { dialog.querySelector("output").textContent = error.message; lock(false); }
+  };
+  const option = (value, label, note) => h("button", { key:"branch:" + note + ":" + value, type:"button", class:"branch-option", "data-branch":value, "aria-pressed":String(value === current), onClick:() => pick(value) },
+    h("span", null, label), note ? h("small", { class:"mute" }, note) : null);
+  tradRender(h("div", { class:"branch-dialog" }, h("h2", { key:"title" }, "Switch branch"),
+    h("p", { key:"hint", class:"mute" }, "The project's work and comparisons use this branch. The branch checked out in the folder stays as it is."),
+    h("div", { key:"options", class:"branch-options" }, option("", "Follow the folder", repo.branch ? "now " + repo.branch : ""),
+      (repo.branches || []).map(branch => option(branch, branch, branch === repo.branch ? "checked out" : "")),
+      (repo.remoteBranches || []).map(branch => option(branch, branch, "only on the remote"))),
+    h("output", { key:"note", class:"bad", role:"status" }),
+    h("p", { key:"actions" }, h("button", { type:"button", class:"quiet", onClick:() => dialog.close() }, "Cancel"))), dialog);
+  dialog.showModal();
+}
 projectDetails.addEventListener("change", async e => {
   const input = e.target.closest?.("[data-skill-switch]");
   const project = deliveryData?.projects.find(item => item.id === selectedProject);

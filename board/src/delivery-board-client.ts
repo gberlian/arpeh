@@ -72,7 +72,15 @@ export const DELIVERY_BOARD_CSS = `
 .project-details .repo-fact + .repo-fact { border-top:1px solid var(--rule); }
 .project-details .repo-fact > span { color:var(--mute); }
 .project-details .repo-fact code { overflow-wrap:anywhere; }
-.project-details .repo-fact select { width:100%; max-width:340px; min-height:32px; padding:5px 8px; background:var(--row); color:var(--text); border:1px solid var(--rule); border-radius:6px; font:inherit; }
+.project-details .repo-branch { display:flex; align-items:center; gap:8px; min-width:0; flex-wrap:wrap; }
+.project-details .repo-branch button { padding:0 8px; min-height:26px; }
+#project-branch-dialog { width:min(440px,calc(100vw - 32px)); }
+.branch-options { display:grid; gap:2px; max-height:50vh; overflow:auto; margin:10px 0; }
+.branch-option { display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:7px 10px; border:0; border-radius:6px; background:none; color:var(--text); font:inherit; text-align:start; cursor:pointer; }
+.branch-option:hover, .branch-option[aria-pressed=true] { background:var(--row); }
+.branch-option[aria-pressed=true] { font-weight:600; }
+.agent-turn-activity a[data-turn-commit] { color:var(--mute); font-family:ui-monospace,monospace; font-size:13px; text-decoration:none; }
+.agent-turn-activity a[data-turn-commit]:hover { color:var(--text); text-decoration:underline; }
 .project-details .detail-list { list-style:none; padding:0; margin:0; }
 .project-details .detail-row { display:flex; align-items:baseline; justify-content:space-between; gap:10px; padding:9px 0; border-bottom:1px solid var(--rule); overflow-wrap:anywhere; }
 .project-details .detail-row :is(button,a) { text-align:left; }
@@ -884,7 +892,7 @@ function editInlineBrief(event) {
   const parent = button.closest(".inline-brief");
   // A task's title in its window edits in place with this same control (owner 7 Dec: no separate Edit task button).
   const taskId = button.dataset.briefTask, taskProject = button.dataset.briefProject, session = panelCard;
-  const workspace = !taskId && (workspaceBrief.contains(button) || document.getElementById("workspace-settings-name").contains(button));
+  const workspace = !taskId && (workspaceBrief.contains(button) || !!document.getElementById("workspace-settings-name")?.contains(button));
   const project = workspace ? null : deliveryData?.projects.find(item => item.id === (taskId ? taskProject : selectedProject));
   if (!workspace && !project) return;
   if (taskId && session) session.editing = true;

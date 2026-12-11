@@ -438,3 +438,12 @@ test("a finished message keeps Delete in a three-dot menu on its row, hidden unt
     expect(r).toEqual({ menu:true, del:true, loose:0, opacity:"0" });
   });
 }, 60000);
+
+test("a click on a project's Purpose opens its edit field", async () => {
+  await withPage(false, async page => {
+    await page.waitForSelector(".delivery-project [data-brief-field=purpose]", { timeout:20000 });
+    await page.click(".delivery-project [data-brief-field=purpose]");
+    await sleep(300);
+    expect(await page.evaluate(() => document.querySelector(".delivery-project .inline-input")?.getAttribute("aria-label"))).toBe("Edit purpose");
+  });
+}, 60000);

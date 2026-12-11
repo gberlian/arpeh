@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { forgetQuota, noteQuota, parseQuota, subscriptionUsage } from "./subscription-usage.ts";
+
+process.env.APETOWN_QUOTA_FILE = "/tmp/apetown-quota-test-" + process.pid + ".json";
 
 const EVENT = '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796895600,"rateLimitType":"five_hour","overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.47,"resetsAt":1796895600,"status":"allowed"},"seven_day":{"utilization":0.04,"resetsAt":1797159600,"status":"allowed"}}}}';
 
@@ -31,4 +34,12 @@ test("switching the subscription forgets the previous one's reading, so the next
   forgetQuota();
   expect((await subscriptionUsage(probe, false, 1001))?.fiveHour?.percent).toBe(9);
   expect(probes).toBe(2);
+});
+
+test("a reading made by a turn's process is kept in the shared file the board reads", () => {
+  forgetQuota();
+  noteQuota(EVENT, 5000, "acct");
+  expect(JSON.parse(readFileSync(process.env.APETOWN_QUOTA_FILE!, "utf8")).acct.fiveHour.percent).toBe(47);
+  forgetQuota("acct");
+  expect(JSON.parse(readFileSync(process.env.APETOWN_QUOTA_FILE!, "utf8")).acct).toBeUndefined();
 });
