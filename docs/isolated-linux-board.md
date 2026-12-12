@@ -81,7 +81,16 @@ Repository document links use the workspace slug and the project UUID: `/board/p
    ```
 
    Check that `https://velenie-board.arpeh.xyz/sign-in` shows the login with a valid TLS certificate, `/board` redirects a signed-out browser to sign-in, `/api/board/me` returns 403 when signed out, and the owner UI is not routed publicly. Verify it opens through the SSH forward.
-3. In the private board, create both projects and select direct ChatGPT for the workspace. Add a disposable teammate with **Experimental staging only**. Sign in over HTTPS, change the temporary password, then sign in on a second device. In both sessions, confirm staging opens and the owner UI, Production project links and another workspace are denied. Check a staging repository document link from the teammate screen.
+3. On Linux, loading Subscriptions reads local profile files without starting a provider or downloading packages. From the private forward, check repeated requests before and after the 30-second status cache expires. Verify the service has no new restarts or out-of-memory events. Do not print the account list.
+
+   ```bash
+   for round in 1 2; do
+     for i in {1..10}; do curl -fsS --max-time 5 -o /dev/null 'http://127.0.0.1:5195/api/board/subscriptions?workspace=velenie' || exit 1; done
+     if [ "$round" = 1 ]; then sleep 31; fi
+   done
+   ```
+
+   In the private board, create both projects and select direct ChatGPT for the workspace. Add a disposable teammate with **Experimental staging only**. Sign in over HTTPS, change the temporary password, then sign in on a second device. In both sessions, confirm staging opens and the owner UI, Production project links and another workspace are denied. Check a staging repository document link from the teammate screen.
 4. Put an approved sample with a known answer in staging Markdown. Ask the staging assistant to read it and confirm a complete reply. Ask it to read a known Production document or create a project; confirm it cannot. Verify the test redeploy receipt separately.
 5. Restart the service and confirm the chat persists. Revoke the disposable account in **People** and confirm both devices lose access. A provider request already sent cannot be recalled; revoked sessions cannot use tools or save a reply. Record commit, Bun version, direct ChatGPT model, Linux version/architecture, hostname and outcomes without passwords or conversation contents. Create the cofounder's staging account only after all checks pass.
 

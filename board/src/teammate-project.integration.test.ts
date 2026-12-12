@@ -201,3 +201,46 @@ test("team tunnel upgrades HTTP links without redirecting submissions or owner t
     rmSync(home, { recursive: true, force: true });
   }
 }, 10_000);
+
+test("subscription discovery on a CLI-free team board starts no child processes", async () => {
+  const [port, teamPort] = await freePorts();
+  const home = mkdtempSync(path.join(tmpdir(), "arpeh-discovery-"));
+  const [root, codeRoot, data, guard, trace] = ["workspaces", "code", "state", "guard.ts", "children"].map(dir => path.join(home, dir));
+  const owner = `http://127.0.0.1:${port}`;
+  let child: ReturnType<typeof Bun.spawn> | undefined;
+  try {
+    const profiles = path.join(data, "subscriptions");
+    for (const dir of [path.join(root, "velenie"), codeRoot, path.join(profiles, "claude-extra"), path.join(home, ".codex")]) mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(root, "velenie", "GOALS.md"), "# Velenie\n");
+    writeFileSync(path.join(data, "settings.json"), JSON.stringify({ root, codeRoot, port, publicBoard: { host: "board.example.test", port: teamPort, teamAccounts: true, projectAccountsOnly: true }, token: randomUUID(), runtime: process.execPath, runtimeArgs: [], ownsRoot: true, agent: "claude-code", scheduledChecks: false }));
+    writeFileSync(path.join(profiles, "state.json"), JSON.stringify({ accounts: [{ provider: "claude", id: "extra" }], active: {}, workspaces: { velenie: { claude: "extra" } } }));
+    writeFileSync(path.join(profiles, "claude-extra/.credentials.json"), JSON.stringify({ claudeAiOauth: { refreshToken: "fixture-secret", subscriptionType: "pro" } }));
+    writeFileSync(path.join(home, ".codex/auth.json"), JSON.stringify({ tokens: { refresh_token: "fixture-secret" } }));
+    // Block actual downloads on regression. Record even failed attempts: status errors are normally swallowed.
+    writeFileSync(guard, `import { appendFileSync } from "node:fs";
+      Bun.spawn = Bun.spawnSync = (argv) => { appendFileSync(${JSON.stringify(trace)}, JSON.stringify(argv)+"\\n"); throw Error("unexpected child"); };`);
+    child = Bun.spawn([process.execPath, "--preload", guard, "src/server.ts"], { cwd: path.resolve(import.meta.dir, ".."),
+      env: { NODE_ENV: "test", HOME: home, USERPROFILE: home, PATH: codeRoot, APETOWN_HOME: data }, stdout: "ignore", stderr: "inherit" });
+    const healthy = () => fetch(owner + "/health").then(r => r.ok, () => false);
+    for (let i = 0; i < 100 && !await healthy(); i++) await Bun.sleep(40);
+    expect(await healthy()).toBe(true);
+    const get = async () => {
+      const r = await fetch(owner + "/api/board/subscriptions?workspace=velenie");
+      if (!r.ok) throw Error(`subscriptions: ${r.status}`);
+      return r.text();
+    };
+    const results = await Promise.all(Array.from({ length: 24 }, get));
+    expect(existsSync(trace) ? readFileSync(trace, "utf8") : "").toBe("");
+    expect(new Set(results).size).toBe(1);
+    expect(results[0]).not.toContain("fixture-secret");
+    const { accounts, workspace } = JSON.parse(results[0]!);
+    expect(workspace).toBe("velenie");
+    expect(accounts.map((a: any) => [a.provider, a.id, a.signedIn, a.inUse, a.plan])).toEqual([
+      ["claude", "own", false, false, undefined], ["codex", "own", true, true, undefined], ["claude", "extra", true, true, "pro"],
+    ]);
+    expect(await healthy()).toBe(true);
+  } finally {
+    if (child) { child.kill(); await child.exited; }
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 10_000);

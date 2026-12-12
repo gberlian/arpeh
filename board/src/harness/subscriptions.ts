@@ -87,9 +87,30 @@ function envFor(provider: SubscriptionProvider, dir: string | undefined) {
 }
 
 const statusCache = new Map<string, { at: number; status: Status }>();
-async function claudeStatus(dir: string | undefined): Promise<Status> {
+// Passive discovery must not run `bun x`: even one download can exhaust a small board.
+// Linux stores OAuth in the profile; read it in-process even when a CLI is present.
+function claudeProfileStatus(dir: string | undefined): Status {
+  const configured = process.env.CLAUDE_CONFIG_DIR;
+  const profile = dir ?? (configured && !inside(configured) ? configured : path.join(home(), ".claude"));
   try {
-    const child = Bun.spawn([...subscriptionCli("claude"), "auth", "status"], { env: envFor("claude", dir), stdin: "ignore", stdout: "pipe", stderr: "ignore", signal: AbortSignal.timeout(12_000) });
+    const oauth = JSON.parse(readFileSync(path.join(profile, ".credentials.json"), "utf8")).claudeAiOauth;
+    if (!oauth?.refreshToken && !(oauth?.accessToken && (!oauth.expiresAt || oauth.expiresAt > Date.now()))) return { signedIn: false };
+    const status: Status = { signedIn: true };
+    if (typeof oauth.subscriptionType === "string") status.plan = oauth.subscriptionType;
+    try {
+      const config = dir || profile === configured ? path.join(profile, ".claude.json") : path.join(home(), ".claude.json");
+      const email = JSON.parse(readFileSync(config, "utf8")).oauthAccount?.emailAddress;
+      if (typeof email === "string") status.email = email;
+    } catch { /* A profile can have credentials without account metadata. */ }
+    return status;
+  } catch { return { signedIn: false }; }
+}
+async function claudeStatus(dir: string | undefined): Promise<Status> {
+  // An installed CLI can also resolve credentials held in the macOS Keychain.
+  const cli = process.platform === "linux" ? null : Bun.which("claude");
+  if (!cli) return claudeProfileStatus(dir);
+  try {
+    const child = Bun.spawn([cli, "auth", "status"], { env: envFor("claude", dir), stdin: "ignore", stdout: "pipe", stderr: "ignore", signal: AbortSignal.timeout(12_000) });
     const out = await new Response(child.stdout).text();
     await child.exited;
     const info = JSON.parse(out.slice(out.indexOf("{")));
