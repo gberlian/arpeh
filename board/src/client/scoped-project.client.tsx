@@ -2,7 +2,7 @@
 import { render } from "tradjs/client";
 import { pageData } from "./page-data";
 
-type Data = { staging: boolean; api: string; path: string; project: { id: string; title: string }; name: string; document: string };
+type Data = { staging: boolean; source: boolean; api: string; path: string; project: { id: string; title: string }; name: string; document: string };
 type Turn = { id: string; text: string; reply?: string; error?: string; release?: { revision: string } };
 type Requirement = { text: string; detail?: string; status: string };
 const data = pageData() as Data;
@@ -28,7 +28,7 @@ function draw() {
     </nav>
     {error ? <p role="alert">{error}</p> : null}
     {tab === "chat" ? <section aria-label="Project chat">
-      <small>{data.staging ? 'Ask for a staging background color, e.g. “make red background”. Only a verified release confirms the change.' : 'The assistant can read project documents and requirements but cannot make changes.'}</small>
+      <small>{data.source ? 'Ask a question, or describe a change to publish on staging. Only a verified release confirms deployment.' : data.staging ? 'Ask for a staging background color, e.g. “make red background”. Only a verified release confirms the change.' : 'The assistant can read project documents and requirements but cannot make changes.'}</small>
       {turns.map(turn => <div key={turn.id}><article><strong>{data.name}</strong>{"\n"}{turn.text}</article>{turn.reply || turn.error ? <article><strong title={turn.release?.revision}>{turn.release ? "Verified staging release" : "Project assistant"}</strong>{"\n"}{turn.reply || turn.error}</article> : null}</div>)}
       {busy ? <p role="status">Waiting for the assistant…</p> : null}
       <form onSubmit={send}><label>Message<textarea name="text" maxLength={16000} value={draft} onInput={(e: Event) => { draft = (e.currentTarget as HTMLTextAreaElement).value; }} required /></label><button type="submit" disabled={busy || sending}>Send</button></form>

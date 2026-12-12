@@ -1,0 +1,12 @@
+[Unit]
+Description=Staging source requests from the ARPEH board
+
+[Socket]
+ListenStream=/run/arpeh-source.sock
+SocketUser=root
+SocketGroup=arpeh
+SocketMode=0660
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target

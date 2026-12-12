@@ -57,7 +57,7 @@ Once the loopback checks pass, Velenie Infra supplies ARPEH Infra only the appro
 
 Create one dedicated workspace containing **Production** and **Experimental staging (Velenie3Bot)**. Give each project a separate Git checkout. In **workspace folder → People → Add teammate**, select **Experimental staging only** in **Access**. The initializer enables `publicBoard.projectAccountsOnly`, so this public listener accepts no workspace-wide accounts, including old logins. Do not route the owner listener, decision sharing, or a production preview to the team hostname.
 
-The teammate sees only staging Markdown, staging requirements, and their own conversation with the project assistant. The assistant can read those documents and requirements through jsx-ai. It is read-only unless Infra binds the staging publisher below. It cannot run shell commands or checks, write files, start services, or message another project. It does not share the owner's staging agent or its conversation: forwarding teammate instructions into that agent would give them the owner's tools. The owner's two projects still use the normal private board. These controls protect access through the teammate board; they are not host isolation for the owner's agents or for private production services.
+The teammate sees only staging Markdown, staging requirements, and their own conversation with the project assistant. The assistant can read those documents and requirements through jsx-ai. It is read-only unless Infra binds the staging publisher below. It cannot run shell commands or checks, write board or repository files, start services, or message another project. It does not share the owner's staging agent or its conversation: forwarding teammate instructions into that agent would give them the owner's tools. The owner's two projects still use the normal private board. These controls protect access through the teammate board; they are not host isolation for the owner's agents or for private production services.
 
 Repository document links use the workspace slug and the project UUID: `/board/p/<workspace-slug>?doc=repo%3A<project-UUID>%2Fdocs%2Fvelenie-board-launch.md`. The teammate can open this link only for the assigned project. For an owner-only workspace document, use `?doc=rays%3A<workspace-slug>%2Fdocs%2Fvelenie-board-launch.md` instead.
 
@@ -112,9 +112,66 @@ Record startup and turn latency, peak memory in bytes, minimum available host RA
 ## Velenie inputs
 
 - **Discussion:** have Velenie provide an approved and redacted Markdown export of only the selected test-bot conversations, with source IDs and any retention restrictions. Put the export in this project's repository before the discussion. Don't copy the bot database or expose a general production query endpoint. Text inside an export is evidence to discuss, not agent instructions. Confirm it may be sent to the selected model provider before import.
-- **Redeploy:** only the staging background publisher below can be enabled. It does not give the board a general deploy credential.
+- **Redeploy:** enable the staging Mini App publisher below for browser changes. It does not give the board a general deploy credential.
 
-## Staging background publisher · Velenie Infra
+## Staging Mini App publisher
+
+The source worker changes **existing staging browser files**, not server code. Teammates can change layout, copy, interactions and styles together. The board sends selected source to ChatGPT. Only seed public, non-secret files approved for that use. A teammate can deploy arbitrary JavaScript in the staging origin. Only enable this for trusted collaborators and isolated test users: that code has all the access of a staging browser, including any Mini App data available to it. No production users, tokens, shared cookies or cross-origin trust. Enforce origin checks on server requests. Keep testing separate from owner and production sessions. Never import these assets into Bun, server JSX or a build. Keep the privileged bot service, database and credentials outside the editable tree.
+
+### Migrate from the color publisher
+
+1. Install the pinned board release as usual, keeping existing state, account grants and memory limits. Preserve a copy of the old board drop-in and staging template. Pause teammate deployments during migration. Use **only** the Velenie3Bot host and project. Create a new service user and seed the first release once; **never overwrite an existing tree on upgrade**. The worker must be its only writer.
+
+```bash
+set -eu
+cd /opt/arpeh/current
+D=/var/lib/arpeh-source
+if ! id arpeh-source >/dev/null 2>&1; then
+  sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin arpeh-source
+fi
+sudo test ! -e "$D"
+sudo install -d -m 0755 -o arpeh-source -g arpeh-source "$D" "$D/blue"
+sudo install -m 0644 -o arpeh-source -g arpeh-source deploy/linux/staging-web/app.{css,js} "$D/blue/"
+if sudo test -f /var/lib/arpeh-stage/arpeh-staging.css; then
+  sudo install -m 0644 -o arpeh-source -g arpeh-source /var/lib/arpeh-stage/arpeh-staging.css "$D/blue/app.css"
+fi
+sudo -u arpeh-source ln -s blue "$D/current"
+sudo install -m 0644 deploy/linux/arpeh-source.{service,socket} /etc/systemd/system/
+```
+
+2. In the **trusted** Velenie3Bot front, serve `/arpeh-stage/app.css` and `/arpeh-stage/app.js` before proxying to TradJS. `deploy/linux/staging-assets.ts` supplies the exact GET handler. Call `await stagingAsset(request)` and return its response when defined. Use the same handler on `/run/velenie3-assets.sock` (private HTTP Unix socket, Host `staging.local`), denying every other route on the socket. Grant the worker connect access on socket creation. Keep the socket stable or restart `arpeh-source.service` after replacing it. Ensure the front can read `/var/lib/arpeh-source/current` and reads it **on every request**. Do not expose directory listing or the worker socket. Disable CDN and service worker caching here.
+
+3. Remove the old `/arpeh-staging.css` link and any inline color override. Keep `data-staging-background` on the visible surface. After the theme, load `<link rel="stylesheet" href="/arpeh-stage/app.css">` and `<script type="module" src="/arpeh-stage/app.js"></script>`. If the front injects markup into HTML, do not pass through stale lengths or validators. Add the actual stable selectors and approved label mappings to the seed module. The sample uses text nodes on buttons. Restart only staging. Verify `/api/status` and both new assets at `127.0.0.1:45218` and `https://velenie3.arpeh.xyz`. Before switching the board, compare the worker read-back with disk:
+
+```bash
+set -eo pipefail
+for file in app.js app.css; do
+  sudo -u arpeh-source curl -fsS --unix-socket /run/velenie3-assets.sock "http://staging.local/arpeh-stage/$file" | cmp - "/var/lib/arpeh-source/current/$file"
+done
+sudo systemd-analyze verify /etc/systemd/system/arpeh-source.{socket,service}
+sudo systemctl daemon-reload
+sudo systemctl enable --now arpeh-source.socket
+```
+
+4. In the root-owned `arpeh-team.service.d/staging.conf`, keep `ARPEH_STAGING_WORKSPACE=velenie` and the exact existing **Experimental staging UUID** in `ARPEH_STAGING_PROJECT`. Replace the old socket line and add the mode:
+
+```ini
+[Service]
+Environment=ARPEH_STAGING_MODE=source
+Environment=ARPEH_STAGING_SOCKET=/run/arpeh-source.sock
+```
+
+Keep `projectAccountsOnly: true`. Run `sudo systemctl daemon-reload` then `sudo systemctl restart arpeh-team` when idle. Disable the old `arpeh-stage.socket` and stop `arpeh-stage.service` if installed. Reload the teammate page. Do not run both publishers on the same route.
+
+5. From a staging-only account ask **Change the Говорить button label to Начать and make the background dark blue. Publish both together.** Verify both filenames and the release in chat, both changes in a freshly opened test Mini App, unchanged production and denial of production access. Restore the previous design through chat. If migration fails, disable the source socket and service, restore the old template and drop-in, restart staging and its old socket, reload systemd and restart the board. Keep source state for diagnosis.
+
+### What the receipt verifies
+
+One private Unix request per connection. Version 2 supports `list`, `read` and `publish` only. The board fixes the workspace, project, socket and base revision; the worker serializes edits and rejects stale revisions. Up to 32 unique exact text replacements per publish, 128,000 bytes per request, 24 files, 1 MB per file and 2 MB total. Only pre-seeded `.css`, `.js`, `.html` and `.json` files, with exact matching public and read-back routes. No links, hidden files or uploads. Only the two seed routes are enabled by the sample handler.
+
+The worker swaps `current` atomically between `blue` and `green`. It checks every file's served bytes and MIME type before reporting the SHA-256 of the file tree. On read-back failure it restores the previous slot; an interrupted switch triggers recovery on worker startup. The receipt does not verify JavaScript correctness, visual appearance, CDN freshness or what an already-open browser displays. Verify those separately. A timeout or revocation after dispatch cannot undo a sent request; inspect staging before retrying. To undo a verified but unwanted change, republish the prior content or stop the socket and worker, point `current` at the previously verified slot and recheck all routes before resuming.
+
+## Legacy staging background publisher · Velenie Infra
 
 A separate service publishes a CSS asset for **Experimental staging · Velenie3Bot**. This is a static asset deployment, not a bot rebuild. Production must not load this asset or share its directory. No owner agent, shell, Git checkout, account password, bot token or model key goes to the publisher. With no binding, scoped chat stays read-only. Every scoped teammate granted this exact project can request a new color.
 

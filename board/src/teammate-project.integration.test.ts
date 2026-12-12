@@ -22,7 +22,9 @@ const liveProfile = process.env.ARPEH_TEST_SCOPED_CHATGPT_PROFILE;
 test("project-scoped teammate and agent cannot access production", () => scopedChat(false, liveProfile), liveProfile ? 100_000 : 25_000);
 test("staging chat edits and redeploys a verified background without exposing production", () => scopedChat(true, process.env.ARPEH_TEST_STAGING_CHATGPT_PROFILE), 100_000);
 
-async function scopedChat(deploy: boolean, liveProfile?: string) {
+test("general staging edits publish multiple files with rollback and no board access", () => scopedChat(true, process.env.ARPEH_TEST_SOURCE_PROFILE, true), 180_000);
+
+async function scopedChat(deploy: boolean, liveProfile?: string, source = false) {
   const [ownerPort, teamPort] = await freePorts();
   const temp = mkdtempSync(path.join(tmpdir(), "arpeh-scope-"));
   const [root, data, code, home] = ["workspaces", "data", "code", "home"].map(name => path.join(temp, name));
@@ -49,9 +51,18 @@ async function scopedChat(deploy: boolean, liveProfile?: string) {
   const server = local(entry!);
   const fake = path.join(temp, "fixture.ts");
   const socket = path.join(temp, "job.sock"), check = path.join(temp, "web.sock");
+  const tree = path.join(temp, "editable"), current = path.join(tree, "current");
+  const js = `document.querySelector('button').textContent = "Start";`, theme = `body { background: #ffffff; }`;
   const asset = path.join(temp, "arpeh-staging.css");
   let worker: ReturnType<typeof Bun.spawn> | undefined, stale = false, reads = 0;
   const web = serveAsset((req, res) => {
+    if (source && (req.url === "/arpeh-stage/app.js" || req.url === "/arpeh-stage/app.css")) {
+      const file = path.basename(req.url);
+      reads++;
+      const data = readFileSync(path.join(current, file), "utf8");
+      res.writeHead(200, {"content-type":file.endsWith("css") ? "text/css" : "text/javascript"}).end(stale && data.includes("Wrong") ? "stale" : data);
+      return;
+    }
     if (req.url !== "/arpeh-staging.css" || !existsSync(asset)) return res.writeHead(404).end();
     reads++;
     res.writeHead(200, { "content-type": "text/css" }).end(stale ? "bad cache" : readFileSync(asset));
@@ -59,13 +70,19 @@ async function scopedChat(deploy: boolean, liveProfile?: string) {
   try {
     if (deploy) {
       await new Promise<void>((resolve, reject) => web.on("error", reject).listen(check, resolve));
+      if (source) {
+        mkdirSync(path.join(tree, "blue"), {recursive:true});
+        symlinkSync("blue", current);
+        writeFileSync(path.join(current, "app.js"), js);
+        writeFileSync(path.join(current, "app.css"), theme);
+      }
       worker = Bun.spawn(["python3", "-IB", "-c", `
 import pathlib, runpy, socket, sys
 publisher = runpy.run_path(sys.argv[1])
 s = socket.socket(socket.AF_UNIX)
 s.bind(sys.argv[2])
 s.listen()
-publisher['serve'](s, pathlib.Path(sys.argv[3]), sys.argv[4])`, path.join(release, "deploy/linux/staging-worker.py"), socket, temp, check], { stderr: "inherit", stdout: "ignore" });
+publisher['serve'](s, pathlib.Path(sys.argv[3]), sys.argv[4])`, path.join(release, source ? "deploy/linux/source-worker.py" : "deploy/linux/staging-worker.py"), socket, source ? tree : temp, check], { stderr: "inherit", stdout: "ignore" });
       for (let i=0; i<100 && !existsSync(socket); i++) await Bun.sleep(20);
       expect(existsSync(socket)).toBe(true);
     }
@@ -85,6 +102,13 @@ globalThis.fetch=async (url, options)=>{
   if(String(url)!=='https://api.openai.com/v1/responses') return real(url,options);
   const body=JSON.parse(options.body); appendFileSync(${JSON.stringify(trace)},JSON.stringify(body)+'\\n');
   const message=JSON.stringify(body.input.filter(x=>x.role==='user').at(-1));
+  if (${source}) {
+    const steps=body.input.filter(x=>x.type==='function_call_output').length;
+    const edits = message.includes('Wrong') ? [{path:'app.js',before:'Begin',after:'Wrong'},{path:'app.css',before:'#ff0000',after:'#123456'}] : [{path:'app.js',before:'Start',after:'Begin'},{path:'app.css',before:'#ffffff',after:'#ff0000'}];
+    const [name,args]=[['inspect_staging',{}],['read_staging',{path:'app.js',search:''}],['read_staging',{path:'app.css',search:''}],['publish_staging',{edits}]][steps] || ['unavailable',{}];
+    const output=[{type:'function_call',name,call_id:'source'+steps,arguments:JSON.stringify(args)}];
+    return new Response('data: '+JSON.stringify({type:'response.completed',response:{output,status:'completed'}})+'\\n\\n');
+  }
   if (message.includes('background')) {
     const args = message.includes('production') ? {color:'#ff0000',target:'production'} : {color:message.includes('blue')?'#0000ff':'#FF0000'};
     const output=[{type:'function_call',name:'deploy_background',call_id:'publish',arguments:JSON.stringify(args)}];
@@ -100,7 +124,7 @@ globalThis.fetch=async (url, options)=>{
     const start = async () => {
       child = Bun.spawn([process.execPath, ...(liveProfile ? [] : ["--preload", fake]), server], {
         cwd: local(cwd!),
-        env: { ...(deploy ? { ARPEH_STAGING_WORKSPACE: ray, ARPEH_STAGING_PROJECT: staging, ARPEH_STAGING_SOCKET: socket } : {}), NODE_ENV: "test", HOME: home, USERPROFILE: home, PATH: process.env.PATH, APETOWN_HOME: data, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "ARPEH Test", GIT_AUTHOR_EMAIL: "test@localhost", GIT_COMMITTER_NAME: "ARPEH Test", GIT_COMMITTER_EMAIL: "test@localhost" },
+        env: { ...(deploy ? { ARPEH_STAGING_WORKSPACE: ray, ARPEH_STAGING_PROJECT: staging, ARPEH_STAGING_SOCKET: socket, ARPEH_STAGING_MODE:source ? "source" : "color" } : {}), NODE_ENV: "test", HOME: home, USERPROFILE: home, PATH: process.env.PATH, APETOWN_HOME: data, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "ARPEH Test", GIT_AUTHOR_EMAIL: "test@localhost", GIT_COMMITTER_NAME: "ARPEH Test", GIT_COMMITTER_EMAIL: "test@localhost" },
         stdout: Bun.file(log), stderr: "inherit",
       });
       for (let i = 0; i < 100; i++) {
@@ -180,6 +204,46 @@ globalThis.fetch=async (url, options)=>{
         }
         throw Error("staging deployment timed out");
       };
+      if (source) {
+        expect(markup).toContain('"source":true');
+        const turn = await send('Change the button label from Start to Begin in app.js and make the background red (#ff0000) in app.css. Publish both edits together.');
+        expect(turn.error).toBeUndefined();
+        expect(turn.release?.files).toEqual(["app.css", "app.js"]);
+        expect(turn.release.revision).toMatch(/^[a-f0-9]{64}$/);
+        expect(turn.reply).toContain(turn.release.revision.slice(0,12));
+        const code = readFileSync(path.join(current,"app.js"),"utf8"), style = readFileSync(path.join(current,"app.css"),"utf8");
+        expect(code).toContain("Begin"); expect(style).toContain("#ff0000"); expect(reads).toBe(2);
+        if (process.env.ARPEH_STAGING_CHROME) {
+          const browser = await (await import("puppeteer-core")).default.launch({ executablePath: process.env.ARPEH_STAGING_CHROME, headless:true, args:["--host-resolver-rules=MAP * ~NOTFOUND"] });
+          try {
+            const tab = await browser.newPage();
+            await tab.setOfflineMode(true);
+            await tab.setContent(`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'"><style>${style}</style><button></button><script type="module">${code}</script>`);
+            await tab.waitForFunction(()=>document.querySelector('button')?.textContent === 'Begin', {timeout:3000});
+            expect(await tab.evaluate(()=>getComputedStyle(document.body).backgroundColor)).toBe("rgb(255, 0, 0)");
+          } finally { await browser.close(); }
+        }
+        if (!liveProfile) {
+          stale = true;
+          const failed = await send('Change the label to Wrong and background to #123456.');
+          expect(failed.release).toBeUndefined(); expect(failed.error).toContain('Could not verify');
+          expect(reads).toBe(6);
+          expect(readFileSync(path.join(current,"app.js"),"utf8")).toBe(code);
+          expect(readFileSync(path.join(current,"app.css"),"utf8")).toBe(style);
+          const { exchange } = await import('./staging-deploy.ts');
+          const request = (fields:object)=>exchange(socket,{v:2,id:randomUUID(),action:'read',...fields},()=>true);
+          for (const path of ['../data/settings.json','/etc/passwd','.env','../production.js']) await expect(request({base:turn.release.revision,path,search:''})).rejects.toThrow();
+          await expect(request({action:'publish',base:'0'.repeat(64),edits:[{path:'app.js',before:'Begin',after:'Other'}]})).rejects.toThrow();
+          await expect(request({action:'publish',base:turn.release.revision,edits:[{path:'app.js',before:'Begin',after:'Other'},{path:'../other',before:'x',after:'y'}]})).rejects.toThrow();
+          symlinkSync(path.join(prodRepo,doc),path.join(current,'alias.js'));
+          await expect(request({action:'list'})).rejects.toThrow();
+          expect(readFileSync(trace,'utf8')).not.toContain(prodMarker);
+          expect(readFileSync(trace,'utf8')).not.toContain(socket);
+          expect(readFileSync(path.join(current,'app.js'),'utf8')).toBe(code);
+        }
+        expect(readFileSync(path.join(prodRepo,doc),'utf8')).toBe(prodMarker);
+        return;
+      }
       const red = await send("make red background");
       expect(red.error).toBeUndefined();
       expect(red.release?.color).toBe("#ff0000");

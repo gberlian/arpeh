@@ -1,3 +1,4 @@
+// @jsxImportSource jsx-ai
 import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import type { CanonicalToolCall } from "jsx-ai";

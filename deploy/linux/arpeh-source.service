@@ -1,0 +1,26 @@
+[Unit]
+Description=Isolated staging source publisher
+Requires=arpeh-source.socket
+
+[Service]
+User=arpeh-source
+Group=arpeh-source
+StateDirectory=arpeh-source
+StateDirectoryMode=0755
+ExecStart=/usr/bin/python3 -IB /opt/arpeh/current/deploy/linux/source-worker.py
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX
+TemporaryFileSystem=/run:ro /var:ro /opt:ro
+BindReadOnlyPaths=/run/velenie3-assets.sock /opt/arpeh/current/deploy/linux/source-worker.py
+BindPaths=/var/lib/arpeh-source
+UMask=0022
+MemoryMax=64M
+TasksMax=4
+Restart=on-failure
