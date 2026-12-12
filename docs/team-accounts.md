@@ -3,7 +3,7 @@
 ## Owner
 
 1. Open the workspace folder → **People** → **Add teammate**.
-2. Set a display name, login and temporary password (8–128 characters). Send the HTTPS sign-in address, login and password privately. Logins are case-insensitive and unique across this installation.
+2. Set a display name, login and temporary password (6–128 characters; permanent passwords require at least 8). Send the HTTPS sign-in address, login and password privately. Logins are case-insensitive and unique across this installation.
 3. The teammate signs in, chooses a new password, and can use it on other devices. **Log out** signs out only the current browser. A browser session expires after 30 days; the account remains usable until revoked.
 4. Under **⋯**, **Reset password** sets a temporary password and signs out all devices. **Revoke access** signs out all devices and removes the login. Teammates can use **Change password** in their personal sidebar; that also signs out their other devices.
 

@@ -47,7 +47,7 @@ export function mountTeamPeople(root: HTMLElement, url: string, post: (url: stri
           </select></label> : null}
         </> : <p>{person?.name} · <code>{person?.username}</code></p>}
         {action === "revoke" ? <p>They will be signed out on every device and won’t be able to sign in again.</p> : <>
-          <label>Temporary password<input name="password" type="password" minLength={8} maxLength={128} autocomplete="new-password" required autofocus={action === "reset"} /></label>
+          <label>Temporary password (6–128 characters)<input name="password" type="password" minLength={6} maxLength={128} autocomplete="new-password" required autofocus={action === "reset"} /></label>
           <small>{action === "reset" ? "This signs them out on every device. Share the temporary password privately." : "Share the login and temporary password privately. They’ll choose their own password when they sign in."}</small>
         </>}
         <button type="submit" class="primary-action" disabled={busy}>{busy ? "Saving…" : action === "reset" ? "Set temporary password" : title}</button>

@@ -15,7 +15,7 @@ async function ports() {
   } finally { await Promise.all(sockets.map(socket => new Promise(resolve => socket.close(resolve)))); }
 }
 
-test("teammate account lifecycle on the workspace listener", async () => {
+test("teammate account lifecycle on the workspace listener with six-character temporary passwords", async () => {
   const sandbox = mkdtempSync(path.join(tmpdir(), "arpeh-team-test-"));
   const root = path.join(sandbox, "workspaces"), data = path.join(sandbox, "data"), home = path.join(sandbox, "home");
   const host = "team.example.test", origin = "https://" + host, [ownerPort, teamPort] = await ports();
@@ -51,8 +51,8 @@ test("teammate account lifecycle on the workspace listener", async () => {
     expect(raw).toMatch(/^__Host-arpeh_team=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000$/);
     return raw.split(";")[0]!;
   };
-  const setup = { action: "add", name: "Anna", username: "Anna.Museum", password: "temporary demo password A" };
-  const temp = setup.password, first = "a proper new password A", second = "a proper new password B", reset = "reset demo password C";
+  const setup = { action: "add", name: "Anna", username: "Anna.Museum", password: "Ab3m7Z" };
+  const temp = setup.password, first = "a proper new password A", second = "a proper new password B", reset = "Cs8y2F";
   const signIn = (password: string, username = setup.username) => form("/sign-in", { username, password });
   const change = (session: string, current: string, password: string, confirmation = password) => form("/account/password", { current, password, confirmation }, session);
   try {
@@ -94,6 +94,7 @@ test("teammate account lifecycle on the workspace listener", async () => {
     expect(pending.headers.get("location")).toBe("/account/password");
     expect((await team("/api/rays/museum/projects", auth(pendingCookie))).status).toBe(403);
     expect((await team("/board/p/museum", auth(pendingCookie))).headers.get("location")).toBe("/account/password");
+    expect((await change(pendingCookie, temp, "seven77")).status).toBe(400);
     expect((await change(pendingCookie, temp, first, "not the same password")).status).toBe(400);
     const changed = await change(pendingCookie, temp, first), deviceA = cookie(changed);
     expect(changed.headers.get("location")).toBe("/board/p/museum");

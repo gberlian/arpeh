@@ -7,10 +7,10 @@ const SESSION_AGE = 30 * 86400;
 const HASH_OPTIONS = { algorithm: "argon2id", memoryCost: 19456, timeCost: 2 } as const;
 const SESSION_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const hashToken = (value: string) => createHash("sha256").update(value).digest("hex");
-const validPassword = (value: unknown): value is string => typeof value === "string" && value.length >= 8 && value.length <= 128 && !!value.trim();
+const validPassword = (value: unknown, minimum = 6): value is string => typeof value === "string" && value.length >= minimum && value.length <= 128 && !!value.trim();
 const loginName = (value: unknown) => typeof value === "string" ? value.trim().toLowerCase() : "";
 const validLogin = (value: string) => /^[a-z0-9][a-z0-9._-]{2,39}$/.test(value);
-const usedPassword = (value: unknown) => { if (!validPassword(value)) throw new AccountError("Use a password of 8–128 characters."); return value; };
+const usedPassword = (value: unknown, minimum = 8) => { if (!validPassword(value, minimum)) throw new AccountError(`Use a password of ${minimum}–128 characters.`); return value; };
 
 type Session = { digest: string; expires: number };
 type Account = { id: string; name: string; username: string; workspace: string; projectId?: string; passwordHash: string; mustChange: boolean; sessions: Session[] };
@@ -76,7 +76,7 @@ export class TeamAccounts {
     if (!name || name.length > 60) throw new AccountError("Enter a display name of up to 60 characters.");
     const username = loginName(input.username);
     if (!validLogin(username)) throw new AccountError("Use 3–40 letters, numbers, dots, underscores or hyphens for the login. Start with a letter or number.");
-    const password = usedPassword(input.password);
+    const password = usedPassword(input.password, 6);
     const check = (accounts: Account[]) => {
       if (accounts.some(a => a.username === username)) throw new AccountError("That login is already in use on this board.", 409);
       if (accounts.filter(a => a.workspace === workspace).length >= 50) throw new AccountError("A workspace holds up to 50 teammate accounts.");
@@ -88,7 +88,7 @@ export class TeamAccounts {
     this.save(accounts);
   }
   async reset(workspace: string, id: unknown, value: unknown) {
-    const password = usedPassword(value);
+    const password = usedPassword(value, 6);
     if (!this.list(workspace).some(a => a.id === id)) throw new AccountError("Teammate not found in this workspace.", 404);
     const passwordHash = await this.expensive(() => Bun.password.hash(password, HASH_OPTIONS));
     const accounts = this.read(), account = accounts.find(a => a.workspace === workspace && a.id === id);
