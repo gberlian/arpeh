@@ -17,6 +17,8 @@ A document can quote another file without copying it. Put an embed on a line of 
 | `![[src/timer.ts#L10-L20]]` | Lines 10 to 20. |
 | `![[notes/meeting]]` | The whole file. `.md` is added when the name has no extension. |
 
+An embed of a whole file starts folded under the title of the file and opens in place, in its own scrollable frame, when its header is clicked; a section, phrase or line range starts open.
+
 Headings and phrases work in Markdown files; in code and other text files use line ranges or the whole file. Paths are relative to the document that contains the embed; `@<repository>/<path>` reads a file in one of the workspace's project repositories (see [Public documents](#public-documents)). The board reads the source each time the document opens, so an embed always shows the source's current text. Click an embed to open its source in the same reader, scrolled to the quoted lines.
 
 An embed that cannot be resolved shows the reason in its place, for example `file not found: plan.md`.

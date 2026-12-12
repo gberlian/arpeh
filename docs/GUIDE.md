@@ -217,7 +217,25 @@ Exactly one card is marked `[~]` while work remains, so another agent or the nex
 
 ### Working in a project
 
-The pages in [guide/](guide/README.md) describe the board's project features one by one: [the context file and the agent's notes](guide/context-file.md), [folding old turns](guide/folding.md), [checks after a turn](guide/checks-after-a-turn.md), [skills](guide/skills.md), [documents and embeds](guide/documents.md), [decisions](guide/decisions.md), [projects and repositories](guide/projects-and-repositories.md) and [the project summary page](guide/summary-page.md).
+The pages in guide/ describe the board's project features one by one: the context file and the agent's notes, folding old turns, checks after a turn, skills, documents and embeds, decisions, projects and repositories and the project summary page.
+
+![[guide/README.md]]
+
+![[guide/context-file.md]]
+
+![[guide/folding.md]]
+
+![[guide/checks-after-a-turn.md]]
+
+![[guide/skills.md]]
+
+![[guide/documents.md]]
+
+![[guide/decisions.md]]
+
+![[guide/projects-and-repositories.md]]
+
+![[guide/summary-page.md]]
 
 ## 6. When it goes wrong
 
@@ -255,7 +273,9 @@ If a card is done without proof, open it and request the actual output or file. 
 
 ## Share a project with one person
 
-For teammates who need to work with agents, use [teammate accounts](team-accounts.md). The company links below are a separate, limited way to publish a result.
+For teammates who need to work with agents, use teammate accounts. The company links below are a separate, limited way to publish a result.
+
+![[team-accounts.md]]
 
 A shared company is one ray. The guest sees the Result, Purpose, Plan, and only the artifacts and decisions you publish. The owner board, other projects, chat, stats, and agent controls are not exposed.
 

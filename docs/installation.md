@@ -1,6 +1,8 @@
 # Installation and maintenance
 
-Follow the [README](../README.md#install-and-start) for a managed install. The default install creates `~/rays/demo` and starts the local board at `http://localhost:5195/board`. The background process logs to `~/.arpe/board.log`. The installer leaves projects in place on upgrades. Stop active managed sessions before reinstalling.
+Follow the README for a managed install. The default install creates `~/rays/demo` and starts the local board at `http://localhost:5195/board`. The background process logs to `~/.arpe/board.log`. The installer leaves projects in place on upgrades. Stop active managed sessions before reinstalling.
+
+![[../README.md]]
 
 | Command | Action |
 | --- | --- |
@@ -15,7 +17,11 @@ Use `--root` and `--port` at installation to set the project folder and board po
 
 To uninstall, run `bash install.sh --uninstall` or `.\install.ps1 -Uninstall` in the checkout. The default uninstall preserves your projects. The explicit `--purge` or `-Purge` option permanently deletes the installer-created project folder, including your work.
 
-The npm package in this repository is private and intended for local packaging tests. The [release notes](release.md) track publication. The [portability notes](../board/PORTABILITY.md) cover runtime and platform differences.
+The npm package in this repository is private and intended for local packaging tests. The release notes track publication. The portability notes cover runtime and platform differences.
+
+![[release.md]]
+
+![[../board/PORTABILITY.md]]
 
 ## Legacy demo
 
@@ -29,8 +35,16 @@ node tools/checks.mjs status
 node tools/board.mjs serve .
 ```
 
-On Windows use `.\install.ps1 -Legacy -Root '.\my-rays' -Demo`. Open the printed board URL. Repair the link in `demo/site/index.html` by changing `missing.html` to `about.html#purpose`, then run `node tools/checks.mjs run demo 2 --force` from `my-rays` and refresh the board. The [check guide](../guides/checks.md) explains declarations, verdicts, and cooldowns.
+On Windows use `.\install.ps1 -Legacy -Root '.\my-rays' -Demo`. Open the printed board URL. Repair the link in `demo/site/index.html` by changing `missing.html` to `about.html#purpose`, then run `node tools/checks.mjs run demo 2 --force` from `my-rays` and refresh the board. The check guide explains declarations, verdicts, and cooldowns.
+
+![[../guides/checks.md]]
 
 Use `node tools/screenshots.mjs` from the repository to capture the legacy exercise in Chrome, Chromium, or Edge. Set `CHROME_PATH` if automatic browser discovery fails. For captures of a managed install, run `node tools/capture-managed-board.mjs http://localhost:5195`.
 
-For persistent team access on an independent installation, see [Teammate accounts](team-accounts.md). For configuration and development verification, see [Contributing](../CONTRIBUTING.md) and [board verification](../board/VERIFICATION.md).
+For persistent team access on an independent installation, see Teammate accounts. For configuration and development verification, see Contributing and board verification.
+
+![[team-accounts.md]]
+
+![[../CONTRIBUTING.md]]
+
+![[../board/VERIFICATION.md]]

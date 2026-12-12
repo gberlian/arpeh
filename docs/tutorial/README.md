@@ -2,7 +2,9 @@
 
 Recorded on win32 (powershell), 2026-11-27T20:47:39.508Z; runtime: bun.
 
-This is an actual disposable installation. Follow [Guide sections 2–4](../GUIDE.md) for the full explanation. The paths and free port in the output belong to this run; use your own printed address. On Linux open a new login shell or run `source ~/.profile`; on Windows open a new terminal. The recorder suppresses persistent Windows PATH changes. No AI account or publishing service is used. This records the manual Guide path, choosing local approval; it omits the optional intentionally failing starter check, external publication, and live agent launch (which requires separate sign-in).
+This is an actual disposable installation. Follow Guide sections 2–4 for the full explanation. The paths and free port in the output belong to this run; use your own printed address. On Linux open a new login shell or run `source ~/.profile`; on Windows open a new terminal. The recorder suppresses persistent Windows PATH changes. No AI account or publishing service is used. This records the manual Guide path, choosing local approval; it omits the optional intentionally failing starter check, external publication, and live agent launch (which requires separate sign-in).
+
+![[../GUIDE.md]]
 
 [Watch the captioned MP4 walkthrough](tutorial.mp4) (desktop and phone frames side by side).
 

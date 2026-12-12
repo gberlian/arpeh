@@ -7,15 +7,19 @@
 3. The teammate signs in, chooses a new password, and can use it on other devices. **Log out** signs out only the current browser. A browser session expires after 30 days; the account remains usable until revoked.
 4. Under **⋯**, **Reset password** sets a temporary password and signs out all devices. **Revoke access** signs out all devices and removes the login. Teammates can use **Change password** in their personal sidebar; that also signs out their other devices.
 
-In **Access**, select a project to open the normal board with just that project, its Result, read-only requirement cards and verdicts, Markdown documents and private chat with a restricted assistant. That assistant does not run commands or share history with the owner's agent. Select **Whole workspace** only when the teammate should use the regular workspace agents. `publicBoard.projectAccountsOnly: true` disables all workspace-wide sign-ins and grants on the public listener. A missing project never falls back to workspace-wide access.
+In **Access**, select a project to open the normal board with just that project, its Result, read-only requirement cards and verdicts, Markdown documents and one chat with a restricted assistant, shared by everyone assigned to that project. That assistant does not run commands or share history with the owner's agent. Select **Whole workspace** only when the teammate should use the regular workspace agents. `publicBoard.projectAccountsOnly: true` disables all workspace-wide sign-ins and grants on the public listener. A missing project never falls back to workspace-wide access.
 
 Old People invites and sessions no longer work. Create new accounts rather than reusing invite records. Public links that collect an answer to a single decision are a separate feature.
 
 ## Independent deployment
 
-For an always-on isolated host, use the [pinned Linux deployment and acceptance guide](isolated-linux-board.md).
+For an always-on isolated host, use the pinned Linux deployment and acceptance guide.
 
-Workspace-wide accounts restrict web access to one workspace, but their agents can still run with the service user’s shell permissions. Project-scoped accounts use separate read-only tools by default. With an explicit [staging publisher binding](isolated-linux-board.md#staging-mini-app-publisher), everyone assigned to that exact staging project can also edit and publish the selected browser files through chat. All accounts use the installation’s provider identity. Revocation cannot recall an already-sent provider request. Use an independent deployment with its own files and provider identity; only give its system user access to files, secrets and targets the agents should be able to use. Do not expose an owner's personal installation for team use.
+![[isolated-linux-board.md]]
+
+Workspace-wide accounts restrict web access to one workspace, but their agents can still run with the service user’s shell permissions. Project-scoped accounts use separate read-only tools by default. With an explicit staging publisher binding, everyone assigned to that exact staging project can also edit and publish the selected browser files through chat. All accounts use the installation’s provider identity. Revocation cannot recall an already-sent provider request. Use an independent deployment with its own files and provider identity; only give its system user access to files, secrets and targets the agents should be able to use. Do not expose an owner's personal installation for team use.
+
+![[isolated-linux-board.md#Staging Mini App publisher]]
 
 On the independent deployment, add this to the ARPEH settings and restart:
 

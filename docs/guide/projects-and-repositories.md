@@ -4,7 +4,11 @@ A workspace holds projects. Each project has one agent and one repository.
 
 ## One agent per project
 
-A project gets its agent when the workspace has a signed-in provider. The agent works in its own checkout of the project's repository, so its work never mixes with another project's. Its chat, its [context file](context-file.md) and its [skills](skills.md) belong to that project.
+A project gets its agent when the workspace has a signed-in provider. The agent works in its own checkout of the project's repository, so its work never mixes with another project's. Its chat, its context file and its skills belong to that project.
+
+![[context-file.md]]
+
+![[skills.md]]
 
 ## One repository per project
 
@@ -34,16 +38,20 @@ Below that are the project's commits; click one to see its changes.
 
 ## Files the board commits
 
-Each task you add is committed as a Markdown file under `.apetown/requirements/`. The project's [summary page](summary-page.md) lives beside it in `.apetown/index.html`.
+Each task you add is committed as a Markdown file under `.apetown/requirements/`. The project's summary page lives beside it in `.apetown/index.html`.
+
+![[summary-page.md]]
 
 ## The agent's branch, merged at every turn's end
 
 The agent keeps its own checkout of the project's repository, on its own branch, so you can work in the real folder at the same time. At the end of every turn the board:
 
-1. rebuilds the repository's [public documents](documents.md#public-documents) from their workspace sources into the checkout;
+1. rebuilds the repository's public documents from their workspace sources into the checkout;
 2. commits whatever is uncommitted in the checkout, with the first line of the agent's reply as the commit message;
 3. moves the branch on top of the repository's current main branch (the branch checked out in your folder);
 4. fast-forwards that main branch, so the work appears in your folder at once.
+
+![[documents.md#Public documents]]
 
 The agent can do the same mid-turn with its **merge** tool. The turn shows a **Merge into main** step with the commits and files it brought in; the Repo tab lists them.
 

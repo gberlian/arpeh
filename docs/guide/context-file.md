@@ -10,8 +10,10 @@ The file has four sections, in this order, each under its own level-1 heading:
 |---|---|
 | `# Brief` | The chat's title, its project, the role and your standing instructions for the agent. |
 | `# Working memory` | The agent's notes: what it is doing, what it has learned, what comes next. Up to 12,000 characters. |
-| `# Earlier` | Older turns, folded to one line each. See [Folding old turns](folding.md). |
+| `# Earlier` | Older turns, folded to one line each. See Folding old turns. |
 | `# Previous turns` | The most recent turns in full. |
+
+![[folding.md]]
 
 After the file comes the new message, under `# New message from the owner`, or under `# New board event` when the board started the turn (an answered decision or a changed document).
 
@@ -42,8 +44,12 @@ You can read and change the whole file from the **Context** button in the chat. 
 
 ## When changes apply
 
-The opening of a turn never changes while the turn runs, so the provider can cache it and each further step costs less. A rewrite of the notes, by the agent or by you, is saved to the file at once and is read at the start of the next turn. The one exception is a turn that comes close to the model's limit; see [Folding during a turn](folding.md#during-a-turn).
+The opening of a turn never changes while the turn runs, so the provider can cache it and each further step costs less. A rewrite of the notes, by the agent or by you, is saved to the file at once and is read at the start of the next turn. The one exception is a turn that comes close to the model's limit; see Folding during a turn.
+
+![[folding.md#During a turn]]
 
 ## Documents are separate
 
-The context file is the chat's memory. Plans, specifications and reports belong in the project's [documents](documents.md), which are files in the project's repository.
+The context file is the chat's memory. Plans, specifications and reports belong in the project's documents, which are files in the project's repository.
+
+![[documents.md]]

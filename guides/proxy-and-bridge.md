@@ -10,6 +10,8 @@ A traffic proxy cannot change goal checks, resume semantics, or connector permis
 
 ## File-handoff bridge
 
-A bridge can take `handoffs/JOB.md` and its explicitly named attachments, queue the job for another model, and return complete files to a staging directory in the same ray. Record queued, running, done, failed, and applied/rejected states in the resume note. Ensure returned files are reviewed, scanned, and tested before merging. When the bridge is unavailable, use a manual file upload/download as described in [handoffs](handoffs.md).
+A bridge can take `handoffs/JOB.md` and its explicitly named attachments, queue the job for another model, and return complete files to a staging directory in the same ray. Record queued, running, done, failed, and applied/rejected states in the resume note. Ensure returned files are reviewed, scanned, and tested before merging. When the bridge is unavailable, use a manual file upload/download as described in handoffs.
+
+![[handoffs.md]]
 
 Do not assume a queue daemon, a restart hook, cross-agent messaging, or any remote service is installed. Provide the external tool's own configuration, test its permissions and failure behavior, and keep its generated state out of public repositories.

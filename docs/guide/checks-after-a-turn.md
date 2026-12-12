@@ -18,7 +18,9 @@ Each card moves to Failing or Passing with its new result. Above the cards, a li
 
 ## Why no automatic retry
 
-Within one turn the agent can already take many steps (100 by default; see [Folding old turns](folding.md#settings)), run the checks itself and fix what fails. A check that still fails after that is information for you. Running the same turn again rarely changes the result and spends another turn. The agent goes on when you write to it.
+Within one turn the agent can already take many steps (100 by default; see Folding old turns), run the checks itself and fix what fails. A check that still fails after that is information for you. Running the same turn again rarely changes the result and spends another turn. The agent goes on when you write to it.
+
+![[folding.md#Settings]]
 
 ## Editing a card's check
 

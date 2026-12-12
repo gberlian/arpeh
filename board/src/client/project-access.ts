@@ -2,12 +2,12 @@ export type ProjectAccess = { api: string; account: string; projectId: string; t
 
 type Requirement = { id:string; text:string; detail?:string; status:string };
 type Snapshot = { id:string; title:string; purpose?:string; expectations:string[]; requirements:Requirement[]; files:string[] };
-type Turn = { id:string; text:string; reply?:string; error?:string; at?:string; endedAt?:string; release?:{ revision:string } };
+type Turn = { id:string; text:string; by?:string; reply?:string; error?:string; at?:string; endedAt?:string; release?:{ revision:string } };
 type Chat = { busy:boolean; turns:Turn[] };
 
 /** Data adapter only. Project accounts use the workspace's board, cards, Result, chat and document renderer. */
 export function projectAccess(grant: ProjectAccess) {
-  const { account, api, projectId, name } = grant;
+  const { account, api, projectId } = grant;
   const prefix = `repo:${projectId}/`;
   async function request<T>(route: string, message?: string): Promise<T> {
     const headers = new Headers({ "x-expected-account":account });
@@ -29,7 +29,7 @@ export function projectAccess(grant: ProjectAccess) {
     },
     async chat() {
       const { busy, turns } = await request<Chat>("");
-      return { id:account, projectId, busy, turns:turns.map(turn => ({ ...turn, answer:turn.reply, by:name, events:[],
+      return { id:account, projectId, busy, turns:turns.map(turn => ({ ...turn, answer:turn.reply, by:turn.by, events:[],
         ms:turn.endedAt && turn.at ? Date.parse(turn.endedAt) - Date.parse(turn.at) : undefined })) };
     },
     send: (message:string) => request("", message),

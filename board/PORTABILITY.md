@@ -27,7 +27,9 @@ The owner board runs the same `check:` grammar (`run`, `http`, `file`, `manual`)
 
 Outcome checks execute with the current user's permissions: only place trusted projects and check declarations in your local project root. The sharing listener does not expose the local check runner or owner routes. Review any guest edits before trusting them; the shared edit route must not introduce executable check declarations. No private services are necessary for the starter demo.
 
-The owner’s external workspace commit diff/blob routes and external document-renderer vendor endpoint are not registered in the managed server. Local evidence-file previews and the built-in Markdown fallback remain available. See [VERIFICATION.md](VERIFICATION.md) for outstanding browser and runtime verification.
+The owner’s external workspace commit diff/blob routes and external document-renderer vendor endpoint are not registered in the managed server. Local evidence-file previews and the built-in Markdown fallback remain available. See VERIFICATION.md for outstanding browser and runtime verification.
+
+![[VERIFICATION.md]]
 
 ## Harness
 

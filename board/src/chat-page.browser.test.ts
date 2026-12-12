@@ -697,3 +697,21 @@ test("the project documents tab sorts by date by default and by size on request"
     } finally { intercept = null; }
   });
 }, 60000);
+
+test('a whole-document transclusion starts folded and opens in a scrollable frame', async () => {
+  await withPage(false, async (page) => {
+    const embed = JSON.stringify({ kind:'md', title:'Return policy', label:'', source:'rays:' + RAY + '/README.md', start:1, text:'PROBE whole document' });
+    const source = JSON.stringify({ title:'Probe document', text:['Before', '', '![[README.md]]', ''].join(String.fromCharCode(10)), editable:false });
+    intercept = (r, u) => u.includes('/embed?') ? (r.respond({ status:200, contentType:'application/json', body:embed }), true)
+      : u.includes('/source?') ? (r.respond({ status:200, contentType:'application/json', body:source }), true) : false;
+    try {
+      await page.evaluate(`(() => { const a = document.createElement('a'); a.setAttribute('href', 'docs/onboarding.md'); a.target = '_blank'; a.textContent = 'docs/onboarding.md'; document.getElementById('parallel-log').prepend(a); a.click(); })()`);
+      await page.waitForFunction(`(document.querySelector('#pbody details.doc-embed .doc-embed-body')?.textContent || '').includes('PROBE')`, { timeout:15000 });
+      const state = () => page.evaluate(`(() => { const e = document.querySelector('#pbody details.doc-embed'), b = e.querySelector('.doc-embed-body'); return { open:e.open, name:e.querySelector('summary .doc-embed-name').textContent, scroll:getComputedStyle(b).overflowY }; })()`);
+      expect(await state()).toEqual({ open:false, name:'Return policy', scroll:'auto' });
+      await page.evaluate(`document.querySelector('#pbody summary .doc-embed-name').click()`);
+      expect(await state()).toEqual({ open:true, name:'Return policy', scroll:'auto' });
+      console.log('whole document: folded spoiler named after the source, opens in place in a scrollable frame');
+    } finally { intercept = null; }
+  });
+}, 60000);

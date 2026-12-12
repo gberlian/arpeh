@@ -150,4 +150,6 @@ Official Claude Code documentation consulted (November 2026):
 - [Create a marketplace](https://code.claude.com/docs/en/plugins/create-marketplace) — local `marketplace.json` and two-step persistent install.
 
 For Diamond's underlying branch/DIFF format, stale exit codes, safety
-checks, and decision semantics, see [diamond.md](diamond.md).
+checks, and decision semantics, see diamond.md.
+
+![[diamond.md]]

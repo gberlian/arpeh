@@ -65,7 +65,8 @@ async function renderEmbeds(container, from, ray, md, depth = 0) {
   const jobs = [...container.querySelectorAll("[data-doc-embed]")].map(async p => {
     const ref = p.dataset.docEmbed;
     const figure = document.createElement("details");
-    figure.open = depth === 0;
+    // A whole document is a spoiler, folded until its header is clicked; a quoted section, phrase or line range starts open.
+    figure.open = depth === 0 && /#/.test(ref);
     figure.className = "doc-embed";
     figure.append(Object.assign(document.createElement("a"), { className:"doc-embed-source", href:"#" }), Object.assign(document.createElement("div"), { className:"doc-embed-body", textContent:"…" }));
     p.replaceWith(figure);

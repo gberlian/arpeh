@@ -31,6 +31,8 @@ Run from the ray folder and confirm the hook is trusted and executes in your ins
 
 ## Show the result
 
-The ray writes `docs/changes/<topic>.md`, then calls `node ../tools/open-note.mjs docs/changes/<topic>.md` (opens the default Markdown app). It refreshes the snapshot board with `node ../tools/board.mjs ..` and can open `../board.html`. A separate viewer or live board is optional. Without desktop app-launch permission, open the file yourself. See [board and viewer](board-and-viewer.md).
+The ray writes `docs/changes/<topic>.md`, then calls `node ../tools/open-note.mjs docs/changes/<topic>.md` (opens the default Markdown app). It refreshes the snapshot board with `node ../tools/board.mjs ..` and can open `../board.html`. A separate viewer or live board is optional. Without desktop app-launch permission, open the file yourself. See board and viewer.
+
+![[board-and-viewer.md]]
 
 A running terminal or external supervisor is required for long-lived execution; this package does not start a background Claude daemon.
