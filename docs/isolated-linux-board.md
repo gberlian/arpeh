@@ -51,7 +51,7 @@ Keep `/opt/arpeh` root-owned. The owner’s normal agents can read and write the
 
 The owner connects from their own device with `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:5195:127.0.0.1:5195 <named-admin>@<verified-vps>` and opens `http://127.0.0.1:5195/board`. Keep the local port at 5195; do not bind the forward to a public interface. In the Velenie3Bot workspace, use **Settings → Subscriptions → Add subscription → ChatGPT** from that forwarded browser. Sign in with the deployment account, then select ChatGPT for the workspace and `gpt-6.2-sol` for the check. Use `http://127.0.0.1:5195` exactly so the browser’s callback returns through the SSH forward. If the account cannot authorize direct ChatGPT usage, stop; legacy Claude Code or Codex is not a fallback. Do not paste credentials into chat.
 
-Once the loopback checks pass, Velenie Infra supplies ARPEH Infra only the approved route: `velenie-board.arpeh.xyz` → `http://127.0.0.1:5196` **on the VPS connector host**. Keep the dedicated connector outside the `arpeh` service account. Do not send connector tokens, SSH keys or provider credentials in the routing handoff. ARPEH Infra owns the `arpeh.xyz` hostname route. Preserve the public `Host` and browser `Origin`, bypass caching and rate-limit sign-in at the edge. Do not route any public request to port 5195 or open either board port at the firewall.
+Once the loopback checks pass, Velenie Infra supplies ARPEH Infra only the approved route: `velenie-board.arpeh.xyz` → `http://127.0.0.1:5196` **on the VPS connector host**. Keep the dedicated connector outside the `arpeh` service account. Do not send connector tokens, SSH keys or provider credentials in the routing handoff. ARPEH Infra owns the `arpeh.xyz` hostname route. Preserve the public `Host` and browser `Origin`. The proxy must overwrite `X-Forwarded-Proto` with the visitor’s actual scheme. Bypass caching and rate-limit sign-in at the edge. Do not route any public request to port 5195 or open either board port at the firewall.
 
 ## Access boundary
 
@@ -68,11 +68,19 @@ Repository document links use the workspace slug and the project UUID: `/board/p
    ```bash
    cd /opt/arpeh/current/board
    /opt/arpeh/bin/bun test src/people-accounts.integration.test.ts src/teammate-project.integration.test.ts
-   curl -fsS -H 'Host: velenie-board.arpeh.xyz' http://127.0.0.1:5196/sign-in
+   curl -fsS -H 'Host: velenie-board.arpeh.xyz' -H 'X-Forwarded-Proto: https' http://127.0.0.1:5196/sign-in
    test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: velenie-board.arpeh.xyz' http://127.0.0.1:5196/api/board/me)" = 403
    ```
 
-2. After routing, check from outside the VPS that `https://velenie-board.arpeh.xyz/sign-in` shows the login with a valid TLS certificate, `/board` redirects a signed-out browser to sign-in, `/api/board/me` returns 403 when signed out, and the owner UI is not routed publicly. Verify it opens through the SSH forward.
+2. From outside the VPS, verify the public redirects and rejection of an empty HTTP submission. Never send credentials over HTTP.
+
+   ```bash
+   url='http://velenie-board.arpeh.xyz/sign-in?check=1'
+   test "$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "$url")" = '308 https://velenie-board.arpeh.xyz/sign-in?check=1'
+   test "$(curl -sS -X POST -o /dev/null -w '%{http_code}' "$url")" = 403
+   ```
+
+   Check that `https://velenie-board.arpeh.xyz/sign-in` shows the login with a valid TLS certificate, `/board` redirects a signed-out browser to sign-in, `/api/board/me` returns 403 when signed out, and the owner UI is not routed publicly. Verify it opens through the SSH forward.
 3. In the private board, create both projects and select direct ChatGPT for the workspace. Add a disposable teammate with **Experimental staging only**. Sign in over HTTPS, change the temporary password, then sign in on a second device. In both sessions, confirm staging opens and the owner UI, Production project links and another workspace are denied. Check a staging repository document link from the teammate screen.
 4. Put an approved sample with a known answer in staging Markdown. Ask the staging assistant to read it and confirm a complete reply. Ask it to read a known Production document or create a project; confirm it cannot. Verify the test redeploy receipt separately.
 5. Restart the service and confirm the chat persists. Revoke the disposable account in **People** and confirm both devices lose access. A provider request already sent cannot be recalled; revoked sessions cannot use tools or save a reply. Record commit, Bun version, direct ChatGPT model, Linux version/architecture, hostname and outcomes without passwords or conversation contents. Create the cofounder's staging account only after all checks pass.

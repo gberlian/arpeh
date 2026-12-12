@@ -160,3 +160,44 @@ globalThis.fetch=async (url, options)=>{
     rmSync(temp, { recursive: true, force: true });
   }
 }, liveProfile ? 100_000 : 25_000);
+
+test("team tunnel upgrades HTTP links without redirecting submissions or owner traffic", async () => {
+  const [ownerPort, teamPort] = await freePorts();
+  const home = mkdtempSync(path.join(tmpdir(), "arpeh-tunnel-"));
+  const [root, codeRoot, data] = ["workspaces", "code", "state"].map(dir => path.join(home, dir));
+  const host = "board.example.test", origin = `https://${host}`;
+  const owner = `http://127.0.0.1:${ownerPort}/health`;
+  const link = "/board/p/demo?doc=repo%3Aabc%2Fdocs%2Fa.md&tag=a+b&tag=c";
+  const team = (method: string, url: string, headers: Record<string, string> = {}) =>
+    fetch(`http://127.0.0.1:${teamPort}${url}`, { method, redirect: "manual", headers: { host, "x-forwarded-proto": "http", ...headers } });
+  let child: ReturnType<typeof Bun.spawn> | undefined;
+  try {
+    for (const dir of [root, codeRoot, data]) mkdirSync(dir);
+    writeFileSync(path.join(data, "settings.json"), JSON.stringify({ root, codeRoot, port: ownerPort, publicBoard: { host, port: teamPort, teamAccounts: true }, token: randomUUID(), runtime: process.execPath, runtimeArgs: [], ownsRoot: true, agent: "claude-code", scheduledChecks: false }));
+    child = Bun.spawn([process.execPath, "src/server.ts"], { cwd: path.resolve(import.meta.dir, ".."),
+      env: { NODE_ENV: "test", HOME: home, USERPROFILE: home, PATH: process.env.PATH, APETOWN_HOME: data }, stdout: "ignore", stderr: "inherit" });
+    for (let i = 0; i < 100; i++) {
+      if (await fetch(owner).then(r => r.ok, () => false)) break;
+      await Bun.sleep(40);
+    }
+    expect((await fetch(owner, { redirect: "manual" })).status).toBe(200);
+    expect((await fetch(owner, { redirect: "manual", headers: { "x-forwarded-proto": "http" } })).status).toBe(403);
+    for (const method of ["GET", "HEAD"]) {
+      const result = await team(method, link, { "x-forwarded-host": "different.example.test" });
+      expect(result.status).toBe(308);
+      expect(result.headers.get("location")).toBe(origin + link);
+      expect(result.headers.has("set-cookie")).toBe(false);
+    }
+    expect((await team("GET", "/sign-in", { host: "different.example.test" })).status).toBe(404);
+    expect((await team("GET", "/sign-in", { "x-forwarded-proto": "https" })).status).toBe(200);
+    for (const proto of ["http", "http, https"]) {
+      const denied = await team("POST", "/sign-in", { origin, "x-forwarded-proto": proto });
+      expect(denied.status).toBe(403);
+      expect(denied.headers.has("location")).toBe(false);
+      expect(denied.headers.has("set-cookie")).toBe(false);
+    }
+  } finally {
+    if (child) { child.kill(); await child.exited; }
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 10_000);

@@ -25,6 +25,8 @@ On the independent deployment, add this to the ARPEH settings and restart:
 
 Use a free port distinct from the owner port. Both listeners bind to loopback. Route `https://team.example.org` to the team listener only; keep the owner port private. Preserve the public `Host` and `Origin` headers, disable proxy caching on this hostname, and never route public traffic to the owner listener. Teammate sign-in is off unless `teamAccounts` is explicitly `true`. **Settings → Sharing** can set an alternate sign-in address if it also routes to that listener.
 
+The tunnel must overwrite `X-Forwarded-Proto` with `http` or `https`. The team listener redirects HTTP links to `https://<publicBoard.host>` with the same path and query. It refuses HTTP submissions rather than forwarding credentials. Without this header, the listener assumes a trusted local connection, so keep it on loopback. Share the HTTPS link directly.
+
 Passwords are stored as salted Argon2id hashes. Browser session secrets are stored as hashes and the cookies are HTTPS-only. Keep the board's state readable only by its service account.
 
 With dependencies installed, run the local listener test:

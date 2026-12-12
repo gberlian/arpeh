@@ -135,6 +135,19 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     if(team&&!publicHosts().includes(host)){res.writeHead(404).end();return;}
     const base=new URL(`http://${host}`), u=new URL(req.url,base), p=u.pathname;
     if(u.origin!==base.origin){res.writeHead(403).end();return;}
+    // The trusted tunnel sets the visitor scheme. Check before stripping proxy headers
+    // or reading any session or form data. Direct loopback probes omit this header.
+    if (team && publicBoard?.teamAccounts === true) {
+      const scheme = req.headers['x-forwarded-proto']?.toString().trim().toLowerCase();
+      if (scheme !== undefined && scheme !== 'https') {
+        if (scheme === 'http' && (req.method === 'GET' || req.method === 'HEAD')) {
+          res.writeHead(308, { location: `https://${publicBoard.host}${u.pathname}${u.search}`, 'cache-control': 'no-store' }).end();
+        } else {
+          res.writeHead(403, { 'cache-control': 'no-store' }).end();
+        }
+        return;
+      }
+    }
     const peer=req.socket.remoteAddress;
     let tailnet=!team&&!!host&&tailnetOwner(host.replace(/:\d+$/,''),{get:k=>{const v=req.headers[k];return v===undefined?null:String(v);},has:k=>req.headers[k]!==undefined},peer);
     delete req.headers[MEMBER_HEADER];
