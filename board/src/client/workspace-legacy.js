@@ -3711,7 +3711,7 @@ function artifactNode(project, artifact) {
 function previewOptions(project) {
   const url = deliveryUrl + "/" + project.id;
   const repository = (project.previews || []).map(file => ({
-    key:"repo:" + file.name, title:file.name, name:file.name, source:file.source,
+    key:"repo:" + file.name, title:file.name, name:file.name, source:file.source, size:file.size, mtime:file.mtime,
     href:url + "/preview/" + file.name.split("/").map(encodeURIComponent).join("/") + "?v=" + file.version,
   }));
   const sources = new Set();
@@ -3722,7 +3722,7 @@ function previewOptions(project) {
       const href = current?.href || url + "/artifacts/" + item.id;
       const repeat = sources.has(item.source);
       sources.add(item.source);
-      return { key:"file:" + item.id, title:item.title, name:item.source, href, repeat, source:current?.source, repository:!!current };
+      return { key:"file:" + item.id, title:item.title, name:item.source, href, repeat, source:current?.source, repository:!!current, size:current?.size, mtime:current?.mtime ?? (Date.parse(item.createdAt) || undefined) };
     });
   // A project's outcome is the thing itself: its named live address (a local one follows the host the board is opened
   // on), else the service the board runs for it.
@@ -4479,7 +4479,7 @@ function projectDocuments(project) {
   if (access) return project.files.map(name => ({key:"repo:"+name, name, title:name}));
   const documents = previewOptions(project).filter(file => /\.(md|markdown|txt|csv)$/i.test(file.name) && !file.repeat);
   for (const note of project.artifacts.filter(artifact => artifact.kind === "note").reverse()) {
-    documents.push({ key:"note:" + note.id, title:note.title, name:"note.md", text:note.text });
+    documents.push({ key:"note:" + note.id, title:note.title, name:"note.md", text:note.text, size:new Blob([note.text]).size, mtime:Date.parse(note.createdAt) || undefined });
   }
   const cards = P?.results?.find(result => result.id === project.id)?.cards || [];
   for (const card of cards) for (const proof of card.proofLinks || []) {
@@ -4493,11 +4493,16 @@ function projectDetailActionNode(kind, title) {
   return P?.editEnabled ? h('div', { class:'project-detail-actions' }, h('button', { type:'button', 'data-project-create':kind }, title)) : null;
 }
 function projectDocumentsNodes(project) {
-  const documents = projectDocuments(project);
+  // Owner 13 Dec: the project's Documents tab sorts like the workspace list (same remembered choice) and shows date and size.
+  const listed = projectDocuments(project);
+  const documents = [...listed].sort(docsSort === "size" ? (a, b) => (b.size || 0) - (a.size || 0) : (a, b) => (b.mtime || 0) - (a.mtime || 0));
   const files = project.artifacts.filter(item => item.kind !== "note" && !documents.some(doc => doc.name === item.source));
+  const meta = doc => [doc.mtime ? shortDate(doc.mtime) : '', doc.size != null ? docSizeText(doc.size) : ''].filter(Boolean).join(' · ');
   const rows = documents.map(doc => h('button', { type:'button', class:'project-document-row', 'data-project-document':doc.key, 'data-document-source':String(doc.href ?? '') },
-    h('strong', null, String(documentTitle(doc))), h('span', { class:'project-document-excerpt' }, doc.text === undefined ? '' : excerpt(doc.text))));
-  return [projectDetailActionNode('note', 'Add note'), ...rows,
+    h('strong', null, String(documentTitle(doc))), meta(doc) ? h('time', null, meta(doc)) : null, h('span', { class:'project-document-excerpt' }, doc.text === undefined ? '' : excerpt(doc.text))));
+  const tools = listed.length > 1 && listed.some(doc => doc.size != null || doc.mtime) ? h('div', { class:'library-tools', role:'group', 'aria-label':'Sort documents' },
+    ['date', 'size'].map(key => h('button', { type:'button', 'data-docs-sort':key, 'aria-pressed':String(docsSort === key) }, key === 'date' ? 'Newest' : 'Largest'))) : null;
+  return [projectDetailActionNode('note', 'Add note'), tools, ...rows,
     files.length ? h('ul', { class:'delivery-artifacts' }, files.map(file => artifactNode(project, file))) : null,
     !documents.length && !files.length && !P?.editEnabled ? h('p', { class:'mute' }, 'No documents yet.') : null];
 }
@@ -4861,6 +4866,13 @@ projectDetails.onclick = e => {
   const target = e.target.closest("button,a");
   const project = deliveryData?.projects.find(item => item.id === selectedProject);
   if (!target || !project) return;
+  if (target.dataset.docsSort) {
+    docsSort = target.dataset.docsSort;
+    try { localStorage.setItem("board-docs-sort", docsSort); } catch {}
+    renderProjectDetails();
+    try { renderLibrary(); } catch {}
+    return;
+  }
   const { projectDecision, projectShare, projectCreate, projectDocument, openArtifact, projectSkill } = target.dataset;
   if (target.dataset.skillArchive || target.dataset.skillDelete) { void skillAction(project, target); return; }
   if (target.hasAttribute("data-more-commits")) { void loadMoreCommits(project); return; }

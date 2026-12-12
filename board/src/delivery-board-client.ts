@@ -98,6 +98,7 @@ export const DELIVERY_BOARD_CSS = `
 .project-detail-actions { display:flex; justify-content:flex-end; margin-bottom:10px; }
 .project-document-row { display:grid; gap:5px; width:100%; text-align:start; border:0; border-bottom:1px solid var(--rule); border-radius:0; padding:10px 6px; white-space:normal; }
 .project-document-row strong { overflow-wrap:anywhere; }
+.project-document-row time { color:var(--mute); font-size:calc(12px * var(--font-scale)); }
 .project-document-excerpt { color:var(--mute); line-height:1.5; overflow-wrap:anywhere; white-space:pre-line; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
 .project-document-excerpt:empty { display:none; }
 .board-service-group + .board-service-group { margin-top:18px; }

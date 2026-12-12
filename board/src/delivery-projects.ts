@@ -355,7 +355,7 @@ export function repositoryPreviews(repo: string, published: string[] = []) {
     if (!isPreviewPath(name) || (!Object.hasOwn(previewTypes, path.extname(name).toLowerCase()) && !/\.html$/i.test(name))) return [];
     const file = safeUnder(repo, name);
     return file && same(realpathSync.native(file), path.join(realRepo, name)) && statSync(file).isFile()
-      ? [{ name, version:String(statSync(file).mtimeMs) }] : [];
+      ? [{ name, version:String(statSync(file).mtimeMs), mtime:Math.round(statSync(file).mtimeMs), size:statSync(file).size }] : [];
   });
 }
 

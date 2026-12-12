@@ -663,3 +663,37 @@ test('Context shows shared access rules', async () => {
     expect(await page.$eval('[data-request-part=instructions]',el=>el.innerText)).toContain(OWNER_WORK_LINE);
   }); } finally {intercept=null;}
 },20000);
+
+test("the project documents tab sorts by date by default and by size on request", async () => {
+  await withPage(false, async (page) => {
+    intercept = async (r, u) => {
+      if (r.method() !== "GET" || new URL(u).pathname !== "/api/rays/" + RAY + "/projects") return false;
+      const headers = { ...r.headers() }; delete headers["if-none-match"];
+      const data = await fetch(u, { headers }).then(x => x.json());
+      for (const project of data.projects || []) {
+        let i = 0;
+        for (const file of project.previews || []) if (/\.md$/i.test(file.name)) { i++; file.size = i * 100000; file.mtime = Date.now() - i * 1000; }
+      }
+      await r.respond({ status:200, contentType:"application/json", body:JSON.stringify(data) });
+      return true;
+    };
+    try {
+      await page.evaluate('document.querySelector("[data-project-detail=documents]").click()');
+      await page.waitForSelector("#project-details [data-docs-sort=size]", { timeout:20000 });
+      const times = () => page.evaluate('[...document.querySelectorAll("#project-details .project-document-row time")].map(e => e.textContent)') as Promise<string[]>;
+      const bytes = (text: string) => { const m = /([\d.]+) (B|KB|MB)$/.exec(text); return m ? Number(m[1]) * (m[2] === "B" ? 1 : m[2] === "KB" ? 1024 : 1048576) : 0; };
+      expect(await page.evaluate('document.querySelector("#project-details [data-docs-sort=date]").getAttribute("aria-pressed")')).toBe("true");
+      const byDate = await times();
+      expect(byDate.length).toBeGreaterThan(1);
+      expect(byDate[0]).toContain("98 KB");
+      await page.evaluate('document.querySelector("#project-details [data-docs-sort=size]").click()');
+      await sleep(400);
+      const bySize = (await times()).map(bytes);
+      expect(bySize[0]).toBeGreaterThan(bySize.at(-1)!);
+      expect(bySize).toEqual([...bySize].sort((a, b) => b - a));
+      await page.screenshot({ path:"/tmp/shot-project-docs-sort.png" });
+      console.log("project documents tab: newest first by default, largest first on request, sizes shown: " + (await times()).slice(0, 3).join(" | "));
+      await page.evaluate('document.querySelector("#project-details [data-docs-sort=date]").click()');
+    } finally { intercept = null; }
+  });
+}, 60000);
