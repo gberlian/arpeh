@@ -46,16 +46,17 @@ test("project-scoped teammate and agent cannot access production", async () => {
   try {
     for (const dir of [root, data, code, home, path.join(root, ray, ".board"), path.join(root, "other")]) mkdirSync(dir, { recursive: true });
     for (const ws of [ray, "other"]) writeFileSync(path.join(root, ws, "GOALS.md"), `# ${ws}\n\n${prodMarker}`);
-    writeFileSync(path.join(root, ray, ".board", "harness.json"), JSON.stringify({ provider: "codex", auth: "chatgpt-plan", model: process.env.ARPEH_TEST_CHATGPT_MODEL || "gpt-6.2-sol", workflow: "delivery" }));
+    if (liveProfile) writeFileSync(path.join(root, ray, ".board", "harness.json"), JSON.stringify({ provider: "codex", auth: "chatgpt-plan", model: process.env.ARPEH_TEST_CHATGPT_MODEL || "gpt-6.2-sol", workflow: "delivery" }));
     const account = liveProfile ? JSON.parse(readFileSync(liveProfile, "utf8")) : { access: "mock-access", expiry: Date.now() + 30 * 60_000 };
     if (typeof account.access !== "string" || account.expiry < Date.now() + 240_000) throw Error("Supply a fresh test profile.");
     mkdirSync(path.join(data, "chatgpt-plan"));
-    writeFileSync(path.join(data, "chatgpt-plan", "profile.json"), JSON.stringify({ access: account.access, expiry: account.expiry, scope: "" }), { mode: 0o600 });
+    writeFileSync(path.join(data, "chatgpt-plan", "profile.json"), JSON.stringify({ access: account.access, expiry: account.expiry, scope: "chatgpt.tokens.use.direct" }), { mode: 0o600 });
     writeFileSync(path.join(data, "settings.json"), JSON.stringify({ root, codeRoot: code, port: ownerPort, publicBoard: { host, port: teamPort, teamAccounts: true, projectAccountsOnly: true }, token: randomUUID(), runtime: process.execPath, runtimeArgs: [], ownsRoot: true, agent: "claude-code", scheduledChecks: false }));
     // Simulate only the provider. This exercises the real Responses request, jsx-ai tool loop, app and account storage.
     writeFileSync(fake, `import { appendFileSync } from "node:fs";
 const real=globalThis.fetch;
 globalThis.fetch=async (url, options)=>{
+  if(String(url)==='https://api.openai.com/v1/models') return Response.json({models:[{slug:'gpt-6.2-sol',visibility:'list'}]});
   if(String(url)!=='https://api.openai.com/v1/responses') return real(url,options);
   const body=JSON.parse(options.body); appendFileSync(${JSON.stringify(trace)},JSON.stringify(body)+'\\n');
   const output=body.input.some(x=>x.type==='function_call_output') ? [{type:'message',content:[{type:'output_text',text:'Verified ${stageMarker}'}]}] : [
@@ -85,6 +86,12 @@ globalThis.fetch=async (url, options)=>{
     for (const [ws, id, title] of [[ray, production, "Production"], [ray, staging, "Experimental staging"], ["other", otherId, "Other workspace"]]) {
       const result = await write(`/api/rays/${ws}/projects`, { id, title, repository: { kind: "new" } });
       if (result.status !== 201) throw Error(`Create (${result.status}): ${await result.text()}`);
+    }
+    if (!liveProfile) {
+      const plan = `${base}/chatgpt-plan`;
+      expect(await owner(plan).then(r => r.json())).toMatchObject({ connected:true, active:false, available:false });
+      expect(await write(plan, {action:"direct"}).then(r => r.json())).toMatchObject({ connected:true, active:true, available:true });
+      expect((await owner(`${base}/projects`).then(r => r.json())).connected).toBe(true);
     }
     const repo = async (id: string) => (await owner(`${base}/projects`).then(r => r.json())).projects.find((p: { id: string }) => p.id === id).repository as string;
     const stageRepo = await repo(staging), prodRepo = await repo(production);

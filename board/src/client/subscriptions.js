@@ -101,5 +101,5 @@ export function mountSubscriptions({ withPageToken, onDraw, onNote, onChange }) 
     subscriptionsNote("");
     void loadSubscriptions();
   }
-  return { open, load: loadSubscriptions };
+  return { open, load: loadSubscriptions, post: subscriptionPost };
 }

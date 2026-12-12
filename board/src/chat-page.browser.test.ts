@@ -591,3 +591,39 @@ test("opening a document or its Book tab does not request a PDF; selecting PDF l
     } finally { intercept = null; }
   });
 }, 60_000);
+
+test("Connect AI opens the workspace ChatGPT choice without a previous provider", async () => {
+  let connected = false;
+  const actions: string[] = [];
+  intercept = async (r, u) => {
+    const respond = (data: object) => r.respond({status:200, contentType:"application/json", body:JSON.stringify(data)});
+    if (u.endsWith("/chatgpt-plan")) {
+      if (r.method() === "POST") {
+        actions.push(JSON.parse(r.postData()).action);
+        if (!connected) { await respond({url:"#fixture-authorization"}); return true; }
+      }
+      await respond({local:true, connected, active:actions.includes("direct"), provider:actions.includes("direct") ? "codex" : undefined});
+      return true;
+    }
+    if (u.includes("/api/board/subscriptions")) { await respond({accounts:[]}); return true; }
+    return false;
+  };
+  try {
+    await withPage(false, async page => {
+      const option = '#workspace-subscriptions input[value="chatgpt"]';
+      const open = async () => {
+        await page.evaluate('document.getElementById("project-connect").click()');
+        await page.waitForSelector(option, {visible:true, timeout:5000});
+        expect(await page.$eval(option, (input:HTMLInputElement) => input.checked)).toBe(false);
+        await page.click(option);
+      };
+      await open();
+      await page.waitForFunction('location.hash === "#fixture-authorization"', {timeout:5000});
+      connected = true;
+      await page.evaluate('document.getElementById("workspace-settings-dialog").close()');
+      await open();
+      await page.waitForSelector('#workspace-subscriptions .subscription-in-use', {timeout:5000});
+      expect(actions).toEqual(["connect", "direct"]);
+    });
+  } finally { intercept = null; }
+}, 30000);

@@ -1,3 +1,5 @@
+import { existsSync, mkdirSync } from "node:fs";
+import path from "node:path";
 import { chatGPTPlanModels, chatGPTPlanProfile, finishChatGPTSignIn, startChatGPTSignIn } from "./harness/chatgpt-plan.ts";
 import { CLAUDE_DEFAULT, currentGPTModel, legacyGPT, readConfig, usesChatGPTPlan, RELAY, type HarnessConfig } from "./harness/provider.ts";
 import { atomicWrite } from "./harness/tasks.ts";
@@ -27,12 +29,12 @@ async function setMode(root: string, ray: string, mode: "claude" | "direct", che
   const models = mode === "direct" ? (await chatGPTPlanModels()).filter(model => !legacyGPT(model.id)) : [];
   if (mode === "direct" && !models.length) throw Error("This ChatGPT plan did not offer a current GPT model.");
   const cfg = readConfig(root, ray);
-  if (!cfg) throw Error("Connect an AI account to this workspace first.");
-  const direct = usesChatGPTPlan(cfg);
-  const current = cfg.provider === "claude" ? "claude" : direct ? "direct" : "codex";
+  const file = harnessFile(root, ray);
+  if (!cfg && existsSync(file)) throw Error("The workspace AI settings could not be read. Repair them before reconnecting.");
+  const current = !cfg ? null : cfg.provider === "claude" ? "claude" : usesChatGPTPlan(cfg) ? "direct" : "codex";
   if (current === mode) return;
-  const { codexModelBeforePlan, ...fields } = cfg;
-  const codexModel = currentGPTModel(current === "codex" && !/^claude/i.test(cfg.model) ? cfg.model : codexModelBeforePlan);
+  const fields = cfg ?? { workflow:"delivery" as const };
+  const codexModel = currentGPTModel(cfg && current === "codex" && !/^claude/i.test(cfg.model) ? cfg.model : cfg?.codexModelBeforePlan);
   let next: HarnessConfig;
   if (mode === "claude") {
     next = { ...fields, provider:"claude", auth:RELAY ? "relay" : "oauth", model:CLAUDE_DEFAULT, effort:undefined, codexModelBeforePlan:codexModel };
@@ -46,7 +48,12 @@ async function setMode(root: string, ray: string, mode: "claude" | "direct", che
   } else {
     throw Error("Unknown connection.");
   }
-  atomicWrite(harnessFile(root, ray), JSON.stringify(next, null, 2) + "\n");
+  if (!cfg) {
+    const dir = path.dirname(file);
+    if (!existsSync(dir)) mkdirSync(dir, { mode:0o700 });
+    if (existsSync(file)) throw Error("The workspace connection changed. Try again.");
+  }
+  atomicWrite(file, JSON.stringify(next, null, 2) + "\n");
 }
 
 export async function handleChatGPTPlan(req: Request, root: string, names: string[], port: number, trusted: boolean, local = true, check: ClaudeCheck = checkSelectedClaude) {
@@ -58,7 +65,7 @@ export async function handleChatGPTPlan(req: Request, root: string, names: strin
   const body = await req.json().catch(() => null);
   try {
     if (body?.action === "connect") {
-      if (!local) return Response.json({ error:"Open the board on the Mac to authorize ChatGPT." }, { status:403 });
+      if (!local) return Response.json({ error:"Open the private board on 127.0.0.1 to authorize ChatGPT." }, { status:403 });
       return Response.json({ url:startChatGPTSignIn(ray, port) });
     }
     // Owner 10 Dec: the board's own ChatGPT connection is the only ChatGPT option; the Codex program is no longer offered.

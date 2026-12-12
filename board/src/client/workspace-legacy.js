@@ -2612,6 +2612,7 @@ const noProjectAgent = document.getElementById("no-project-agent");
 const chatTitle = workspaceLayout.querySelector(".chat-title");
 const sidebarProjectHeading = document.getElementById("project-sidebar-heading");
 const projectConnect = document.getElementById("project-connect");
+projectConnect.onclick = event => { event.preventDefault(); openWorkspaceSettings("choose"); };
 const agentMenuTrigger = document.getElementById("agent-menu-trigger");
 const composerStates = new Map();
 // Owner 10 Dec: the message box is as tall as its text, also when the text is put back after switching project or chat.
@@ -5086,7 +5087,6 @@ let workspaceSubscriptionBusy = false, workspaceAddOpen = false, workspaceHadSig
 function drawWorkspaceSubscriptions() {
   const d = workspaceSubscriptionData, c = workspaceConnection;
   if (!d || !c) { tradRender(h("p", { class:"mute" }, "Loading subscriptions…"), workspaceSubscriptions); return; }
-  if (!c.provider) { tradRender(h("a", { href:"/board/connect" }, "Connect an AI account"), workspaceSubscriptions); return; }
   const locked = typeof P !== "undefined" && P?.editEnabled === false;
   const signIn = typeof subscriptionSignIn === "undefined" ? null : subscriptionSignIn;
   const off = locked || workspaceSubscriptionBusy || signIn ? true : undefined;
@@ -5101,7 +5101,7 @@ function drawWorkspaceSubscriptions() {
     return pick("claude:" + a.id, a.label, "Claude", a.plan, on, null);
   });
   const legacy = c.provider === "codex" && !c.active;
-  if (c.connected || c.provider !== "claude") rows.push(pick("chatgpt", c.email || "ChatGPT", "ChatGPT", legacy ? "through the Codex program" : "", c.provider !== "claude",
+  if (c.connected || c.local || legacy) rows.push(pick("chatgpt", c.email || "ChatGPT", "ChatGPT", legacy ? "through the Codex program" : c.connected ? "" : "Sign in", c.provider === "codex",
     legacy && c.local ? h("button", { key:"move", type:"button", class:"quiet", disabled:off, onClick:e => { e.preventDefault(); pickWorkspaceSubscription("chatgpt"); } }, "Move to the board's own connection") : null));
   tradRender(h("div", { class:"workspace-subscription-list" }, rows.length ? rows : h("p", { key:"none", class:"mute" }, "No subscription is connected yet. Use Manage subscriptions to sign in.")), workspaceSubscriptions);
   for (const input of workspaceSubscriptions.querySelectorAll("input[type=radio]")) input.checked = input.dataset.on === "1";
@@ -5128,7 +5128,7 @@ async function pickWorkspaceSubscription(value) {
   workspaceSubscriptionBusy = true; drawWorkspaceSubscriptions(); workspaceStatus(""); workspaceSubscriptionsNote("Saving…");
   try {
     if (kind === "claude") {
-      workspaceSubscriptionData = await subscriptionPost({ action:"use", provider:"claude", account:id, workspace:RAY });
+      workspaceSubscriptionData = await subscriptionManager.post({ action:"use", provider:"claude", account:id, workspace:RAY });
       if (workspaceConnection.provider !== "claude") {
         workspaceSubscriptionsNote("Checking the selected Claude subscription…");
         if (!await workspaceConnectionPost("claude")) return;
@@ -5145,7 +5145,7 @@ async function pickWorkspaceSubscription(value) {
 async function removeWorkspaceSubscription(a) {
   if (!confirm("Remove " + a.label + " from this board? Its sign-in is deleted for every workspace.")) return;
   workspaceSubscriptionBusy = true; drawWorkspaceSubscriptions(); workspaceSubscriptionsNote("Removing…");
-  try { workspaceSubscriptionData = await subscriptionPost({ action:"remove", provider:"claude", account:a.id, workspace:RAY }); workspaceSubscriptionsNote("Removed " + a.label + "."); }
+  try { workspaceSubscriptionData = await subscriptionManager.post({ action:"remove", provider:"claude", account:a.id, workspace:RAY }); workspaceSubscriptionsNote("Removed " + a.label + "."); }
   catch (error) { workspaceSubscriptionsNote(error.message, true); }
   finally { workspaceSubscriptionBusy = false; drawWorkspaceSubscriptions(); }
 }
@@ -5229,9 +5229,8 @@ function openWorkspaceSettings(outcome) {
     if (!r.ok) throw Error(r.status === 403 ? "Open the board on the computer running Apetown to change the model connection." : "Could not load the model connection.");
     if (!workspaceSettingsDialog.open) return;
     drawWorkspaceConnection(await r.json());
-    if (outcome === "connected" && workspaceConnection.provider) {
-      
-      workspaceStatus("Apetown is authorized. Pick ChatGPT in the list to use it for the next reply.");
+    if (outcome === "connected") {
+      workspaceSubscriptionsNote("ChatGPT sign-in succeeded. Select ChatGPT to retry activation.", true);
     } else if (outcome === "direct") workspaceStatus("ChatGPT is active in this workspace.");
     else if (outcome === "codex") workspaceStatus("This workspace is using the Codex sign-in.");
     else if (outcome === "claude") workspaceStatus("Claude is active in this workspace.");
@@ -5260,6 +5259,7 @@ const subscriptionManager = mountSubscriptions({
 function refreshWorkspaceConnectionControls() {
   workspaceModels = workspaceCatalog = undefined;
   parallelModel.removeAttribute("data-chat");
+  if (!deliveryData?.connected && !TASK_BOARD) void loadDeliveryBoard();
   if (activeChat) void loadParallelChat();
   else if (TASK_BOARD) { modelLoaded = false; ensureModel(); }
   else showPendingModel();
