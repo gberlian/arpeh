@@ -10,7 +10,7 @@ import { enableDeliveryAgent, listProjectChats, prepareProjectCheckout } from ".
 import { projectChatTools } from "./project-chat-agent.tsx";
 
 // Owner 10 Dec: "whats about access to other projects within workspace? i still dont see such tools".
-test("a project's agent reads another project's board, messages its agent and creates a project", async () => {
+test("a project's agent reads another project's board, rejects handoffs and creates a project", async () => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-cross-project-")));
   try {
     const ray = "team";
@@ -22,22 +22,14 @@ test("a project's agent reads another project's board, messages its agent and cr
     addBoardTask(root, ray, site.id, { id: randomUUID(), text: "The site shows the guide" });
     const agent = await enableDeliveryAgent(root, ray, guide);
     const checkout = await prepareProjectCheckout(root, ray, agent);
-    const sent: { chat: string; text: string }[] = [];
-    const run = projectChatTools(root, ray, checkout, undefined, agent, {
-      send: (_root, _ray, chat, text) => { sent.push({ chat, text }); return "started"; }, repoFolder: null,
-    });
+    const run = projectChatTools(root, ray, checkout, undefined, agent, { repoFolder:null });
     // Reads the other project's board.
     const status = await run({ name: "board_status", id: "1", args: { project: site.id } });
     expect(String(status.content)).toContain("Project: Site");
     expect(String(status.content)).toContain("The site shows the guide");
-    // Messages the other project's agent: the message lands in that project's chat and names the sender.
-    const message = await run({ name: "project_message", id: "2", args: { project: site.id, text: "Please link the guide from the home page." } });
-    expect(message.isError).toBeFalsy();
-    const siteChat = listProjectChats(root, ray).find(chat => chat.projectId === site.id)!;
-    expect(sent.map(item => item.chat)).toEqual([siteChat.id]);
-    expect(sent[0]!.text).toContain("[Guide project's agent] Please link");
-    expect(sent[0]!.text).toContain("Please link the guide from the home page.");
-    expect((await run({ name: "project_message", id: "3", args: { project: guide.id, text: "to myself" } })).isError).toBe(true);
+    const before = listProjectChats(root, ray);
+    expect((await run({ name:"project_message", id:"2", args:{ project:site.id, text:"Unexpected turn" } })).isError).toBe(true);
+    expect(listProjectChats(root, ray)).toEqual(before);
     // Creates a project with its own agent.
     const made = await run({ name: "project_create", id: "4", args: { title: "Skills", purpose: "Keep the skills current" } });
     expect(made.isError).toBeFalsy();

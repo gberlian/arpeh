@@ -60,7 +60,7 @@ async function withPage(running: boolean, work: (page: any, browser: any, reopen
             const d = JSON.parse(body);
             if (d && Array.isArray(d.turns) && d.turns.length) {
               const t = d.turns.at(-1);
-              d.busy = true; delete d.preparing; t.events = FAKE_EVENTS; t.answer = undefined; t.error = undefined;
+              d.busy = true; delete d.preparing; t.auth = "chatgpt-plan"; t.events = FAKE_EVENTS; t.answer = undefined; t.error = undefined;
               t.live = { model:{ tail:"PROBE written so far", thinking:2300, chars:20 } };
               body = JSON.stringify(d);
             }
@@ -126,6 +126,7 @@ test("a running turn shows a tree of steps: the agent's comment, then one row pe
     const seen = await page.evaluate('(() => { const turn = document.querySelector("#parallel-log .ex:last-child"); const steps = [...turn.querySelectorAll(".tstep")]; return { steps:steps.map(s => ({ say:s.querySelector(".tsay")?.textContent, rows:s.querySelectorAll(".trow").length })), text:turn.querySelector(".tool-activity").textContent }; })()') as any;
     expect(seen.steps).toEqual([{ say:"PROBE comment before step one", rows:2 }, { say:"PROBE comment before step two", rows:1 }]);
     expect(seen.text).toContain("Probe tool two");
+    expect(seen.text).not.toContain("GPT response");
     expect(seen.text).not.toContain("probe-secret-output");
     await page.evaluate('document.querySelector("#parallel-log .ex:last-child .trow").click()');
     await page.waitForFunction('!document.getElementById("panel").hidden', { timeout:8000 });

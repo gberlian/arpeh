@@ -16,7 +16,7 @@ export const CHAT_BOARD_TOOLS = new Set(["card_list", "result_add", "card_add", 
 export const CHAT_TOOLS = new Set(["run", "skill_read", "view_image", "checkpoint", "board_card", "history_search", ...CHAT_BOARD_TOOLS]);
 
 /** A project's agent (one per project, owner 7 Dec): its own project's board, checks, merge and the workspace documents. */
-export const DELIVERY_TOOLS = new Set(["run", "skill_read", "view_image", "merge", "serve_preview", "ask_decision", "decision_answer_read", "board_status", "board_card", "board_requirement_add", "check_save", "checkpoint", "task_check", "history_search", "project_message", "project_create"]);
+export const DELIVERY_TOOLS = new Set(["run", "skill_read", "view_image", "merge", "serve_preview", "ask_decision", "decision_answer_read", "board_status", "board_card", "board_requirement_add", "check_save", "checkpoint", "task_check", "history_search", "project_create"]);
 
 /** Owner 6 Dec: every chat sends the system text, the native tools and ONE user message: the chat's context file and
  * the new message. The current turn's own tool calls and results follow as ordinary provider messages. */
@@ -61,7 +61,7 @@ export const HISTORY_LINE = "Use the current message and the conversation alread
 
 /** Owner 7 Dec: a message about another project made the agent try three refused board calls with its ID. */
 const OWN_PROJECT = "Your own project's ID (the default).";
-export const OTHER_PROJECTS_LINE = "Other projects of this workspace have their own agents and repositories; never edit their files, cards or checks. Read another project's board with board_status and its ID. When part of the owner's message belongs to another project, hand it to that project's agent with project_message (say exactly what is wanted and why) and tell the owner you did; its reply appears in that project's chat. Create a project with project_create only when the owner asks for one.";
+export const OTHER_PROJECTS_LINE = "Complete the task in this turn without delegating or waiting on another chat. Consult related workspace boards directly with board_status and their IDs, and use history_search with all_chats for relevant workspace context. Do not change other projects or cross workspace boundaries. Create a project with project_create only when the owner asks for one.";
 
 /** board_status: the project's board as the owner sees it (inbox, failing and passing checks, decisions waiting). */
 export const boardStatusTool = () => jsx("tool", {
@@ -69,14 +69,6 @@ export const boardStatusTool = () => jsx("tool", {
   children:[jsx("param", { name:"project", type:"string", children:"Project ID (default: the active project)." })],
 }) as ToolNode;
 
-/** project_message and project_create (owner 10 Dec): an agent reaches the other projects of its workspace. */
-export const projectMessageTool = () => jsx("tool", {
-  name:"project_message", description:"Send a message to the agent of another project in this workspace. It arrives in that project's chat marked as coming from your project and starts that agent's next turn (it waits in the queue while the agent is busy). Use it to hand over work that belongs to that project or to ask its agent for something. You do not receive the reply in this turn. Do not answer another agent's message with a message back unless it asks you a question.",
-  children:[
-    jsx("param", { name:"project", type:"string", required:true, children:"The other project's ID, as board_status lists it." }),
-    jsx("param", { name:"text", type:"string", required:true, children:"The message: what is wanted, why, and what done looks like." }),
-  ],
-}) as ToolNode;
 export const projectCreateTool = () => jsx("tool", {
   name:"project_create", description:"Create a new project in this workspace with its own repository and its own agent, as the owner can with New project. Only when the owner asks for a new project.",
   children:[
@@ -153,7 +145,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
   const allowed = projectId ? DELIVERY_TOOLS : CHAT_TOOLS;
   const children = all.children.filter((tool): tool is ToolNode => tool.type === "tool" && allowed.has(tool.props.name));
   if (projectId) children.push(...(DeliveryTools() as FragmentNode).children.filter((tool): tool is ToolNode => tool.type === "tool" && allowed.has(tool.props.name)));
-  if (projectId) children.push(boardStatusTool(), projectMessageTool(), projectCreateTool());
+  if (projectId) children.push(boardStatusTool(), projectCreateTool());
   children.push(boardCardTool(), checkpointTool(), historySearchTool());
   if (allowed.has("check_save")) children.push(requirementAddTool(), checkSaveTool());
   if (projectId) {

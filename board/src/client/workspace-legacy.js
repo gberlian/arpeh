@@ -1514,7 +1514,7 @@ function turnTraceNode(t) {
     const caption = native ? "Codex App Server turn " + (i + 1) + " · " + calls +
       (count && t.toolExecution === "after-runtime-response" ? " after the turn" : count && t.toolExecution === "inside-codex-turn" ? " during the turn" : "") +
       (step.ms ? " · " + spanMs(step.ms) : "") :
-      [(direct ? "GPT response " : "Step ") + (i + 1), calls, modelTime || (step.ms ? spanMs(step.ms) : ""), k?.estimate ? k.estimate.map(money).join("–") : "",
+      ["Step " + (i + 1), calls, modelTime || (step.ms ? spanMs(step.ms) : ""), k?.estimate ? k.estimate.map(money).join("–") : "",
         direct ? (step.modelStartedMs != null ? "+" + spanMs(step.modelStartedMs) : "") : (at ? "+" + spanMs(at) : "")].filter(Boolean).join(" · ");
     const tokenLine = k ? h("p", { key:"tokens", class:"trace-meta trace-tokens" }, ["Read from cache " + fmtN(k.cached), "written to cache " + fmtN(k.written),
       "input " + fmtN(k.fresh), "output " + fmtN(k.output)].join(" · ")) : null;
@@ -3086,7 +3086,7 @@ function toolActivityNode(t, registry) {
   const rows = steps.map(s => {
     const list = s.tools.map(x => toolRowNode(x, registry));
     return steps.length === 1 && !s.say ? list :
-      h("div", { key:"step:" + s.index, class:"tstep" }, h("span", { key:"step-label", class:"mute" }, s.label || "Step " + (s.index + 1)),
+      h("div", { key:"step:" + s.index, class:"tstep" }, s.hideCounter ? null : h("span", { key:"step-label", class:"mute" }, s.label || "Step " + (s.index + 1)),
         s.say ? h("p", { key:"say", class:"tsay" }, s.say) : null, list);
   });
   return h("section", { key:"tools", class:"tool-activity" },
@@ -3114,7 +3114,7 @@ function chatTurnNode(data, turn, isLast) {
     const says = new Map(turn.events.filter(e => e.kind === "say" && e.text).map(e => [e.step ?? 0, e.text]));
     for (const index of says.keys()) if (!steps.has(index)) steps.set(index, []);
     tools = toolActivityNode({ activityId:"chat:" + turn.id, steps:[...steps].sort((a,b)=>a[0]-b[0]).map(([index,tools]) => ({
-      index, tools, say:says.get(index), label:direct ? "GPT response " + (index+1) :
+      index, tools, say:says.get(index), hideCounter:direct, label:direct ? "" :
         (turn.provider || data.provider) === "codex" ? (data.projectId ? "After Codex turn " : "Codex turn ") + (index+1) : "",
     })) }, parallelTools);
   }
