@@ -3380,6 +3380,10 @@ contextButton.onclick = async () => {
       req ? h("div", { key:"tabs", class:"card-tabs", role:"tablist", "aria-label":"Request parts" }, [["context", "Context"], ["instructions", "Instructions"], ["tools", "Tools"]].map(([key, label], i) =>
         h("button", { key, type:"button", role:"tab", "data-request-tab":key, "aria-selected":String(i === 0) }, label))) : null,
       h("div", { key:"context", "data-request-part":"context" },
+        data.accessRule ? h("section", { key:"access", "data-context-access":"1" },
+          h("strong", { key:"title" }, "Owner access · shared instructions"),
+          h("p", { key:"rule" }, data.accessRule),
+          h("p", { key:"note", class:"mute" }, "Read-only. Source edits conversation memory only. See Instructions for the next message’s full board instructions.")) : null,
         h("label", { key:"switch", class:"sk trace-switch" }, "Source ", h("input", { key:"input", type:"checkbox", role:"switch", "data-context-switch":"1", "aria-label":"Show the context file's Markdown source" })),
         h("div", { key:"rendered", class:"trace-said msg context-rendered", "data-context-rendered":"1", ref:rawHtml(contextMd(data.context)) }),
         h("form", { key:"form", "data-context-form":"1", hidden:true },

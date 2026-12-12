@@ -32,7 +32,7 @@ export async function handleProjectChats(req: Request, root: string, names: stri
         if (memberName(req)) throw new ChatError("Only the owner edits the context.", 403);
         return Response.json(saveChatContext(root, ray, id, input.text));
       }
-      return Response.json(await projectChatContext(root, ray, id));
+      return Response.json(await projectChatContext(root, ray, id, privateOwner && !memberName(req)));
     }
     if (id && section === "turns" && turnId) {
       // POST {} reads the turn's details; POST { delete:true } deletes the finished message (owner 10 Dec).

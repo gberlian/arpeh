@@ -645,3 +645,21 @@ test('project activity lights', async () => {
     await page.waitForSelector(selector,{hidden:true,timeout:12000});
   }); } finally {intercept=null;}
 },25000);
+
+test('Context shows shared access rules', async () => {
+  const {handleProjectChats} = await import('./project-chat-routes.ts');
+  const {OWNER_WORK_LINE} = await import('./harness/project-chat-prompt.ts');
+  intercept = async (r,u) => {
+    if (!u.endsWith('/context')) return false;
+    const res = await handleProjectChats(new Request(u,{method:'POST',body:'{}'}), process.env.APETOWN_BOARD_ROOT || `${process.env.HOME}/Workspaces`,[RAY],true,true);
+    await r.respond({status:res.status,contentType:'application/json',body:await res.text()});
+    return true;
+  };
+  try { await withPage(false,async page=>{
+    await page.evaluate('document.getElementById("parallel-context").click()');
+    await page.waitForSelector('[data-context-access]',{visible:true,timeout:8000});
+    expect(await page.$eval('[data-context-access]',el=>el.innerText)).toContain(OWNER_WORK_LINE);
+    await page.click('[data-request-tab=instructions]');
+    expect(await page.$eval('[data-request-part=instructions]',el=>el.innerText)).toContain(OWNER_WORK_LINE);
+  }); } finally {intercept=null;}
+},20000);

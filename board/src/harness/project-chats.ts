@@ -18,7 +18,7 @@ import { configuredCodeRoot } from "../doc-build.ts";
 import { HISTORY_NOTE, updateHistoryIndex } from "./history-search.ts";
 import { markOutsideSeen, outsideCommits, outsideCommitsSection, recordOwnCommits, turnCommitsFile, type OutsideCommits } from "./outside-commits.ts";
 import { CONTEXT_MAX_CHARS, autoCompact, buildChatContext, chatBrief, contextPath, dropSetupHeader, ensureChatContext, messageHeading, oldConversation, seedFromChat, storedTurnRecord, writeContext, type StoredTurn } from "./chat-context.ts";
-import { projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
+import { OWNER_WORK_LINE, projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
 import { nextRequest, type RequestTokens } from "./request-preview.ts";
 import { chatImageAttachments, chatImageView, discardChatImages, saveChatImages, type ChatImage, type ChatImageUpload } from "./chat-images.ts";
 import { taskToolTitle } from "../board-tasks.ts";
@@ -541,11 +541,11 @@ async function nextChatRequest(root: string, ray: string, chat: ProjectChat) {
 const renderFresh = (chat: ProjectChat) => buildChatContext({ brief: chatBrief(chat), own: [] });
 
 /** The Context view: the exact context file, the fixed system text and tools, and the last request as it was sent. */
-export async function projectChatContext(root: string, ray: string, id: string) {
+export async function projectChatContext(root: string, ray: string, id: string, ownerAccess = false) {
   const chat = getProjectChat(root, ray, id);
   const cfg = chatConfig(root, ray, chat);
   const checkout = checkoutPath(root, ray, id);
-  const { system, toolList, tools } = projectChatPrompt(ray, chat, checkout, cfg, root);
+  const { system, toolList, tools } = projectChatPrompt(ray, chat, checkout, cfg, root, ownerAccess);
   const dir = directory(root, ray, id);
   const turns = getTurns(dir);
   const context = readChatContext(root, ray, id);
@@ -560,7 +560,7 @@ export async function projectChatContext(root: string, ray: string, id: string) 
   // Owner 7 Dec: Instructions and Tools tabs show the system text and tool definitions exactly as the request sends them.
   const { nextRequest } = await import("./request-preview.ts");
   const request = nextRequest(system, tools, context, cfg, checkout);
-  return { model:cfg.model, system, toolList, context, request, outsideCommits:outside || undefined, chars:context.length, turnRecords:parseContextFile(context).turns.length,
+  return { model:cfg.model, system, toolList, context, request, accessRule:ownerAccess && system.includes(OWNER_WORK_LINE) ? OWNER_WORK_LINE : undefined, outsideCommits:outside || undefined, chars:context.length, turnRecords:parseContextFile(context).turns.length,
     raw:next, lastRequest, busy:busy(turns.at(-1)) };
 }
 
