@@ -25,15 +25,15 @@ export function teamPage(input: { mode: "disabled" | "signin" | "password"; stat
         <form action={CHANGE_PASSWORD} method="post">
           <input aria-hidden="true" tabIndex={-1} hidden name="username" autoComplete="username" value={username} readOnly />
           <label>{mustChange ? "Temporary password" : "Current password"}<input type="password" name="current" autoComplete="current-password" required maxLength={128} /></label>
-          <label>New password <small>12–128 characters</small><input type="password" name="password" autoComplete="new-password" required minLength={12} maxLength={128} /></label>
-          <label>Confirm new password<input type="password" name="confirmation" autoComplete="new-password" required minLength={12} maxLength={128} /></label>
+          <label>New password <small>8–128 characters</small><input type="password" name="password" autoComplete="new-password" required minLength={8} maxLength={128} /></label>
+          <label>Confirm new password<input type="password" name="confirmation" autoComplete="new-password" required minLength={8} maxLength={128} /></label>
           <button type="submit">Change password</button><small>This signs out your other devices.</small>
         </form>
         {!mustChange ? <p><a href={`/board/p/${workspace}`}>Back to workspace</a></p> : <form action="/api/board/logout" method="post"><button type="submit">Sign out</button></form>}
       </> : null}
     </main></body></html>;
   return new Response("<!doctype html>" + renderToString(page), { status, headers: {
-    "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer", "x-robots-tag": "noindex",
+    "content-type": "text/html; charset=utf-8", "referrer-policy": "same-origin", "x-robots-tag": "noindex",
     "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     ...(status === 429 ? { "retry-after": "60" } : {}),
   } });

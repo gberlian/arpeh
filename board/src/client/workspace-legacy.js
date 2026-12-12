@@ -10,8 +10,8 @@ import { CHAT_IMAGE_TYPES, MAX_CHAT_IMAGES, MAX_CHAT_IMAGE_BYTES } from "../chat
 import { createChatMarkdown } from "../session-chat-render.ts";
 import { bashTokens } from "../bash-highlight.ts";
 import { mountDocumentTabs } from "./document-tabs";
-export async function mountWorkspaceLegacy({ ray: RAY, token, view, taskBoard }) {
-const TASK_BOARD = taskBoard || location.hash.startsWith("#card");
+export async function mountWorkspaceLegacy({ ray: RAY, token, view, taskBoard, access }) {
+const TASK_BOARD = !access && (taskBoard || location.hash.startsWith("#card"));
 let VIEW = view, DECISION_TOKEN = token;
 setDocumentLinkOpener(openSourceInPanel);
 
@@ -309,6 +309,7 @@ function refreshBoardActivity() {
   if (panelCard?.c && panelCard.id) drawCardChats();
 }
 async function load(force) {
+  if (access) return;
   if (loading || panelCard || (!force && (editing() || document.activeElement?.closest("#floor-form")))) return;
   loading = true;
   try {
@@ -2222,7 +2223,7 @@ const imageFormats = CHAT_IMAGE_TYPES;
 const imageCountLimit = MAX_CHAT_IMAGES, imageBytesLimit = MAX_CHAT_IMAGE_BYTES;
 const imageExtensions = { png:"image/png", jpg:"image/jpeg", jpeg:"image/jpeg", gif:"image/gif", webp:"image/webp" };
 const chatFileType = file => file.type || imageExtensions[file.name.split(".").at(-1).toLowerCase()];
-const canAttachImages = () => !TASK_BOARD || !!activeChat || legacyChatAttachments;
+const canAttachImages = () => !access && (!TASK_BOARD || !!activeChat || legacyChatAttachments);
 function paintChatImages(state) {
   chatAttachButton.hidden = !canAttachImages();
   chatAttachButton.disabled = state.sending;
@@ -2335,7 +2336,7 @@ document.addEventListener("click", event => {
 
 const dictateButton = document.getElementById("chat-dictate");
 const dictationStatus = document.getElementById("chat-dictation-status");
-const dictationLanguage = document.getElementById("chat-dictation-language");
+const dictationLanguage = document.getElementById("chat-dictation-language") || document.createElement("select");
 const dictationLanguageKey = "apetown-dictation-language:" + RAY;
 const DictationRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 let onDeviceSpeechLocale;
@@ -2521,6 +2522,7 @@ function drawQuotaButton() {
   quotaButton.classList.toggle("warn", Math.max(quotaNow(q.fiveHour) ?? 0, quotaNow(q.weekly) ?? 0) >= 80);
 }
 async function loadQuota(refresh) {
+  if (access) return;
   try {
     const asked = quotaProvider;
     const response = await fetch("/api/board/subscription-usage?workspace=" + encodeURIComponent(RAY) + (asked === "codex" ? "&provider=codex" : "") + (refresh ? "&refresh=1" : ""), { cache: "no-store" });
@@ -2794,8 +2796,8 @@ parallelEffort.onchange = () => changeChatModel(true);
 // Owner 10 Dec: an unsent message stays with its chat in this browser, so it is still there after switching workspace
 // (a page load) and coming back. Sending or emptying the box removes it.
 const draftKey = id => "apetown-draft:" + RAY + ":" + id;
-function savedDraft(id) { try { return localStorage.getItem(draftKey(id)) || ""; } catch { return ""; } }
-function keepDraft(id, text) { try { if (text) localStorage.setItem(draftKey(id), text); else localStorage.removeItem(draftKey(id)); } catch {} }
+function savedDraft(id) { if (access) return ""; try { return localStorage.getItem(draftKey(id)) || ""; } catch { return ""; } }
+function keepDraft(id, text) { if (access) return; try { if (text) localStorage.setItem(draftKey(id), text); else localStorage.removeItem(draftKey(id)); } catch {} }
 function composerState(id = activeChat || (!TASK_BOARD && selectedProject ? "project:" + selectedProject : "")) {
   if (!composerStates.has(id)) composerStates.set(id, { id, text: savedDraft(id), status: "", error: false, sending: false, retry: null });
   return composerStates.get(id);
@@ -2809,7 +2811,7 @@ function paintComposer() {
   parallelModelLabel.hidden = TASK_BOARD && !activeChat;
   if (!TASK_BOARD) {
     const ready = !!activeChat || !!selectedProject && !!deliveryData?.connected;
-    compose.hidden = !(P?.editEnabled || window.__arpehMe?.guest) || !ready;
+    compose.hidden = !(access || P?.editEnabled || window.__arpehMe?.guest) || !ready;
     noProjectAgent.hidden = ready;
     // Owner 6 Dec: the message box stays at the bottom of an empty chat, and Context is there before the first message.
     parallelLog.hidden = !activeChat && !ready;
@@ -2824,6 +2826,7 @@ function paintComposer() {
     (!!activeChat && (state.modelSaving || !activeChatData || activeChatData.busy));
 }
 async function loadParallelChats() {
+  if (access) return;
   try {
     const response = await pollJson(chatListUrl);
     if (!response.ok) return;
@@ -2906,12 +2909,13 @@ function openBoardAgent(id, turn = "") {
   syncProjectChat();
 }
 
+let lastRelease;
 async function loadParallelChat() {
   const id = activeChat;
   if (!id) return;
   const request = ++parallelRequest;
   try {
-    const response = await pollJson(thisChatUrl(id), { signal: AbortSignal.timeout(5000) });
+    const response = access ? {ok:true, data:await access.chat()} : await pollJson(thisChatUrl(id), { signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw Error("Could not load this chat.");
     const data = response.data;
     if (request !== parallelRequest) return;
@@ -2929,7 +2933,7 @@ async function loadParallelChat() {
     }
     activeChatData = data;
     const state = composerState(id);
-    if (!state.modelSaving && parallelModel.dataset.chat !== id) {
+    if (!access && !state.modelSaving && parallelModel.dataset.chat !== id) {
       parallelModel.dataset.chat = id;
       void populateChatModels(parallelModel, data.model, () => activeChat === id).then(() => {
         if (activeChat === id) {
@@ -2952,6 +2956,14 @@ async function loadParallelChat() {
     if (signature !== chatSignature) {
       chatSignature = signature;
       drawParallelChat(data);
+    }
+    if (access) {
+      document.getElementById("pick-dot").classList.toggle("running", data.busy);
+      const revision = data.turns.at(-1)?.release?.revision;
+      if (revision && lastRelease !== undefined && revision !== lastRelease) {
+        for (const frame of document.querySelectorAll(".delivery-preview iframe,.summary-reader iframe")) frame.src = frame.src;
+      }
+      lastRelease = revision || "";
     }
     if (completed && !TASK_BOARD) void load();
     revealAgentTurn();
@@ -3084,7 +3096,7 @@ function toolActivityNode(t, registry) {
 }
 function chatTurnNode(data, turn, isLast) {
   const live = data.busy && isLast;
-  const canResume = isLast && !data.busy && (P?.editEnabled || window.__arpehMe?.guest);
+  const canResume = !access && isLast && !data.busy && (P?.editEnabled || window.__arpehMe?.guest);
   const direct = turn.auth === "chatgpt-plan";
   const starts = turn.events.filter(event => event.kind === "start" && !["context_fold", "no_progress"].includes(event.name));
   let tools = null;
@@ -3107,7 +3119,7 @@ function chatTurnNode(data, turn, isLast) {
     })) }, parallelTools);
   }
   const at = turn.endedAt || turn.at;
-  const stamp = new Date(at).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" });
+  const stamp = at ? new Date(at).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" }) : "";
   // Owner 6 Dec: the whole line (tools, time, duration, price) opens the turn's details, with or without tools.
   const toolLabel = starts.length ? starts.length + (starts.length === 1 ? " tool" : " tools") : "";
   const usd = turn.usd?.length ? "$" + turn.usd.map(v => v.toFixed(v < .01 ? 4 : 2)).join("–") : "";
@@ -3127,7 +3139,7 @@ function chatTurnNode(data, turn, isLast) {
   return h("div", { key:turn.id, class:"ex", id:"turn-" + turn.id, "data-agent-turn":turn.id },
     start ? null : h("div", { key:"asked", class:"turn " + (turn.source ? "board-event" : "owner") }, turn.by ? h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, turn.by) : null, message("owner", incoming())),
     h("div", { key:"session", class:"turn session" },
-      h("div", { key:"meta", class:"agent-turn-activity" }, h("button", { key:"open", type:"button", "data-chat-turn":turn.id },
+      h("div", { key:"meta", class:"agent-turn-activity" }, access ? h("small", null, [...facts,stamp].filter(Boolean).join(" · ")) : h("button", { key:"open", type:"button", "data-chat-turn":turn.id },
         facts.join(" · ") + (facts.length ? " · " : ""), h("time", { datetime:at }, stamp)),
         mergedTo ? h("a", { key:"commit", "data-turn-commit":mergedTo, title:"Open the commit this message made", href:"/board/diff?" + new URLSearchParams({ ray:RAY, project:data.projectId, hash:mergedTo }).toString(),
           onClick:e => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); openCommitDiff(e.currentTarget); } }, "commit " + mergedTo.slice(0, 7)) : null,
@@ -3474,6 +3486,13 @@ newChatForm.onsubmit = async e => {
   finally { button.disabled = false; newChatForm.querySelector("[data-cancel]").disabled = false; }
 };
 async function sendParallelMessage(id, text, state, images, settings) {
+  if (access) {
+    await access.send(text);
+    state.status = "";
+    activeChatData = { ...activeChatData, busy:true };
+    await loadParallelChat();
+    return;
+  }
   const message = await chatMessageFor(state, text, images, settings);
   const response = await withPageToken(thisChatUrl(id), JSON.stringify(message), AbortSignal.timeout(15000));
   const data = await response.json().catch(() => ({}));
@@ -3713,6 +3732,7 @@ function previewOptions(project) {
 }
 const OUTCOME_KEY = "repo:.apetown/index.html";
 function projectPreview(project) {
+  if (access) return {key:OUTCOME_KEY, name:"index.html", title:project.title, href:access.result};
   const options = previewOptions(project);
   return options.find(preview => preview.key === OUTCOME_KEY) || options[0];
 }
@@ -3725,7 +3745,7 @@ function previewNode(preview, project) {
   // An address the owner named runs as itself (its own origin, its own data requests). The summary page runs no scripts
   // (its own policy), so it is framed as the board's origin: a site that allows only the board as its parent still
   // loads in it, and its file links open in a new tab.
-  const sandbox = 'allow-scripts allow-forms' + (microphone ? ' allow-same-origin' : preview.named ? ' allow-same-origin allow-popups' :
+  const sandbox = access ? (new URL(href, location.href).origin === location.origin ? '' : 'allow-scripts allow-forms allow-same-origin') : 'allow-scripts allow-forms' + (microphone ? ' allow-same-origin' : preview.named ? ' allow-same-origin allow-popups' :
     summary ? ' allow-same-origin allow-popups allow-popups-to-escape-sandbox' : '');
   return h('section', { class:'delivery-preview', 'data-preview-key':String(preview.href || preview.key) + (microphone ? ' microphone' : ''), 'data-summary':summary ? '1' : undefined },
     h('div', { class:'delivery-artifact-caption' }, h('span', null, preview.key === 'live' ? label : summary ? 'Result' : String(preview.name)),
@@ -3845,7 +3865,7 @@ function projectTasksNodes(project) {
   const tasks = project.tasks || [];
   // Lanes come from taskLane (card-lane.ts), the server's own rule: Passing only when the card's check ran and passed.
   const live = tasks.filter(task => !task.archived);
-  const laneOf = lane => live.filter(task => taskLane(task) === lane).map(taskNode);
+  const laneOf = lane => live.filter(task => (access ? task.lane : taskLane(task)) === lane).map(taskNode);
   const inbox = laneOf('inbox'), failing = laneOf('failing'), passing = laneOf('passing');
   const heading = (title, count, extra = null) => h('div', { class:'task-heading' }, h('h3', null, title), extra, h('span', { class:'task-count' }, String(count || '')));
   // Owner 7 Dec: Inbox, Failing and Passing are three columns side by side; an empty lane keeps its heading there (no
@@ -3961,7 +3981,7 @@ function loadDeliveryBoard() {
 }
 async function fetchDeliveryBoard() {
   try {
-    const response = await pollJson(deliveryUrl);
+    const response = access ? {ok:true, data:await access.board()} : await pollJson(deliveryUrl);
     if (!response.ok) throw Error("Could not load projects.");
     deliveryData = response.data;
     deliveryError = "";
@@ -4221,7 +4241,7 @@ function inspectBoardTask(task, reopen = false) {
   const runs = taskRuns(task);
   if (!Number.isInteger(session.run) || session.run >= runs.length || session.runCount !== runs.length) session.run = runs.length - 1;
   session.runCount = runs.length;
-  const status = verdict ? (verdict.exit === 0 ? "Passing" : "Failing") : task.checking ? "Writing check" : task.question ? "Needs detail to write a check" : task.error ? (task.script ? "Check could not run" : "Check could not be written") : taskWord(task) || "Inbox";
+  const status = access ? ({passing:"Passing", failing:"Failing"}[task.lane] || "Inbox") : verdict ? (verdict.exit === 0 ? "Passing" : "Failing") : task.checking ? "Writing check" : task.question ? "Needs detail to write a check" : task.error ? (task.script ? "Check could not run" : "Check could not be written") : taskWord(task) || "Inbox";
   // Owner 8 Dec ("Workspace checkout / Ran at 636184c - dont need to say that"): the state word alone; the run's age is in
   // its output heading.
   const result = h("div", { key:"result", class:"task-result" }, h("strong", { class:verdict ? status.toLowerCase() : task.error && !task.question ? "failing" : undefined }, status));
@@ -4451,6 +4471,7 @@ function projectDecisionsNodes(project) {
   return [projectDetailActionNode('decision', 'New decision'), rows.length ? h('div', { class:'project-records' }, rows) : P?.editEnabled ? null : h('p', { class:'mute' }, 'No decisions yet.')];
 }
 function projectDocuments(project) {
+  if (access) return project.files.map(name => ({key:"repo:"+name, name, title:name}));
   const documents = previewOptions(project).filter(file => /\.(md|markdown|txt|csv)$/i.test(file.name) && !file.repeat);
   for (const note of project.artifacts.filter(artifact => artifact.kind === "note").reverse()) {
     documents.push({ key:"note:" + note.id, title:note.title, name:"note.md", text:note.text });
@@ -4694,6 +4715,11 @@ async function openSourceInPanel(source, start, edit = false) {
   showPanel();
   const area = pbody.querySelector(".board-document");
   try {
+    if (access) {
+      const doc = await access.document(source);
+      if (panelCard === session) await renderProjectMarkdown(area, doc.text);
+      return;
+    }
     const response = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/source?" + new URLSearchParams({ ref:source }), { cache:"no-store" });
     const doc = await response.json();
     if (!response.ok) throw Error(doc.error || "Could not open the source.");
@@ -4775,7 +4801,7 @@ function renderProjectDetails() {
     projectDetails.replaceChildren(...nodes);
     projectDetails.rendered = drawn;
   }
-  if (projectDetail === "documents") loadSidebarDocuments(project);
+  if (!access && projectDetail === "documents") loadSidebarDocuments(project);
 }
 async function loadProjectDetail(force = false) {
   const kind = projectDetail, project = selectedProject;
@@ -5024,6 +5050,20 @@ function openProjectRecordForm(project, kind) {
 }
 
 
+// Project accounts stop before workspace settings, notifications and owner polling are mounted.
+if (access) {
+  P = { name:RAY, editEnabled:false, results:[], decisionInbox:[] };
+  selectedProject = access.projectId;
+  parallelChats = [{id:access.account, projectId:selectedProject, title:"Agent"}];
+  showView("project", false);
+  await loadDeliveryBoard();
+  const ref = new URLSearchParams(location.search).get("doc");
+  if (ref) void openSourceInPanel(ref);
+  const refresh = () => { if (!document.hidden) { void loadDeliveryBoard(); void loadParallelChat(); } };
+  setInterval(refresh, 2000);
+  document.addEventListener("visibilitychange", refresh);
+  return;
+}
 const workspaceSettingsButton = document.getElementById("open-workspace-settings");
 const workspaceSettingsDialog = document.getElementById("workspace-settings-dialog");
 const workspaceProvider = document.getElementById("workspace-provider");

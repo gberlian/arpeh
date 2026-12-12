@@ -1,0 +1,43 @@
+export type ProjectAccess = { api: string; account: string; projectId: string; title: string; name: string; staging: boolean; source: boolean; result?: string };
+
+type Requirement = { id:string; text:string; detail?:string; status:string };
+type Snapshot = { id:string; title:string; purpose?:string; expectations:string[]; requirements:Requirement[]; files:string[] };
+type Turn = { id:string; text:string; reply?:string; error?:string; at?:string; endedAt?:string; release?:{ revision:string } };
+type Chat = { busy:boolean; turns:Turn[] };
+
+/** Data adapter only. Project accounts use the workspace's board, cards, Result, chat and document renderer. */
+export function projectAccess(grant: ProjectAccess) {
+  const { account, api, projectId, name } = grant;
+  const prefix = `repo:${projectId}/`;
+  async function request<T>(route: string, message?: string): Promise<T> {
+    const headers = new Headers({ "x-expected-account":account });
+    if (message !== undefined) headers.set("content-type", "application/json");
+    const response = await fetch(api + route, { cache:"no-store", headers, signal:AbortSignal.timeout(12000),
+      ...(message !== undefined ? { method:"POST", body:JSON.stringify({ text:message }) } : {}) });
+    if (response.status === 403) { location.replace("/sign-in"); throw Error("Sign in again."); }
+    const data = await response.json();
+    if (!response.ok) throw Error(data.error || "Could not load this project.");
+    return data;
+  }
+  return {
+    projectId, account, result:grant.result || api + "/result",
+    async board() {
+      const project = await request<Snapshot>("/board");
+      const tasks = project.requirements.map(({id,text,detail,status}) => ({ id, project:projectId, text, details:detail,
+        status, lane:status === "not checked" ? "inbox" : status }));
+      return { projects:[{ ...project, tasks, artifacts:[] }] };
+    },
+    async chat() {
+      const { busy, turns } = await request<Chat>("");
+      return { id:account, projectId, busy, turns:turns.map(turn => ({ ...turn, answer:turn.reply, by:name, events:[],
+        ms:turn.endedAt && turn.at ? Date.parse(turn.endedAt) - Date.parse(turn.at) : undefined })) };
+    },
+    send: (message:string) => request("", message),
+    async document(source:string) {
+      if (!source.startsWith(prefix)) throw Error("Document not found.");
+      const path = source.slice(prefix.length);
+      const { text } = await request<{text:string}>("/document?" + new URLSearchParams({path}));
+      return { text, title:path.split("/").at(-1) };
+    },
+  };
+}

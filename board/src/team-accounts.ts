@@ -7,10 +7,10 @@ const SESSION_AGE = 30 * 86400;
 const HASH_OPTIONS = { algorithm: "argon2id", memoryCost: 19456, timeCost: 2 } as const;
 const SESSION_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const hashToken = (value: string) => createHash("sha256").update(value).digest("hex");
-const validPassword = (value: unknown): value is string => typeof value === "string" && value.length >= 12 && value.length <= 128 && !!value.trim();
+const validPassword = (value: unknown): value is string => typeof value === "string" && value.length >= 8 && value.length <= 128 && !!value.trim();
 const loginName = (value: unknown) => typeof value === "string" ? value.trim().toLowerCase() : "";
 const validLogin = (value: string) => /^[a-z0-9][a-z0-9._-]{2,39}$/.test(value);
-const usedPassword = (value: unknown) => { if (!validPassword(value)) throw new AccountError("Use a password of 12–128 characters."); return value; };
+const usedPassword = (value: unknown) => { if (!validPassword(value)) throw new AccountError("Use a password of 8–128 characters."); return value; };
 
 type Session = { digest: string; expires: number };
 type Account = { id: string; name: string; username: string; workspace: string; projectId?: string; passwordHash: string; mustChange: boolean; sessions: Session[] };

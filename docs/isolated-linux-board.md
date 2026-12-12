@@ -57,9 +57,15 @@ Once the loopback checks pass, Velenie Infra supplies ARPEH Infra only the appro
 
 Create one dedicated workspace containing **Production** and **Experimental staging (Velenie3Bot)**. Give each project a separate Git checkout. In **workspace folder → People → Add teammate**, select **Experimental staging only** in **Access**. The initializer enables `publicBoard.projectAccountsOnly`, so this public listener accepts no workspace-wide accounts, including old logins. Do not route the owner listener, decision sharing, or a production preview to the team hostname.
 
-The teammate sees only staging Markdown, staging requirements, and their own conversation with the project assistant. The assistant can read those documents and requirements through jsx-ai. It is read-only unless Infra binds the staging publisher below. It cannot run shell commands or checks, write board or repository files, start services, or message another project. It does not share the owner's staging agent or its conversation: forwarding teammate instructions into that agent would give them the owner's tools. The owner's two projects still use the normal private board. These controls protect access through the teammate board; they are not host isolation for the owner's agents or for private production services.
+Project accounts open the regular ARPEH board. They see only the assigned project brief, Result, requirement cards and verdicts, repository Markdown and their own chat history. No owner settings, check command or output, other projects or private owner Result are sent. The assistant can read those documents and requirements through jsx-ai. It is read-only unless Infra binds the staging publisher below. It cannot run shell commands or checks, write board or repository files, start services, or message another project. It does not share the owner's staging agent or its conversation: forwarding teammate instructions into that agent would give them the owner's tools. The owner's two projects still use the normal private board. These controls protect access through the teammate board; they are not host isolation for the owner's agents or for private production services.
 
 Repository document links use the workspace slug and the project UUID: `/board/p/<workspace-slug>?doc=repo%3A<project-UUID>%2Fdocs%2Fvelenie-board-launch.md`. The teammate can open this link only for the assigned project. For an owner-only workspace document, use `?doc=rays%3A<workspace-slug>%2Fdocs%2Fvelenie-board-launch.md` instead.
+
+## Upgrade an existing team board
+
+Keep the existing service account, settings, data, workspace UUIDs, project UUIDs, provider profile and publisher configuration. Deploy the pinned release with the frozen board dependencies; do not rerun initialization. Add `Environment=ARPEH_STAGING_RESULT_URL=https://velenie3.arpeh.xyz/` under `[Service]` in the root-owned staging override. Use only a dedicated, embeddable HTTPS origin, never a private owner or production URL. It is shown only for the bound staging project. All other project accounts get a non-executable summary drawn from their project. Do not proxy arbitrary workspace previews through the board.
+
+The automated browser test needs Chrome (`HARNESS_CHROME`) and OpenSSL; it skips on hosts without a browser. Reload systemd and restart `arpeh-team` once no turn is running. Refresh an existing signed-in browser; it should still be signed in. In a new browser, sign in, change the temporary password (8–128 characters) and confirm only the assigned project is visible. Verify Result, expand, Documents, Inbox/Failing/Passing and a chat reply. Confirm the sign-in form response has `Referrer-Policy: same-origin`, and cross-origin POSTs are denied. Roll back by restoring the previous release symlink and restarting the board; no account migration is needed.
 
 ## Accept before inviting
 
@@ -157,6 +163,7 @@ sudo systemctl enable --now arpeh-source.socket
 
 ```ini
 [Service]
+Environment=ARPEH_STAGING_RESULT_URL=https://velenie3.arpeh.xyz/
 Environment=ARPEH_STAGING_MODE=source
 Environment=ARPEH_STAGING_SOCKET=/run/arpeh-source.sock
 ```
@@ -215,5 +222,5 @@ Environment=ARPEH_STAGING_PROJECT=<experimental-staging-uuid>
 Environment=ARPEH_STAGING_SOCKET=/run/arpeh-stage.sock
 ```
 
-5. From a scoped test account, send **make red background**. Check for **Verified staging release**, compare its 12 digits with `sha256sum /var/lib/arpeh-stage/arpeh-staging.css`, then reopen the real Velenie3Bot and check the rendered background (`rgb(255, 0, 0)`). Confirm Production is unchanged and inaccessible. Verify a second color, restore the original asset, and record results. A different project should not offer this action. For a negative test on a replica, serve stale CSS and confirm rollback and no receipt.
+5. From a scoped test account, send **make red background**. Check for **Verified release**, compare its 12 digits with `sha256sum /var/lib/arpeh-stage/arpeh-staging.css`, then reopen the real Velenie3Bot and check the rendered background (`rgb(255, 0, 0)`). Confirm Production is unchanged and inaccessible. Verify a second color, restore the original asset, and record results. A different project should not offer this action. For a negative test on a replica, serve stale CSS and confirm rollback and no receipt.
 6. To disable, remove only `staging.conf`, reload systemd, restart the board when idle, then stop and disable `arpeh-stage.socket` and stop `arpeh-stage.service`. Remove the dedicated CSS file to revert to the app theme. Recheck staging after refresh.

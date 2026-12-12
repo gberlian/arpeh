@@ -3,11 +3,11 @@
 ## Owner
 
 1. Open the workspace folder → **People** → **Add teammate**.
-2. Set a display name, login and temporary password (12–128 characters). Send the HTTPS sign-in address, login and password privately. Logins are case-insensitive and unique across this installation.
+2. Set a display name, login and temporary password (8–128 characters). Send the HTTPS sign-in address, login and password privately. Logins are case-insensitive and unique across this installation.
 3. The teammate signs in, chooses a new password, and can use it on other devices. **Log out** signs out only the current browser. A browser session expires after 30 days; the account remains usable until revoked.
 4. Under **⋯**, **Reset password** sets a temporary password and signs out all devices. **Revoke access** signs out all devices and removes the login. Teammates can use **Change password** in their personal sidebar; that also signs out their other devices.
 
-In **Access**, select a project to restrict the teammate to its Markdown documents, requirements, and their conversation with its restricted assistant. That assistant does not run commands or share history with the owner's agent. Select **Whole workspace** only when the teammate should use the regular workspace agents. `publicBoard.projectAccountsOnly: true` disables all workspace-wide sign-ins and grants on the public listener. A missing project never falls back to workspace-wide access.
+In **Access**, select a project to open the normal board with just that project, its Result, read-only requirement cards and verdicts, Markdown documents and private chat with a restricted assistant. That assistant does not run commands or share history with the owner's agent. Select **Whole workspace** only when the teammate should use the regular workspace agents. `publicBoard.projectAccountsOnly: true` disables all workspace-wide sign-ins and grants on the public listener. A missing project never falls back to workspace-wide access.
 
 Old People invites and sessions no longer work. Create new accounts rather than reusing invite records. Public links that collect an answer to a single decision are a separate feature.
 

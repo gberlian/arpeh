@@ -24,14 +24,17 @@ test("staging chat edits and redeploys a verified background without exposing pr
 
 test("general staging edits publish multiple files with rollback and no board access", () => scopedChat(true, process.env.ARPEH_TEST_SOURCE_PROFILE, true), 180_000);
 
-async function scopedChat(deploy: boolean, liveProfile?: string, source = false) {
+const boardChrome = process.env.HARNESS_CHROME || (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/chromium");
+test.skipIf(!existsSync(boardChrome))("project account uses the regular board", () => scopedChat(true, undefined, true, true), 35_000);
+
+async function scopedChat(deploy: boolean, liveProfile?: string, source = false, browserTest = false) {
   const [ownerPort, teamPort] = await freePorts();
   const temp = mkdtempSync(path.join(tmpdir(), "arpeh-scope-"));
   const [root, data, code, home] = ["workspaces", "data", "code", "home"].map(name => path.join(temp, name));
   const host = "board.example.test", origin = `https://${host}`, ownerOrigin = `http://127.0.0.1:${ownerPort}`;
   const staging = randomUUID(), production = randomUUID(), otherId = randomUUID(), ray = "velenie", base = `/api/rays/${ray}`, page = `/board/p/${ray}`, api = "/api/team/project";
   const prodMarker = "PRIVATE-PRODUCTION-942", stageMarker = "APPROVED-STAGING-371";
-  const tempPassword = "temporary-pass-for-test", password = "independent-pass-for-test";
+  const tempPassword = "tmp12345", password = "pass1234";
   const doc = "docs/velenie-board-launch.md", docUrl = (id: string) => `${page}?${new URLSearchParams({ doc: `repo:${id}/${doc}` })}`;
   const trace = path.join(temp, "fake-provider.jsonl"), log = path.join(temp, "board.log");
   let child: ReturnType<typeof Bun.spawn> | undefined;
@@ -124,7 +127,7 @@ globalThis.fetch=async (url, options)=>{
     const start = async () => {
       child = Bun.spawn([process.execPath, ...(liveProfile ? [] : ["--preload", fake]), server], {
         cwd: local(cwd!),
-        env: { ...(deploy ? { ARPEH_STAGING_WORKSPACE: ray, ARPEH_STAGING_PROJECT: staging, ARPEH_STAGING_SOCKET: socket, ARPEH_STAGING_MODE:source ? "source" : "color" } : {}), NODE_ENV: "test", HOME: home, USERPROFILE: home, PATH: process.env.PATH, APETOWN_HOME: data, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "ARPEH Test", GIT_AUTHOR_EMAIL: "test@localhost", GIT_COMMITTER_NAME: "ARPEH Test", GIT_COMMITTER_EMAIL: "test@localhost" },
+        env: { ...(deploy ? { ARPEH_STAGING_WORKSPACE: ray, ARPEH_STAGING_PROJECT: staging, ARPEH_STAGING_SOCKET: socket, ARPEH_STAGING_RESULT_URL:"https://app.example.test/", ARPEH_STAGING_MODE:source ? "source" : "color" } : {}), NODE_ENV: "test", HOME: home, USERPROFILE: home, PATH: process.env.PATH, APETOWN_HOME: data, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "ARPEH Test", GIT_AUTHOR_EMAIL: "test@localhost", GIT_COMMITTER_NAME: "ARPEH Test", GIT_COMMITTER_EMAIL: "test@localhost" },
         stdout: Bun.file(log), stderr: "inherit",
       });
       for (let i = 0; i < 100; i++) {
@@ -162,6 +165,7 @@ globalThis.fetch=async (url, options)=>{
       saveBoardTask(root, ray, { id: randomUUID(), project: id, text: marker, at: new Date().toISOString(), failures: [] });
     }
     const add = { action: "add", name: "Staging teammate", username: "staging-user", password: tempPassword };
+    expect((await write(`${base}/people`, { ...add,projectId:staging,password:"seven77" })).status).toBe(400);
     expect((await write(`${base}/people`, add)).status).toBe(400);
     expect((await write(`${base}/people`, { ...add, projectId: otherId })).status).toBe(400);
     expect((await form("/sign-in", { username: "old-user", password: tempPassword })).status).toBe(401);
@@ -178,9 +182,16 @@ globalThis.fetch=async (url, options)=>{
     expect(stagePage.headers.get("content-security-policy")).toContain("default-src 'none'");
     const markup = await stagePage.text();
     expect(markup).toContain(`"staging":${deploy}`);
+    expect(markup).toContain('/board/client/workspace.js');
+    expect(markup).not.toContain('id="workspace-settings-dialog"');
     expect(markup).not.toContain(socket);
     expect(markup).toContain("Experimental staging"); expect(markup).not.toContain("Production");
-    expect((await team("/board/client/scoped-project.js", { headers })).status).toBe(200);
+    expect((await team("/board/client/workspace.js", { headers })).status).toBe(200);
+    const scoped = await team(`${api}/board?project=${production}`, {headers}).then(r => r.json());
+    expect(scoped).toMatchObject({id:staging, title:"Experimental staging", requirements:[{text:stageMarker}],files:[doc]});
+    expect(JSON.stringify(scoped)).not.toContain(prodMarker);
+    expect((await team(`${api}/board`, {headers:{...headers,"x-expected-account":"old-account"}})).status).toBe(403);
+    expect((await team(`${api}/result`,{headers}).then(r=>r.text()))).not.toContain(prodMarker);
     expect((await owner(`${base}/projects/${production}/status`)).status).toBe(200);
     for (const url of [docUrl(production), "/board/p/other", "/board/settings", "/api/board/projects", "/api/board/page-token", "/api/decisions/image", `${base}/projects`, `${base}/people`, `${base}/projects/${production}/status`, `${base}/projects/${production}/preview/index.html`, `${base}/chats/${production}`, `${base}/chat-images/any.png`, `${base}/source?ref=repo:${production}/${doc}`, `${base}/doc`, `${base}/docs`, `${base}/history`, `${base}/embed`, `${base}/pdf`]) expect((await team(url, { headers })).status).toBe(403);
     for (const url of [`${base}/projects/${production}/chat`, `${base}/projects/${production}/tasks`, `${base}/chats/${production}`, "/api/decisions/answer"]) {
@@ -194,6 +205,76 @@ globalThis.fetch=async (url, options)=>{
     expect((await ask({ text: "Hello" }, "https://elsewhere.example")).status).toBe(403);
     expect((await ask({ projectId: production, text: "Hello" })).status).toBe(400);
     for (const name of ["run", "task_check", "project_message", "project_create", "serve_preview", "history_search", "merge", "write_file"]) expect(scopedTool(root, ray, staging, { id: "x", name, args: { project: production } }).isError).toBe(true);
+    if (browserTest) {
+      const username = 'ui-project-test';
+      expect((await write(`${base}/people`, { ...add, username, projectId:staging })).ok).toBe(true);
+      for (const exit of [0,1]) saveBoardTask(root, ray, { id: randomUUID(), project:staging, text:exit ? 'Retry staging' : 'Check staging', at:new Date().toISOString(), failures:[], script:prodMarker, verdict:{at:new Date().toISOString(),exit,output:prodMarker} });
+      const chrome = boardChrome;
+      const key = path.join(temp,'test.key'), cert = path.join(temp,'test.crt');
+      const generated = Bun.spawnSync(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1','-subj','/CN=board.example.test'],{stderr:'pipe'});
+      expect(generated.exitCode).toBe(0);
+      const failures:string[] = [];
+      const proxy = Bun.serve({hostname:'127.0.0.1',port:0,tls:{key:Bun.file(key),cert:Bun.file(cert)},async fetch(req){
+        const u = new URL(req.url);
+        if (u.host === 'app.example.test') return new Response(`<style>body{display:grid;place-items:center;margin:0;min-height:100vh}button{font:600 20px system-ui;padding:12px 32px;border:none;border-radius:24px}${readFileSync(path.join(current,'app.css'),'utf8')}</style><button>Start</button><script>${readFileSync(path.join(current,'app.js'),'utf8')}</script>`,{headers:{'content-type':'text/html'}});
+        if (u.host !== host) return new Response(null,{status:404});
+        if (u.pathname === '/favicon.ico') return new Response(null,{status:204});
+        const h = Object.fromEntries(req.headers); h['x-forwarded-proto']='https'; delete h['accept-encoding']; delete h['content-length'];
+        const response = await team(u.pathname+u.search,{headers:h,method:req.method,body:req.method==='POST'?await req.arrayBuffer():undefined});
+        if(response.status>=400) failures.push(`${u.pathname} ${response.status}`);
+        return response;
+      }});
+      const browser = await (await import('puppeteer-core')).default.launch({executablePath:chrome,headless:true,args:['--no-sandbox','--ignore-certificate-errors','--no-proxy-server',`--host-resolver-rules=MAP *.example.test 127.0.0.1:${proxy.port}, MAP * ~NOTFOUND`]});
+      try {
+        const tab=await browser.newPage(); tab.setDefaultTimeout(4500);
+        await tab.setViewport({width:1390,height:900});
+        tab.on('pageerror',e=>{failures.push(e.message); console.error(e.stack)});
+        tab.on('console',m=>{if(m.type()==='error') console.error(m.text())});
+        const submit = async () => {await Promise.all([tab.waitForNavigation({waitUntil:'domcontentloaded'}),tab.click('button[type=submit]')]);};
+        const login = async (secret:string) => {await tab.type('[name=username]',username); await tab.type('[name=password]',secret); await submit();};
+        try {
+          await tab.goto(origin+'/'); await login(tempPassword);
+          expect(tab.url()).toBe(origin+'/account/password');
+          expect(await tab.$eval('[name=password]',el=>el.getAttribute('minlength'))).toBe('8');
+          await tab.type('[name=current]',tempPassword); await tab.type('[name=password]',password); await tab.type('[name=confirmation]',password); await submit();
+          expect(tab.url()).toBe(origin+page);
+          await tab.waitForSelector('#chat-text',{visible:true});
+          await tab.waitForSelector('.delivery-project');
+          expect(await tab.$$eval('[data-board-project]',els=>els.map(e=>e.textContent))).toEqual(['Experimental staging']);
+          expect(await tab.$eval('.task-inbox .board-task-card',el=>el.textContent)).toContain(stageMarker);
+          expect(await tab.$eval('.passing .board-task-card',el=>el.textContent)).toContain('Check staging');
+          expect(await tab.$eval('.failing .board-task-card',el=>el.textContent)).toContain('Retry staging');
+          expect(await tab.evaluate(()=>document.body.innerText)).not.toContain('Production');
+          const ownerActions='#open-workspace-settings,#workspace-location,.task-add,[data-new-delivery],.card-menu,#parallel-model,#project-connect,[data-project-detail=code],[data-project-detail=skills],#reset-project-chat,#result-edit-tab,.gear';
+          expect(await tab.$$eval(ownerActions,nodes=>nodes.filter(el=>el.getClientRects().length).map(el=>el.outerHTML))).toEqual([]);
+          await tab.click('.passing .board-task-card'); await tab.waitForSelector('.task-detail');
+          expect(await tab.$eval('.task-detail',el=>el.textContent)).not.toContain(prodMarker);
+          await tab.click('#pclose'); await tab.click('[data-open-summary]');
+          await tab.waitForSelector('#result-panel-content iframe');
+          expect(await tab.$('#result-edit-tab')).toBeNull();
+          expect(await tab.$eval('#result-panel-content iframe',el=>el.getAttribute('src'))).toBe('https://app.example.test/');
+          await tab.click('#pclose'); await tab.click('[data-project-detail=documents]');
+          await tab.waitForSelector('[data-project-document]'); await tab.click('[data-project-document]');
+          await tab.waitForFunction(marker=>document.querySelector('#panel .board-document')?.textContent?.includes(marker),{},stageMarker);
+          await tab.click('#pclose'); await tab.click('[data-project-detail=chat]');
+          await tab.type('#chat-text','Change Start to Begin and make the background red.'); await tab.keyboard.press('Enter');
+          await tab.waitForFunction(()=>document.querySelector('#parallel-log .session .msg')?.textContent?.includes('Verified release'));
+          await tab.waitForFunction(()=>document.querySelector('#parallel-log .owner')?.textContent?.includes('Change Start'));
+          for(let i=0;i<30;i++) { if(await tab.frames().find(f=>f.url().startsWith('https://app.example.test/'))?.evaluate(()=>document.body.textContent?.startsWith('Begin')).catch(()=>false)) break; await Bun.sleep(100); }
+          expect(await tab.frames().find(f=>f.url().startsWith('https://app.example.test/'))?.evaluate(()=>document.querySelector('button')?.textContent)).toBe('Begin');
+          expect(await tab.frames().find(f=>f.url().startsWith('https://app.example.test/'))?.evaluate(()=>getComputedStyle(document.body).backgroundColor)).toBe('rgb(255, 0, 0)');
+          if(process.env.ARPEH_TEAM_SHOT) await tab.screenshot({path:process.env.ARPEH_TEAM_SHOT as `${string}.png`});
+          await tab.click('#personal-sidebar-toggle'); await Promise.all([tab.waitForNavigation(), tab.click('.ps-out')]);
+          expect(tab.url()).toBe(origin+'/sign-in'); await login(password);
+          await tab.waitForSelector('#parallel-log .session .msg');
+          expect(await tab.$eval('#parallel-log',el=>el.textContent)).toContain('Verified release');
+          expect((await team(api,{headers}).then(r=>r.json())).turns).toHaveLength(0);
+          await tab.setViewport({width:390,height:844}); await tab.click('[data-mobile-pane=agents]'); await tab.waitForSelector('#chat-text',{visible:true});
+          expect(failures).toEqual([]);
+        } catch(error) { console.error(tab.url(),failures,await tab.evaluate(()=>document.body.innerText.slice(0,700))); throw error; }
+      } finally {await browser.close(); proxy.stop(true);}
+      return;
+    }
     if (deploy) {
       const send = async (text: string) => {
         expect((await ask({text})).status).toBe(202);

@@ -36,6 +36,9 @@
       var lead = document.createElement("span");
       lead.className = "arpe-lead";
       var brand = mk("a", { "class": "arpe-brand", href: "/board", title: "All projects", "aria-label": "All projects" });
+      if (document.body.hasAttribute("data-project-account")) {
+        brand.href = location.pathname; brand.title = "Board"; brand.setAttribute("aria-label", "Board");
+      }
       brand.appendChild(mk("img", { src: sun, alt: "", width: "30", height: "30" }));
       var backB = mk("button", { type: "button", "class": "arpe-arrow", id: "arpe-back", title: "Back", "aria-label": "Back" }); backB.appendChild(chev("M15 5l-7 7 7 7"));
       var fwdB = mk("button", { type: "button", "class": "arpe-arrow", id: "arpe-fwd", title: "Forward", "aria-label": "Forward" }); fwdB.appendChild(chev("M9 5l7 7-7 7"));

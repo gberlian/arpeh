@@ -11,17 +11,18 @@ import { readConfig, usesChatGPTPlan } from "./harness/provider.ts";
 import { getDeliveryProject } from "./delivery-projects.ts";
 import { type TeamMember } from "./team-accounts.ts";
 import { publishBackground, type Release, type StagingBinding } from "./staging-deploy.ts";
-import { clientEntry } from "./client-entry.ts";
+import { projectPage } from "./projects-page.ts";
+import { DEFAULT_THEME, injectTheme } from "./themes.ts";
+import { injectLocale } from "./locale.ts";
+import { injectSidebar } from "./personal-sidebar.ts";
 import { scopedDocument, scopedDocuments, scopedRepository, scopedRequirements, scopedTool, scopedTools } from "./scoped-project-tools.tsx";
 
 export const SCOPED_API = "/api/team/project";
-const SCOPED_CLIENT = "/board/client/scoped-project.js";
+const boardAssets = new Set(["/board/client/workspace.js", "/board/vendor/markdown-it.js"]);
 const forbidden = () => Response.json({ error: "Forbidden" }, { status: 403 });
 const failure = (error: string, status: number) => Response.json({ error }, { status });
 type Grant = TeamMember & { projectId: string };
-type Turn = { id: string; text: string; reply?: string; error?: string; release?: Release };
-const style = `body{margin:0;background:#111419;color:#eee;font:16px/1.55 system-ui,sans-serif}main{max-width:800px;margin:auto;padding:24px}header{display:flex;align-items:start;justify-content:space-between;gap:1rem}h1{margin:.2rem 0}nav{display:flex;gap:1rem;margin:20px 0}a{color:#a1e8ca}textarea{box-sizing:border-box;width:100%;min-height:100px}textarea,button{font:inherit;color:inherit;background:#20252e;border:1px solid #505965;border-radius:6px;padding:.45em}article,pre{overflow-wrap:anywhere;white-space:pre-wrap;background:#1a1e24;padding:14px;border-radius:8px}pre{font-size:.9rem}p{overflow-wrap:anywhere}button{cursor:pointer}small{color:#b7bdc6}label{display:block}`;
-
+type Turn = { id: string; at?: string; endedAt?: string; text: string; reply?: string; error?: string; release?: Release };
 // Scoped sessions never reach the owner/workspace dispatch or its general-purpose tools.
 export class ScopedProject {
   private readonly pending = new Map<string, string>();
@@ -113,26 +114,46 @@ export class ScopedProject {
     } catch {
       if (!turn.reply && !turn.error) turn.error = "The agent did not complete a reply. Try again or ask the owner to check the ChatGPT connection.";
     } finally {
+      turn.endedAt = new Date().toISOString();
       try { if (active()) this.save(member, [...history, turn]); }
       finally { this.pending.delete(member.id); }
     }
   }
 
-  async handle(options: { member: TeamMember; url: URL; method: string; sameOrigin: boolean; request: () => Promise<Request>; client?: Blob; active: () => boolean }): Promise<Response> {
+  async handle(options: { member: TeamMember; url: URL; method: string; sameOrigin: boolean; request: () => Promise<Request>; client?: Blob; account?: string; active: () => boolean }): Promise<Response> {
     const { member, url, method, sameOrigin, request, client, active } = options;
     const page = `/board/p/${member.workspace}`, safe = method === "GET";
-    if (!member.projectId) return forbidden();
+    if (!member.projectId || (options.account && options.account !== member.id)) return forbidden();
     const grant = { ...member, projectId: member.projectId };
     let project;
     try { project = getDeliveryProject(this.root, grant.workspace, grant.projectId); }
     catch { return forbidden(); }
-    if (safe && url.pathname === SCOPED_CLIENT && client) return new Response(client, { headers: { "content-type": "text/javascript; charset=utf-8" } });
+    if (safe && boardAssets.has(url.pathname) && client) return new Response(client, { headers: { "content-type": "text/javascript; charset=utf-8" } });
     if (safe && url.pathname === page) {
       const wanted = url.searchParams.get("doc") ?? "", prefix = `repo:${grant.projectId}/`;
       if (wanted && !wanted.startsWith(prefix)) return forbidden();
-      return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Project · ARPEH</title><style>${style}</style><main id="app"></main>${clientEntry("scoped-project", { api: SCOPED_API, staging: !!this.target(grant), source: !!this.target(grant) && !!this.staging?.source, path: page, project: { id: grant.projectId, title: project.title }, name: member.name, document: wanted ? wanted.slice(prefix.length) : "" })}</html>`, {
-        headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'", "referrer-policy": "no-referrer" },
+      const origin = this.target(grant) ? this.staging?.result : undefined;
+      const result = origin && origin !== url.origin && new URL(origin).host !== url.host ? origin : undefined;
+      const access = { api: SCOPED_API, projectId: grant.projectId, title: project.title, account: grant.id, name: member.name, staging: !!this.target(grant), source: !!this.target(grant) && !!this.staging?.source, result };
+      // Same shell, theme, locale, personal sidebar and workspace bundle. Never issue an owner token.
+      const shell = projectPage(grant.workspace, "", "", false, undefined, access);
+      const themed = injectTheme(shell, { active: DEFAULT_THEME, themes: [] }, false);
+      const html = injectSidebar(injectLocale(themed), { guest:true, name:member.name, username:member.username, workspace:member.workspace });
+      const nonce = randomUUID();
+      return new Response(html.replaceAll("<script>", `<script nonce="${nonce}">`), {
+        headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-src ${result || "'self'"}; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`, "referrer-policy": "same-origin" },
       });
+    }
+    if (safe && url.pathname === `${SCOPED_API}/board`) {
+      const requirements = scopedRequirements(this.root, grant.workspace, grant.projectId);
+      const files = scopedDocuments(scopedRepository(this.root, grant.workspace, grant.projectId));
+      return Response.json({ id:grant.projectId, title:project.title, purpose:project.purpose, expectations:project.expectations, requirements, files });
+    }
+    if (safe && url.pathname === `${SCOPED_API}/result`) {
+      // Never run the owner’s private Result or frame unreviewed project output on the team origin.
+      const tasks = scopedRequirements(this.root, grant.workspace, grant.projectId);
+      const lines = [project.title, ...project.expectations, ...tasks.map(t => `${t.status} · ${t.text}`)];
+      return new Response(lines.join("\n\n"), { headers: { "content-type":"text/plain; charset=utf-8", "content-security-policy":"default-src 'none'; frame-ancestors 'self'; sandbox" } });
     }
     if (safe && url.pathname === SCOPED_API) return Response.json({ turns: this.history(grant), busy: this.pending.has(member.id) });
     if (safe && url.pathname === `${SCOPED_API}/documents`) return Response.json({ files: scopedDocuments(scopedRepository(this.root, grant.workspace, grant.projectId)) });
@@ -150,7 +171,7 @@ export class ScopedProject {
     const config = readConfig(this.root, grant.workspace);
     if (!config || !usesChatGPTPlan(config)) return failure("Ask the owner to connect ChatGPT for this workspace.", 409);
     if (this.pending.has(member.id)) return failure("Wait for the current reply.", 409);
-    const history = this.history(grant), turn = { id: randomUUID(), text };
+    const history = this.history(grant), turn = { id: randomUUID(), at: new Date().toISOString(), text };
     this.save(grant, [...history, turn]);
     this.pending.set(member.id, turn.id);
     void this.reply(grant, turn, history, active).catch(error => console.error("Could not save scoped turn", error));

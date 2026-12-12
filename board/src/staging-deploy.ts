@@ -2,12 +2,21 @@ import { createConnection } from "node:net";
 import { DELIVERY_ID } from "./delivery-projects.ts";
 
 export type Release = { color?: string; files?: string[]; revision: string };
-export type StagingBinding = { workspace: string; project: string; socket: string; source: boolean };
+export type StagingBinding = { workspace: string; project: string; socket: string; source: boolean; result?: string };
+
+// Only an HTTPS root, never a URL with a path, login or query carrying credentials.
+export function resultOrigin(raw?: string): string | undefined {
+  if (!raw) return;
+  try {
+    const url = new URL(raw);
+    if (url.protocol === "https:" && url.href === url.origin + "/" && /^[a-z0-9.-]+$/i.test(url.hostname)) return url.origin;
+  } catch { /* No valid Result configured. */ }
+}
 
 // Administrator-supplied service environment, never a repository, page or agent setting.
 export function stagingBinding(): StagingBinding | undefined {
   const { ARPEH_STAGING_WORKSPACE: workspace, ARPEH_STAGING_PROJECT: project, ARPEH_STAGING_SOCKET: socket } = process.env;
-  if (workspace && project && DELIVERY_ID.test(project) && socket?.startsWith("/") && Buffer.byteLength(socket) <= 103) return { workspace, project, socket, source: process.env.ARPEH_STAGING_MODE === "source" };
+  if (workspace && project && DELIVERY_ID.test(project) && socket?.startsWith("/") && Buffer.byteLength(socket) <= 103) return { workspace, project, socket, result: resultOrigin(process.env.ARPEH_STAGING_RESULT_URL), source: process.env.ARPEH_STAGING_MODE === "source" };
 }
 
 // Exactly one non-executable operation. No model-selected target, file, CSS, URL or command.

@@ -1,3 +1,4 @@
+import type { ProjectAccess } from "./client/project-access";
 import { clientEntry } from "./client-entry.ts";
 import { boardNav } from "./board-nav.ts";
 import { REPLY_LANGUAGES, type ReplyLanguage } from "./harness/reply-language.ts";
@@ -11,12 +12,14 @@ import { NOTIFY_CSS, appHead } from "./turn-notify-client.ts";
 /** HTML for /board/projects and /board/p/<ray>. Same palette and type as /board: dense, few words. */
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
-const HEAD = (title: string, extra = "") => `<!doctype html><html lang="en"><head><meta charset="utf-8">${extra}
+const HEAD = (title: string, extra = "", localOnly = false) => `<!doctype html><html lang="en"><head><meta charset="utf-8">${extra}
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
+${localOnly ? "" : `<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">`}
 <style>::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--scrollbar);border-radius:8px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-hover);background-clip:padding-box}*{scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}${CSS}${NOTIFY_CSS}${DOC_STYLE}${DELIVERY_BOARD_CSS}${ROW_MENU_CSS}${WORKSPACE_SETTINGS_CSS}${TEAM_PEOPLE_CSS}${CHAT_IMAGE_CSS}${CHAT_DICTATION_CSS}</style></head>`;
 
 const CSS = `
+body[data-project-account] :is(.project-nav-row,#workspace-location,#open-workspace-settings, #parallel-model-label, #parallel-effort-label, #parallel-context, #agent-menu-trigger, [data-project-detail="decisions"], [data-project-detail="code"], [data-project-detail="skills"]) { display:none!important; }
+body[data-project-account] #pick-btn:disabled { cursor:default;opacity:1; }
 
 * { box-sizing:border-box; }
 [hidden] { display:none !important; }
@@ -650,16 +653,17 @@ ${Object.entries(REPLY_LANGUAGES).map(([code, label]) => `<option value="${code}
 ${clientEntry("home", { token })}</body></html>`;
 }
 
-export function projectPage(ray: string, decisionToken = "", place = "", taskBoard = false, replyLanguage?: ReplyLanguage): string {
+
+export function projectPage(ray: string, decisionToken = "", place = "", taskBoard = false, replyLanguage?: ReplyLanguage, access?: ProjectAccess): string {
   const q = "?p=" + encodeURIComponent(ray) + (taskBoard ? "&tasks=1" : "");
-  const places = ["project", "services", "docs", "decisions", "code", ...(taskBoard ? ["workers"] : []), "skills", "settings"].map(k => {
+  const places = access ? "" : ["project", "services", "docs", "decisions", "code", ...(taskBoard ? ["workers"] : []), "skills", "settings"].map(k => {
     const href = k === "project" ? "/board/p/" + encodeURIComponent(ray) + (taskBoard ? "?tasks=1" : "") : "/board/" + k + q;
     const label = k === "project" ? "Board" : k === "docs" ? "Documents" : k[0]!.toUpperCase() + k.slice(1);
     return `<a href="${href}" data-place="${k}">${label}${k === "workers" ? ' <i id="workers-count"></i>' : k === "decisions" ? ' <i id="decisions-count" hidden></i>' : ""}</a>`;
   }).join("");
-  return `${HEAD((place === "docs" ? "Documents" : place ? place[0]!.toUpperCase() + place.slice(1) : ray) + " · board", appHead(ray))}<body>
-<div class="proj project-shell${taskBoard ? "" : " delivery-layout"}" id="project-layout"><div class="left-pane"><nav class="top project-top" aria-label="Workspaces"><div class="pick"><button id="pick-btn" aria-label="Switch workspace" aria-haspopup="true" aria-expanded="false"><span class="dot" id="pick-dot"></span><b id="pick-name"></b><i>▾</i></button><div class="pick-menu" id="pick-menu" hidden></div></div>
-<button type="button" id="workspace-location" class="workspace-location" aria-label="Open workspace folder details" aria-haspopup="dialog" data-no-translate hidden></button>${WORKSPACE_SETTINGS_BUTTON}
+  return `${HEAD((place === "docs" ? "Documents" : place ? place[0]!.toUpperCase() + place.slice(1) : ray) + " · board", access ? "" : appHead(ray), !!access)}<body${access ? ' data-project-account="1"' : ""}>
+<div class="proj project-shell${taskBoard ? "" : " delivery-layout"}" id="project-layout"><div class="left-pane"><nav class="top project-top" aria-label="Workspaces"><div class="pick"><button id="pick-btn" ${access ? 'disabled aria-label="Workspace"' : 'aria-label="Switch workspace"'} aria-haspopup="true" aria-expanded="false"><span class="dot" id="pick-dot"></span><b id="pick-name"></b>${access ? "" : "<i>▾</i>"}</button><div class="pick-menu" id="pick-menu" hidden></div></div>
+<button type="button" id="workspace-location" class="workspace-location" aria-label="Open workspace folder details" aria-haspopup="dialog" data-no-translate hidden></button>${access ? "" : WORKSPACE_SETTINGS_BUTTON}
 </nav><div class="mobile-panes" id="mobile-panes" role="group" aria-label="Show"><button type="button" data-mobile-pane="board" aria-pressed="true">Project</button><button type="button" data-mobile-pane="agents" aria-pressed="false">Chat</button></div>
 <section class="workspace-intro" id="workspace-intro" aria-label="Workspace brief"><div id="workspace-brief"></div></section>
 <div class="delivery-project-nav-row" id="delivery-nav" hidden><div id="delivery-tabs"></div></div>
@@ -669,7 +673,7 @@ export function projectPage(ray: string, decisionToken = "", place = "", taskBoa
 <section id="settings" class="settings-page" hidden><form id="floor-form"><h2>App settings</h2><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label hidden>Workspaces folder <input type="text" name="raysRoot" spellcheck="false" required><output id="workspace-folder-status" aria-live="polite"></output></label><label hidden>New project repositories <input type="text" name="codeRoot" spellcheck="false" required></label></div><h3>Subscriptions</h3><div class="set-list"><button type="button" class="quiet" data-open-subscriptions>Manage subscriptions</button></div></form></section></div></div>
 <section class="chat${taskBoard ? "" : " parallel-active"}"><div class="chat-resize" id="chat-resize" title="Drag to resize"></div><header class="project-sidebar-heading" id="project-sidebar-heading" hidden><strong id="sidebar-project-title"></strong></header><nav class="project-detail-tabs" id="project-detail-tabs" aria-label="Project sidebar" hidden><button type="button" data-project-detail="chat" aria-pressed="true">Chat</button><button type="button" data-project-detail="decisions" aria-pressed="false">Decisions<small id="project-decision-count" hidden></small></button><button type="button" data-project-detail="documents" aria-pressed="false">Documents</button><button type="button" data-project-detail="code" aria-pressed="false">Repo</button><button type="button" data-project-detail="skills" aria-pressed="false">Skills</button></nav><header><span class="chat-title">${taskBoard ? "Planner" : "Project agent"}</span><select id="workspace-chats" aria-label="Workspace chat" hidden><option value="">Planner</option></select><button type="button" id="new-chat" hidden>${taskBoard ? "New chat" : "New agent"}</button><button type="button" class="chat-usage" id="chat-usage" hidden>Context</button><button type="button" class="chat-usage" id="parallel-context" hidden>Context</button><details class="row-menu agent-menu-trigger" id="agent-menu-trigger" hidden><summary aria-label="Agent options" title="Agent options">⋯</summary><div id="agent-menu"><button type="button" id="reset-project-chat" hidden>Reset chat</button></div></details></header><nav class="agent-tabs" id="agent-tabs" aria-label="Agent chats" hidden></nav><div id="no-project-agent" class="delivery-agent-empty" hidden><p></p><a href="?workspaceSettings=1&amp;gpt=choose" id="project-connect" hidden>Connect AI</a></div><div class="planner-brief"><button class="brief-line" id="dq-wait" type="button" hidden><span class="brief-label">Needs you</span><span data-decision-title></span></button><div class="brief-line" id="chat-now" aria-live="polite"></div><button type="button" class="wake-pause" id="wake-pause" hidden></button></div><div class="chat-opts" id="chat-opts"><button id="older" type="button" hidden>Load older messages</button></div><div class="chat-log" id="log"></div><div id="parallel-meta" hidden></div><div class="chat-log" id="parallel-log" hidden></div><div class="lean-reply" id="lean-reply" hidden></div><form class="chat-compose" id="chat-compose"${taskBoard ? "" : " hidden"}><textarea id="chat-text" aria-label="Message the planner" rows="3" maxlength="16000" placeholder="Message the planner"></textarea>${CHAT_IMAGE_HTML}<div class="compose-bar"><label id="planner-model" class="chip-select"><select id="model" aria-label="Model"><option value="default">Model…</option></select></label><label id="planner-effort" class="chip-select" hidden><select id="effort" aria-label="Thinking effort"></select></label><label id="parallel-model-label" class="chip-select" hidden><select id="parallel-model" aria-label="Chat model"><option value="">Model…</option></select></label><label id="parallel-effort-label" class="chip-select" hidden><select id="parallel-effort" aria-label="Thinking effort"></select></label><output id="chat-status" aria-live="polite"></output>${CHAT_IMAGE_BUTTON}${CHAT_DICTATION_BUTTON}<button id="chat-send" type="submit">Send</button></div>${CHAT_DICTATION_STATUS}</form><section class="project-details" id="project-details" aria-label="Project details" hidden></section></section></div>
 ${DELIVERY_DIALOG}
-${WORKSPACE_SETTINGS_DIALOG.replace("<!-- DICTATION -->", chatDictationLanguage(replyLanguage))}
+${access ? "" : WORKSPACE_SETTINGS_DIALOG.replace("<!-- DICTATION -->", chatDictationLanguage(replyLanguage))}
 <dialog id="new-chat-dialog" aria-labelledby="new-chat-title"><form>
 <h2 id="new-chat-title">${taskBoard ? "New chat" : "New agent"}</h2>
 <div class="agent-identity">
@@ -679,7 +683,7 @@ ${WORKSPACE_SETTINGS_DIALOG.replace("<!-- DICTATION -->", chatDictationLanguage(
 </div>
 <output class="bad" aria-live="polite"></output><div class="agent-dialog-actions"><button type="button" data-cancel>Cancel</button><button type="submit" name="create">${taskBoard ? "Create chat" : "Create agent"}</button></div></form></dialog>
 <div id="pveil" hidden></div><aside class="panel" id="panel" role="dialog" aria-modal="true" aria-label="Details" hidden><button class="close" id="pclose" aria-label="Close">×</button><div id="pbody"></div></aside>
-${clientEntry("workspace", { ray, token:decisionToken, view:place || "project", taskBoard })}</body></html>`;
+${clientEntry("workspace", { ray, token:decisionToken, view:place || "project", taskBoard, access })}</body></html>`;
 }
 
 

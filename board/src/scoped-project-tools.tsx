@@ -3,6 +3,7 @@ import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import type { CanonicalToolCall } from "jsx-ai";
 import { boardProjects, DELIVERY_ID, deliveryProjectFolder, projectCodeRepository, projectRepository } from "./delivery-projects.ts";
+import { taskLane } from "./card-lane.ts";
 import type { BoardTask } from "./board-tasks.ts";
 
 const allowedDocument = /^(?:(?:docs|chapters)\/)?(?:[\p{L}\p{N}_ -][\p{L}\p{N}._ -]*\/)*[\p{L}\p{N}_ -][\p{L}\p{N}._ -]*\.(?:md|markdown)$/iu;
@@ -65,7 +66,8 @@ export function scopedRequirements(root: string, workspace: string, project: str
         if (!stat.isFile() || stat.nlink !== 1 || stat.size > 2_000_000) return [];
         const task = JSON.parse(readFileSync(file, "utf8")) as BoardTask;
         if (task.project !== project || task.archived || typeof task.text !== "string") return [];
-        return [{ text: task.text.slice(0, 4000), detail: typeof task.details === "string" ? task.details.slice(0, 2000) : undefined, status: task.verdict ? (task.verdict.exit === 0 ? "passing" : "failing") : "not checked" }];
+        const lane = taskLane(task);
+        return [{ id: entry.name.slice(0, -5), text: task.text.slice(0, 4000), detail: typeof task.details === "string" ? task.details.slice(0, 2000) : undefined, status: lane === "inbox" ? "not checked" : lane }];
       } catch { return []; }
     });
   } catch { return []; }

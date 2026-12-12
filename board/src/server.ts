@@ -162,7 +162,9 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     if(access?.response){await send(res,access.response);return;}
     const member=access?.member??null;
     if(member?.projectId!==undefined){
-      await send(res,await scopedProject.handle({member,url:u,method:req.method||'GET',sameOrigin,request:()=>request(req,'https'),client:browserBundles.get(p),active:()=>{
+      await send(res,await scopedProject.handle({member,url:u,method:req.method||'GET',sameOrigin,request:()=>request(req,'https'),
+        account:req.headers['x-expected-account']?.toString(),
+        client:p==='/board/vendor/markdown-it.js'?new Blob([markdownModule]):browserBundles.get(p),active:()=>{
         const current=teamAccounts.member(teamToken);
         return current?.id===member.id&&current.projectId===member.projectId&&!current.mustChange;
       }}));return;
