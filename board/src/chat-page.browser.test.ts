@@ -628,3 +628,20 @@ test("Connect AI opens the workspace ChatGPT choice without a previous provider"
     });
   } finally { intercept = null; }
 }, 30000);
+test('project activity lights', async () => {
+  let active = true;
+  intercept = async (r,u) => {
+    if(new URL(u).pathname !== `/api/rays/${RAY}/projects`) return false;
+    const data = await (await fetch(u)).json();
+    data.projects.forEach((p:any,i:number)=>p.agentWorking = active && i===1);
+    await r.respond({status:200,contentType:'application/json',body:JSON.stringify(data)});
+    return true;
+  };
+  try { await withPage(false,async page=>{
+    const selector='.delivery-project-nav button:nth-child(2) .dot.running';
+    await page.waitForSelector(selector,{timeout:5000});
+    expect(await page.$$eval('.delivery-project-nav .running',nodes=>nodes.length)).toBe(1);
+    active=false;
+    await page.waitForSelector(selector,{hidden:true,timeout:12000});
+  }); } finally {intercept=null;}
+},25000);

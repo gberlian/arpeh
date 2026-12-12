@@ -3919,14 +3919,15 @@ function renderProjectNav(projects, project) {
   }
   workspaceIntro.hidden = !info.length;
   if (P?.name) document.getElementById("pick-name").textContent = P.name;
-  const navKey = JSON.stringify([projects.map(item => [item.id, item.title]), project?.id, P?.editEnabled]);
+  const working = item => !!(item.agentWorking ?? item.agent?.running);
+  const navKey = JSON.stringify([projects.map(item => [item.id, item.title, working(item)]), project?.id, P?.editEnabled]);
   if (deliveryTabs.rendered !== navKey) {
     const scroll = deliveryTabs.querySelector("nav")?.scrollLeft;
     deliveryTabs.replaceChildren(...tradNodes(
       projects.length ? h("nav", { key:"nav", class:"delivery-project-nav", "aria-label":"Projects" }, projects.map(item =>
-        h("button", { key:item.id, type:"button", title:item.title, "data-board-project":item.id, "aria-pressed":String(item.id === project?.id) }, String(item.title)))) : null,
+        h("button", { key:item.id, type:"button", title:item.title, "data-board-project":item.id, "aria-pressed":String(item.id === project?.id) }, working(item) ? h("span", {class:"dot running", title:"Agent working", "aria-label":"Agent working", style:"margin-right:5px"}) : null, String(item.title)))) : null,
       projects.length ? h("select", { key:"select", class:"delivery-project-select", "aria-label":"Project", id:"delivery-project-select" }, projects.map(item =>
-        h("option", { key:item.id, value:item.id, "data-picked":item.id === project?.id ? "1" : undefined }, String(item.title)))) : null,
+        h("option", { key:item.id, value:item.id, "data-picked":item.id === project?.id ? "1" : undefined }, (working(item) ? "● " : "") + String(item.title)))) : null,
       h("div", { key:"actions", class:"delivery-nav-actions" }, P?.editEnabled ? h("button", { type:"button", "data-new-delivery":"1", "aria-label":"New project", title:"New project" }, "New project") : null)));
     const projectSelect = deliveryTabs.querySelector("select");
     if (projectSelect) pickOption(projectSelect);

@@ -97,7 +97,8 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
         const chats = listProjectChats(root, ray!), projects = boardProjects(root, ray!);
         const tasks = new Map(projects.map(project => [project.id, boardTasks(root, ray!, project.id, true).map(task =>
           ({ ...task, checking: isCheckBeingWritten(ray!, task.id) || isBoardTaskChecking(root, ray!, project.id, task.id) }))]));
-        return { connected: !!readConfig(root, ray!), projects: projects.map(project => {
+        return { connected: !!readConfig(root, ray!), projects: projects.map(original => {
+          const project = { ...original, agentWorking: chats.some(chat => chat.projectId === original.id && chat.running) };
           const repository = projectCodeRepository(root, ray!, project.id);
           const artifacts = listArtifacts(root, ray!, project.id);
           const files = repository ? repositoryPreviews(repository, artifacts.flatMap(item => item.kind === "file" ? [item.source] : []))
