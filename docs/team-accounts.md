@@ -7,13 +7,15 @@
 3. The teammate signs in, chooses a new password, and can use it on other devices. **Log out** signs out only the current browser. A browser session expires after 30 days; the account remains usable until revoked.
 4. Under **⋯**, **Reset password** sets a temporary password and signs out all devices. **Revoke access** signs out all devices and removes the login. Teammates can use **Change password** in their personal sidebar; that also signs out their other devices.
 
+In **Access**, select a project to restrict the teammate to its Markdown documents, requirements, and their conversation with its restricted assistant. That assistant does not run commands or share history with the owner's agent. Select **Whole workspace** only when the teammate should use the regular workspace agents. `publicBoard.projectAccountsOnly: true` disables all workspace-wide sign-ins and grants on the public listener. A missing project never falls back to workspace-wide access.
+
 Old People invites and sessions no longer work. Create new accounts rather than reusing invite records. Public links that collect an answer to a single decision are a separate feature.
 
 ## Independent deployment
 
 For an always-on isolated host, use the [pinned Linux deployment and acceptance guide](isolated-linux-board.md).
 
-Teammate accounts protect web access to one workspace. They do not sandbox agent shell commands, change which provider identity runs a turn, or stop an already running turn when access is revoked. Use an independent deployment with its own files and provider identity; only give its system user access to files, secrets and targets the agents should be able to use. Do not expose an owner's personal installation for team use.
+Workspace-wide accounts restrict web access to one workspace, but their agents can still run with the service user’s shell permissions. Project-scoped accounts use separate read-only tools instead. All accounts use the installation’s provider identity. Revocation cannot recall an already-sent provider request. Use an independent deployment with its own files and provider identity; only give its system user access to files, secrets and targets the agents should be able to use. Do not expose an owner's personal installation for team use.
 
 On the independent deployment, add this to the ARPEH settings and restart:
 

@@ -315,12 +315,12 @@ test("settings has tabs, a plain name field with both languages, and one shared 
 }, 120000);
 
 test("the People window creates a teammate login without an invite link", async () => {
-  const people = [{ id: "a1", name: "Anna", username: "anna", mustChange: false }];
+  const people = [{ id: "a1", name: "Anna", username: "anna", mustChange: false, projectId: undefined as string | undefined }];
   let sent: any;
   intercept = (r, u) => {
     if (!/\/api\/rays\/[^/]+\/people$/.test(u)) return false;
-    if (r.method() === "POST") { sent = JSON.parse(r.postData() || "{}"); people.push({ id: "b2", name: sent.name, username: sent.username, mustChange: true }); }
-    r.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ signIn: "https://team.example.org/sign-in", people }) });
+    if (r.method() === "POST") { sent = JSON.parse(r.postData() || "{}"); people.push({ id: "b2", name: sent.name, username: sent.username, mustChange: true, projectId: sent.projectId }); }
+    r.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ signIn: "https://team.example.org/sign-in", projects: [{ id: "staging", title: "Experimental staging" }], requireProject: true, people }) });
     return true;
   };
   try {
@@ -332,9 +332,11 @@ test("the People window creates a teammate login without an invite link", async 
       await page.type('.team-account-dialog input[name="name"]', "Boris");
       await page.type('.team-account-dialog input[name="username"]', "boris");
       await page.type('.team-account-dialog input[name="password"]', "test temporary password");
+      await page.select('.team-account-dialog select[name="projectId"]', "staging");
       await page.click('.team-account-dialog button[type="submit"]');
       await page.waitForFunction('document.querySelectorAll("#people-list .people-row").length === 2', { timeout: 8000 });
-      expect(sent).toEqual({ action: "add", name: "Boris", username: "boris", password: "test temporary password" });
+      expect(sent).toEqual({ action: "add", name: "Boris", username: "boris", password: "test temporary password", projectId: "staging" });
+      expect(await page.evaluate('document.querySelectorAll("#people-list .people-row small")[1].textContent')).toContain("Experimental staging");
       expect(await page.$('.team-account-dialog input[type="password"]')).toBeNull();
     });
   } finally { intercept = null; }

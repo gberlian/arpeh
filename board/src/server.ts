@@ -7,6 +7,8 @@ import { WORKSPACE_REPO_ROUTE, workspaceRepoResponse } from './repos-tab.ts';
 import { MEMBER_HEADER, PEOPLE_ROUTE, memberMay, teamAddress, setTeamAddress } from './people.ts';
 import { TeamAccounts, sessionToken } from './team-accounts.ts';
 import { handleTeamPeople, teamAccess } from './team-routes.ts';
+import { ScopedProject } from './scoped-project.tsx';
+import { listDeliveryProjects } from './delivery-projects.ts';
 import { userInfo as osUserInfo } from 'node:os';
 import { injectSidebar } from './personal-sidebar.ts';
 import { StatsCache } from './stats.ts';
@@ -117,6 +119,7 @@ const publicGuest=publicPort===undefined?null:createServer(async(req,res)=>{
 const publicBoard=s.publicBoard&&Number.isInteger(s.publicBoard.port)&&s.publicBoard.port>=1&&s.publicBoard.port<=65535&&/^[a-z0-9.-]+$/i.test(s.publicBoard.host||'')?s.publicBoard:null;
 if(publicBoard&&[s.port,s.sharePort,publicPort].includes(publicBoard.port))throw Error("The public board needs its own loopback port.");
 const teamAccounts=new TeamAccounts(installDir());
+const scopedProject=new ScopedProject(s.root,installDir());
 const publicHosts=()=>{const alternate=teamAddress(installDir());return [publicBoard?.host, alternate?new URL(alternate).host:undefined].filter(Boolean);};
 const teamSignIn=()=>publicBoard?.teamAccounts===true?(teamAddress(installDir())||'https://'+publicBoard.host)+'/sign-in':null;
 const teamListener=publicBoard?createServer((req,res)=>void serveBoard(req,res,true)):null;
@@ -140,9 +143,16 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     const selfOrigin=team||tailnet?`https://${host}`:`http://${host}`;
     const sameOrigin=req.headers.origin===selfOrigin;
     if(!team&&p.startsWith('/join/')){await send(res,new Response('Invite links are no longer used. Ask the workspace owner for a teammate login.',{status:410}));return;}
-    const access=team?await teamAccess({path:p,method:req.method,enabled:publicBoard?.teamAccounts===true,sameOrigin,request:()=>request(req,'https'),accounts:teamAccounts,token:sessionToken(req.headers.cookie),workspaceExists:name=>projectNames(s.root).includes(name)}):null;
+    const teamToken=team?sessionToken(req.headers.cookie):'';
+    const access=team?await teamAccess({path:p,method:req.method,enabled:publicBoard?.teamAccounts===true,sameOrigin,request:()=>request(req,'https'),accounts:teamAccounts,token:teamToken,requireProject:publicBoard?.projectAccountsOnly===true,workspaceExists:name=>projectNames(s.root).includes(name)}):null;
     if(access?.response){await send(res,access.response);return;}
     const member=access?.member??null;
+    if(member?.projectId!==undefined){
+      await send(res,await scopedProject.handle({member,url:u,method:req.method||'GET',sameOrigin,request:()=>request(req,'https'),client:browserBundles.get(p),active:()=>{
+        const current=teamAccounts.member(teamToken);
+        return current?.id===member.id&&current.projectId===member.projectId&&!current.mustChange;
+      }}));return;
+    }
     if(member){
       if(!memberMay(member.workspace,req.method||'GET',p,u.searchParams)||(!['GET','HEAD'].includes(req.method||'')&&!sameOrigin)){
         if(req.method==='GET'&&p.startsWith('/board/'))res.writeHead(302,{location:'/board/p/'+member.workspace,'cache-control':'no-store'}).end();
@@ -208,7 +218,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     } else if(PEOPLE_ROUTE.test(p)) {
       // The owner's list of people a workspace is shared with; never answered to one of those people.
       const ws=PEOPLE_ROUTE.exec(p)![1]!;
-      r=member||!projectNames(s.root).includes(ws)?Response.json({error:'Not found.'},{status:404}):await handleTeamPeople(await request(req),teamAccounts,ws,teamSignIn(),sameOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')));
+      r=member||!projectNames(s.root).includes(ws)?Response.json({error:'Not found.'},{status:404}):await handleTeamPeople(await request(req),teamAccounts,ws,teamSignIn(),sameOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')),()=>listDeliveryProjects(s.root,ws).map(({id,title})=>({id,title})),publicBoard?.projectAccountsOnly===true);
     } else if(p==='/api/board/me'&&req.method==='GET') {
       r=Response.json({guest:false,name:(()=>{try{return osUserInfo().username;}catch{return 'Owner';}})(),workspace:null},{headers:{'cache-control':'no-store'}});
     } else if(p==='/api/board/team-address'&&(req.method==='GET'||req.method==='POST')) {

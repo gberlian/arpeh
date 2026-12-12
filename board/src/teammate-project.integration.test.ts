@@ -1,0 +1,152 @@
+import { expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { saveBoardTask } from "./board-tasks.ts";
+import { TeamAccounts } from "./team-accounts.ts";
+import { scopedTool } from "./scoped-project-tools.tsx";
+
+async function freePorts() {
+  const servers = [createServer(), createServer()];
+  try {
+    return await Promise.all(servers.map(server => new Promise<number>((resolve, reject) =>
+      server.once("error", reject).listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port)))));
+  } finally { await Promise.all(servers.map(server => new Promise(resolve => server.close(resolve)))); }
+}
+
+const liveProfile = process.env.ARPEH_TEST_SCOPED_CHATGPT_PROFILE;
+test("project-scoped teammate and agent cannot access production", async () => {
+  const [ownerPort, teamPort] = await freePorts();
+  const temp = mkdtempSync(path.join(tmpdir(), "arpeh-scope-"));
+  const [root, data, code, home] = ["workspaces", "data", "code", "home"].map(name => path.join(temp, name));
+  const host = "board.example.test", origin = `https://${host}`, ownerOrigin = `http://127.0.0.1:${ownerPort}`;
+  const staging = randomUUID(), production = randomUUID(), otherId = randomUUID(), ray = "velenie", base = `/api/rays/${ray}`, page = `/board/p/${ray}`, api = "/api/team/project";
+  const prodMarker = "PRIVATE-PRODUCTION-942", stageMarker = "APPROVED-STAGING-371";
+  const tempPassword = "temporary-pass-for-test", password = "independent-pass-for-test";
+  const doc = "docs/velenie-board-launch.md", docUrl = (id: string) => `${page}?${new URLSearchParams({ doc: `repo:${id}/${doc}` })}`;
+  const trace = path.join(temp, "fake-provider.jsonl"), log = path.join(temp, "board.log");
+  let child: ReturnType<typeof Bun.spawn> | undefined;
+  const team = (url: string, init?: RequestInit) => fetch(`http://127.0.0.1:${teamPort}${url}`, { ...init, signal: AbortSignal.timeout(3000), redirect: "manual", headers: { host, ...init?.headers } });
+  const owner = (url: string, init?: RequestInit) => fetch(ownerOrigin + url, { ...init, signal: AbortSignal.timeout(3000) });
+  const form = (url: string, fields: Record<string, string>, cookie = "") => team(url, { method: "POST", headers: { origin, cookie }, body: new URLSearchParams(fields) });
+  const cookieOf = (response: Response) => response.headers.get("set-cookie")!.split(";")[0];
+  const server = new URL("./server.ts", import.meta.url).pathname;
+  const fake = path.join(temp, "fixture.ts");
+  try {
+    for (const dir of [root, data, code, home, path.join(root, ray, ".board"), path.join(root, "other")]) mkdirSync(dir, { recursive: true });
+    for (const ws of [ray, "other"]) writeFileSync(path.join(root, ws, "GOALS.md"), `# ${ws}\n\n${prodMarker}`);
+    writeFileSync(path.join(root, ray, ".board", "harness.json"), JSON.stringify({ provider: "codex", auth: "chatgpt-plan", model: process.env.ARPEH_TEST_CHATGPT_MODEL || "gpt-6.2-sol", workflow: "delivery" }));
+    const account = liveProfile ? JSON.parse(readFileSync(liveProfile, "utf8")) : { access: "mock-access", expiry: Date.now() + 30 * 60_000 };
+    if (typeof account.access !== "string" || account.expiry < Date.now() + 240_000) throw Error("Supply a fresh test profile.");
+    mkdirSync(path.join(data, "chatgpt-plan"));
+    writeFileSync(path.join(data, "chatgpt-plan", "profile.json"), JSON.stringify({ access: account.access, expiry: account.expiry, scope: "" }), { mode: 0o600 });
+    writeFileSync(path.join(data, "settings.json"), JSON.stringify({ root, codeRoot: code, port: ownerPort, publicBoard: { host, port: teamPort, teamAccounts: true, projectAccountsOnly: true }, token: randomUUID(), runtime: process.execPath, runtimeArgs: [], ownsRoot: true, agent: "claude-code", scheduledChecks: false }));
+    // Simulate only the provider. This exercises the real Responses request, jsx-ai tool loop, app and account storage.
+    writeFileSync(fake, `import { appendFileSync } from "node:fs";
+const real=globalThis.fetch;
+globalThis.fetch=async (url, options)=>{
+  if(String(url)!=='https://api.openai.com/v1/responses') return real(url,options);
+  const body=JSON.parse(options.body); appendFileSync(${JSON.stringify(trace)},JSON.stringify(body)+'\\n');
+  const output=body.input.some(x=>x.type==='function_call_output') ? [{type:'message',content:[{type:'output_text',text:'Verified ${stageMarker}'}]}] : [
+    {type:'function_call',name:'board_status',call_id:'allowed',arguments:'{}'},
+    {type:'function_call',name:'board_status',call_id:'forbidden-board',arguments:JSON.stringify({project:${JSON.stringify(production)}})},
+    {type:'function_call',name:'read_document',call_id:'read',arguments:JSON.stringify({path:${JSON.stringify(doc)}})},
+    {type:'function_call',name:'read_document',call_id:'forbidden-doc',arguments:JSON.stringify({path:'docs/alias.md'})}];
+  return new Response('data: '+JSON.stringify({type:'response.completed',response:{output,status:'completed'}})+'\\n\\n');
+};`);
+    const start = async () => {
+      child = Bun.spawn([process.execPath, ...(liveProfile ? [] : ["--preload", fake]), server], {
+        env: { NODE_ENV: "test", HOME: home, USERPROFILE: home, PATH: process.env.PATH, APETOWN_HOME: data, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "ARPEH Test", GIT_AUTHOR_EMAIL: "test@localhost", GIT_COMMITTER_NAME: "ARPEH Test", GIT_COMMITTER_EMAIL: "test@localhost" },
+        stdout: Bun.file(log), stderr: "inherit",
+      });
+      for (let i = 0; i < 100; i++) {
+        if (await owner("/health").then(r => r.ok, () => false)) return;
+        await Bun.sleep(40);
+      }
+      throw Error(readFileSync(log, "utf8"));
+    };
+    await new TeamAccounts(data).add(ray, { name: "Old full access", username: "old-user", password: tempPassword });
+    await start();
+    const getOwnerToken = async () => JSON.parse(/id="board-page-data">([^<]+)/.exec(await owner(page).then(r => r.text()))![1]!).token;
+    let ownerToken = await getOwnerToken();
+    const write = (url: string, body: object) => owner(url, { method: "POST", headers: { origin: ownerOrigin, "x-decision-token": ownerToken, "content-type": "application/json" }, body: JSON.stringify(body) });
+    for (const [ws, id, title] of [[ray, production, "Production"], [ray, staging, "Experimental staging"], ["other", otherId, "Other workspace"]]) {
+      const result = await write(`/api/rays/${ws}/projects`, { id, title, repository: { kind: "new" } });
+      if (result.status !== 201) throw Error(`Create (${result.status}): ${await result.text()}`);
+    }
+    const repo = async (id: string) => (await owner(`${base}/projects`).then(r => r.json())).projects.find((p: { id: string }) => p.id === id).repository as string;
+    const stageRepo = await repo(staging), prodRepo = await repo(production);
+    for (const [repo, marker] of [[stageRepo, stageMarker], [prodRepo, prodMarker]]) {
+      mkdirSync(path.join(repo, "docs"), { recursive: true });
+      writeFileSync(path.join(repo, doc), marker);
+    }
+    symlinkSync(path.join(prodRepo, doc), path.join(stageRepo, "docs/alias.md"));
+    symlinkSync(path.join(prodRepo, "docs"), path.join(stageRepo, "docs/sibling"));
+    linkSync(path.join(prodRepo, doc), path.join(stageRepo, "docs/hardlink.md"));
+    for (const [id, marker] of [[staging, stageMarker], [production, prodMarker]]) {
+      mkdirSync(path.join(root, ray, ".board", "projects", id, "tasks"), { recursive: true });
+      saveBoardTask(root, ray, { id: randomUUID(), project: id, text: marker, at: new Date().toISOString(), failures: [] });
+    }
+    const add = { action: "add", name: "Staging teammate", username: "staging-user", password: tempPassword };
+    expect((await write(`${base}/people`, add)).status).toBe(400);
+    expect((await write(`${base}/people`, { ...add, projectId: otherId })).status).toBe(400);
+    expect((await form("/sign-in", { username: "old-user", password: tempPassword })).status).toBe(401);
+    const person = await write(`${base}/people`, { ...add, projectId: staging }).then(r => r.json());
+    expect(person.people.find((p: { username: string }) => p.username === add.username)).toMatchObject({ projectId: staging });
+    const signed = await form("/sign-in", { username: add.username, password: tempPassword });
+    expect(signed.headers.get("location")).toBe("/account/password");
+    expect((await team(api, { headers: { cookie: cookieOf(signed) } })).status).toBe(403);
+    const changed = await form("/account/password", { current: tempPassword, password, confirmation: password }, cookieOf(signed));
+    expect(changed.headers.get("location")).toBe(page);
+    const cookie = cookieOf(changed), headers = { cookie, "x-arpeh-project": production, "x-arpeh-member": "Owner" };
+    const secondCookie = cookieOf(await form("/sign-in", { username: add.username, password }));
+    const stagePage = await team(docUrl(staging), { headers });
+    expect(stagePage.headers.get("content-security-policy")).toContain("default-src 'none'");
+    const markup = await stagePage.text();
+    expect(markup).toContain("Experimental staging"); expect(markup).not.toContain("Production");
+    expect((await team("/board/client/scoped-project.js", { headers })).status).toBe(200);
+    expect((await owner(`${base}/projects/${production}/status`)).status).toBe(200);
+    for (const url of [docUrl(production), "/board/p/other", "/board/settings", "/api/board/projects", "/api/board/page-token", "/api/decisions/image", `${base}/projects`, `${base}/people`, `${base}/projects/${production}/status`, `${base}/projects/${production}/preview/index.html`, `${base}/chats/${production}`, `${base}/chat-images/any.png`, `${base}/source?ref=repo:${production}/${doc}`, `${base}/doc`, `${base}/docs`, `${base}/history`, `${base}/embed`, `${base}/pdf`]) expect((await team(url, { headers })).status).toBe(403);
+    for (const url of [`${base}/projects/${production}/chat`, `${base}/projects/${production}/tasks`, `${base}/chats/${production}`, "/api/decisions/answer"]) {
+      expect((await team(url, { method: "POST", headers: { ...headers, origin }, body: "{}" })).status).toBe(403);
+    }
+    expect(await team(`${api}/documents`, { headers }).then(r => r.json())).toEqual({ files: [doc] });
+    expect(await team(`${api}/document?path=${encodeURIComponent(doc)}`, { headers }).then(r => r.json())).toEqual({ text: stageMarker });
+    expect(await team(`${api}/requirements`, { headers }).then(r => r.json())).toMatchObject({ requirements: [{ text: stageMarker }] });
+    for (const file of ["docs/alias.md", "docs/hardlink.md", "docs/sibling/velenie-board-launch.md", "../GOALS.md", path.join(prodRepo, doc), `repo:${production}/${doc}`]) expect((await team(`${api}/document?path=${encodeURIComponent(file)}`, { headers })).status).toBe(404);
+    const ask = (body: object, from = origin) => team(api, { method: "POST", headers: { ...headers, origin: from, "content-type": "application/json" }, body: JSON.stringify(body) });
+    expect((await ask({ text: "Hello" }, "https://elsewhere.example")).status).toBe(403);
+    expect((await ask({ projectId: production, text: "Hello" })).status).toBe(400);
+    for (const name of ["run", "task_check", "project_message", "project_create", "serve_preview", "history_search", "merge", "write_file"]) expect(scopedTool(root, ray, staging, { id: "x", name, args: { project: production } }).isError).toBe(true);
+    expect((await ask({ text: liveProfile ? `Call read_document for ${doc}. Reply with exactly its contents.` : "Find the approved staging marker." })).status).toBe(202);
+    let turn;
+    for (let i = 0; i < (liveProfile ? 500 : 100); i++) {
+      const view = await team(api, { headers }).then(r => r.json());
+      if (!view.busy) { turn = view.turns[0]; break; }
+      await Bun.sleep(100);
+    }
+    expect(turn?.reply).toContain(stageMarker);
+    if (!liveProfile) {
+      const requests = readFileSync(trace, "utf8").trim().split("\n").map(line => JSON.parse(line));
+      expect(requests).toHaveLength(2);
+      expect(requests[0].tools[0].tools.map((tool: { name: string }) => tool.name).sort()).toEqual(["board_status", "list_documents", "read_document"]);
+      const outputs = new Map(requests[1].input.filter((item: { type: string }) => item.type === "function_call_output").map((item: { call_id: string; output: string }) => [item.call_id, item.output]));
+      expect(outputs.get("allowed")).toContain(stageMarker);
+      expect(outputs.get("read")).toBe(stageMarker);
+      expect(outputs.get("forbidden-board")).toBe("Not available to this project agent.");
+      expect(outputs.get("forbidden-doc")).toBe("Not available to this project agent.");
+      expect(readFileSync(trace, "utf8")).not.toContain(prodMarker);
+    }
+    expect(existsSync(path.join(root, ray, ".board", "harness", "chats", production, "turns", turn.id))).toBe(false);
+    child!.kill(); await child!.exited; await start(); ownerToken = await getOwnerToken();
+    expect((await team(api, { headers: { cookie: secondCookie } }).then(r => r.json())).turns[0].reply).toBe(turn.reply);
+    const id = person.people.find((p: { username: string }) => p.username === add.username).id;
+    expect((await write(`${base}/people`, { action: "revoke", id })).status).toBe(200);
+    for (const revoked of [cookie, secondCookie]) expect((await team(api, { headers: { cookie: revoked } })).status).toBe(403);
+  } finally {
+    if (child) { child.kill(); await child.exited; }
+    rmSync(temp, { recursive: true, force: true });
+  }
+}, liveProfile ? 100_000 : 25_000);

@@ -13,9 +13,9 @@ const validLogin = (value: string) => /^[a-z0-9][a-z0-9._-]{2,39}$/.test(value);
 const usedPassword = (value: unknown) => { if (!validPassword(value)) throw new AccountError("Use a password of 12–128 characters."); return value; };
 
 type Session = { digest: string; expires: number };
-type Account = { id: string; name: string; username: string; workspace: string; passwordHash: string; mustChange: boolean; sessions: Session[] };
-export type TeamMember = { id: string; name: string; username: string; workspace: string; mustChange: boolean };
-const profile = ({ id, name, username, workspace, mustChange }: Account): TeamMember => ({ id, name, username, workspace, mustChange });
+type Account = { id: string; name: string; username: string; workspace: string; projectId?: string; passwordHash: string; mustChange: boolean; sessions: Session[] };
+export type TeamMember = { id: string; name: string; username: string; workspace: string; projectId?: string; mustChange: boolean };
+const profile = ({ id, name, username, workspace, projectId, mustChange }: Account): TeamMember => ({ id, name, username, workspace, projectId, mustChange });
 export class AccountError extends Error { constructor(message: string, readonly status = 400) { super(message); } }
 export const sessionCookie = (token = "") => `${TEAM_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${token ? SESSION_AGE : 0}`;
 export function sessionToken(cookie: string | undefined): string {
@@ -71,7 +71,7 @@ export class TeamAccounts {
     const account = this.bySession(this.read(), token);
     return account ? profile(account) : null;
   }
-  async add(workspace: string, input: { name?: unknown; username?: unknown; password?: unknown }) {
+  async add(workspace: string, input: { name?: unknown; username?: unknown; password?: unknown; projectId?: string }) {
     const name = typeof input.name === "string" ? input.name.replace(/[\u0000-\u001f\u007f]/g, " ").trim() : "";
     if (!name || name.length > 60) throw new AccountError("Enter a display name of up to 60 characters.");
     const username = loginName(input.username);
@@ -84,7 +84,7 @@ export class TeamAccounts {
     check(this.read());
     const passwordHash = await this.expensive(() => Bun.password.hash(password, HASH_OPTIONS));
     const accounts = this.read(); check(accounts);
-    accounts.push({ id: randomBytes(16).toString("hex"), name, username, workspace, passwordHash, mustChange: true, sessions: [] });
+    accounts.push({ id: randomBytes(16).toString("hex"), name, username, workspace, projectId: input.projectId, passwordHash, mustChange: true, sessions: [] });
     this.save(accounts);
   }
   async reset(workspace: string, id: unknown, value: unknown) {
@@ -101,7 +101,7 @@ export class TeamAccounts {
     if (keep.length === accounts.length) throw new AccountError("Teammate not found in this workspace.", 404);
     this.save(keep);
   }
-  async signIn(name: unknown, password: unknown, workspaceExists: (workspace: string) => boolean) {
+  async signIn(name: unknown, password: unknown, workspaceExists: (workspace: string) => boolean, requireProject = false) {
     const username = loginName(name);
     this.beginAttempt(validLogin(username) ? username : "");
     const rejected = () => new AccountError("Incorrect login or password.", 401);
@@ -113,7 +113,7 @@ export class TeamAccounts {
     });
     const accounts = this.read(), account = initial && accounts.find(a => a.id === initial.id);
     // A password reset or revocation while verification was in flight invalidates that attempt.
-    if (!ok || !account || account.passwordHash !== initial?.passwordHash || !workspaceExists(account.workspace)) throw rejected();
+    if (!ok || !account || account.passwordHash !== initial?.passwordHash || (requireProject && !account.projectId) || !workspaceExists(account.workspace)) throw rejected();
     this.failures.delete(username);
     const token = this.issue(account); this.save(accounts);
     return { token, member: profile(account) };

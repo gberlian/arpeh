@@ -1,9 +1,9 @@
 /** @jsxImportSource tradjs/client */
 import { render } from "tradjs/client";
 
-type Person = { id: string; name: string; username: string; mustChange: boolean };
-type People = { signIn: string | null; people: Person[] };
-type Action = { action: "add"; name: string; username: string; password: string } | { action: "reset"; id: string; password: string } | { action: "revoke"; id: string };
+type Person = { id: string; name: string; username: string; mustChange: boolean; projectId?: string };
+type People = { signIn: string | null; people: Person[]; projects: { id: string; title: string }[]; requireProject?: boolean };
+type Action = { action: "add"; name: string; username: string; password: string; projectId?: string } | { action: "reset"; id: string; password: string } | { action: "revoke"; id: string };
 
 export function mountTeamPeople(root: HTMLElement, url: string, post: (url: string, body: string, signal: AbortSignal) => Promise<Response>) {
   let data: People | null = null, busy = false;
@@ -22,7 +22,7 @@ export function mountTeamPeople(root: HTMLElement, url: string, post: (url: stri
       </div> : null}
       {data?.signIn && !data.people.length ? <p class="mute">No teammates yet.</p> : null}
       {data?.people.map(person => <div key={person.id} class="people-row">
-        <div class="people-who"><strong data-no-translate="">{person.name}</strong><small><code data-no-translate="">{person.username}</code>{person.mustChange ? " · Temporary password" : ""}</small></div>
+        <div class="people-who"><strong data-no-translate="">{person.name}</strong><small><code data-no-translate="">{person.username}</code>{person.mustChange ? " · Temporary password" : ""}{" · "}{person.projectId ? data?.projects.find(p => p.id === person.projectId)?.title ?? "Project unavailable" : "Whole workspace"}</small></div>
         <details class="row-menu"><summary aria-label={`Actions for ${person.name}`}>⋯</summary><div>
           {data?.signIn ? <button type="button" onClick={() => open("reset", person)}>Reset password</button> : null}
           <button type="button" onClick={() => open("revoke", person)}>Revoke access</button>
@@ -40,6 +40,11 @@ export function mountTeamPeople(root: HTMLElement, url: string, post: (url: stri
         {action === "add" ? <>
           <label>Display name<input name="name" maxLength={60} required autofocus /></label>
           <label>Login<input name="username" maxLength={40} minLength={3} pattern={String.raw`[A-Za-z0-9][A-Za-z0-9._\-]{2,39}`} spellcheck={false} required /></label>
+          {data?.projects.length || data?.requireProject ? <label>Access<select name="projectId" required>
+            <option value="" selected disabled>Choose a project</option>
+            {data?.projects.map(project => <option key={project.id} value={project.id}>{project.title} only</option>)}
+            {!data?.requireProject ? <option value="workspace">Whole workspace</option> : null}
+          </select></label> : null}
         </> : <p>{person?.name} · <code>{person?.username}</code></p>}
         {action === "revoke" ? <p>They will be signed out on every device and won’t be able to sign in again.</p> : <>
           <label>Temporary password<input name="password" type="password" minLength={12} maxLength={128} autocomplete="new-password" required autofocus={action === "reset"} /></label>
@@ -54,7 +59,8 @@ export function mountTeamPeople(root: HTMLElement, url: string, post: (url: stri
       if (busy) return;
       const values = new FormData(event.currentTarget as HTMLFormElement);
       const get = (name: string) => String(values.get(name) ?? "");
-      const payload: Action = action === "add" ? { action, name: get("name"), username: get("username"), password: get("password") }
+      const scope = get("projectId");
+      const payload: Action = action === "add" ? { action, name: get("name"), username: get("username"), password: get("password"), projectId: scope && scope !== "workspace" ? scope : undefined }
         : action === "reset" ? { action, id: person!.id, password: get("password") } : { action, id: person!.id };
       busy = true; message = ""; paint();
       try {

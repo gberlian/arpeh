@@ -13,7 +13,7 @@ if (!home || !path.isAbsolute(home)) throw Error("HOME must be the service user'
 if (process.getuid?.() === 0) throw Error("Run as the dedicated unprivileged service user.");
 const state = path.join(home, "state"), root = path.join(home, "workspaces"), codeRoot = path.join(home, "code");
 const settings: Settings = {
-  root, codeRoot, port: 5195, publicBoard: { port: 5196, host, teamAccounts: true },
+  root, codeRoot, port: 5195, publicBoard: { port: 5196, host, teamAccounts: true, projectAccountsOnly: true },
   token: randomUUID(), runtime: process.execPath, runtimeArgs: [], ownsRoot: true, agent: "claude-code",
   integrations: { handoffQueues: { enabled: false }, usageProxy: { enabled: false }, restarter: { enabled: false }, diskStatus: { enabled: false }, codexGate: { enabled: false }, ledger: { enabled: false }, chatAsk: { enabled: false }, openWith: "off" },
 };

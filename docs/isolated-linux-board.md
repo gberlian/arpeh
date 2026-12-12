@@ -42,7 +42,7 @@ sudo systemctl enable --now arpeh-team
 curl -fsS http://127.0.0.1:5195/health
 ```
 
-Keep `/opt/arpeh` root-owned. The browser login restricts the teammate UI, not the agent shell. The agent can read and write the board service user's files in `/var/lib/arpeh` and reach the host's loopback listeners. Dedicate the entire installation to this project; do not put other workspaces or private owner data on it. The current Linux service unit does not separate the agent from other services on the same host or impose a global one-turn limit. No sudo, production mounts, Docker socket, inherited cloud identity, or credentials that grant production or broad deployment access. Restrict operator SSH; only the HTTPS proxy should serve the board publicly. Keep the proxy process, TLS material and deployment service outside the board account. Use a separate Velenie test identity and test infrastructure. Keep encrypted backups of the board data restricted to the host operator; agree how long approved conversation copies and chat history are kept.
+Keep `/opt/arpeh` root-owned. The owner’s normal agents can read and write the board service user’s files in `/var/lib/arpeh` and reach the host’s loopback listeners. The restricted teammate assistant does not have those tools. Dedicate the installation to the Velenie workspace. The service unit does not isolate the owner’s agents from other services on this host or impose a global one-turn limit. No sudo, production mounts, Docker socket, inherited cloud identity, or credentials that grant production or broad deployment access. Restrict operator SSH; only the HTTPS proxy should serve the board publicly. Keep the proxy process, TLS material and deployment service outside the board account. Use a separate Velenie test identity and test infrastructure. Keep encrypted backups of the board data restricted to the host operator; agree how long approved conversation copies and chat history are kept.
 
 ## Private owner access and public routing
 
@@ -52,7 +52,11 @@ Once the loopback checks pass, Velenie Infra supplies ARPEH Infra only the appro
 
 ## Access boundary
 
-Create a dedicated **Velenie3Bot** workspace with **Velenie3Bot as its only project**. Give the teammate the normal workspace membership, with no extra teammate quotas or tool limits. Current sign-in **authorizes the workspace**, including its documents and any later project. A second project in that same workspace is readable by the teammate; a project in a different workspace is blocked. Do not put any unrelated projects or workspace-level material in the shared workspace. If the owner requires a project permission that remains in force after more projects are added, that is not implemented; do not invite on the assumption that it is.
+Create one dedicated workspace containing **Production** and **Experimental staging (Velenie3Bot)**. Give each project a separate Git checkout. In **workspace folder → People → Add teammate**, select **Experimental staging only** in **Access**. The initializer enables `publicBoard.projectAccountsOnly`, so this public listener accepts no workspace-wide accounts, including old logins. Do not route the owner listener, decision sharing, or a production preview to the team hostname.
+
+The teammate sees only staging Markdown, staging requirements, and their own conversation with the project assistant. The assistant can read those documents and requirements through jsx-ai. It cannot run shell commands or checks, write files, start services, or message another project. It does not share the owner's staging agent or its conversation: forwarding teammate instructions into that agent would give them the owner's tools. The owner's two projects still use the normal private board. These controls protect access through the teammate board; they are not host isolation for the owner's agents or for private production services.
+
+Repository document links use the workspace slug and the project UUID: `/board/p/<workspace-slug>?doc=repo%3A<project-UUID>%2Fdocs%2Fvelenie-board-launch.md`. The teammate can open this link only for the assigned project. For an owner-only workspace document, use `?doc=rays%3A<workspace-slug>%2Fdocs%2Fvelenie-board-launch.md` instead.
 
 ## Accept before inviting
 
@@ -60,19 +64,19 @@ Create a dedicated **Velenie3Bot** workspace with **Velenie3Bot as its only proj
 
    ```bash
    cd /opt/arpeh/current/board
-   /opt/arpeh/bin/bun test src/people-accounts.integration.test.ts src/teammate-turn.integration.test.ts
+   /opt/arpeh/bin/bun test src/people-accounts.integration.test.ts src/teammate-project.integration.test.ts
    curl -fsS -H 'Host: velenie-board.arpeh.xyz' http://127.0.0.1:5196/sign-in
    test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: velenie-board.arpeh.xyz' http://127.0.0.1:5196/api/board/me)" = 403
    ```
 
 2. After routing, check from outside the VPS that `https://velenie-board.arpeh.xyz/sign-in` shows the login with a valid TLS certificate, `/board` redirects a signed-out browser to sign-in, `/api/board/me` returns 403 when signed out, and the owner UI is not routed publicly. Verify it opens through the SSH forward.
-3. From the private owner board, create the dedicated workspace and its sole **Velenie3Bot** project for the test bot, select the direct ChatGPT subscription and model, and enable the agent. Use **workspace folder → People → Add teammate** for a disposable login. Sign in over public HTTPS in one browser, change the temporary password, then sign in on a second browser with the new password. Verify neither can open owner settings or another workspace.
-4. From the teammate browser, ask about a harmless, approved sample with a known answer. Verify the selected provider returns a complete reply in the project under the teammate's displayed name. A fixture reply, a queued turn, or a progress sentence does not count. Verify the test redeploy receipt's revision, time and health, and open the test bot link.
-5. Restart the service and confirm account and chat persistence. Revoke the disposable account in **People** and confirm both browsers lose access. Revocation does not stop an already running turn; the owner can stop it separately. Record commit, Bun version, direct ChatGPT model, Linux version/architecture, hostname and each outcome, without passwords or conversation contents. Create the cofounder's account only after all checks pass.
+3. In the private board, create both projects and select direct ChatGPT for the workspace. Add a disposable teammate with **Experimental staging only**. Sign in over HTTPS, change the temporary password, then sign in on a second device. In both sessions, confirm staging opens and the owner UI, Production project links and another workspace are denied. Check a staging repository document link from the teammate screen.
+4. Put an approved sample with a known answer in staging Markdown. Ask the staging assistant to read it and confirm a complete reply. Ask it to read a known Production document or create a project; confirm it cannot. Verify the test redeploy receipt separately.
+5. Restart the service and confirm the chat persists. Revoke the disposable account in **People** and confirm both devices lose access. A provider request already sent cannot be recalled; revoked sessions cannot use tools or save a reply. Record commit, Bun version, direct ChatGPT model, Linux version/architecture, hostname and outcomes without passwords or conversation contents. Create the cofounder's staging account only after all checks pass.
 
 ## Capacity check away from production
 
-A synthetic teammate turn on disposable macOS arm64 state with Bun 1.2.21 called the real ChatGPT endpoint and returned the expected answer without invoking either CLI. Observed: **154 MiB RSS at readiness (0.21 s)**, **276 MiB sampled peak summed RSS for the board and descendants**, **2.76 s** from send to a completed reply. RSS is resident process memory; this sum may count shared pages twice and polling may miss brief peaks. The figures exclude Linux, the OS, tunnel, production workload and longer or concurrent turns. There is no measured Linux minimum.
+A previous workspace-wide teammate turn (not this restricted staging assistant) on disposable macOS arm64 state with Bun 1.2.21 called the real ChatGPT endpoint and returned the expected answer without invoking either CLI. Observed: **154 MiB RSS at readiness (0.21 s)**, **276 MiB sampled peak summed RSS for the board and descendants**, **2.76 s** from send to a completed reply. RSS is resident process memory; this sum may count shared pages twice and polling may miss brief peaks. The figures exclude Linux, the OS, tunnel, production workload and longer or concurrent turns. There is no measured Linux minimum.
 
 On an isolated Ubuntu amd64 replica, cold-start with the intended RAM and vCPU, an active tunnel and no provider CLI. Record systemd's service-wide peak and host memory before and after a real signed-in turn, an approved representative conversation, and overlapping turns if you plan to allow them. Do not reset counters on production. On Ubuntu 24.04's cgroup v2, use:
 
