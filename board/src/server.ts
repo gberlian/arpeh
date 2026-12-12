@@ -272,9 +272,9 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     } else if(p==='/api/board/themes') {
       r=req.method==='GET'||req.headers.origin===selfOrigin?await handleThemes(await request(req),config):Response.json({error:'Forbidden'},{status:403});
     } else if(DELIVERY_ROUTE.test(p)) {
-      r=await handleDeliveryProjects(await request(req),s.root,projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')));
+      r=await handleDeliveryProjects(await request(req),s.root,projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')), !team && !member);
     } else if(PROJECT_CHAT_ROUTE.test(p)) {
-      r=await handleProjectChats(await request(req),s.root,projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')));
+      r=await handleProjectChats(await request(req),s.root,projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')), !team && !member);
     } else if((/^\/api\/(?:rays|board\/project)\/[^/]+\/(?:wake|model|requests|harness-context)$/.test(p)||(/^\/api\/(?:rays|board\/project)\/[a-z0-9-]+\/chat$/.test(p)&&!u.searchParams.has('legacy')&&isHarnessProject(s.root,p.split('/').at(-2)!)))&&(harness=await handleHarnessRoutes(await request(req),s.root,projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')),decisions))) {
       r=harness;
     } else if(/^\/api\/rays\/[^/]+\/tasks\/[^/]+\/validate$/.test(p)) {

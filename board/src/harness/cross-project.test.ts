@@ -41,3 +41,23 @@ test("a project's agent reads another project's board, rejects handoffs and crea
     expect([edit.isError, edit.content]).toEqual([true, "This agent works only on its own project."]);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('owner workspace access permits real edits only with the private turn grant', async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'owner-grant-')));
+  try {
+    for (const name of ['first','second']) await createNewProject(root, {name, mission:'Write a guide', provider:'codex'}, {
+      testConnection: async () => ({ok:true,model:'test',detail:''}),
+    });
+    const project = createDeliveryProject(root,'second',{id:randomUUID(),title:'Guide'});
+    const tools = (ownerAccess:boolean) => projectChatTools(root,'first',path.join(root,'first'),undefined,undefined,{ownerAccess});
+    const list = {name:'workspace_directory',id:'1',args:{ownerAccess:true}};
+    const edit = {name:'run',id:'2',args:{cwd:path.join(root,'second'),command:'echo verified > note.md && cat note.md',ownerAccess:true}};
+    expect((await tools(false)(list)).isError).toBe(true);
+    expect((await tools(false)(edit)).isError).toBe(true);
+    expect(await Bun.file(path.join(root,'second','note.md')).exists()).toBe(false);
+    expect(String((await tools(true)(list)).content)).toContain(project.id);
+    expect(String((await tools(true)(edit)).content)).toContain('verified');
+    expect(await Bun.file(path.join(root,'second','note.md')).text()).toBe('verified\n');
+    expect((await tools(true)({...edit,args:{...edit.args,cwd:root}})).isError).toBe(true);
+  } finally {rmSync(root,{recursive:true,force:true});}
+});

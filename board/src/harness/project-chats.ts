@@ -36,7 +36,7 @@ export type ProjectChat = {
 export type TurnStop = { by: string; at: string; ran: string[]; killed?: boolean };
 type Turn = { id: string; at: string; text: string; pid?: number; answer?: string; error?: string; model?: string; effort?: ThinkingEffort;
   provider?: TurnRecord["provider"]; auth?: TurnRecord["auth"]; endedAt?: string; source?: "restart" | "event"; resumedBy?: string; continuedFrom?: string;
-  originTurn?: string; stopped?: TurnStop; images?: ChatImage[]; /** The person who wrote it, when not the owner. */ by?: string };
+  originTurn?: string; stopped?: TurnStop; images?: ChatImage[]; /** The person who wrote it, when not the owner. */ by?: string; ownerAccess?: true };
 export type ChatTrace = Pick<TurnRecord, "provider" | "auth" | "model"> & {
   ms?: number; usage?: TurnRecord["usage"]; reason?: import("jsx-ai").AgentStopReason;
   toolExecution?: "inside-codex-turn" | "after-runtime-response";
@@ -628,7 +628,7 @@ export function recordProbe(root: string, ray: string, text: unknown): boolean {
 
 export function queueProjectChat(root: string, ray: string, id: string, input: {
   id?: unknown; text?: unknown; source?: Turn["source"]; uploads?: ChatImageUpload[]; retainedImages?: ChatImage[];
-  resumeTurnId?: unknown; by?: string;
+  resumeTurnId?: unknown; by?: string; ownerAccess?: boolean;
 }) {
   const requestedImages = input.uploads ?? input.retainedImages ?? [];
   const resume = input.resumeTurnId;
@@ -650,7 +650,8 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
   const uploaded = saveChatImages(root, ray, input.uploads ?? []);
   const images = resume ? last?.images ?? [] : input.retainedImages ?? uploaded;
   const at = new Date().toISOString(), turn: Turn = { id:input.id, text, at, model:cfg.model, effort:cfg.effort, provider:cfg.provider,
-    auth:cfg.auth, source:input.source, ...(images.length ? { images } : {}), ...(input.by && !resume ? { by:input.by } : {}),
+    auth:cfg.auth, source:input.source,
+    ...(input.ownerAccess === true && !input.by && (!resume || last?.ownerAccess === true) ? {ownerAccess:true as const} : {}), ...(images.length ? { images } : {}), ...(input.by && !resume ? { by:input.by } : {}),
     ...(typeof resume === "string" ? { continuedFrom:resume, originTurn:last?.originTurn ?? resume } : {}) };
   const file = turnFile(dir, turn.id);
   try { save(file, turn); }
@@ -695,7 +696,7 @@ export function startQueuedTurn(root: string, ray: string, id: string, start = q
 
 export async function runProjectChatTurn(
   root: string, ray: string, id: string, turnId: string,
-  reply: (input: { context: string; message: string; heading: string; history: ReturnType<typeof contextHistory>; model?: string; effort?: ThinkingEffort; provider?: HarnessConfig["provider"]; auth?: HarnessConfig["auth"];
+  reply: (input: { ownerAccess:boolean; context: string; message: string; heading: string; history: ReturnType<typeof contextHistory>; model?: string; effort?: ThinkingEffort; provider?: HarnessConfig["provider"]; auth?: HarnessConfig["auth"];
     turnStarted: number; attachments: readonly MessageAttachment[];
     record: (event: ChatEvent) => void; recordTrace: (trace: ChatTrace) => void;
     /** Saves the running commands' last output lines for the chat view; an empty map removes them. */
@@ -738,7 +739,7 @@ export async function runProjectChatTurn(
       ? continuationMessage(original.text, readEvents(dir, turn.continuedFrom))
       : (turn.by ? "[" + turn.by + "] " : "") + (turn.text || "Look at the attached image."); // owner 11 Dec: the agent sees who wrote
     const message = conflictNote(readMerges(dir)) + outsideCommitsSection(outside) + request;
-    let answer = await reply({ context, message, heading, history:contextHistory(context, message, heading), model:turn.model, effort:turn.effort, provider:turn.provider, auth:turn.auth,
+    let answer = await reply({ ownerAccess:turn.ownerAccess === true && !turn.by, context, message, heading, history:contextHistory(context, message, heading), model:turn.model, effort:turn.effort, provider:turn.provider, auth:turn.auth,
       turnStarted:Date.parse(turn.at), attachments, stop:stop.signal,
       record: event => appendFileSync(eventFile(dir, turnId), JSON.stringify(event) + "\n"),
       recordTrace: trace => { traced = trace; save(traceFile(dir, turnId), trace); },
@@ -927,7 +928,7 @@ export function resumeInterruptedTurns(root: string, ray: string, { maxAgeMs = 6
     const next = randomUUID();
     save(turnFile(dir, raw.id), { ...raw, error: "Interrupted by a board restart; it continues in the next turn.", resumedBy: next });
     try {
-      queue(root, ray, id, { id: next, text, source:"restart", ...(raw.images?.length ? { retainedImages:raw.images } : {}) });
+      queue(root, ray, id, { id: next, text, source:"restart", ownerAccess:raw.ownerAccess === true && !raw.by,  ...(raw.images?.length ? { retainedImages:raw.images } : {}) });
       resumed.push(id);
     } catch (error) {
       console.error("Resuming " + ray + "/" + id + ":", (error as Error).message);

@@ -43,7 +43,7 @@ export function projectListSignature(root: string, ray: string) {
 
 export const DELIVERY_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|artifacts|tasks|preview|code|skills|decisions|summary|status)(?:\/(.+))?)?$/;
 
-export async function handleDeliveryProjects(req: Request, root: string, names: string[], trusted: boolean) {
+export async function handleDeliveryProjects(req: Request, root: string, names: string[], trusted: boolean, privateOwner = false) {
   const [, ray, id, action, artifact] = DELIVERY_ROUTE.exec(new URL(req.url).pathname)!;
   if (!names.includes(ray!)) return Response.json({ error: "Workspace not found." }, { status: 404 });
   if (req.method !== "GET" && req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
@@ -161,7 +161,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       }
       const chat = await enableDeliveryAgent(root, ray!, project);
       if (choice) updateProjectChatModel(root, ray!, chat.id, choice.model, choice.effort);
-      queueProjectChat(root, ray!, chat.id, { id:body.id, text:body.text, uploads, by:memberName(req) });
+      queueProjectChat(root, ray!, chat.id, { id:body.id, text:body.text, uploads, by:memberName(req), ownerAccess:privateOwner });
       return Response.json({ id:chat.id }, { status:202 });
     } else if (!artifact && (action === "skills" || action === "decisions")) {
       getBoardProject(root, ray!, id);

@@ -14,7 +14,8 @@ import { checkoutPath, checkpointChatContext, enableDeliveryAgent, getProjectCha
 import { CHAT_BOARD_TOOLS, CHAT_TOOLS, DELIVERY_TOOLS, projectChatOptions, projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
 import { Confined, executeTool } from "./tool-execution.ts";
 import { capturePayload, modelUsage, type RuntimeCapture } from "./turn-trace.ts";
-import { createDeliveryProject, deliveryProjectFolder, projectBrief, projectPreviewFile, readDeliveryPreviews } from "../delivery-projects.ts";
+import { projectNames } from "../projects.ts";
+import { boardProjects, projectCodeRepository, createDeliveryProject, deliveryProjectFolder, projectBrief, projectPreviewFile, readDeliveryPreviews } from "../delivery-projects.ts";
 import { ensurePort } from "../project-port.ts";
 import { waitUp } from "./service-tools.ts";
 import { atomicWrite } from "./tasks.ts";
@@ -54,10 +55,17 @@ export function scheduleTools<T>(execute: (call: CanonicalToolCall, step: number
 }
 
 export function projectChatTools(root: string, ray: string, checkout: string, signal?: AbortSignal, chat?: ProjectChat,
-  deps: { repoFolder?: string | null } = {}) {
-  // One agent per project (owner 7 Dec): a project's agent works only on its own project, in its own checkout.
+  deps: { ownerAccess?:boolean; repoFolder?: string | null } = {}) {
+  // Authority comes from the persisted turn, never model arguments or chat history.
+  const directory = deps.ownerAccess === true ? projectNames(root).map(name => {
+    const folder = path.join(root,name);
+    const projects = boardProjects(root,name).map(({id,title}) => ({id,title,
+      repository:projectCodeRepository(root,name,id), result:path.join(folder,".apetown","results",id)}));
+    return {name,folder,projects};
+  }) : null;
+  const roots = directory?.flatMap(w => [w.folder,...w.projects.flatMap(p => p.repository ? [p.repository] : [])]) ?? [];
   const projectId = chat?.projectId;
-  const files = new Confined(root, ray, undefined, [checkout]);
+  const files = new Confined(root, ray, undefined, [checkout,...roots]);
   const board = new Confined(root, ray, undefined, [path.join(root, ray)]);
   const otherProject = (named: unknown) => {
     const project = named == null ? "" : String(named).trim();
@@ -65,6 +73,7 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
   };
   return async (call: CanonicalToolCall, onOutput?: (chunk: string) => void) => {
     const allowed = projectId ? DELIVERY_TOOLS : CHAT_TOOLS;
+    if (call.name === "workspace_directory" && directory) return {content:JSON.stringify(directory)};
     if (!allowed.has(call.name)) return { content: "Tool unavailable in this chat.", isError: true };
     if (call.name === "board_card" || call.name === "board_requirement_add" || call.name === "check_save") {
       // Owner 7 Dec: the owner asks in chat to delete, archive, restore or regenerate a card, add a requirement or write
@@ -192,7 +201,7 @@ export const foldNote = (tokens: number) =>
 
 if (import.meta.main) {
   const [root, ray, id, turnId] = process.argv.slice(2) as [string, string, string, string];
-  await runProjectChatTurn(root, ray, id, turnId, async ({ context: opening, message, heading, history, model, effort, provider, auth, turnStarted, attachments, record, recordTrace, live, stop }) => {
+  await runProjectChatTurn(root, ray, id, turnId, async ({ ownerAccess, context: opening, message, heading, history, model, effort, provider, auth, turnStarted, attachments, record, recordTrace, live, stop }) => {
     const saved = readConfig(root, ray);
     if (!saved) throw Error("Connect an AI account for this workspace first.");
     const selected = configForModel(saved, model);
@@ -203,7 +212,7 @@ if (import.meta.main) {
     const projectAgent = !!chat.projectId;
     const checkout = projectAgent ? await prepareProjectCheckout(root, ray, chat) : checkoutPath(root, ray, id);
     if (stop.aborted) throw stop.reason;
-    const { system, tools } = projectChatPrompt(ray, chat, checkout, cfg, root);
+    const { system, tools } = projectChatPrompt(ray, chat, checkout, cfg, root, ownerAccess);
     const options = projectChatOptions(cfg, checkout);
     // 6 Dec: a 429 with a long retry-after held a turn 20 min at 0 tokens. Claude calls go streamed with a first-byte
     // limit and one retry; jsx-ai's own retries are off so the guard is the only policy.
@@ -221,7 +230,7 @@ if (import.meta.main) {
     const signal = deadline ? AbortSignal.any([deadline, stop]) : stop;
     const timeLimitMessage = "This turn reached its " + settings.maxTurnMinutes + "-minute time limit.";
     const foldAt = midTurnFoldTokens(settings, cfg.provider, options.model || cfg.model);
-    const execute = projectChatTools(root, ray, checkout, signal, chat);
+    const execute = projectChatTools(root, ray, checkout, signal, chat, {ownerAccess});
     // The opening message (context file + new message) stays fixed for the whole turn, so the provider can cache the
     // request prefix (owner 6 Dec): a checkpoint rewrites the file now and takes effect from the next turn. One
     // exception: when the next request would come near the model's context window, the board folds mid-turn as a last

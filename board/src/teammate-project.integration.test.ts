@@ -165,7 +165,7 @@ globalThis.fetch=async (url, options)=>{
       saveBoardTask(root, ray, { id: randomUUID(), project: id, text: marker, at: new Date().toISOString(), failures: [] });
     }
     const add = { action: "add", name: "Staging teammate", username: "staging-user", password: tempPassword };
-    expect((await write(`${base}/people`, { ...add,projectId:staging,password:"seven77" })).status).toBe(400);
+    expect((await write(`${base}/people`, { ...add,projectId:staging,password:"five5" })).status).toBe(400);
     expect((await write(`${base}/people`, add)).status).toBe(400);
     expect((await write(`${base}/people`, { ...add, projectId: otherId })).status).toBe(400);
     expect((await form("/sign-in", { username: "old-user", password: tempPassword })).status).toBe(401);

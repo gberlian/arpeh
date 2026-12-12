@@ -100,7 +100,7 @@ test("signed-in teammate sends and reads a completed workspace turn", async () =
     expect(changed.headers.get("location")).toBe("/board/p/test-bot");
     const cookie = changed.headers.get("set-cookie")!.split(";")[0];
     const pageToken = await team("/api/board/page-token", { method: "POST", headers: { origin: teamOrigin, cookie, "sec-fetch-site": "same-origin" } }).then(r => r.json());
-    const input = { method: "POST", headers: { "content-type": "application/json", origin: teamOrigin, "x-decision-token": pageToken.token, cookie }, body: JSON.stringify({ id: turnId, text: message }) };
+    const input = { method: "POST", headers: { "content-type": "application/json", origin: teamOrigin, "x-decision-token": pageToken.token, cookie }, body: JSON.stringify({ id: turnId, text: message, ownerAccess:true }) };
     expect((await team(`/api/rays/other/projects/${projectId}/chat`, input)).status).toBe(403);
     // Current grants are workspace-wide, including another project inside the same workspace.
     if (!liveProfile) expect((await team(`${workspace}/projects/${siblingId}/status`, { headers: { cookie } })).status).toBe(200);
@@ -127,6 +127,15 @@ test("signed-in teammate sends and reads a completed workspace turn", async () =
         const prompt = readFileSync(captured, "utf8");
         expect(prompt).toContain(message);
         expect(prompt).toContain("Test Cofounder");
+        expect(prompt).not.toContain("workspace_directory");
+        const ownerId = randomUUID();
+        expect((await ownerWrite(`${workspace}/projects/${projectId}/chat`, {id:ownerId,text:"Inspect the authorized workspace list"})).status).toBe(202);
+        for (let n=0;n<100;n++) {
+          const result = await owner(`${workspace}/chats/${chat.id}`).then(r=>r.json());
+          if (result.turns?.some((t:{id:string;endedAt?:string})=>t.id===ownerId && t.endedAt) && !result.busy) break;
+          await Bun.sleep(100);
+        }
+        expect(readFileSync(captured,"utf8")).toContain("workspace_directory");
         return;
       }
       await Bun.sleep(liveProfile ? 100 : 75);
