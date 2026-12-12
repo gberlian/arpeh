@@ -1,0 +1,12 @@
+[Unit]
+Description=Staging color requests from the ARPEH board
+
+[Socket]
+ListenStream=/run/arpeh-stage.sock
+SocketUser=root
+SocketGroup=arpeh
+SocketMode=0660
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target

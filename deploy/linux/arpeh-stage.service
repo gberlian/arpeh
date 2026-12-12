@@ -1,0 +1,26 @@
+[Unit]
+Description=Isolated staging stylesheet publisher
+Requires=arpeh-stage.socket
+
+[Service]
+User=arpeh-stage
+Group=arpeh-stage
+StateDirectory=arpeh-stage
+StateDirectoryMode=0755
+ExecStart=/usr/bin/python3 -IB /opt/arpeh/current/deploy/linux/staging-worker.py
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX
+TemporaryFileSystem=/run:ro /var:ro /opt:ro
+BindReadOnlyPaths=/run/velenie3-assets.sock /opt/arpeh/current/deploy/linux/staging-worker.py
+BindPaths=/var/lib/arpeh-stage
+UMask=0077
+MemoryMax=48M
+TasksMax=4
+Restart=on-failure

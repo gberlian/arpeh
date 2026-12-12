@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { createServer as serveAsset } from "node:http";
+import { publishBackground } from "./staging-deploy.ts";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { saveBoardTask } from "./board-tasks.ts";
@@ -17,7 +19,10 @@ async function freePorts() {
 }
 
 const liveProfile = process.env.ARPEH_TEST_SCOPED_CHATGPT_PROFILE;
-test("project-scoped teammate and agent cannot access production", async () => {
+test("project-scoped teammate and agent cannot access production", () => scopedChat(false, liveProfile), liveProfile ? 100_000 : 25_000);
+test("staging chat edits and redeploys a verified background without exposing production", () => scopedChat(true, process.env.ARPEH_TEST_STAGING_CHATGPT_PROFILE), 100_000);
+
+async function scopedChat(deploy: boolean, liveProfile?: string) {
   const [ownerPort, teamPort] = await freePorts();
   const temp = mkdtempSync(path.join(tmpdir(), "arpeh-scope-"));
   const [root, data, code, home] = ["workspaces", "data", "code", "home"].map(name => path.join(temp, name));
@@ -43,7 +48,27 @@ test("project-scoped teammate and agent cannot access production", async () => {
   const local = (file: string) => path.join(release, path.relative("/opt/arpeh/current", file));
   const server = local(entry!);
   const fake = path.join(temp, "fixture.ts");
+  const socket = path.join(temp, "job.sock"), check = path.join(temp, "web.sock");
+  const asset = path.join(temp, "arpeh-staging.css");
+  let worker: ReturnType<typeof Bun.spawn> | undefined, stale = false, reads = 0;
+  const web = serveAsset((req, res) => {
+    if (req.url !== "/arpeh-staging.css" || !existsSync(asset)) return res.writeHead(404).end();
+    reads++;
+    res.writeHead(200, { "content-type": "text/css" }).end(stale ? "bad cache" : readFileSync(asset));
+  });
   try {
+    if (deploy) {
+      await new Promise<void>((resolve, reject) => web.on("error", reject).listen(check, resolve));
+      worker = Bun.spawn(["python3", "-IB", "-c", `
+import pathlib, runpy, socket, sys
+publisher = runpy.run_path(sys.argv[1])
+s = socket.socket(socket.AF_UNIX)
+s.bind(sys.argv[2])
+s.listen()
+publisher['serve'](s, pathlib.Path(sys.argv[3]), sys.argv[4])`, path.join(release, "deploy/linux/staging-worker.py"), socket, temp, check], { stderr: "inherit", stdout: "ignore" });
+      for (let i=0; i<100 && !existsSync(socket); i++) await Bun.sleep(20);
+      expect(existsSync(socket)).toBe(true);
+    }
     for (const dir of [root, data, code, home, path.join(root, ray, ".board"), path.join(root, "other")]) mkdirSync(dir, { recursive: true });
     for (const ws of [ray, "other"]) writeFileSync(path.join(root, ws, "GOALS.md"), `# ${ws}\n\n${prodMarker}`);
     if (liveProfile) writeFileSync(path.join(root, ray, ".board", "harness.json"), JSON.stringify({ provider: "codex", auth: "chatgpt-plan", model: process.env.ARPEH_TEST_CHATGPT_MODEL || "gpt-6.2-sol", workflow: "delivery" }));
@@ -59,6 +84,12 @@ globalThis.fetch=async (url, options)=>{
   if(String(url)==='https://api.openai.com/v1/models') return Response.json({models:[{slug:'gpt-6.2-sol',visibility:'list'}]});
   if(String(url)!=='https://api.openai.com/v1/responses') return real(url,options);
   const body=JSON.parse(options.body); appendFileSync(${JSON.stringify(trace)},JSON.stringify(body)+'\\n');
+  const message=JSON.stringify(body.input.filter(x=>x.role==='user').at(-1));
+  if (message.includes('background')) {
+    const args = message.includes('production') ? {color:'#ff0000',target:'production'} : {color:message.includes('blue')?'#0000ff':'#FF0000'};
+    const output=[{type:'function_call',name:'deploy_background',call_id:'publish',arguments:JSON.stringify(args)}];
+    return new Response('data: '+JSON.stringify({type:'response.completed',response:{output,status:'completed'}})+'\\n\\n');
+  }
   const output=body.input.some(x=>x.type==='function_call_output') ? [{type:'message',content:[{type:'output_text',text:'Verified ${stageMarker}'}]}] : [
     {type:'function_call',name:'board_status',call_id:'allowed',arguments:'{}'},
     {type:'function_call',name:'board_status',call_id:'forbidden-board',arguments:JSON.stringify({project:${JSON.stringify(production)}})},
@@ -69,7 +100,7 @@ globalThis.fetch=async (url, options)=>{
     const start = async () => {
       child = Bun.spawn([process.execPath, ...(liveProfile ? [] : ["--preload", fake]), server], {
         cwd: local(cwd!),
-        env: { NODE_ENV: "test", HOME: home, USERPROFILE: home, PATH: process.env.PATH, APETOWN_HOME: data, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "ARPEH Test", GIT_AUTHOR_EMAIL: "test@localhost", GIT_COMMITTER_NAME: "ARPEH Test", GIT_COMMITTER_EMAIL: "test@localhost" },
+        env: { ...(deploy ? { ARPEH_STAGING_WORKSPACE: ray, ARPEH_STAGING_PROJECT: staging, ARPEH_STAGING_SOCKET: socket } : {}), NODE_ENV: "test", HOME: home, USERPROFILE: home, PATH: process.env.PATH, APETOWN_HOME: data, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "ARPEH Test", GIT_AUTHOR_EMAIL: "test@localhost", GIT_COMMITTER_NAME: "ARPEH Test", GIT_COMMITTER_EMAIL: "test@localhost" },
         stdout: Bun.file(log), stderr: "inherit",
       });
       for (let i = 0; i < 100; i++) {
@@ -122,6 +153,8 @@ globalThis.fetch=async (url, options)=>{
     const stagePage = await team(docUrl(staging), { headers });
     expect(stagePage.headers.get("content-security-policy")).toContain("default-src 'none'");
     const markup = await stagePage.text();
+    expect(markup).toContain(`"staging":${deploy}`);
+    expect(markup).not.toContain(socket);
     expect(markup).toContain("Experimental staging"); expect(markup).not.toContain("Production");
     expect((await team("/board/client/scoped-project.js", { headers })).status).toBe(200);
     expect((await owner(`${base}/projects/${production}/status`)).status).toBe(200);
@@ -137,6 +170,49 @@ globalThis.fetch=async (url, options)=>{
     expect((await ask({ text: "Hello" }, "https://elsewhere.example")).status).toBe(403);
     expect((await ask({ projectId: production, text: "Hello" })).status).toBe(400);
     for (const name of ["run", "task_check", "project_message", "project_create", "serve_preview", "history_search", "merge", "write_file"]) expect(scopedTool(root, ray, staging, { id: "x", name, args: { project: production } }).isError).toBe(true);
+    if (deploy) {
+      const send = async (text: string) => {
+        expect((await ask({text})).status).toBe(202);
+        for (let i=0; i< (liveProfile ? 800 : 100); i++) {
+          const view = await team(api, {headers}).then(r => r.json());
+          if (!view.busy) return view.turns.at(-1);
+          await Bun.sleep(100);
+        }
+        throw Error("staging deployment timed out");
+      };
+      const red = await send("make red background");
+      expect(red.error).toBeUndefined();
+      expect(red.release?.color).toBe("#ff0000");
+      const css = readFileSync(asset, "utf8");
+      expect(css).toBe("[data-staging-background] { background: #ff0000 !important; }\n");
+      expect(red.release.revision).toBe(createHash("sha256").update(css).digest("hex"));
+      expect(red.reply).toContain(red.release.revision.slice(0, 12));
+      expect(reads).toBe(1);
+      if (process.env.ARPEH_STAGING_CHROME) {
+        const browser = await (await import("puppeteer-core")).default.launch({ executablePath: process.env.ARPEH_STAGING_CHROME, headless: true });
+        try {
+          const tab = await browser.newPage();
+          await tab.setContent(`<body data-staging-background><style>${css}</style></body>`);
+          expect(await tab.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(255, 0, 0)");
+        } finally { await browser.close(); }
+      }
+      if (!liveProfile) {
+        const bad = await send("make production background red");
+        expect(bad.error).toContain("No change sent");
+        expect(bad.release).toBeUndefined();
+        expect(reads).toBe(1);
+        stale = true;
+        const blue = await send("make blue background");
+        expect(blue.error).toContain("Could not verify");
+        expect(blue.release).toBeUndefined();
+        expect(readFileSync(asset, "utf8")).toBe(css);
+        expect(reads).toBe(2);
+        expect(readFileSync(trace, "utf8")).not.toContain(socket);
+      }
+      expect(readFileSync(path.join(prodRepo, doc), "utf8")).toBe(prodMarker);
+      expect((await team(api, { headers: {cookie: secondCookie} }).then(r=>r.json())).turns[0].release).toEqual(red.release);
+      return;
+    }
     expect((await ask({ text: liveProfile ? `Call read_document for ${doc}. Reply with exactly its contents.` : "Find the approved staging marker." })).status).toBe(202);
     let turn;
     for (let i = 0; i < (liveProfile ? 500 : 100); i++) {
@@ -163,10 +239,12 @@ globalThis.fetch=async (url, options)=>{
     expect((await write(`${base}/people`, { action: "revoke", id })).status).toBe(200);
     for (const revoked of [cookie, secondCookie]) expect((await team(api, { headers: { cookie: revoked } })).status).toBe(403);
   } finally {
+    if (worker) { worker.kill(); await worker.exited; }
+    if (web.listening) await new Promise<void>(resolve => web.close(() => resolve()));
     if (child) { child.kill(); await child.exited; }
     rmSync(temp, { recursive: true, force: true });
   }
-}, liveProfile ? 100_000 : 25_000);
+}
 
 test("team tunnel upgrades HTTP links without redirecting submissions or owner traffic", async () => {
   const [ownerPort, teamPort] = await freePorts();
@@ -251,3 +329,24 @@ test("subscription discovery on a CLI-free team board starts no child processes"
     rmSync(home, { recursive: true, force: true });
   }
 }, 10_000);
+
+test("staging chat edits and redeploys only with a matching worker receipt and active access", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "stage-")), socket = path.join(dir, "stage.sock"), id = randomUUID();
+  let calls = 0;
+  const server = createServer(peer => peer.once("data", data => {
+    const req = JSON.parse(data.toString());
+    const invalid = [{id: randomUUID()}, {color:"#000000"}, {verified:false}, {revision:"not a release"}, {action:"other"}];
+    peer.end(JSON.stringify({...req, verified:true, revision:"aaaabbbbcccc", ...invalid[calls++]}) + "\n");
+  }));
+  try {
+    await new Promise<void>((resolve, reject) => server.once("error", reject).listen(socket, resolve));
+    await expect(publishBackground(socket, id, "#ff0000", () => false)).rejects.toThrow();
+    await expect(publishBackground(socket, id, "#ff0000;", () => true)).rejects.toThrow();
+    expect(calls).toBe(0);
+    for (let i=0; i<5; i++) await expect(publishBackground(socket, id, "#ff0000", () => true)).rejects.toThrow();
+    expect(calls).toBe(5);
+  } finally {
+    server.close();
+    rmSync(dir, {recursive:true, force:true});
+  }
+});

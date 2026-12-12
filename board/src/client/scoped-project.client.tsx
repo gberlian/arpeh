@@ -2,8 +2,8 @@
 import { render } from "tradjs/client";
 import { pageData } from "./page-data";
 
-type Data = { api: string; path: string; project: { id: string; title: string }; name: string; document: string };
-type Turn = { id: string; text: string; reply?: string; error?: string };
+type Data = { staging: boolean; api: string; path: string; project: { id: string; title: string }; name: string; document: string };
+type Turn = { id: string; text: string; reply?: string; error?: string; release?: { revision: string } };
 type Requirement = { text: string; detail?: string; status: string };
 const data = pageData() as Data;
 const root = document.getElementById("app")!;
@@ -28,8 +28,8 @@ function draw() {
     </nav>
     {error ? <p role="alert">{error}</p> : null}
     {tab === "chat" ? <section aria-label="Project chat">
-      <small>The project assistant can read these documents and requirements. It cannot run commands or edit files.</small>
-      {turns.map(turn => <div key={turn.id}><article><strong>{data.name}</strong>{"\n"}{turn.text}</article>{turn.reply || turn.error ? <article><strong>Project assistant</strong>{"\n"}{turn.reply || turn.error}</article> : null}</div>)}
+      <small>{data.staging ? 'Ask for a staging background color, e.g. “make red background”. Only a verified release confirms the change.' : 'The assistant can read project documents and requirements but cannot make changes.'}</small>
+      {turns.map(turn => <div key={turn.id}><article><strong>{data.name}</strong>{"\n"}{turn.text}</article>{turn.reply || turn.error ? <article><strong title={turn.release?.revision}>{turn.release ? "Verified staging release" : "Project assistant"}</strong>{"\n"}{turn.reply || turn.error}</article> : null}</div>)}
       {busy ? <p role="status">Waiting for the assistant…</p> : null}
       <form onSubmit={send}><label>Message<textarea name="text" maxLength={16000} value={draft} onInput={(e: Event) => { draft = (e.currentTarget as HTMLTextAreaElement).value; }} required /></label><button type="submit" disabled={busy || sending}>Send</button></form>
     </section> : tab === "documents" ? <section aria-label="Project documents">

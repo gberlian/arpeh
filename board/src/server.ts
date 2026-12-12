@@ -7,6 +7,7 @@ import { WORKSPACE_REPO_ROUTE, workspaceRepoResponse } from './repos-tab.ts';
 import { MEMBER_HEADER, PEOPLE_ROUTE, memberMay, teamAddress, setTeamAddress } from './people.ts';
 import { TeamAccounts, sessionToken } from './team-accounts.ts';
 import { handleTeamPeople, teamAccess } from './team-routes.ts';
+import { stagingBinding } from './staging-deploy.ts';
 import { ScopedProject } from './scoped-project.tsx';
 import { listDeliveryProjects } from './delivery-projects.ts';
 import { userInfo as osUserInfo } from 'node:os';
@@ -119,7 +120,7 @@ const publicGuest=publicPort===undefined?null:createServer(async(req,res)=>{
 const publicBoard=s.publicBoard&&Number.isInteger(s.publicBoard.port)&&s.publicBoard.port>=1&&s.publicBoard.port<=65535&&/^[a-z0-9.-]+$/i.test(s.publicBoard.host||'')?s.publicBoard:null;
 if(publicBoard&&[s.port,s.sharePort,publicPort].includes(publicBoard.port))throw Error("The public board needs its own loopback port.");
 const teamAccounts=new TeamAccounts(installDir());
-const scopedProject=new ScopedProject(s.root,installDir());
+const scopedProject=new ScopedProject(s.root,installDir(),publicBoard?.projectAccountsOnly===true ? stagingBinding() : undefined);
 const publicHosts=()=>{const alternate=teamAddress(installDir());return [publicBoard?.host, alternate?new URL(alternate).host:undefined].filter(Boolean);};
 const teamSignIn=()=>publicBoard?.teamAccounts===true?(teamAddress(installDir())||'https://'+publicBoard.host)+'/sign-in':null;
 const teamListener=publicBoard?createServer((req,res)=>void serveBoard(req,res,true)):null;
