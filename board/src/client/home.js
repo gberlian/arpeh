@@ -37,9 +37,9 @@ missionEl.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shift
 nameEl.addEventListener("input", () => { nameTouched = !!nameEl.value; err.textContent = ""; ready(); });
 form.addEventListener("input", ready);
 function drawProviders() {
-  if (!providers) { tradRender(h(Fragment, null, h("span", { key: "claude" }, "Claude", h("i", null, "…")), h("span", { key: "codex" }, "Codex", h("i", null, "…"))), provEl); fixEl.hidden = true; return; }
+  if (!providers) { tradRender(h(Fragment, null, h("span", null, "Checking accounts…")), provEl); fixEl.hidden = true; return; }
   const shown = providers.length ? providers : [{ provider: "claude", ok: false, detail: err.textContent }, { provider: "codex", ok: false, detail: err.textContent }];
-  tradRender(h(Fragment, null, shown.map((p, i) => h("button", { type: "button", key: p.provider, "data-pick": p.ok ? String(i) : undefined, "aria-pressed": p.ok ? String(pick === p) : undefined, disabled: p.ok ? undefined : true, title: (p.ok ? p.model : p.detail) || undefined }, p.provider === "claude" ? "Claude" : "Codex"))), provEl);
+  tradRender(h(Fragment, null, shown.map((p, i) => h("button", { type: "button", key: p.provider + p.auth, "data-pick": p.ok ? String(i) : undefined, "aria-pressed": p.ok ? String(pick === p) : undefined, disabled: p.ok ? undefined : true, title: (p.ok ? p.model : p.detail) || undefined }, p.auth === "chatgpt-plan" ? "ChatGPT" : p.provider === "claude" ? "Claude" : "Codex"))), provEl);
   fixEl.hidden = providers.some((p) => p.ok);
 }
 provEl.addEventListener("click", (e) => { const s = e.target.closest("[data-pick]"); if (!s) return; pick = providers[Number(s.dataset.pick)]; drawProviders(); provEl.querySelector('[data-pick="' + s.dataset.pick + '"]')?.focus(); ready(); });
@@ -59,7 +59,7 @@ if ([...replyLanguageSelect.options].some(option => option.value === initialRepl
 function showOnboard(inDialog) {
   onb.hidden = false; onb.classList.toggle("in-dlg", inDialog);
   if (inDialog) { dlg.append(onb); if (!dlg.open) dlg.showModal(); } else { list.after(onb); }
-  if (!providers && !probing) probe(); ready(); missionEl.focus();
+  if (!probing) probe(); ready(); missionEl.focus();
 }
 document.getElementById("new").onclick = () => showOnboard(true);
 document.getElementById("cancel").onclick = () => { if (!creating) dlg.close(); };

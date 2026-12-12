@@ -95,3 +95,28 @@ test("a partial Responses stream cannot execute a tool", async () => {
   })).rejects.toThrow("ended before completion");
   expect(ran).toBe(false);
 });
+
+test('independent inactivity windows keep active responses alive across steps, not past the turn deadline',async()=>{
+  const signals:AbortSignal[]=[];
+  const call=createChatGPTPlanCall({credential, fetcher:(async (_url:any,init:any)=>{
+    const signal=init.signal as AbortSignal; signals.push(signal);
+    const index=signals.length;
+    return new Response(new ReadableStream({async start(c){
+      signal.addEventListener('abort',()=>c.error(signal.reason));
+      if(index>=3)return;
+      for(let i=0;i<5&&!signal.aborted;i++){
+        await Bun.sleep(25);
+        if(!signal.aborted)c.enqueue(new TextEncoder().encode(i===4?frame({type:'response.completed',response:{status:'completed',output:answer}}):': streaming\n\n'));
+      }
+    }}));
+  }) as typeof fetch});
+  const run=(signal?:AbortSignal)=>call(request(),{model:'gpt-6.2-sol',timeoutMs:90,signal});
+  const turn=AbortSignal.timeout(2000);
+  for(let i=0;i<2;i++)expect((await run(turn)).text).toBe('Both files read.');
+  await expect(run(turn)).rejects.toThrow('no data');
+  expect(signals.map(s=>s.aborted)).toEqual([false,false,true]);
+  const deadline=AbortSignal.timeout(25);
+  await expect(run(deadline)).rejects.toThrow();
+  expect(signals[3]?.reason).toBe(deadline.reason);
+  expect(turn.aborted).toBe(false);
+});

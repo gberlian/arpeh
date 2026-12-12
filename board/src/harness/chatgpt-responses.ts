@@ -64,7 +64,7 @@ type Completed = {
   };
 };
 
-async function completedResponse(response: Response): Promise<Completed> {
+async function completedResponse(response: Response, progress: () => void): Promise<Completed> {
   if (!response.body) throw Error("ChatGPT returned an empty response.");
   const reader = response.body.getReader(), decoder = new TextDecoder();
   let buffer = "";
@@ -80,6 +80,7 @@ async function completedResponse(response: Response): Promise<Completed> {
   try {
     for (;;) {
       const chunk = await reader.read();
+      if (chunk.value?.byteLength) progress();
       buffer += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream:true });
       const frames = buffer.split(/\r?\n\r?\n/);
       buffer = frames.pop() ?? "";
@@ -103,20 +104,43 @@ export function createChatGPTPlanCall({ fetcher = fetch, credential = chatGPTAcc
     if (!options?.model) throw Error("Choose a ChatGPT model for this workspace.");
     const { prepared, body } = chatGPTRequest(prompt, options.model, options.codex?.workingDirectory, options.codex?.modelReasoningEffort);
     const token = await credential();
-    const timeout = AbortSignal.timeout(options.timeoutMs ?? 120_000);
-    const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
-    const response = await fetcher(endpoint, {
-      method:"POST", redirect:"error", signal,
-      headers:{ authorization:"Bearer " + token, "content-type":"application/json", accept:"text/event-stream" },
-      body:JSON.stringify(body),
-    });
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw Error(response.status === 401 || response.status === 403
-        ? "ChatGPT declined this model or authorization. Check the workspace connection and model."
-        : response.status === 429 ? "Your ChatGPT plan reached its usage limit." : "ChatGPT Responses returned HTTP " + response.status + ".");
+    // A response may stream for longer than the silence budget. Never leave an
+    // old step's timeout attached to the transport used by the next request.
+    const idleMs = options.timeoutMs ?? 120_000;
+    const controller = new AbortController();
+    const stop = () => controller.abort(options.signal?.reason);
+    let timer: ReturnType<typeof setTimeout>;
+    const progress = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => controller.abort(Error(`ChatGPT sent no data for ${idleMs / 1000} seconds.`)), idleMs);
+    };
+    options.signal?.throwIfAborted();
+    options.signal?.addEventListener("abort", stop, { once:true });
+    const signal = controller.signal;
+    progress();
+    let raw: Completed;
+    try {
+      const response = await fetcher(endpoint, {
+        method:"POST", redirect:"error", signal,
+        headers:{ authorization:"Bearer " + token, "content-type":"application/json", accept:"text/event-stream" },
+        body:JSON.stringify(body),
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw Error(response.status === 401 || response.status === 403
+          ? "ChatGPT declined this model or authorization. Check the workspace connection and model."
+          : response.status === 429 ? "Your ChatGPT plan reached its usage limit." : "ChatGPT Responses returned HTTP " + response.status + ".");
+      }
+      raw = await completedResponse(response, progress);
+      signal.throwIfAborted();
+    } catch (error) {
+      if (signal.aborted) throw signal.reason;
+      throw error;
+    } finally {
+      clearTimeout(timer!);
+      options.signal?.removeEventListener("abort", stop);
     }
-    const raw = await completedResponse(response), output = raw.output ?? [], tools = new Set(prepared.tools.map(tool => tool.name));
+    const output = raw.output ?? [], tools = new Set(prepared.tools.map(tool => tool.name));
     const toolCalls: ToolCall[] = [];
     let text = "";
     for (const item of output) {

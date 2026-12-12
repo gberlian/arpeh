@@ -2,7 +2,8 @@ import { isReplyLanguage } from "./harness/reply-language.ts";
 import * as fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import type { HarnessConfig } from './harness/provider.ts';
+import { chatGPTPlanProfile } from './harness/chatgpt-plan.ts';
+import { CLAUDE_DEFAULT, CODEX_DEFAULT, RELAY, type HarnessConfig } from './harness/provider.ts';
 export type Connection = { ok: boolean; model: string; detail: string };
 export type NewProjectDeps = {
   testConnection: (cfg: HarnessConfig) => Promise<Connection>;
@@ -27,10 +28,10 @@ export function validateProject(root: string, body: unknown) {
   if (purpose.length > 4000 || /[\x00-\x09\x0b-\x1f]/.test(purpose)) throw new Error('The purpose is too long (up to 4000 characters).');
   if (b.provider !== 'claude' && b.provider !== 'codex') throw new Error('Choose Claude or Codex.');
   const auth = b.auth ?? 'oauth';
-  if (auth !== 'oauth' && !(b.provider === 'claude' && (b.auth === 'relay' || b.auth === 'apikey'))) throw new Error('Choose a supported sign-in method.');
+  if (auth !== 'oauth' && !(b.provider === 'codex' && auth === 'chatgpt-plan') && !(b.provider === 'claude' && (b.auth === 'relay' || b.auth === 'apikey'))) throw new Error('Choose a supported sign-in method.');
   const replyLanguage = b.replyLanguage;
   if (replyLanguage !== undefined && !isReplyLanguage(replyLanguage)) throw new Error('Choose a supported reply language.');
-  const cfg: HarnessConfig = { provider: b.provider, auth: auth as HarnessConfig['auth'], model: '', ...(isReplyLanguage(replyLanguage) ? { replyLanguage } : {}) };
+  const cfg: HarnessConfig = { provider: b.provider, auth: auth as HarnessConfig['auth'], model: auth === 'chatgpt-plan' ? CODEX_DEFAULT : '', ...(isReplyLanguage(replyLanguage) ? { replyLanguage } : {}) };
   return { name, mission: vision, purpose, cfg };
 }
 async function dependencies(): Promise<NewProjectDeps> {
@@ -104,7 +105,22 @@ export async function createNewProject(root: string, body: unknown, deps?: NewPr
 export type ProviderStatus = { provider: 'claude' | 'codex'; auth: HarnessConfig['auth']; ok: boolean; model: string; detail: string };
 /** Owner 2 Dec: the new-project screen shows whether Claude and Codex answer, tested by itself before anything is
  * typed. Claude tries the local relay first, then this machine's Claude Code login; Codex its CLI login. */
-export async function providerStatus(test?: NewProjectDeps['testConnection'], timeoutMs = 45_000): Promise<ProviderStatus[]> {
+export async function providerStatus(test?: NewProjectDeps['testConnection'], timeoutMs = 45_000,
+  profile = chatGPTPlanProfile): Promise<ProviderStatus[]> {
+  // The plan belongs to the board. Don't launch unrelated login CLIs on a
+  // plan-only host. Creation still verifies the live account before writing.
+  if (profile()?.connected) {
+    const rows:ProviderStatus[] = [{provider:'codex', auth:'chatgpt-plan', ok:true, model:CODEX_DEFAULT, detail:'ChatGPT connected'}];
+    // Retain existing choices on machines with more than one provider.
+    if (!test) {
+      const {listSubscriptions} = await import('./harness/subscriptions.ts');
+      const {accounts} = await listSubscriptions();
+      const signedIn = (p:string) => accounts.some(a => a.provider === p && a.active && a.signedIn);
+      if (RELAY || signedIn('claude')) rows.push({provider:'claude',auth:RELAY ? 'relay':'oauth',ok:true,model:CLAUDE_DEFAULT,detail:'Claude'});
+      if (signedIn('codex')) rows.push({provider:'codex',auth:'oauth',ok:true,model:CODEX_DEFAULT,detail:'Codex'});
+    }
+    return rows;
+  }
   const t = test ?? (await dependencies()).testConnection;
   const one = async (provider: 'claude' | 'codex', auth: HarnessConfig['auth']): Promise<ProviderStatus> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
