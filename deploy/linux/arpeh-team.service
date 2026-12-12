@@ -6,7 +6,7 @@ After=network-online.target
 [Service]
 User=arpeh
 Group=arpeh
-WorkingDirectory=/opt/arpeh/current
+WorkingDirectory=/opt/arpeh/current/board
 Environment=HOME=/var/lib/arpeh
 Environment=APETOWN_HOME=/var/lib/arpeh/state
 Environment=PATH=/opt/arpeh/bin:/var/lib/arpeh/.local/bin:/usr/local/bin:/usr/bin:/bin

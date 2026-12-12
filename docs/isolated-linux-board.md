@@ -39,8 +39,11 @@ sudo install -m 0644 deploy/linux/arpeh-team.service /etc/systemd/system/arpeh-t
 sudo systemd-analyze verify /etc/systemd/system/arpeh-team.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now arpeh-team
-curl -fsS http://127.0.0.1:5195/health
+test "$(sudo systemctl show arpeh-team -p WorkingDirectory --value)" = /opt/arpeh/current/board
+curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:5195/health
 ```
+
+Bun loads the JSX configuration from `/opt/arpeh/current/board`. Starting one directory higher can cause `Cannot find module 'react/jsx-dev-runtime'`.
 
 Keep `/opt/arpeh` root-owned. The owner’s normal agents can read and write the board service user’s files in `/var/lib/arpeh` and reach the host’s loopback listeners. The restricted teammate assistant does not have those tools. Dedicate the installation to the Velenie workspace. The service unit does not isolate the owner’s agents from other services on this host or impose a global one-turn limit. No sudo, production mounts, Docker socket, inherited cloud identity, or credentials that grant production or broad deployment access. Restrict operator SSH; only the HTTPS proxy should serve the board publicly. Keep the proxy process, TLS material and deployment service outside the board account. Use a separate Velenie test identity and test infrastructure. Keep encrypted backups of the board data restricted to the host operator; agree how long approved conversation copies and chat history are kept.
 

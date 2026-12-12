@@ -32,7 +32,16 @@ test("project-scoped teammate and agent cannot access production", async () => {
   const owner = (url: string, init?: RequestInit) => fetch(ownerOrigin + url, { ...init, signal: AbortSignal.timeout(3000) });
   const form = (url: string, fields: Record<string, string>, cookie = "") => team(url, { method: "POST", headers: { origin, cookie }, body: new URLSearchParams(fields) });
   const cookieOf = (response: Response) => response.headers.get("set-cookie")!.split(";")[0];
-  const server = new URL("./server.ts", import.meta.url).pathname;
+  // Launch and restart from the shipped service directory, not the test runner's cwd.
+  // Bun resolves the JSX runtime from the working directory's tsconfig.
+  const release = path.resolve(import.meta.dir, "../..");
+  const unit = readFileSync(path.join(release, "deploy/linux/arpeh-team.service"), "utf8");
+  const cwd = /^WorkingDirectory=([^\r\n]+)$/m.exec(unit)?.[1];
+  const entry = /^ExecStart=\/opt\/arpeh\/bin\/bun (\S+)$/m.exec(unit)?.[1];
+  expect(cwd).toBe("/opt/arpeh/current/board");
+  expect(entry).toBe("/opt/arpeh/current/board/src/server.ts");
+  const local = (file: string) => path.join(release, path.relative("/opt/arpeh/current", file));
+  const server = local(entry!);
   const fake = path.join(temp, "fixture.ts");
   try {
     for (const dir of [root, data, code, home, path.join(root, ray, ".board"), path.join(root, "other")]) mkdirSync(dir, { recursive: true });
@@ -58,6 +67,7 @@ globalThis.fetch=async (url, options)=>{
 };`);
     const start = async () => {
       child = Bun.spawn([process.execPath, ...(liveProfile ? [] : ["--preload", fake]), server], {
+        cwd: local(cwd!),
         env: { NODE_ENV: "test", HOME: home, USERPROFILE: home, PATH: process.env.PATH, APETOWN_HOME: data, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "ARPEH Test", GIT_AUTHOR_EMAIL: "test@localhost", GIT_COMMITTER_NAME: "ARPEH Test", GIT_COMMITTER_EMAIL: "test@localhost" },
         stdout: Bun.file(log), stderr: "inherit",
       });
