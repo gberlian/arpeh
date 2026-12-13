@@ -665,18 +665,19 @@ test('Context shows shared access rules', async () => {
 },20000);
 
 test("the project documents tab sorts by date by default and by size on request", async () => {
+  // Set before the page opens, so the first project listing already carries the probe sizes.
+  intercept = async (r, u) => {
+    if (r.method() !== "GET" || new URL(u).pathname !== "/api/rays/" + RAY + "/projects") return false;
+    const headers = { ...r.headers() }; delete headers["if-none-match"];
+    const data = await fetch(u, { headers }).then(x => x.json());
+    for (const project of data.projects || []) {
+      let i = 0;
+      for (const file of project.previews || []) if (/\.md$/i.test(file.name)) { i++; file.size = i * 100000; file.mtime = Date.now() - i * 1000; }
+    }
+    await r.respond({ status:200, contentType:"application/json", body:JSON.stringify(data) });
+    return true;
+  };
   await withPage(false, async (page) => {
-    intercept = async (r, u) => {
-      if (r.method() !== "GET" || new URL(u).pathname !== "/api/rays/" + RAY + "/projects") return false;
-      const headers = { ...r.headers() }; delete headers["if-none-match"];
-      const data = await fetch(u, { headers }).then(x => x.json());
-      for (const project of data.projects || []) {
-        let i = 0;
-        for (const file of project.previews || []) if (/\.md$/i.test(file.name)) { i++; file.size = i * 100000; file.mtime = Date.now() - i * 1000; }
-      }
-      await r.respond({ status:200, contentType:"application/json", body:JSON.stringify(data) });
-      return true;
-    };
     try {
       await page.evaluate('document.querySelector("[data-project-detail=documents]").click()');
       await page.waitForSelector("#project-details [data-docs-sort=size]", { timeout:20000 });
@@ -715,3 +716,111 @@ test('a whole-document transclusion starts folded and opens in a scrollable fram
     } finally { intercept = null; }
   });
 }, 60000);
+
+
+import { readFileSync as readStyleFile } from "node:fs";
+
+test("the turn details window shows each step as a titled spoiler", async () => {
+  intercept = async (r: any, u: string) => {
+    if (!u.includes("/turns/")) return false;
+    await r.respond({ status:200, contentType:"application/json", body:JSON.stringify(((probe: any) => ({ ...probe, turn:probe }))({ at:at(60), ms:42000, model:"probe-model", inputMessage:"PROBE input", reply:"PROBE final reply", steps:[
+      { ms:3000, responseText:"PROBE comment before step one", tools:[
+        { name:"run", title:"Probe tool one", command:"echo probe-secret-output", out:"probe-secret-output", ms:900, startedMs:0 },
+        { name:"run", title:"Probe tool two", command:"echo two", out:"two", ms:1900, startedMs:1000 }] },
+      { ms:2000, responseText:"PROBE final reply", tools:[] }] })) });
+    return true;
+  };
+  try {
+    await withPage(false, async (page) => {
+      await page.evaluate('document.querySelector("#parallel-log button[data-chat-turn]").click()');
+      await page.waitForFunction('!!document.querySelector("#pbody .pcard.trace details.trace-step")', { timeout:15000 });
+      const seen = await page.evaluate('(() => { const b = document.getElementById("pbody"); const steps = [...b.querySelectorAll("details.trace-step")]; const was = steps.map(s => s.open); steps[0].querySelector("summary").click(); const tools = [...steps[0].querySelectorAll("details.trace-tool")]; const before = tools[0].open; tools[0].querySelector("summary").click(); return { was, opened:steps[0].open, titles:steps.map(s => s.querySelector("summary").textContent), tools:tools.map(x => x.querySelector("summary").textContent), before, after:tools[0].open, shown:tools[0].querySelector("pre").textContent }; })()') as any;
+      expect(seen.was).toEqual([false, true]);
+      expect(seen.opened).toBe(true);
+      for (const word of ["Step 1", "2 tool calls", "PROBE comment before step one"]) expect(seen.titles[0]).toContain(word);
+      expect(seen.titles[1]).toContain("PROBE final reply");
+      expect(seen.tools.length).toBe(2);
+      expect(seen.tools[0]).toContain("Probe tool one");
+      expect([seen.before, seen.after]).toEqual([false, true]);
+      expect(seen.shown).toContain("probe-secret-output");
+      if (process.env.SHOT_DIR) { await applyTheme(page, "Dark"); await page.screenshot({ path:process.env.SHOT_DIR + "/turn-details.png" }); }
+      const all = await page.evaluate('(() => { const b = document.getElementById("pbody"), e = b.querySelector("[data-trace-expand]"); const read = () => [...b.querySelectorAll("details.trace-step")].map(s => s.open); e.click(); const closed = read(); e.click(); return { closed, open:read(), text:e.textContent }; })()') as any;
+      expect(all).toEqual({ closed:[false, false], open:[true, true], text:"Close all steps" });
+    });
+  } finally { intercept = null; }
+}, 60000);
+
+test("personal settings change the document font, text size and width", async () => {
+  const apetown = readStyleFile(new URL("./apetown-theme.css", import.meta.url), "utf8");
+  await withPage(false, async (page) => {
+    await page.evaluate('document.getElementById("personal-sidebar-toggle").click()');
+    const text = await page.evaluate('document.getElementById("personal-sidebar").textContent');
+    for (const word of ["Document font", "Document text size", "Document line spacing", "Document width"]) expect(text).toContain(word);
+    await page.evaluate((css: string) => {
+      const doc = document.createElement("article"); doc.className = "board-document"; doc.id = "probe-doc";
+      doc.innerHTML = "<h1>Title</h1><p>Body text</p>"; document.body.appendChild(doc);
+      if (!document.getElementById("apetown-theme")) { const style = document.createElement("style"); style.id = "apetown-theme"; style.textContent = css; document.body.appendChild(style); }
+    }, apetown);
+    const pick = (name: string, value: string) => page.evaluate((n: string, v: string) => { const s: any = document.querySelector('#personal-sidebar [data-ps="' + n + '"]'); s.value = v; s.dispatchEvent(new Event("change")); }, name, value);
+    const read = '(() => { const d = document.getElementById("probe-doc"), s = getComputedStyle(d); return { family:s.fontFamily, heading:getComputedStyle(d.querySelector("h1")).fontFamily, size:parseFloat(s.fontSize), line:parseFloat(s.lineHeight) / parseFloat(s.fontSize), width:s.maxWidth }; })()';
+    for (const layout of ["not all", "all"]) {
+      await page.evaluate((media: string) => { const style: any = document.getElementById("apetown-theme"); style.media = media; }, layout);
+      for (const name of ["font", "size", "line", "width"]) await pick(name, "");
+      const base = await page.evaluate(read) as any;
+      await pick("font", "mono"); await pick("size", "1.3"); await pick("line", "1.9"); await pick("width", "full");
+      const mine = await page.evaluate(read) as any;
+      console.log("document settings, " + (layout === "all" ? "Apetown" : "other themes") + ":", JSON.stringify({ base, mine }));
+      expect(base.family).not.toContain("Menlo");
+      expect(base.width).not.toBe("none");
+      expect(mine.family).toContain("Menlo");
+      expect(mine.heading).toContain("Menlo");
+      expect(mine.size / base.size).toBeCloseTo(1.3, 1);
+      expect(mine.line).toBeCloseTo(1.9, 1);
+      expect(mine.width).toBe("none");
+    }
+  });
+}, 120000);
+
+
+import { builtins as themeBuiltins } from "./themes.ts";
+function applyTheme(page: any, name: string) {
+  return page.evaluate((tokens: any) => { for (const k in tokens) document.documentElement.style.setProperty("--" + k, tokens[k]); }, themeBuiltins.find(t => t.name === name)!.tokens);
+}
+
+test("the document window draws headings larger than the text around them and colours links", async () => {
+  const apetown = readStyleFile(new URL("./apetown-theme.css", import.meta.url), "utf8");
+  await withPage(false, async (page) => {
+    await applyTheme(page, "Dark");
+    for (const layout of ["not all", "all"]) {
+      const seen = await page.evaluate((css: string, media: string) => {
+        let style: any = document.getElementById("apetown-theme");
+        if (!style) { style = document.createElement("style"); style.id = "apetown-theme"; style.textContent = css; document.body.appendChild(style); }
+        style.media = media;
+        const card = document.createElement("div"); card.className = "pcard";
+        card.innerHTML = '<div class="board-document"><h1>One</h1><p>Body <a href="https://example.com">link</a></p><h2>Two</h2><h3>Three</h3><h4>Four</h4></div>';
+        document.getElementById("pbody")!.appendChild(card);
+        const look = (s: string) => getComputedStyle(card.querySelector(s)!);
+        const px = (s: string) => parseFloat(look(s).fontSize);
+        const out = { h1:px("h1"), h2:px("h2"), h3:px("h3"), h4:px("h4"), p:px("p"), heading:look("h1").color, sub:look("h3").color, link:look("a").color, body:look("p").color, gap:parseFloat(look("h2").marginTop) };
+        card.remove(); return out;
+      }, apetown, layout) as any;
+      console.log("document headings, " + (layout === "all" ? "Apetown" : "other themes") + ":", JSON.stringify(seen));
+      expect(seen.h1).toBeGreaterThan(seen.h2);
+      expect(seen.h2).toBeGreaterThan(seen.h3);
+      expect(seen.h3).toBeGreaterThan(seen.p);
+      expect(seen.h4).toBeGreaterThanOrEqual(seen.p);
+      expect(seen.sub).toBe(seen.heading);
+      expect(seen.link).not.toBe(seen.body);
+      expect(seen.gap).toBeGreaterThan(16);
+    }
+    if (process.env.SHOT_DIR && process.env.SHOT_DOC) {
+      await page.goto(url + process.env.SHOT_DOC, { waitUntil:"networkidle2", timeout:20000 }).catch(() => {});
+      await applyTheme(page, "Dark");
+      await page.waitForSelector("#pbody .board-document h2", { timeout:15000 }).catch(() => {});
+      await sleep(1500);
+      const real = await page.evaluate('(() => { const look = tag => { const el = document.querySelector("#pbody .board-document " + tag); if (!el) return null; const chain = []; for (let e = el; e && e.id !== "pbody"; e = e.parentElement) chain.push(e.tagName.toLowerCase() + (e.className ? "." + String(e.className).split(" ").join(".") : "")); const c = getComputedStyle(el); return { size:c.fontSize, top:c.marginTop, color:c.color, chain:chain.join(" < ") }; }; return { h1:look("h1"), h2:look("h2"), h3:look("h3"), p:look("p") }; })()');
+      console.log("real document:", JSON.stringify(real, null, 1));
+      await page.screenshot({ path:process.env.SHOT_DIR + "/doc-after.png" });
+    }
+  });
+}, 120000);

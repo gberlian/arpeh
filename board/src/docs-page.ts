@@ -220,12 +220,12 @@ ${content}
 ${clientEntry("document", { ray:projectRay ?? up, ref:"doc:" + rel })}</html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 
-export const DOC_STYLE = `.board-document { max-width: 76ch; margin: 0 auto; padding: 24px 20px 80px; font: 400 calc(18px * var(--font-scale))/1.65 var(--document-font); color: var(--text); }
-.board-document h1, .board-document h2, .board-document h3 { font-family: var(--font); line-height: 1.25; } .board-document h1 { font-size: calc(32px * var(--font-scale)); } .board-document h2 { font-size: calc(24px * var(--font-scale)); margin-top: 36px; }
+export const DOC_STYLE = `.board-document { max-width: var(--my-document-width, 76ch); margin: 0 auto; padding: 24px 20px 80px; font: 400 calc(18px * var(--font-scale, 1) * var(--my-document-scale, 1))/1.65 var(--my-document-font, var(--document-font, Georgia, serif)); color: var(--text); }
+.board-document h1, .board-document h2, .board-document h3, .board-document h4 { font-family: var(--my-document-font, var(--font, system-ui, sans-serif)); line-height: 1.25; } .board-document h3 { font-size: 1.12em; } .board-document h4 { font-size: 1em; } .board-document h1 { font-size: 1.78em; } .board-document h2 { font-size: 1.33em; margin-top: 36px; }
 .board-document p, .board-document li { color: var(--document-text); } .board-document strong { color: var(--text); } .board-document img { max-width: 100%; border-radius: 4px; }
 .board-document blockquote { margin: 12px 0; padding: 4px 14px; border-left: 3px solid var(--rule); color: var(--soft); }
-.board-document code { font-size: calc(15px * var(--font-scale)); background: var(--row); padding: 1px 4px; border-radius: 3px; } .board-document pre { background: var(--row); padding: 10px; overflow: auto; } .board-document pre code { background: none; }
-.board-document table { border-collapse: collapse; font: calc(15px * var(--font-scale))/1.4 var(--font); } .board-document td, .board-document th { border: 1px solid var(--rule); padding: 4px 8px; }
+.board-document code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .86em; background: var(--row); padding: 1px 4px; border-radius: 3px; } .board-document pre { background: var(--row); padding: 10px; overflow: auto; } .board-document pre code { background: none; }
+.board-document table { border-collapse: collapse; font: .86em/1.45 var(--my-document-font, var(--font)); } .board-document th { background: var(--row); text-align: left; } .board-document td, .board-document th { border: 1px solid var(--rule); padding: 4px 8px; } .board-document :is(p, li, td, th, blockquote) a { color: var(--done); text-underline-offset: .15em; } .board-document pre { border-radius: 6px; line-height: 1.5; }
 .part + .part { border-top: 1px solid var(--rule); margin-top: 40px; padding-top: 8px; }
 .raw { white-space: pre-wrap; }
 .doc-embed { margin: 14px 0; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }

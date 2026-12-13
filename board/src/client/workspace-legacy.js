@@ -1520,8 +1520,8 @@ function turnTraceNode(t) {
       "input " + fmtN(k.fresh), "output " + fmtN(k.output)].join(" · ")) : null;
     const toolNode = (tool, n) => {
       const shell = typeof tool.command === "string";
-      return h("div", { key:"tool:" + n, class:"trace-tool" },
-        h("h4", { key:"head" }, h("code", { key:"name" }, tool.name), tool.title ? " " + tool.title : null,
+      return h("details", { key:"tool:" + n, class:"trace-tool" + (tool.error ? " bad" : "") },
+        h("summary", { key:"head" }, h("code", { key:"name" }, tool.name), tool.title || shell ? h("span", { key:"title", class:"tt" }, String(tool.title || tool.command.split(String.fromCharCode(10))[0].slice(0, 160))) : null,
           h("small", { key:"meta" }, [tool.error ? "Failed" : "", direct && tool.startedMs != null ? "+" + spanMs(tool.startedMs) : "",
             tool.ms != null ? spanMs(tool.ms) : ""].filter(Boolean).join(" · "))),
         h("div", { key:"pair", class:"trace-pair" },
@@ -1542,11 +1542,14 @@ function turnTraceNode(t) {
     // Owner 7 Dec: each step shows its own text (the last one is the final reply) and Raw replaces the formatted parts.
     const said = step.responseText || (i === all.length - 1 ? t.reply : "");
     const reply = said ? h("div", { key:"reply", class:"trace-said msg", "data-trace-formatted":"1", ref:rawHtml(chatMd(said)) }) : null;
-    return h("section", { key:"step:" + i, class:"trace-step" }, h("h3", { key:"caption" }, caption), tokenLine,
+    const sayLine = String(said || "").split(String.fromCharCode(96)).join("").split("*").join("").split(String.fromCharCode(10)).map(line => line.replace(/^[#> -]+/, "").trim()).find(Boolean) || "";
+    return h("details", { key:"step:" + i, class:"trace-step", open:i === all.length - 1 ? true : undefined },
+      h("summary", { key:"caption" }, h("span", { key:"title", class:"trace-step-title" }, caption),
+        sayLine ? h("span", { key:"say", class:"trace-step-say" }, sayLine.slice(0, 200)) : null), tokenLine,
       notes.map((note, n) => h("p", { key:"note:" + n, class:"trace-meta", "data-trace-formatted":"1" }, String(note.title || note.out || note.name))),
-      direct && count ? reply : null,
+      count && !native ? reply : null,
       tools.length ? h("div", { key:"groups", class:"trace-groups", "data-trace-formatted":"1" }, tools) : null,
-      !direct || !count ? reply : null,
+      !count || native ? reply : null,
       h("div", { key:"raw", class:"trace-pair", "data-trace-raw":"1", hidden:true },
         tracePayloadNode("request", direct ? "Responses API request" : native && capture?.runtimeRequest ? "Codex App Server input" : native ? "Apetown prompt" : "Runtime input", capture?.request,
           capture?.requestOmitted ? "Capture exceeded the size limit or could not be serialized." : "Input was not captured."),
@@ -1560,6 +1563,7 @@ function turnTraceNode(t) {
     h("p", { key:"meta", class:"trace-meta" }, [t.model, new Date(t.at).toLocaleTimeString(), spanMs(t.ms), t.estimate ? t.estimate.map(money).join("–") : ""].filter(Boolean).join(" · ")),
     steps.length || diagnostics ? h("label", { key:"switch", class:"sk trace-switch" }, "Raw ",
       h("input", { key:"input", type:"checkbox", role:"switch", "data-trace-switch":"1", "aria-label":"Show raw turn details" })) : null,
+    steps.length > 1 ? h("button", { key:"expand", class:"trace-copy quiet", type:"button", "data-trace-expand":"1", style:"margin-left:8px" }, "Open all steps") : null,
     native && steps.length ? h("p", { key:"native", class:"trace-meta" }, "Codex reports aggregate usage for each turn. Its internal model request count is unavailable. Tool times measure local execution.") : null,
     stats.length ? h("dl", { key:"stats" }, stats.map(([label, value]) => h("div", { key:label }, h("dt", { key:"label" }, label), h("dd", { key:"value" }, String(value))))) : null,
     billing && estimate ? h("p", { key:"prices", class:"mute" }, "The estimate uses API list prices.") : null,
@@ -1570,10 +1574,17 @@ function turnTraceNode(t) {
     diagnostics ? h("div", { key:"diagnostics", "data-trace-raw":"1", hidden:true }, tracePayloadNode("payload", "Error diagnostics", t.error)) : null);
 }
 function wireCopyReference(ref) {
+  const expand = pbody.querySelector("[data-trace-expand]");
+  if (expand) expand.onclick = () => {
+    const steps = [...pbody.querySelectorAll("details.trace-step")], open = steps.some(step => !step.open);
+    for (const step of steps) step.open = open;
+    expand.textContent = open ? "Close all steps" : "Open all steps";
+  };
   const raw = pbody.querySelector("[data-trace-switch]");
   if (raw) raw.onchange = () => {
     for (const part of pbody.querySelectorAll("[data-trace-raw]")) part.hidden = !raw.checked;
     for (const part of pbody.querySelectorAll("[data-trace-formatted]")) part.hidden = raw.checked;
+    if (raw.checked) for (const step of pbody.querySelectorAll("details.trace-step")) step.open = true;
   };
   pbody.querySelector("#copy-ref").onclick = async (ev) => {
     try { await navigator.clipboard.writeText(ref); ev.target.textContent = "Copied"; } catch { ev.target.textContent = "Copy failed"; }

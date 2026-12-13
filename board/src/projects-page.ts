@@ -206,6 +206,17 @@ dialog#new-chat-dialog { width:min(560px, calc(100vw - 32px)); padding:0; }
 .trace-tool small { color:var(--mute); margin-left:6px; }
 .trace pre { margin:6px 0 10px; padding:10px; max-height:300px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--rule); border-radius:6px; background:var(--ink); }
 .trace .trace-copy { margin:0 0 12px; }
+.trace details.trace-step > summary, .trace details.trace-tool > summary { display:flex; align-items:baseline; gap:8px; min-width:0; cursor:pointer; list-style:none; color:var(--soft); font-size:14px; }
+.trace details > summary::-webkit-details-marker { display:none; }
+.trace details.trace-step > summary::before, .trace details.trace-tool > summary::before { content:'▸'; color:var(--mute); flex:none; }
+.trace details.trace-step[open] > summary::before, .trace details.trace-tool[open] > summary::before { content:'▾'; }
+.trace details.trace-step > summary:hover, .trace details.trace-tool > summary:hover { color:var(--text); }
+.trace .trace-step-title { flex:none; font-weight:600; } .trace .trace-step-say { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--mute); }
+.trace details.trace-step[open] > summary { margin-bottom:6px; } .trace details.trace-step[open] > summary .trace-step-say { visibility:hidden; }
+.trace details.trace-tool { padding:5px 10px; } .trace .trace-tools > .trace-tool:first-child { border-top:0; } .trace details.trace-tool[open] > summary { margin-bottom:6px; }
+.trace details.trace-tool > summary code { flex:none; } .trace details.trace-tool > summary .tt { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); }
+.trace details.trace-tool.bad > summary .tt { color:var(--fail, #e5484d); } .trace details.trace-tool > summary small { margin-left:auto; flex:none; font-variant-numeric:tabular-nums; }
+@media (max-width:600px) { .trace details.trace-step > summary { flex-wrap:wrap; } .trace .trace-step-say { flex-basis:100%; } }
 .turn .tm[data-ref], .turn .tm[data-chat-turn] { cursor:pointer; } .turn .tm:is([data-ref],[data-chat-turn]):is(:hover,:focus-visible) { color:var(--text); text-decoration:underline; } .turn .tm.copied::after { content:' copied'; color:var(--done); }
 .turn .tool { color:var(--mute); font-size:calc(12px * var(--font-scale)); white-space:pre-wrap; overflow-wrap:anywhere; }
 .turn .tool[data-read-tool] { cursor:pointer; border-radius:4px; } .turn .tool[data-read-tool]:hover { color:var(--text); background:var(--hover); } .turn .tool[data-read-tool]:focus-visible { outline:2px solid var(--done); outline-offset:1px; }
@@ -547,7 +558,7 @@ aside.panel h2 { font-size:calc(18px * var(--font-scale)); font-weight:500; marg
 .docs-sidebar ul { list-style:none; padding-left:12px; margin:3px 0; }
 .docs-sidebar a, .docs-sidebar summary { display:block; padding:4px; color:var(--soft); overflow-wrap:anywhere; cursor:pointer; }
 .docs-sidebar a:hover, .docs-sidebar a[aria-current] { color:var(--done); }
-.pdoc .board-document { overflow-wrap:anywhere; padding:12px 4px 40px; } .msgdoc .board-document { font-size:calc(15px * var(--font-scale)); line-height:1.55; }
+.pdoc .board-document { overflow-wrap:anywhere; padding:12px 4px 40px; } .pcard .board-document h1 { font-size:1.78em; margin:0 0 .45em; } .pcard .board-document h2 { font-size:1.33em; margin:1.7em 0 .45em; } .pcard .board-document h3 { font-size:1.12em; font-weight:600; color:var(--text); margin:1.4em 0 .35em; } .pcard .board-document h4 { font-size:1em; font-weight:600; color:var(--text); margin:1.2em 0 .3em; } .pcard .board-document :is(h1,h2,h3,h4):first-child { margin-top:0; } .msgdoc .board-document { font-size:calc(15px * var(--font-scale)); line-height:1.55; }
 .card .decision-answer, .card-decision .decision-answer { color:var(--done); overflow-wrap:anywhere; }
 .decision-chosen { margin:8px 0 0; } .decision-chosen dt { color:var(--mute); font-size:calc(13px * var(--font-scale)); margin-top:10px; overflow-wrap:anywhere; } .decision-chosen dd { margin:2px 0 0; color:var(--text); overflow-wrap:anywhere; }
 /* Owner 1 Dec "looks terrible": the decision reads like a short form; no nested boxes, one question after another. */

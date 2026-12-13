@@ -23,12 +23,18 @@ function client() {
   var me = window.__arpehMe || {}, root = document.documentElement;
   if (me.guest) root.setAttribute('data-arpeh-guest', '1');
   var LINE = 'arpeh-doc-line-height', THEME = 'arpeh-my-theme', LANG = 'ray-board-language';
+  var FONT = 'arpeh-doc-font', SIZE = 'arpeh-doc-size', WIDTH = 'arpeh-doc-width';
+  var DOC_FONTS = { sans: 'system-ui, -apple-system, "Segoe UI", sans-serif', serif: '"Source Serif 4", Charter, Georgia, serif', mono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' };
+  var DOC_WIDTHS = { narrow: '58ch', wide: '96ch', full: 'none' };
   var get = function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
   var set = function (k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} };
   var themes = function () { var b = window.__boardTheme; return b ? b.builtins.concat((b.state && b.state.themes) || []) : []; };
   function applyMine() {
     var l = Number(get(LINE));
     if (l >= 1.2 && l <= 2.4) root.style.setProperty('--document-line-height', String(l)); else root.style.removeProperty('--document-line-height');
+    var mine = function (name, value) { if (value) root.style.setProperty(name, value); else root.style.removeProperty(name); };
+    var scale = Number(get(SIZE));
+    mine('--my-document-font', DOC_FONTS[get(FONT)]); mine('--my-document-scale', scale >= 0.8 && scale <= 1.6 ? String(scale) : ''); mine('--my-document-width', DOC_WIDTHS[get(WIDTH)]);
     var name = get(THEME), t = themes().find(function (x) { return x.name === name; });
     if (!t) return;
     for (var k in t.tokens) root.style.setProperty('--' + k, t.tokens[k]);
@@ -57,7 +63,13 @@ function client() {
   lang[1].onchange = function () { set(LANG, lang[1].value); location.reload(); };
   var line = field('Document line spacing', 'line', [['1.45', 'Compact'], ['', 'Normal'], ['1.9', 'Relaxed'], ['2.1', 'Wide']], get(LINE));
   line[1].onchange = function () { set(LINE, line[1].value); applyMine(); };
-  side.appendChild(theme[0]); side.appendChild(lang[0]); side.appendChild(line[0]);
+  var font = field('Document font', 'font', [['', 'Theme default'], ['sans', 'Sans-serif'], ['serif', 'Serif'], ['mono', 'Monospace']], get(FONT));
+  font[1].onchange = function () { set(FONT, font[1].value); applyMine(); };
+  var size = field('Document text size', 'size', [['0.9', 'Small'], ['', 'Normal'], ['1.15', 'Large'], ['1.3', 'Larger']], get(SIZE));
+  size[1].onchange = function () { set(SIZE, size[1].value); applyMine(); };
+  var width = field('Document width', 'width', [['narrow', 'Narrow'], ['', 'Normal'], ['wide', 'Wide'], ['full', 'Full width']], get(WIDTH));
+  width[1].onchange = function () { set(WIDTH, width[1].value); applyMine(); };
+  side.appendChild(theme[0]); side.appendChild(lang[0]); side.appendChild(font[0]); side.appendChild(size[0]); side.appendChild(line[0]); side.appendChild(width[0]);
   var nav = mk('nav', { 'aria-label': 'Your pages' });
   if (me.guest) { nav.appendChild(mk('a', { href: '/board/p/' + encodeURIComponent(me.workspace || '') }, 'Workspace board')); if (me.username) nav.appendChild(mk('a', { href: '/account/password' }, 'Change password')); }
   else { nav.appendChild(mk('a', { href: '/board/stats' }, 'Your stats')); nav.appendChild(mk('a', { href: '/board/projects' }, 'All workspaces')); }

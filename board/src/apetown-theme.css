@@ -265,9 +265,9 @@ html[data-arpe-page="docs"] main li { break-inside: avoid; }
 html[data-arpe-page="docs"] main li a { display: block; padding: 5px 10px; border-radius: var(--r-sm); color: var(--text) !important; font-size: 14.5px; text-decoration: none; }
 html[data-arpe-page="docs"] main li a:hover { background: var(--hover); }
 html[data-arpe-page="docs"] .manifesto { background: var(--row) !important; border: 1px solid var(--rule) !important; border-radius: var(--r-lg) !important; padding: 14px 18px !important; }
-.board-document { font: 400 15.5px/1.7 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif !important; color: var(--text) !important; }
+.board-document { font: 400 calc(15.5px * var(--font-scale, 1) * var(--my-document-scale, 1))/var(--document-line-height, 1.7) var(--my-document-font, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif) !important; color: var(--text) !important; }
 .board-document h1, .board-document h2, .board-document h3 { font-family: inherit !important; color: var(--text); }
-.board-document h1 { font-size: 24px !important; } .board-document h2 { font-size: 19px !important; }
+.board-document h1 { font-size: 1.55em !important; } .board-document h2 { font-size: 1.23em !important; }
 .board-document p, .board-document li { color: #E4E4E4 !important; }
 .board-document code, .board-document pre { background: #111 !important; border-radius: 6px; }
 .board-document blockquote { border-left: 3px solid var(--busy) !important; color: var(--soft) !important; }
