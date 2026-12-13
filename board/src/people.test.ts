@@ -12,6 +12,8 @@ test("a teammate reads logs and switches the chat model, and owner-only actions 
   expect(memberMay("museum", "GET", "/api/board/shared/services", new URLSearchParams("project=museum"))).toBe(true);
   expect(memberMay("museum", "GET", "/api/board/shared/services", new URLSearchParams("project=garden"))).toBe(false);
   expect(memberMay("museum", "GET", "/api/rays/museum/book", none)).toBe(true);
+  for (const p of ["/api/rays/museum/projects/p1/preview/.apetown%2Findex.html", "/api/rays/museum/projects/p1/summary"]) expect([p, memberMay("museum", "GET", p, none)]).toEqual([p, true]);
+  expect(memberMay("museum", "GET", "/api/rays/garden/projects/p1/preview/.apetown%2Findex.html", none)).toBe(false);
   for (const p of ["/api/rays/museum/chats/c-1/reset", "/api/rays/museum/chats/c-1/stop", "/api/rays/museum/projects/p-1/edit", "/api/rays/museum/projects/p-1/tasks", "/api/rays/museum/settings",
     "/api/rays/museum/people", "/api/rays/museum/source", "/api/board/subscriptions", "/api/board/team-address", "/api/rays/garden/chats/c-1/model"])
     expect([p, memberMay("museum", "POST", p, none)]).toEqual([p, false]);
