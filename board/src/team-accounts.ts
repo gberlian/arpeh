@@ -13,9 +13,9 @@ const validLogin = (value: string) => /^[a-z0-9][a-z0-9._-]{2,39}$/.test(value);
 const usedPassword = (value: unknown, minimum = 8) => { if (!validPassword(value, minimum)) throw new AccountError(`Use a password of ${minimum}–128 characters.`); return value; };
 
 type Session = { digest: string; expires: number };
-type Account = { id: string; name: string; username: string; workspace: string; projectId?: string; passwordHash: string; mustChange: boolean; sessions: Session[] };
-export type TeamMember = { id: string; name: string; username: string; workspace: string; projectId?: string; mustChange: boolean };
-const profile = ({ id, name, username, workspace, projectId, mustChange }: Account): TeamMember => ({ id, name, username, workspace, projectId, mustChange });
+type Account = { id: string; name: string; username: string; workspace: string; projectId?: string; also?: string[]; passwordHash: string; mustChange: boolean; sessions: Session[] };
+export type TeamMember = { id: string; name: string; username: string; workspace: string; projectId?: string; /** Further workspaces this login opens, as a whole-workspace teammate. */ also?: string[]; mustChange: boolean };
+const profile = ({ id, name, username, workspace, projectId, also, mustChange }: Account): TeamMember => ({ id, name, username, workspace, projectId, also, mustChange });
 export class AccountError extends Error { constructor(message: string, readonly status = 400) { super(message); } }
 export const sessionCookie = (token = "") => `${TEAM_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${token ? SESSION_AGE : 0}`;
 export function sessionToken(cookie: string | undefined): string {
@@ -65,7 +65,7 @@ export class TeamAccounts {
     const digest = hashToken(token), now = Date.now();
     return accounts.find(account => account.sessions.some(s => s.expires > now && s.digest === digest));
   }
-  list(workspace: string): TeamMember[] { return this.read().filter(a => a.workspace === workspace).map(profile); }
+  list(workspace: string): TeamMember[] { return this.read().filter(a => a.workspace === workspace || a.also?.includes(workspace)).map(profile); }
   member(token: string): TeamMember | null {
     if (!token) return null;
     const account = this.bySession(this.read(), token);
@@ -87,6 +87,15 @@ export class TeamAccounts {
     accounts.push({ id: randomBytes(16).toString("hex"), name, username, workspace, projectId: input.projectId, passwordHash, mustChange: true, sessions: [] });
     this.save(accounts);
   }
+  /** Opens one more workspace to a login that already exists on this board. */
+  share(workspace: string, value: unknown) {
+    const username = loginName(value), accounts = this.read(), account = accounts.find(a => a.username === username);
+    if (!account) throw new AccountError("No teammate with that login on this board.", 404);
+    if (account.projectId) throw new AccountError("That login is limited to one project. Give it the whole workspace first.", 409);
+    if (account.workspace === workspace || account.also?.includes(workspace)) throw new AccountError("That teammate already has this workspace.", 409);
+    account.also = [...(account.also ?? []), workspace];
+    this.save(accounts);
+  }
   async reset(workspace: string, id: unknown, value: unknown) {
     const password = usedPassword(value, 6);
     if (!this.list(workspace).some(a => a.id === id)) throw new AccountError("Teammate not found in this workspace.", 404);
@@ -97,7 +106,9 @@ export class TeamAccounts {
     this.save(accounts);
   }
   revoke(workspace: string, id: unknown) {
-    const accounts = this.read(), keep = accounts.filter(a => a.workspace !== workspace || a.id !== id);
+    const accounts = this.read(), extra = accounts.find(a => a.id === id && a.workspace !== workspace && a.also?.includes(workspace));
+    if (extra) { extra.also = extra.also!.filter(w => w !== workspace); this.save(accounts); return; }
+    const keep = accounts.filter(a => a.workspace !== workspace || a.id !== id);
     if (keep.length === accounts.length) throw new AccountError("Teammate not found in this workspace.", 404);
     this.save(keep);
   }

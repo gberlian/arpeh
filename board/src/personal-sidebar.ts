@@ -2,7 +2,7 @@
 /** Owner 11 Dec: a personal sidebar on every board page, hidden until its arrow is clicked: who is signed in, Log out
  * (a teammate), settings of this device (theme, interface language, document line spacing) and personal links.
  * For a teammate it also hides the controls only the owner may use. */
-export type Me = { guest: boolean; name: string; workspace: string | null; username?: string };
+export type Me = { guest: boolean; name: string; workspace: string | null; username?: string; workspaces?: string[] };
 const CSS = [
   '#personal-sidebar-toggle{position:fixed;left:0;bottom:18px;z-index:60;width:18px;height:46px;padding:0;border:1px solid var(--rule);border-left:0;border-radius:0 8px 8px 0;background:var(--row);color:var(--mute);font:inherit;line-height:1;cursor:pointer;opacity:.8}',
   '#personal-sidebar-toggle:hover,#personal-sidebar-toggle[aria-expanded=true]{opacity:1;color:var(--text)}',
@@ -71,7 +71,7 @@ function client() {
   width[1].onchange = function () { set(WIDTH, width[1].value); applyMine(); };
   side.appendChild(theme[0]); side.appendChild(lang[0]); side.appendChild(font[0]); side.appendChild(size[0]); side.appendChild(line[0]); side.appendChild(width[0]);
   var nav = mk('nav', { 'aria-label': 'Your pages' });
-  if (me.guest) { nav.appendChild(mk('a', { href: '/board/p/' + encodeURIComponent(me.workspace || '') }, 'Workspace board')); if (me.username) nav.appendChild(mk('a', { href: '/account/password' }, 'Change password')); }
+  if (me.guest) { (me.workspaces && me.workspaces.length > 1 ? me.workspaces : [me.workspace || '']).forEach(function (w, i, all) { nav.appendChild(mk('a', { href: '/board/p/' + encodeURIComponent(w) }, all.length > 1 ? w : 'Workspace board')); }); if (me.username) nav.appendChild(mk('a', { href: '/account/password' }, 'Change password')); }
   else { nav.appendChild(mk('a', { href: '/board/stats' }, 'Your stats')); nav.appendChild(mk('a', { href: '/board/projects' }, 'All workspaces')); }
   side.appendChild(nav);
   if (me.guest) {

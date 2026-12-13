@@ -59,7 +59,7 @@ export async function teamAccess(options: { path: string; method?: string; enabl
     if (safe && (path === "/board" || path.startsWith("/board/p/"))) return answer(redirect(active ? CHANGE_PASSWORD : SIGN_IN));
     return denied();
   }
-  if (path === "/api/board/me" && safe) return answer(Response.json({ guest: true, name: active.name, username: active.username, workspace: active.workspace, projectId: active.projectId }));
+  if (path === "/api/board/me" && safe) return answer(Response.json({ guest: true, name: active.name, username: active.username, workspace: active.workspace, workspaces: [active.workspace, ...(active.also ?? [])], projectId: active.projectId }));
   return { member: active };
 }
 
@@ -79,6 +79,7 @@ export async function handleTeamPeople(req: Request, accounts: TeamAccounts, wor
       if (requireProject && projectId == null) throw new AccountError("Choose a project in this workspace.");
       await accounts.add(workspace, { ...body, projectId: projectId ?? undefined });
     }
+    else if (body?.action === "share") accounts.share(workspace, body.username);
     else if (body?.action === "reset") await accounts.reset(workspace, body.id, body.password);
     else throw new AccountError("Unknown action.");
     return list();

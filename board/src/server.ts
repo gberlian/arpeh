@@ -160,7 +160,10 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     const teamToken=team?sessionToken(req.headers.cookie):'';
     const access=team?await teamAccess({path:p,method:req.method,enabled:publicBoard?.teamAccounts===true,sameOrigin,request:()=>request(req,'https'),accounts:teamAccounts,token:teamToken,requireProject:publicBoard?.projectAccountsOnly===true,workspaceExists:name=>projectNames(s.root).includes(name)}):null;
     if(access?.response){await send(res,access.response);return;}
-    const member=access?.member??null;
+    const signed=access?.member??null, also=signed?.also??[], mine=signed?[signed.workspace,...also]:[];
+    const asked=also.length?[/^\/(?:board\/p|api\/rays|api\/board\/project)\/([a-z0-9][a-z0-9-]{0,63})(?:\/|$)/.exec(p)?.[1],u.searchParams.get('workspace'),u.searchParams.get('ray'),u.searchParams.get('project')].find(w=>!!w&&also.includes(w)&&projectNames(s.root).includes(w)):undefined;
+    // A login opened to further workspaces acts there as a whole-workspace teammate.
+    const member=signed&&asked?{...signed,workspace:asked}:signed;
     if(member?.projectId!==undefined){
       await send(res,await scopedProject.handle({member,url:u,method:req.method||'GET',sameOrigin,request:()=>request(req,'https'),
         account:req.headers['x-expected-account']?.toString(),
@@ -322,7 +325,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     else if(p==='/api/decisions/answer' && req.method==='POST') {
       const q=await request(req,member?'https':'http');
       // A teammate answers only their own workspace's decisions.
-      const foreign=member?await q.clone().json().then((b:{ray?:unknown})=>b?.ray!==member.workspace,()=>true):false;
+      const foreign=member?await q.clone().json().then((b:{ray?:unknown})=>!mine.includes(String(b?.ray)),()=>true):false;
       r=foreign?Response.json({error:'Forbidden'},{status:403}):(await handleDecisionsApi(q,new URL(q.url),decisions,member?base.hostname:loopback,peer))!;
     } else if(req.method!=='GET') r=new Response('read only',{status:405});
     else if (['/','/board','/board/projects','/board/all'].includes(p)) {
@@ -337,9 +340,9 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     else r=new Response('not found',{status:404});
     if(polled&&!hit)r=await keepAnswer(asking,pollKey,r);
     // A person sees their own workspace in the workspace list, nothing else.
-    if(member&&p==='/api/board/projects'&&req.method==='GET'&&r.status===200){try{const d=await r.json() as {projects?:{ray?:string}[]};r=Response.json({...d,projects:(d.projects||[]).filter(x=>x.ray===member.workspace),editEnabled:false});}catch{r=Response.json({projects:[],editEnabled:false});}}
+    if(member&&p==='/api/board/projects'&&req.method==='GET'&&r.status===200){try{const d=await r.json() as {projects?:{ray?:string}[]};r=Response.json({...d,projects:(d.projects||[]).filter(x=>mine.includes(x.ray||'')),editEnabled:false});}catch{r=Response.json({projects:[],editEnabled:false});}}
     // Every board page carries the board's theme (colours, fonts, size, the Apetown layout) and the English/Russian switch.
-    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');r=new Response(injectSidebar(injectLocale(injectTheme(await r.text(),readThemes(config.dataDir),true,p==='/board/diff'&&u.searchParams.get('embed')==='1'),config.features?.settingsLanguage),member?{guest:true,name:member.name,username:member.username,workspace:member.workspace}:{guest:false,name:ownerName(),workspace:null}),{status:r.status,headers});}
+    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');r=new Response(injectSidebar(injectLocale(injectTheme(await r.text(),readThemes(config.dataDir),true,p==='/board/diff'&&u.searchParams.get('embed')==='1'),config.features?.settingsLanguage),member?{guest:true,name:member.name,username:member.username,workspace:member.workspace,workspaces:mine}:{guest:false,name:ownerName(),workspace:null}),{status:r.status,headers});}
     res.writeHead(r.status,{...Object.fromEntries(r.headers),'cache-control':'no-store','x-content-type-options':'nosniff'});const out=Buffer.from(await r.arrayBuffer());sent=out.length;res.end(out);
   } catch(e){console.error(e);if(!res.headersSent)res.writeHead((e as {status?:number})?.status===413?413:500);res.end((e as {status?:number})?.status===413?'Request too large':'board error');}
 }
