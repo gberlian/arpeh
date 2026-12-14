@@ -51,10 +51,33 @@ export function taskDetail(root:string,ray:string,id:string){const task=readTask
 export function handoffText(root:string,ray:string,id:string){const d=taskDetail(root,ray,id);if(d.task.status!=='done')return '';const last=d.attempts.at(-1);return `Task ${id}: ${d.task.title} is done. Use apply_task to apply the passing output.\n${last?.reply??''}\nOutput files:\n${last?.files.join('\n')??''}`}
 /** Kills a process and everything it started. On Windows a shell's children outlive it, so a stopped or timed-out
  * command left its programs running (owner 7 Dec: Stop must end what the turn ran): taskkill /T ends the whole tree,
- * then the process itself. Asynchronous, like every command here. Elsewhere the process is killed directly. */
+ * then the process itself. Asynchronous, like every command here. Elsewhere its descendants are read from ps and killed with it. */
 export function killProcessTree(pid: number): Promise<void> {
   const kill = () => { try { process.kill(pid, "SIGKILL"); } catch {} };
-  if (process.platform !== "win32") { kill(); return Promise.resolve(); }
+  if (process.platform !== "win32") return new Promise(resolve => {
+    // Its descendants are listed before it dies: afterwards they belong to init and cannot be told from other programs.
+    let table = "", ended = false;
+    const finish = () => {
+      if (ended) return;
+      ended = true; clearTimeout(timer);
+      const children = new Map<number, number[]>();
+      for (const line of table.split("\n")) {
+        const [child, parent] = line.trim().split(/\s+/).map(Number);
+        if (child && parent) children.set(parent, [...(children.get(parent) ?? []), child]);
+      }
+      const found: number[] = [];
+      for (const queue = [pid]; queue.length;) for (const child of children.get(queue.pop()!) ?? []) { found.push(child); queue.push(child); }
+      kill();
+      for (const child of found) try { process.kill(child, "SIGKILL"); } catch {}
+      resolve();
+    };
+    const timer = setTimeout(finish, 5000);
+    try {
+      const ps = spawn("ps", ["-A", "-o", "pid=,ppid="], { stdio: ["ignore", "pipe", "ignore"] });
+      ps.stdout.on("data", (chunk: Buffer) => { table += chunk.toString("utf8"); });
+      ps.once("close", finish); ps.once("error", finish);
+    } catch { finish(); }
+  });
   return new Promise(resolve => {
     const done = () => { clearTimeout(timer); kill(); resolve(); };
     const timer = setTimeout(done, 10_000);

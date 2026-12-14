@@ -111,7 +111,7 @@ test("teammate account lifecycle on the workspace listener with six-character te
     expect(store).toContain(createHash("sha256").update(rawSession).digest("hex"));
     await stop(); await start(true);
     for (const device of [deviceA, deviceB]) {
-      expect(await (await team("/api/board/me", auth(device))).json()).toEqual({ guest: true, name: "Anna", username: "anna.museum", workspace: "museum" });
+      expect(await (await team("/api/board/me", auth(device))).json()).toEqual({ guest: true, name: "Anna", username: "anna.museum", workspace: "museum", workspaces: ["museum"] });
       expect((await team("/board/p/museum", auth(device))).status).toBe(200);
     }
     const pageToken = await (await form("/api/board/page-token", {}, deviceB)).json();

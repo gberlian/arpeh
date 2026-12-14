@@ -147,7 +147,7 @@ test("manual projects keep their expectations and delivered snapshots when the p
     await handleDeliveryProjects(new Request("http://localhost/api/rays/demo/projects/" + id + "/edit", {
       method:"POST", body:JSON.stringify({ previewSource:"live" }),
     }), root, [ray], true);
-    expect((await projectChatContext(root, ray, id)).system).toContain("Status page: .apetown/index.html\nApp service 127.0.0.1:47758: http://127.0.0.1:47758/");
+    expect((await projectChatContext(root, ray, id)).system).toContain("Status page: workspace repository .apetown/results/" + id + "/index.tsx (the project repository Result is a legacy fallback)\nApp service 127.0.0.1:47758: http://127.0.0.1:47758/");
 
     writeChatMemory(root, ray, id, "The guide uses the main entrance.");
     const withMemory = await projectChatContext(root, ray, id);

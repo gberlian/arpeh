@@ -17,3 +17,6 @@ ci-demo-root/
 *.DIFF.md
 # The offline walkthrough intentionally includes one small ZIP reply.
 !examples/demo-ray/inbox/*.zip
+
+# Agent scratch files (screenshots, experiments) stay on this machine.
+.board/scratch/

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { projectPage } from "./projects-page.ts";
@@ -9,7 +10,7 @@ test("a project page at phone width offers Project and Chat side by side", () =>
   const panes = /<div class="mobile-panes"[^>]*>(.*?)<\/div>/.exec(html)?.[1] ?? "";
   assert.deepEqual([...panes.matchAll(/data-mobile-pane="(\w+)"[^>]*>([^<]+)</g)].map(m => [m[1], m[2]]), [["board", "Project"], ["agents", "Chat"]]);
   assert.doesNotMatch(html, /\.mobile-panes button\[aria-pressed=true\] \{ display:none/, "the pressed pane stays visible");
-  assert.match(html, /MOBILE_PANE_KEY/, "the last pane chosen comes back");
+  assert.match(readFileSync(new URL("./client/workspace-legacy.js", import.meta.url), "utf8"), /localStorage\.getItem\(MOBILE_PANE_KEY\) === "agents"/, "the last pane chosen comes back");
 });
 
 test("the dictation button sits next to Send and starts with the workspace's language", () => {

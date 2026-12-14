@@ -27,4 +27,4 @@ node scripts/pack-check.mjs
 
 On Windows, use the same Node test command, set `$env:RAY_RUNTIME='node'`, and use `test/clean-install.ps1` and `test/no-private.ps1`. No dependencies are downloaded by the onboarding tests; they use a temporary home, a local listener, and a fake agent executable. On an existing installation, stop managed sessions and reinstall explicitly before testing a changed source tree. The packaged version is bumped to trigger the normal managed upgrade path.
 
-For optional browser verification, set `RAY_TEST_BROWSER_BIN` to an existing Chromium executable and rerun the onboarding test. The browser must permit local loopback navigation. See `docs/onboarding-verification.txt` for the actual handoff run.
+For optional browser verification, set `RAY_TEST_BROWSER_BIN` to an existing Chromium executable and rerun the onboarding test. The browser must permit local loopback navigation.

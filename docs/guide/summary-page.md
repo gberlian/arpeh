@@ -1,6 +1,6 @@
 # Project status page
 
-The Result panel shows the project's status page, `.apetown/index.html` in its repository. It brings together live checks, delivery status and the project's apps. Each app runs as a project service and can have its own iframe on the page.
+The Result panel shows the project's status page: `.apetown/results/<project id>/index.tsx` in the workspace's private repository. It brings together live checks, delivery status and the project's apps. Each app runs as a project service and can have its own iframe on the page.
 
 ## From day one
 
@@ -13,11 +13,11 @@ Until the agent writes its own page, the board shows a starter in its place. It 
 
 ## Who writes it
 
-The project's agent starts from the board's starter and keeps the result page committed. The starter uses the TradJS client renderer for live status and requirements. To run two apps, call `serve_preview` with a stable name and start command for each. The board assigns each service a port and lists it under Services beside Workspace settings. The status endpoint supplies each service's label and URL. Images used by the status page can sit beside it in `.apetown/`.
+The project's agent starts from the board's starter and keeps the result page committed. The starter uses the TradJS client renderer for live status and requirements. To run two apps, call `serve_preview` with a stable name and start command for each. The board assigns each service a port and lists it under Services beside Workspace settings. The status endpoint supplies each service's label and URL. Images used by the status page can sit beside it.
 
 ## What the outcome shows
 
-The Result panel opens the project's status page and uses the starter until the repository contains `.apetown/index.html`. Open an app or file from the page itself.
+The Result panel opens the project's status page and uses the starter until that file exists. A page in the project repository's own `.apetown/` folder is shown only as a fallback. Open an app or file from the page itself.
 
 ## Live status
 
@@ -40,7 +40,7 @@ From the summary page itself the same address is `../../status` (the page is ser
 
 The board never waits on the network for it: npm answers are kept for 30 minutes and address checks for 30 seconds, refreshed in the background, so the first call after a restart may report them as `null`. Add `?wait=1` to wait for fresh ones.
 
-The starter fetches the status on load. To customize it, write JSX in `.apetown/index.tsx`. Apetown compiles the module for the browser, including relative imports of other `.tsx` files in `.apetown/`. The default HTML shell supplies an `#app` element. For a custom `.apetown/index.html` shell, use `<script type="module" src="./index.tsx"></script>`.
+The starter fetches the status on load. To customize it, write JSX in that `index.tsx`. Apetown compiles the module for the browser, including relative imports of other `.tsx` files beside it. The default HTML shell supplies an `#app` element. To replace the shell, put an `index.html` beside it with `<script type="module" src="./index.tsx"></script>`.
 
 ```tsx
 import { Fragment, h, render } from "/board/vendor/tradjs-render.js";

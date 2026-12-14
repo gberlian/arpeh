@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="docs/branding/apetown-sun.svg" width="160" alt="Apetown sun">
+  <img src="docs/branding/apetown-sun.svg" width="160" alt="ARPEH sun">
 </p>
 
-# Apetown
+# ARPEH
 
-**A local project board for working with Claude or Codex.**
+**Agentic Results-driven Purpose-oriented Execution Harness: a local board where you describe what a project must deliver and lead Claude or ChatGPT agents to it.**
 
-Add a task in your own words. Apetown writes and runs a validation. Each project has one repository and one agent: you talk to the agent in its chat, and after every turn the board runs the project's checks again.
+Add a task in your own words. ARPEH writes and runs a validation. Each project has one repository and one agent: you talk to the agent in its chat, and after every turn the board runs the project's checks again.
 
 ## How it works
 
@@ -64,18 +64,12 @@ Open a new terminal for the `apetown` command. `arpe` is also available as an al
 ### Create a project and an agent
 
 1. Open the [local board](http://localhost:5195/board) or run `apetown board`.
-2. Choose **New workspace**, select Claude or Codex, and set the reply language.
+2. Choose **New workspace**, select Claude or ChatGPT, and set the reply language.
 3. Select **+** next to the projects to create one. Add tasks as short text in its Inbox.
 4. Open **Chat** for the project's agent and send it a message. When its turn ends, its branch is merged and the project's checks run again.
 5. Open a card to read its validator and the last output. Open the corresponding chat if you need to see its model steps, tool calls, or branch changes.
 
 Resetting a chat clears its conversation. Its context file, project cards, and saved evidence stay available.
-
-For a project chat, open **Agent options → Use Lean harness** to try shorter
-instructions and a shell-focused tool set. Lean agents can save working notes
-and replace earlier tool output with short completion records in model context.
-Turn details keep the full record. The model receives a usage meter between steps.
-Select **Use standard harness** to switch back. [Freehand research](https://arxiv.org/abs/2612.02442)
 
 ## Local files and commands
 
@@ -89,8 +83,6 @@ Select **Use standard harness** to switch back. [Freehand research](https://arxi
 | `apetown stop` | Stop the local board. |
 | `apetown restore` | Restore the local board and managed sessions. |
 
-Workspaces with older task cards can open **Previous task board** from the board. Their saved cards and evidence remain available there.
-
 ## Troubleshooting
 
 - If the terminal cannot find `apetown`, reopen it or export the bin directory as shown in Quick start.
@@ -100,4 +92,4 @@ Workspaces with older task cards can open **Previous task board** from the board
 
 ## License
 
-Apetown is released under the [MIT license](LICENSE).
+ARPEH is released under the [MIT license](LICENSE).

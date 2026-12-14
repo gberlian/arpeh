@@ -38,7 +38,7 @@ Below that are the project's commits; click one to see its changes.
 
 ## Files the board commits
 
-Each task you add is committed as a Markdown file under `.apetown/requirements/`. The project's summary page lives beside it in `.apetown/index.html`.
+Each task you add is committed as a Markdown file under `.apetown/requirements/`. The project's status page lives in the workspace's private repository.
 
 ![[summary-page.md]]
 

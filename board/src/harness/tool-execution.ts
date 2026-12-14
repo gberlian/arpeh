@@ -73,7 +73,8 @@ async function runCommand(command: string, cwd: string, timeout: number, signal?
   const gitBash = "C:/Program Files/Git/bin/bash.exe";
   const shell = process.platform === "win32" && existsSync(gitBash) ? gitBash : "bash";
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("JSX_AI_")));
-  const loginVars = shell === gitBash ? loginEnv(shell, env) : undefined;
+  // On every system: a login shell would re-read the profile, and repeat whatever it prints, for each command.
+  const loginVars = loginEnv(shell, env);
   // Git Bash notes its own pid (the process group its background jobs keep) so a leftover can be told from the many
   // other sleeps and servers on the machine; on one line, so the command's own line numbers stay the same.
   const pidFile = shell === gitBash ? path.join(tmpdir(), "apetown-run-" + randomUUID() + ".pid").replace(/\\/g, "/") : "";

@@ -174,7 +174,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     }
     if(member){
       if(!memberMay(member.workspace,req.method||'GET',p,u.searchParams)||(!['GET','HEAD'].includes(req.method||'')&&!sameOrigin)){
-        if(req.method==='GET'&&p.startsWith('/board/'))res.writeHead(302,{location:'/board/p/'+member.workspace,'cache-control':'no-store'}).end();
+        if(req.method==='GET'&&(p==='/board'||p.startsWith('/board/')))res.writeHead(302,{location:'/board/p/'+member.workspace,'cache-control':'no-store'}).end();
         else await send(res,Response.json({error:'Forbidden'},{status:403}));
         return;
       }

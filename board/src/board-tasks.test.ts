@@ -120,7 +120,7 @@ test("a project's agent checks, merges and reads documents only for its own proj
     const notes = await handleDeliveryProjects(new Request(base + "/artifacts", {
       method: "POST", body: JSON.stringify({ title: "Outline", text: "Start with preparation." }),
     }), root, [ray], true);
-    expect((await notes.json()).kind).toBe("note");
+    expect((await notes.json()).path).toBe("docs/notes/outline.md");
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

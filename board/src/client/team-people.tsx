@@ -1,12 +1,13 @@
 /** @jsxImportSource tradjs/client */
 import { render } from "tradjs/client";
 
-type Person = { id: string; name: string; username: string; mustChange: boolean; projectId?: string };
+type Person = { id: string; name: string; username: string; mustChange: boolean; projectId?: string; workspace?: string; also?: string[] };
 type People = { signIn: string | null; people: Person[]; projects: { id: string; title: string }[]; requireProject?: boolean };
-type Action = { action: "add"; name: string; username: string; password: string; projectId?: string } | { action: "reset"; id: string; password: string } | { action: "revoke"; id: string };
+type Action = { action: "add"; name: string; username: string; password: string; projectId?: string } | { action: "reset"; id: string; password: string } | { action: "revoke"; id: string } | { action: "share"; username: string };
 
 export function mountTeamPeople(root: HTMLElement, url: string, post: (url: string, body: string, signal: AbortSignal) => Promise<Response>) {
   let data: People | null = null, busy = false;
+  const here = decodeURIComponent(/\/api\/rays\/([^/]+)\/people/.exec(url)?.[1] ?? "");
   let status = "", failed = false;
   const edit = document.createElement("dialog");
   edit.className = "team-account-dialog";
@@ -18,11 +19,11 @@ export function mountTeamPeople(root: HTMLElement, url: string, post: (url: stri
   function draw() {
     render(<div class="people-rows">
       {data ? <div class="team-account-header">
-        {data.signIn ? <><label>Sign-in address<input aria-label="Sign-in address" value={data.signIn} readOnly onFocus={(e: FocusEvent) => (e.currentTarget as HTMLInputElement).select()} /></label><button type="button" class="primary-action" onClick={() => open("add")}>Add teammate</button></> : <p class="mute">Teammate sign-in is disabled on this installation.</p>}
+        {data.signIn ? <><label>Sign-in address<input aria-label="Sign-in address" value={data.signIn} readOnly onFocus={(e: FocusEvent) => (e.currentTarget as HTMLInputElement).select()} /></label><button type="button" class="primary-action" onClick={() => open("add")}>Add teammate</button><button type="button" onClick={() => open("share")}>Add existing login</button></> : <p class="mute">Teammate sign-in is disabled on this installation.</p>}
       </div> : null}
       {data?.signIn && !data.people.length ? <p class="mute">No teammates yet.</p> : null}
       {data?.people.map(person => <div key={person.id} class="people-row">
-        <div class="people-who"><strong data-no-translate="">{person.name}</strong><small><code data-no-translate="">{person.username}</code>{person.mustChange ? " · Temporary password" : ""}{" · "}{person.projectId ? data?.projects.find(p => p.id === person.projectId)?.title ?? "Project unavailable" : "Whole workspace"}</small></div>
+        <div class="people-who"><strong data-no-translate="">{person.name}</strong><small><code data-no-translate="">{person.username}</code>{person.mustChange ? " · Temporary password" : ""}{" · "}{person.projectId ? data?.projects.find(p => p.id === person.projectId)?.title ?? "Project unavailable" : "Whole workspace"}{person.workspace && person.workspace !== here ? " · from " + person.workspace : person.also?.length ? " · also opens " + person.also.join(", ") : ""}</small></div>
         <details class="row-menu"><summary aria-label={`Actions for ${person.name}`}>⋯</summary><div>
           {data?.signIn ? <button type="button" onClick={() => open("reset", person)}>Reset password</button> : null}
           <button type="button" onClick={() => open("revoke", person)}>Revoke access</button>
@@ -31,9 +32,9 @@ export function mountTeamPeople(root: HTMLElement, url: string, post: (url: stri
       <output role="status" class={failed ? "bad" : ""}>{status}</output>
     </div>, root);
   }
-  function open(action: "add" | "reset" | "revoke", person?: Person) {
+  function open(action: "add" | "share" | "reset" | "revoke", person?: Person) {
     let message = "";
-    const title = action === "add" ? "Add teammate" : action === "reset" ? "Reset password" : "Revoke access";
+    const title = action === "add" ? "Add teammate" : action === "share" ? "Add existing login" : action === "reset" ? "Reset password" : "Revoke access";
     function paint() {
       render(<form onSubmit={submit} autocomplete="off">
         <div class="workspace-settings-header"><h2 id="team-account-heading">{title}</h2><button type="button" aria-label="Close" disabled={busy} onClick={() => edit.close()}>×</button></div>
@@ -45,8 +46,11 @@ export function mountTeamPeople(root: HTMLElement, url: string, post: (url: stri
             {data?.projects.map(project => <option key={project.id} value={project.id}>{project.title} only</option>)}
             {!data?.requireProject ? <option value="workspace">Whole workspace</option> : null}
           </select></label> : null}
+        </> : action === "share" ? <>
+          <label>Login<input name="username" maxLength={40} minLength={3} spellcheck={false} required autofocus /></label>
+          <small>A teammate who already signs in to another workspace on this board also gets this whole workspace, with the same password.</small>
         </> : <p>{person?.name} · <code>{person?.username}</code></p>}
-        {action === "revoke" ? <p>They will be signed out on every device and won’t be able to sign in again.</p> : <>
+        {action === "share" ? null : action === "revoke" ? <p>{person?.workspace && person.workspace !== here ? "They lose this workspace and keep their login for the others." : "They will be signed out on every device and won’t be able to sign in again."}</p> : <>
           <label>Temporary password (6–128 characters)<input name="password" type="password" minLength={6} maxLength={128} autocomplete="new-password" required autofocus={action === "reset"} /></label>
           <small>{action === "reset" ? "This signs them out on every device. Share the temporary password privately." : "Share the login and temporary password privately. They’ll choose their own password when they sign in."}</small>
         </>}
@@ -60,7 +64,7 @@ export function mountTeamPeople(root: HTMLElement, url: string, post: (url: stri
       const values = new FormData(event.currentTarget as HTMLFormElement);
       const get = (name: string) => String(values.get(name) ?? "");
       const scope = get("projectId");
-      const payload: Action = action === "add" ? { action, name: get("name"), username: get("username"), password: get("password"), projectId: scope && scope !== "workspace" ? scope : undefined }
+      const payload: Action = action === "share" ? { action, username: get("username") } : action === "add" ? { action, name: get("name"), username: get("username"), password: get("password"), projectId: scope && scope !== "workspace" ? scope : undefined }
         : action === "reset" ? { action, id: person!.id, password: get("password") } : { action, id: person!.id };
       busy = true; message = ""; paint();
       try {
@@ -69,7 +73,7 @@ export function mountTeamPeople(root: HTMLElement, url: string, post: (url: stri
         if (!response.ok) throw Error(result.error || "Could not update access.");
         data = result;
         edit.close();
-        note(action === "add" ? "Teammate added." : action === "reset" ? "Password reset. All devices signed out." : "Access revoked.");
+        note(action === "add" ? "Teammate added." : action === "share" ? "Workspace opened to that login." : action === "reset" ? "Password reset. All devices signed out." : "Access revoked.");
       } catch (error) { message = error instanceof Error ? error.message : "Could not update access."; }
       finally { busy = false; if (edit.open) paint(); }
     }

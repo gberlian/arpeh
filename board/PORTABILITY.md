@@ -19,7 +19,7 @@ The `integrations` object defaults to the following disabled values. A missing, 
 | `chatAsk` | `{ "enabled": false }`; no injection into live agent terminals. |
 | `openWith` | `"off"`; no private desktop renderer or placement scripts. |
 
-The private Claude session registry, desktop/workspace orchestration, truth-check and benchmarking are not started or registered as managed services. Some owner source helpers are retained for source parity, not exposed as installed automation. The private fleet dashboard is not exposed. Local transcript lookup uses `claudeProjectsDir` (default `~/.claude/projects`); no transcript is invented. Chat writes durable notes, not live session commands. Stats reads available local records; missing records produce no measurements.
+The private Claude session registry, desktop/workspace orchestration and benchmarking are not started or registered as managed services. Some owner source helpers are retained for source parity, not exposed as installed automation. The private fleet dashboard is not exposed. Local transcript lookup uses `claudeProjectsDir` (default `~/.claude/projects`); no transcript is invented. Chat writes durable notes, not live session commands. Stats reads available local records; missing records produce no measurements.
 
 ## Checks and trust
 
@@ -27,9 +27,7 @@ The owner board runs the same `check:` grammar (`run`, `http`, `file`, `manual`)
 
 Outcome checks execute with the current user's permissions: only place trusted projects and check declarations in your local project root. The sharing listener does not expose the local check runner or owner routes. Review any guest edits before trusting them; the shared edit route must not introduce executable check declarations. No private services are necessary for the starter demo.
 
-The owner’s external workspace commit diff/blob routes and external document-renderer vendor endpoint are not registered in the managed server. Local evidence-file previews and the built-in Markdown fallback remain available. See VERIFICATION.md for outstanding browser and runtime verification.
-
-![[VERIFICATION.md]]
+The owner’s external workspace commit diff/blob routes and external document-renderer vendor endpoint are not registered in the managed server. Local evidence-file previews and the built-in Markdown fallback remain available.
 
 ## Harness
 

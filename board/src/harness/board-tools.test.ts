@@ -141,7 +141,7 @@ test("scratch is git-ignored; background jobs log and report their exit code; vi
 
 test("result_add writes a whole result that passes the RPM rules on an empty board", async () => {
   const p = project();
-  writeFileSync(path.join(p.ray, "GOALS.md"), "# alpha\n\n**Ultimate Vision:** A clock.\n**Ultimate Purpose:** see the time.\n**Roles:** Builder.\n**Week of 2026-11-30:** done: none; crossed off: none; carried over: none.\n");
+  writeFileSync(path.join(p.ray, "GOALS.md"), "# alpha\n\n**Ultimate Vision:** A clock.\n**Ultimate Purpose:** see the time.\n**Roles:** Builder.\n**Week of " + new Date().toISOString().slice(0, 10) + ":** done: none; crossed off: none; carried over: none.\n");
   const r = await p.call("result_add", { title: "The clock page", result: "A page on this machine shows the current time and updates every second.", purpose: "see the time",
     cards: JSON.stringify([{ text: "Serve the page", who: "session", duration: "30m" }, { text: "Tick every second", duration: "20m" }, { text: "Look at it on a phone", duration: "10m" }]),
     check: "The page answers", checkLine: "http GET http://localhost:4123/ 200", now: "Nothing is built yet." });

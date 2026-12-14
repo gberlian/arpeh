@@ -338,7 +338,30 @@ test("the People window creates a teammate login without an invite link", async 
       await page.waitForFunction('document.querySelectorAll("#people-list .people-row").length === 2', { timeout: 8000 });
       expect(sent).toEqual({ action: "add", name: "Boris", username: "boris", password: "test temporary password", projectId: "staging" });
       expect(await page.evaluate('document.querySelectorAll("#people-list .people-row small")[1].textContent')).toContain("Experimental staging");
-      expect(await page.$('.team-account-dialog input[type="password"]')).toBeNull();
+      await page.waitForFunction('!document.querySelector(".team-account-dialog input[type=password]")', { timeout: 5000 });
+    });
+  } finally { intercept = null; }
+}, 30000);
+
+test("the People window opens this workspace to an existing login", async () => {
+  const people: any[] = [];
+  let sent: any;
+  intercept = (r, u) => {
+    if (!/\/api\/rays\/[^/]+\/people$/.test(u)) return false;
+    if (r.method() === "POST") { sent = JSON.parse(r.postData() || "{}"); people.push({ id: "c3", name: "Igor", username: sent.username, mustChange: false, workspace: "another-workspace", also: ["here"] }); }
+    r.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ signIn: "https://team.example.org/sign-in", projects: [], people }) });
+    return true;
+  };
+  try {
+    await withPage(false, async page => {
+      await page.evaluate('document.getElementById("workspace-location").click(); document.getElementById("folder-people-tab").click()');
+      await page.waitForFunction('document.querySelectorAll(".team-account-header button").length === 2', { timeout: 10000 });
+      await page.evaluate('document.querySelectorAll(".team-account-header button")[1].click()');
+      await page.type('.team-account-dialog input[name="username"]', "igor");
+      await page.click('.team-account-dialog button[type="submit"]');
+      await page.waitForFunction('document.querySelectorAll("#people-list .people-row").length === 1', { timeout: 8000 });
+      expect(sent).toEqual({ action: "share", username: "igor" });
+      expect(await page.evaluate('document.querySelector("#people-list .people-row small").textContent')).toContain("from another-workspace");
     });
   } finally { intercept = null; }
 }, 30000);

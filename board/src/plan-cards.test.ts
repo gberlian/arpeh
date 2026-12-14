@@ -30,7 +30,7 @@ test("plan lines are synced to cards whenever GOALS.md changes, never twice, and
     expect(one[0]!.script).toBeUndefined();
     expect(one[2]!.archived).toBeTruthy();
     // `check: run <exe> <args>` is the same command in bash, run in the workspace folder.
-    expect(one[1]!.script).toEndWith("/ws' && bun -e 'console.log('\\''ok'\\'')'");
+    expect(one[1]!.script!.replace("/ws' && ", "/ws && ")).toEndWith("/ws && bun -e 'console.log('\\''ok'\\'')'");
     expect((await runBoardValidation(one[1]!.script!, root)).exit).toBe(0);
     expect((await runBoardValidation(boardTasks(root, ray, "2")[0]!.script!, root)).exit).toBe(0);
     expect(syncPlanCards(root, ray)).toBe(0);
@@ -68,6 +68,6 @@ test("the sync runs only when GOALS.md changed, and moves a first-import script 
     writeFileSync(file, goalsOf(["  - [ ] Prints ok", "    check: run bun t.ts --fast"]));
     utimesSync(file, new Date(), new Date(Date.now() + 5000));
     expect(syncPlanCardsIfChanged(root, ray)).toBe(1);
-    expect(boardTasks(root, ray, "1")[0]!.script).toEndWith("/ws' && bun t.ts --fast");
+    expect(boardTasks(root, ray, "1")[0]!.script!.replace("/ws' && ", "/ws && ")).toEndWith("/ws && bun t.ts --fast");
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

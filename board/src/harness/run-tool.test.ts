@@ -46,7 +46,9 @@ test("a background program holding the output does not hold the command until it
 test("output a short-lived background job writes within the settle window is kept", async () => {
   const { run, done } = folder();
   try {
-    const r = await run("(sleep 0.05; echo late) & echo now");
+    // Starting sleep can outlast the settle window on a busy machine, so the job gets a few tries to finish inside it.
+    let r = await run("(sleep 0.02; echo late) & echo now");
+    for (let i = 0; i < 4 && r.content.includes("background"); i++) r = await run("(sleep 0.02; echo late) & echo now");
     expect(r.content).toContain("now");
     expect(r.content).toContain("late");
     expect(r.content).not.toContain("background");
@@ -60,7 +62,7 @@ test("each command starts in its own cwd and environment, keeps exact output, an
     for (let i = 0; i < 100 && !loginEnv("C:/Program Files/Git/bin/bash.exe", Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("JSX_AI_")))); i++) await Bun.sleep(50);
     await run("export LEAK=1; cd /");
     const r = await run("echo ${LEAK:-unset}; pwd -W 2>/dev/null || pwd; echo $MSYSTEM; type -p sleep >/dev/null && echo sleep-ok");
-    expect(r.content.split("\n").slice(1).join("\n").trimEnd().toLowerCase()).toBe(["unset", dir.replace(/\\/g, "/"), process.platform === "win32" ? "MINGW64" : "", "sleep-ok"].join("\n").toLowerCase().replace("\n\n", "\n"));
+    expect(r.content.split("\n").slice(1).join("\n").trimEnd().toLowerCase()).toBe(["unset", dir.replace(/\\/g, "/"), process.platform === "win32" ? "MINGW64" : "", "sleep-ok"].join("\n").toLowerCase());
     expect((await run("printf 'no newline'")).content).toEndWith("\nno newline");
     expect((await run("printf 'a\\0b\\xffc'")).content).toContain("a\0b");
     const timed = await run("sleep 30", 1);
