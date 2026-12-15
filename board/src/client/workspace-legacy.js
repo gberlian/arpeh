@@ -5262,7 +5262,7 @@ const teamAddressForm = document.getElementById("team-address-form");
 async function loadTeamAddress() {
   if (!teamAddressForm) return;
   const input = teamAddressForm.elements.address, out = teamAddressForm.querySelector("output");
-  const show = d => { input.value = d.address || ""; input.placeholder = d.fallback || "No address yet"; out.textContent = !d.enabled ? "Teammate sign-in is disabled on this installation." : !d.address && d.fallback ? "Sign-in uses " + d.fallback + "." : ""; };
+  const show = d => { input.value = d.address || ""; input.placeholder = d.fallback || "No address yet"; out.textContent = !d.enabled ? "Teammate logins are switched off: only you can sign in to this board." : !d.address && d.fallback ? "Sign-in uses " + d.fallback + "." : ""; };
   teamAddressForm.onsubmit = e => e.preventDefault();
   input.disabled = typeof P !== "undefined" && P?.editEnabled === false;
   try { const r = await fetch("/api/board/team-address", { cache:"no-store" }); const d = await r.json(); if (!r.ok) throw Error(d.error || "Unavailable"); show(d); } catch (e) { out.textContent = e.message; }

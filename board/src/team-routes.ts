@@ -71,7 +71,7 @@ export async function handleTeamPeople(req: Request, accounts: TeamAccounts, wor
   try {
     const body = await req.json().catch(() => null) as { action?: unknown; name?: unknown; username?: unknown; password?: unknown; id?: unknown; projectId?: unknown } | null;
     if (body?.action === "revoke") accounts.revoke(workspace, body.id);
-    else if (!signIn) throw new AccountError("Teammate sign-in is disabled on this installation.", 403);
+    else if (!signIn) throw new AccountError("Teammate logins are switched off on this board.", 403);
     else if (body?.action === "add") {
       const projectId = body.projectId;
       if (projectId != null && (typeof projectId !== "string" || !projects().some(project => project.id === projectId)))
