@@ -77,3 +77,26 @@ test("a document opens as text and saves back to its file; only Markdown and tex
     assert.equal(target.searchParams.get("doc"), "rays:ws/docs/decision.md");
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
+
+// Owner 15 Dec: a repository handbook showed its pictures as a document but not in its PDF.
+test("the Book and PDF page of a repository document carries the document's own pictures", async () => {
+  const { base, roots } = fixture();
+  try {
+    mkdirSync(path.join(roots.code, "repo", "docs", "pictures"), { recursive: true });
+    mkdirSync(path.join(roots.rays, "ws", "docs", "pictures"), { recursive: true });
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>', data = "data:image/svg+xml;base64," + Buffer.from(svg).toString("base64");
+    writeFileSync(path.join(roots.code, "repo", "docs", "pictures", "machine.svg"), svg);
+    writeFileSync(path.join(roots.rays, "ws", "docs", "pictures", "plan.svg"), svg);
+    writeFileSync(path.join(roots.code, "repo", "docs", "guide.md"), "# Guide\n\n![The machine](pictures/machine.svg)\n\n![Gone](pictures/missing.svg)\n\n![Hidden](../.git/config.svg)\n\n![Web](https://example.com/a.png)\n");
+    writeFileSync(path.join(roots.rays, "ws", "docs", "plan.md"), "# Plan\n\n![The plan](pictures/plan.svg)\n");
+    const page = async (ref: string, print: boolean, team = false) => (await handleDocSources(new Request("http://localhost/api/rays/ws/book?" + new URLSearchParams({ ref, ...(print ? { print: "1" } : {}) })), { ...roots, team }, ["ws"], false))!.text();
+    for (const print of [true, false]) for (const team of [false, true]) {
+      const html = await page("repo:1/docs/guide.md", print, team);
+      assert.ok(html.includes('<img src="' + data + '" alt="The machine"'), "repository picture inlined");
+      assert.ok(html.includes('<img src="pictures/missing.svg"'));
+      assert.ok(html.includes('<img src="../.git/config.svg"'));
+      assert.ok(html.includes('<img src="https://example.com/a.png"'));
+      assert.ok((await page("rays:ws/docs/plan.md", print, team)).includes('<img src="' + data + '" alt="The plan"'), "workspace picture inlined");
+    }
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});

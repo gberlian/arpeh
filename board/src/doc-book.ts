@@ -40,15 +40,25 @@ function reader() {
   addEventListener('keydown', function (e) { if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); go(1); } else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); go(-1); } });
   addEventListener('resize', show); addEventListener('load', show); show();
 }
-/** `input`: Markdown text, or the parts of a document ({ ref, text, title }); `ray` resolves their relative images. */
-export function bookHtml(input, ray = '', print = false) {
+/** `input`: Markdown text, or the parts of a document ({ ref, text, title }); `ray` resolves their relative images;
+ * `picture(ref, src)` returns a document's own picture as a data: address, or null. */
+export function bookHtml(input, ray = '', print = false, picture = null) {
   const parts = typeof input === 'string' ? [{ ref: '', text: input }] : input;
   const body = parts.map((part) => {
     const rel = String(part.ref || '').startsWith('rays:') ? String(part.ref).slice(5) : '';
     const dir = rel.split('/').slice(0, -1);
     const asset = (src) => { const out = [...dir]; for (const s of src.split('/')) { if (s === '..') out.pop(); else if (s && s !== '.') out.push(s); } return '/api/board/project/' + encodeURIComponent(ray) + '/doc-asset?path=' + encodeURIComponent(out.join('/')); };
     const local = (u) => !!rel && !u.startsWith('/') && !u.startsWith('#') && !u.includes(':');
-    return '<section class=book-part>' + renderMarkdown(String(part.text || ''), { rewriteLink: (u, c) => c.kind === 'image' && local(u) ? asset(u) : u }).html + '</section>';
+    let html = renderMarkdown(String(part.text || ''), { rewriteLink: (u, c) => c.kind === 'image' && local(u) && !picture ? asset(u) : u }).html;
+    // A document's own pictures travel inside the page, so the Book tab and the PDF show them wherever the document lives
+    // (owner 15 Dec: a repository handbook's pictures were missing from its PDF; a teammate's PDF loads nothing over the network).
+    if (picture) html = html.replace(/(<img\b[^>]*?\ssrc=")([^"]*)"/g, (all, head, src) => {
+      const u = src.split('&quot;').join('"').split('&lt;').join('<').split('&gt;').join('>').split('&amp;').join('&');
+      if (/^(?:[a-z][a-z\d+.-]*:|\/|#|\?)/i.test(u)) return all;
+      const data = picture(part.ref, u);
+      return data ? head + data + '"' : rel ? head + esc(asset(u)) + '"' : all;
+    });
+    return '<section class=book-part>' + html + '</section>';
   }).join('');
   return '<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><base target=_blank><title>' + esc(parts[0]?.title || 'Book') + '</title><style>' + articleCss + (print ? PRINT_CSS : BOOK_CSS) + '</style></head><body><article class="md-aio-article' + (print ? '' : ' book') + '" id=book>' + body + '</article>' + (print ? '' : '<div class=pager><button type=button id=prev aria-label="Previous pages">‹</button><span id=pages></span><button type=button id=next aria-label="Next pages">›</button></div><script>(' + reader.toString() + ')();</script>') + '</body></html>';
 }

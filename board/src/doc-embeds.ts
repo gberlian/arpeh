@@ -201,6 +201,22 @@ export function resolveEmbed(roots: Roots, ray: string, from: string, ref: strin
     start: span.start, end: span.end, text: span.text, kind: md && parsed.kind !== "lines" ? "md" : "code", lang: languageOf(file) };
 }
 
+const PICTURES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml" };
+/** A document's own picture (a relative address in its Markdown) as a data: address, under the same rules as any
+ * source the document may read; null when it is not a picture the board may open. */
+export function documentImage(roots: Roots, ray: string, from: string, src: string): string | null {
+  try {
+    const rel = decodeURIComponent(src.split(/[?#]/)[0]!), type = PICTURES[path.extname(rel).slice(1).toLowerCase()];
+    if (!type) return null;
+    const fromFile = from.startsWith("artifact:") ? documentArtifact(roots, ray, from).base : sourceFile(roots, ray, from);
+    const ref = sourceRef(roots, ray, path.resolve(path.dirname(fromFile), ...rel.split("/")));
+    if (!ref) return null;
+    const file = sourceFile(roots, ray, ref), st = statSync(file);
+    if (!st.isFile() || st.size > MAX_BYTES) return null;
+    return "data:" + type + ";base64," + readFileSync(file).toString("base64");
+  } catch { return null; }
+}
+
 /** Built PDFs, kept while their documents' text is unchanged (owner 11 Dec: do not rebuild an unchanged document). */
 const pdfCache = new Map<string, Uint8Array>();
 
@@ -210,6 +226,8 @@ export async function handleDocSources(req: Request, roots: Roots, names: string
   const json = (d: unknown, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
   const [, ray, kind] = m;
   if (!names.includes(ray!)) return json({ error: "Workspace not found." }, 404);
+  // The pictures inlined into one Book or PDF page: at most 24 MB together.
+  const pictures = () => { let left = 24_000_000; return (from: string, src: string) => { const data = documentImage(roots, ray!, from, src); if (!data || data.length > left) return null; left -= data.length; return data; }; };
   try {
     if (req.method === "GET" && kind === "embed") {
       const from = url.searchParams.get("from") ?? "", ref = url.searchParams.get("ref") ?? "";
@@ -236,7 +254,7 @@ export async function handleDocSources(req: Request, roots: Roots, names: string
       if (!pdf) try {
         const { documentPdf } = await import("./doc-pdf.ts");
         pdf = roots.team
-          ? await documentPdf({ html: (await import("./doc-book.ts")).bookHtml(parts, ray!, true) })
+          ? await documentPdf({ html: (await import("./doc-book.ts")).bookHtml(parts, ray!, true, pictures()) })
           : await documentPdf("http://127.0.0.1:" + port + "/api/rays/" + encodeURIComponent(ray!) + "/book?" + query);
       }
       catch (error) { return json({ error: "Could not build the PDF: " + (error instanceof Error ? error.message : String(error)) }, 503); }
@@ -256,7 +274,7 @@ export async function handleDocSources(req: Request, roots: Roots, names: string
       const refs = url.searchParams.getAll("ref").slice(0, 80);
       if (!refs.length) return json({ error: "No document." }, 400);
       const { bookHtml } = await import("./doc-book.ts");
-      return new Response(bookHtml(refs.map(ref => readSource(roots, ray!, ref)), ray!, url.searchParams.get("print") === "1"), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+      return new Response(bookHtml(refs.map(ref => readSource(roots, ray!, ref)), ray!, url.searchParams.get("print") === "1", pictures()), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
     if (req.method === "GET") return json(readSource(roots, ray!, url.searchParams.get("ref") ?? ""));
     if (req.method !== "POST" || kind !== "source") return json({ error: "method not allowed" }, 405);
