@@ -9,7 +9,7 @@ import { chatImageView } from "./chat-images.ts";
 import path from "node:path";
 
 type ChatTurn = { role: "owner" | "session" | "peer"; at: string; text: string; from?: string; source?: string;
-  costLine?: string; turnId?: string; provider?: string;
+  costLine?: string; turnId?: string; provider?: string; events?: ReturnType<typeof splitMessage>["events"];
   tools?: ChatTool[]; steps?: ChatStep[]; facts?: ChatFact[]; live?: boolean; images?: ReturnType<typeof chatImageView> };
 type ChatTool = { name: string; tool?: string; description: string; ok: boolean | null; input?: unknown; result?: string; status?: string; startedAt?: string; endedAt?: string; durationMs?: number | null };
 /** Owner 1 Dec "step 1, 4 at once ... should be designed as a tree": a turn's tools come grouped by model step

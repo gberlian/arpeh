@@ -12,7 +12,7 @@ const tools = {
     jsx("tool", { name:"checkpoint", description:"Save context" }),
   ],
 };
-const request = (turn = []) => projectChatRequest("Use the workspace tools.", tools, "Context", "Read a and b.", undefined, turn);
+const request = (turn: Parameters<typeof projectChatRequest>[5] = []) => projectChatRequest("Use the workspace tools.", tools, "Context", "Read a and b.", undefined, turn);
 const credential = async () => "test-plan-token";
 const frame = (event: unknown) => "data: " + JSON.stringify(event) + "\n\n";
 const callItem = (name: string, file?: string) => ({
@@ -57,9 +57,9 @@ test("direct Responses requests preserve tool batches, replay and usage in the j
         controller.close();
       },
     }));
-  }) as typeof fetch });
+  }) as unknown as typeof fetch });
   const result = await runAgent({
-    call, history:[], buildPrompt:history => request(history),
+    call, history:[], buildPrompt:history => request([...history]),
     executeTool:(tool, ctx) => executeTool(tool, ctx.step),
     onEvent:event => { if (event.type === "model_end") events.push("model " + event.context.step); },
     callOptions:{ model:"gpt-6.2-sol", codex:{ modelReasoningEffort:"high" } }, parallelToolCalls:true, nativeToolExecution:false,
@@ -86,7 +86,7 @@ test("direct Responses requests preserve tool batches, replay and usage in the j
 test("a partial Responses stream cannot execute a tool", async () => {
   const call = createChatGPTPlanCall({
     credential,
-    fetcher:(async () => new Response(frame({ type:"response.output_item.done", item:output[1] }))) as typeof fetch,
+    fetcher:(async () => new Response(frame({ type:"response.output_item.done", item:output[1] }))) as unknown as typeof fetch,
   });
   let ran = false;
   await expect(runAgent({
@@ -109,7 +109,7 @@ test('independent inactivity windows keep active responses alive across steps, n
         if(!signal.aborted)c.enqueue(new TextEncoder().encode(i===4?frame({type:'response.completed',response:{status:'completed',output:answer}}):': streaming\n\n'));
       }
     }}));
-  }) as typeof fetch});
+  }) as unknown as typeof fetch});
   const run=(signal?:AbortSignal)=>call(request(),{model:'gpt-6.2-sol',timeoutMs:90,signal});
   const turn=AbortSignal.timeout(2000);
   for(let i=0;i<2;i++)expect((await run(turn)).text).toBe('Both files read.');

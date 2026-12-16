@@ -169,6 +169,7 @@ export async function collectHandoffs(root: string, ray: string, now: number, d:
     firstLaunch = epoch(state?.firstLaunchAt) ?? firstLaunch ?? launched;
     const replyFile = path.join(base, `reply-${job}.md`), replyStat = await info(replyFile, d);
     const hasReply = !!replyStat?.isFile(), reply = hasReply ? await text(replyFile, d) : "";
+    const replyMs = replyStat?.mtimeMs ?? 0; // read only where hasReply holds
     const marker = (await text(path.join(base, `zip-${job}`, ".applied"), d)).trim();
     const jobLog = await text(path.join(base, `log-${job}.txt`), d);
     const {bytes: zipBytes, present: zipPresent} = await zipInfo(base, job, dirs, jobLog, d);
@@ -187,14 +188,14 @@ export async function collectHandoffs(root: string, ray: string, now: number, d:
     let finishSource: Handoff["finishSource"] = terminal ? "keeper" : null;
     const explicit = epoch(state?.finishedAt ?? state?.doneAt);
     if (finished === null && explicit !== null && explicit <= now) { finished = explicit; finishSource = "state"; }
-    if (finished === null && done && hasReply && replyStat.mtimeMs <= now) { finished = replyStat.mtimeMs; finishSource = "reply-mtime"; }
+    if (finished === null && done && hasReply && replyMs <= now) { finished = replyMs; finishSource = "reply-mtime"; }
     // A failed zip download can still have a completed reply. Do not mistake the
     // failure timestamp or a queue deadline for a reply completion.
     let replyDone = done && terminal?.kind !== "failed" ? finished : null;
     let thinkingSource: Handoff["thinkingSource"] = replyDone === null ? null : finishSource;
-    if (replyDone === null && outcome === "failed" && hasReply && replyStat.mtimeMs <= now &&
-      (finished === null || replyStat.mtimeMs <= finished + 999)) {
-      replyDone = replyStat.mtimeMs; thinkingSource = "reply-mtime";
+    if (replyDone === null && outcome === "failed" && hasReply && replyMs <= now &&
+      (finished === null || replyMs <= finished + 999)) {
+      replyDone = replyMs; thinkingSource = "reply-mtime";
     }
     const thinkingMs = replyDone !== null && launched !== null && replyDone + 999 >= launched
       ? Math.max(0, replyDone - launched) : null;

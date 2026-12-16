@@ -109,7 +109,7 @@ export const outcomeStep = (text: string) =>
   /\b(?:a (?:full )?(?:day|week|month|round)\b|for (?:a |one )?(?:full )?(?:day|week|month)|stays? (?:above|below|under)|no (?:\w+ ){0,2}(?:errors?|crash(?:es)?|misplaced)|tested\b|measures?\b|says? it|green on|wants? another|people (?:share|come back))/i.test(text);
 export type StepCard = Step & { column: Column; cause: CardCause; jobs: JobCard[]; proofLinks?: ReturnType<typeof proofLinks>; modalTabs?: CardTab[]; missingProof?: boolean; decisionItem?: InboxItem; pickedUpAt?: string };
 export type ProjectResult = Rpm["results"][number] & { cards: StepCard[] };
-export type ProjectDetail = Omit<Rpm, "results"> & { ray: string; running: boolean;
+export type ProjectDetail = Omit<Rpm, "results"> & { ray: string; running: boolean; handoffs: { name: string; applied: string | null; [key: string]: unknown }[];
   results: ProjectResult[]; docs: { label: string; href: string }[]; docTree: DocTree[]; library: Library; decisionInbox: InboxItem[]; repos: RepoRow[]; services: ServiceRow[]; editEnabled: boolean; ledgerError: string | null; floor?: number | null; activeJobs?: number; queuedJobs?: number; nextCard: Card | null; pickupStatus: string | null };
 
 /** Score how well a job matches a step: distinctive words of its name weigh most (the ray's own name
@@ -331,7 +331,7 @@ export function projectDetail(root: string, ray: string, running: string[],
       finishedAt: j.finishedAt ?? null, failureReason: j.failureReason ?? null, appliedCommit: j.appliedCommit, supersede: j.supersedeReason ?? null }))
     .sort((x, y) => String(y.finishedAt ?? y.startedAt ?? "").localeCompare(String(x.finishedAt ?? x.startedAt ?? ""))).slice(0, 150)
     .map(({ appliedCommit, ...h }) => ({ ...h, applied: appliedCommit ?? appliedMarker(root, ray, h.name) ?? null }));
-  return { ...rpm, name: workspaceDisplayName(path.join(root, ray)) ?? rpm.name, ray, handoffs, running: live, results, docs, docTree: opts.lite ? { folders: [] } as unknown as DocTree : memo("tree|" + root + "|" + ray, () => projectDocTree(root, ray)), library: opts.lite ? {} as Library : memo("lib|" + root + "|" + ray, () => projectLibrary(root, ray)), decisionInbox: decisions.filter(d => d.ray === ray), repos: opts.lite ? [] : projectRepos(root, ray), services: opts.lite ? [] : projectServices(root, ray), editEnabled, ledgerError, floor, activeJobs, queuedJobs, nextCard: preview.nextCard, pickupStatus: preview.pickupStatus };
+  return { ...rpm, name: workspaceDisplayName(path.join(root, ray)) ?? rpm.name, ray, handoffs, running: live, results, docs, docTree: opts.lite ? [] : memo("tree|" + root + "|" + ray, () => projectDocTree(root, ray)), library: opts.lite ? {} as Library : memo("lib|" + root + "|" + ray, () => projectLibrary(root, ray)), decisionInbox: decisions.filter(d => d.ray === ray), repos: opts.lite ? [] : projectRepos(root, ray), services: opts.lite ? [] : projectServices(root, ray), editEnabled, ledgerError, floor, activeJobs, queuedJobs, nextCard: preview.nextCard, pickupStatus: preview.pickupStatus };
 }
 
 /** Full request and reply for the card panel (bounded). */

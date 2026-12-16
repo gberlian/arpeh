@@ -137,7 +137,7 @@ test("manual projects keep their expectations and delivered snapshots when the p
     expect(liveContext.toolList.map(tool => tool.name)).toContain("task_check");
     const status = boardStatus(root, ray, id);
     expect(status).toStartWith("Workspace: demo · Project: A better club guide (ID " + id + ")");
-    expect(status).toContain("## Failing\n- " + task.id + ": Include the club opening time — FAIL: opening time is missing");
+    expect(status).toContain("## Failing\n- " + task.id + ": Include the club opening time — opening time is missing");
     expect(status).toContain("## Decisions waiting for the owner\nNone.");
 
     writeFileSync(path.join(deliveryProjectFolder(root, ray, id), "preview.json"), JSON.stringify({ port:47758, microphone:true }));

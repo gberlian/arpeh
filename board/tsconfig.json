@@ -6,7 +6,21 @@
     "jsx": "react-jsx",
     "jsxImportSource": "jsx-ai",
     "allowImportingTsExtensions": true,
+    "allowJs": true,
+    "checkJs": false,
+    "strict": true,
     "noEmit": true,
-    "skipLibCheck": true
-  }
+    "skipLibCheck": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx"
+  ],
+  "exclude": [
+    "src/client",
+    "src/templates",
+    "src/vendor"
+  ]
 }

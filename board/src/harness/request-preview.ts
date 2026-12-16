@@ -12,7 +12,7 @@ export type NextRequest = {
   provider: string; model: string | null; system: string;
   /** System text jsx-ai adds by itself (already in `system`): the Claude Code introduction for that login. */
   added: { text: string; reason: string }[];
-  tools: (RequestToolPreview & { tokens: number })[];
+  tools: (Omit<RequestToolPreview, "schema"> & { schema: object; tokens: number })[];
   tokens: RequestTokens;
 };
 

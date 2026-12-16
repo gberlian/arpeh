@@ -204,7 +204,7 @@ globalThis.fetch=async (url, options)=>{
     const ask = (body: object, from = origin) => team(api, { method: "POST", headers: { ...headers, origin: from, "content-type": "application/json" }, body: JSON.stringify(body) });
     expect((await ask({ text: "Hello" }, "https://elsewhere.example")).status).toBe(403);
     expect((await ask({ projectId: production, text: "Hello" })).status).toBe(400);
-    for (const name of ["run", "task_check", "project_message", "project_create", "serve_preview", "history_search", "merge", "write_file"]) expect(scopedTool(root, ray, staging, { id: "x", name, args: { project: production } }).isError).toBe(true);
+    for (const name of ["run", "task_check", "project_message", "project_create", "serve_preview", "history_search", "merge", "write_file"]) expect((scopedTool(root, ray, staging, { id: "x", name, args: { project: production } }) as { isError?: boolean }).isError).toBe(true);
     if (browserTest) {
       const username = 'ui-project-test';
       expect((await write(`${base}/people`, { ...add, username, projectId:staging })).ok).toBe(true);
@@ -228,7 +228,7 @@ globalThis.fetch=async (url, options)=>{
       try {
         const tab=await browser.newPage(); tab.setDefaultTimeout(4500);
         await tab.setViewport({width:1390,height:900});
-        tab.on('pageerror',e=>{failures.push(e.message); console.error(e.stack)});
+        tab.on('pageerror',(e: unknown)=>{const error=e as Error; failures.push(error.message); console.error(error.stack)});
         tab.on('console',m=>{if(m.type()==='error') console.error(m.text())});
         const submit = async () => {await Promise.all([tab.waitForNavigation({waitUntil:'domcontentloaded'}),tab.click('button[type=submit]')]);};
         const login = async (secret:string) => {await tab.type('[name=username]',username); await tab.type('[name=password]',secret); await submit();};

@@ -5,7 +5,7 @@ import { h, render as tradRender, Fragment } from "tradjs/client";
 import { esc, ago, post } from "./page-shared.js";
 import { mountRowMenu } from "./row-menu.js";
 import { copyDocumentReference, markdownInto, documentMarkdown, renderBoardDocument, finishDocumentMarkdown, wireDocumentLinks, setDocumentLinkOpener } from "./document-markdown.js";
-import { taskLane, taskWord, checkLine, cardLane, cardLaneWord } from "../card-lane.ts";
+import { taskLane, taskWord, checkLine, taskResult, cardLane, cardLaneWord } from "../card-lane.ts";
 import { CHAT_IMAGE_TYPES, MAX_CHAT_IMAGES, MAX_CHAT_IMAGE_BYTES } from "../chat-image-limits.ts";
 import { createChatMarkdown } from "../session-chat-render.ts";
 import { bashTokens } from "../bash-highlight.ts";
@@ -3820,7 +3820,7 @@ function taskNode(task) {
   // Owner 8 Dec ("bun test v1.4.3 … after each passing card"): the card shows checkLine's one telling line of its last run
   // (a test count when it passed, the first error when it failed), never the first line of the output.
   const info = writing ? (task.script ? "Running check…" : "Writing check…") :
-    task.question || task.error || !task.script || !task.verdict ? taskWord(task) : checkLine(task.verdict.output, task.verdict.exit === 0).replace(/^(PASS|FAIL):\s*/i, "");
+    taskResult(task);
   // Owner 8 Dec: no per-card Write check button, and no words that repeat the lane (an Inbox card has no check). A failing
   // card's line is one muted red line cut with "…"; the whole output is in the card's window.
   const bad = !writing && task.verdict?.exit === 1;

@@ -11,7 +11,7 @@
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { boardTasks } from "./board-tasks.ts";
-import { taskLane } from "./card-lane.ts";
+import { taskLane, taskResult } from "./card-lane.ts";
 import { getBoardProject, projectCodeRepository, projectPreviewAddresses } from "./delivery-projects.ts";
 import { gitQueued } from "./git-queue.ts";
 import { lastTurnChecks } from "./turn-checks.ts";
@@ -134,7 +134,7 @@ export async function projectStatus(root: string, ray: string, id: string, optio
     }),
     requirements: { total: tasks.length, ...lanes, cards: tasks.map(task => {
       const last = task.runs?.at(-1) ?? task.verdict;
-      return { id: task.id, text: task.text, lane: taskLane(task), exit: last?.exit ?? null, at: last?.at ?? null };
+      return { id: task.id, text: task.text, lane: taskLane(task), exit: last?.exit ?? null, at: last?.at ?? null, line: taskResult(task) };
     }) },
     turnChecks: lastTurnChecks(root, ray, id) ?? null,
   };

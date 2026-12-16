@@ -359,7 +359,7 @@ export function repositoryPreviews(repo: string, published: string[] = []) {
   });
 }
 
-export function selectProjectPreview(project: DeliveryProject, artifacts: Artifact[], files: ReturnType<typeof repositoryPreviews>, port?: number, url?: string) {
+export function selectProjectPreview(project: DeliveryProject, artifacts: Artifact[], files: { name: string }[], port?: number, url?: string) {
   const published = [...artifacts].reverse().flatMap(item =>
     item.kind === "file" && /\.(html|md|txt|png|jpe?g|gif|webp)$/i.test(item.filename) ? [item] : []);
   // The outcome is the project's own summary page first, then its live site, then its files (README last resort).
@@ -425,7 +425,7 @@ export function openRepositoryPreview(root: string, ray: string, id: string, rel
     try { body = compileResultModule(readFileSync(file, "utf8")); }
     catch (error) { throw new DeliveryError("Could not compile the Result JSX: " + (error as Error).message, 422); }
   } else body = readFileSync(file);
-  return new Response(body, { headers: {
+  return new Response(body as string | Buffer<ArrayBuffer>, { headers: {
     "Content-Type": type!, "Content-Security-Policy": relativePath.startsWith(".apetown/") ? OUTCOME_POLICY : previewPolicy, "X-Content-Type-Options": "nosniff",
     "Cache-Control": "private, no-store",
   } });

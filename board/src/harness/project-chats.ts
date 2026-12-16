@@ -739,7 +739,7 @@ export async function runProjectChatTurn(
       ? continuationMessage(original.text, readEvents(dir, turn.continuedFrom))
       : (turn.by ? "[" + turn.by + "] " : "") + (turn.text || "Look at the attached image."); // owner 11 Dec: the agent sees who wrote
     const message = conflictNote(readMerges(dir)) + outsideCommitsSection(outside) + request;
-    let answer = await reply({ ownerAccess:turn.ownerAccess === true && !turn.by, context, message, heading, history:contextHistory(context, message, heading), model:turn.model, effort:turn.effort, provider:turn.provider, auth:turn.auth,
+    let answer = await reply({ ownerAccess:turn.ownerAccess === true && !turn.by, context, message, heading, history:contextHistory(context, message, heading), model:turn.model, effort:turn.effort, provider:turn.provider === "claude" || turn.provider === "codex" ? turn.provider : undefined, auth:turn.auth,
       turnStarted:Date.parse(turn.at), attachments, stop:stop.signal,
       record: event => appendFileSync(eventFile(dir, turnId), JSON.stringify(event) + "\n"),
       recordTrace: trace => { traced = trace; save(traceFile(dir, turnId), trace); },
@@ -921,7 +921,7 @@ export function resumeInterruptedTurns(root: string, ray: string, { maxAgeMs = 6
     if (!raw || raw.answer !== undefined || raw.error || raw.resumedBy || !raw.pid || isAlive(raw.pid)) continue;
     if (now - Date.parse(raw.at) > maxAgeMs) continue;
     const ran = readEvents(dir, raw.id).filter(event => event.kind === "start" && event.name !== "context_fold")
-      .map(event => "- " + String((event as { title?: string }).title || event.name)).slice(-40);
+      .map(event => "- " + String((event as { title?: string }).title || (event as { name?: string }).name)).slice(-40);
     const text = ["The board restarted while your previous turn was running, so that turn stopped before it replied.",
       ran.length ? "What had already run in it (" + ran.length + " steps):\n" + ran.join("\n") : "Nothing had run in it yet.",
       "Check what is already done, finish the work, and reply to the message it was answering:", raw.text.slice(0, 4000)].join("\n\n");

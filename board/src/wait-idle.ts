@@ -35,3 +35,6 @@ for (;;) {
   if (Date.now() - started > timeoutMs) { console.log("Still running after " + Math.round(timeoutMs / 1000) + " s; not safe to restart."); process.exit(1); }
   await Bun.sleep(3000);
 }
+
+// A module, so its top-level awaits type-check.
+export {};

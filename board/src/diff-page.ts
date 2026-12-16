@@ -95,7 +95,7 @@ export function serveBlob(url: URL, raysRoot = loadConfig().raysRoot): Response 
   if (r.status !== 0) return new Response("not found", { status: 404 });
   const ext = path.split(".").pop()!.toLowerCase();
   const type = ext === "svg" ? "image/svg+xml" : ext === "jpg" ? "image/jpeg" : `image/${ext}`;
-  return new Response(r.stdout as Buffer, { headers: { "content-type": type, "cache-control": "max-age=86400", "content-security-policy": "sandbox; default-src 'none'" } });
+  return new Response(r.stdout as Buffer<ArrayBuffer>, { headers: { "content-type": type, "cache-control": "max-age=86400", "content-security-policy": "sandbox; default-src 'none'" } });
 }
 
 /** An unapplied overlay preview: compare extracted files to the target repo's HEAD without

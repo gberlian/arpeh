@@ -135,7 +135,7 @@ export async function executeTool(c: Confined, call: CanonicalToolCall, signal?:
       case "insight_write": return { content: insightWrite(root, a as any) };
       case "status_write": return { content: statusWrite(root, a.body) };
       case "note_to_project": return { content: await noteToProject(c.raysRoot, c.ray, a as any) };
-      case "web_fetch": return { content: await webFetch(a) };
+      case "web_fetch": return { content: await webFetch({ url: a.url, max_chars: a.max_chars, offset: a.offset }) };
       case "view_image": return imageAttachment(c.resolve(String(a.path ?? "")));
       case "screenshot": {
         const file = await screenshot(root, pageTarget(String(a.url ?? ""), (p) => c.resolve(p)), a);

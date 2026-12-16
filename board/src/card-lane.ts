@@ -46,20 +46,22 @@ export function cardLaneWord(card: { mark?: string; check?: string | null; check
 }
 
 /** The one line a card shows under its title for its check's last run (owner 8 Dec: "bun test v1.4.3 (c6da4a4d3) - wtf is
- * this after each passing card"). Passed: the test count when the output has one ("217 tests pass"), else nothing.
+ * this after each passing card"). Passed: the test count when the output has one ("217 tests pass"), else the last line the check printed.
  * Failed: the most telling line: the first error or assertion line, else the first failed test, else the fail count,
  * else the first line that is not noise. Version banners, file headings, passing test lines and timing lines never show;
  * the full output stays in the card's window. */
 export function checkLine(output: string | null | undefined, passed: boolean): string {
   const lines = String(output ?? "").replace(/\x1b\[[0-9;]*m/g, "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-  const noise = /^(bun test v\d|TAP version|# Subtest|# (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms)\b|\(pass\)|✓|ok \d|-{3}$|\.{3}$|duration_ms|1\.\.\d|note:|Learn more|Ran \d+ tests? across|\d+ expect\(\) calls|\d+ pass$|0 fail$|\S+\.(test|spec)\.[cm]?[jt]sx?:$|>\s|\$\s)/i;
+  const noise = /^(bun test v\d|TAP version|# Subtest|# (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms)\b|\(pass\)|✓|ok \d|-{3}$|\.{3}$|duration_ms|1\.\.\d|note:|Learn more|Ran \d+ tests? across|\d+ expect\(\) calls|\d+ pass$|0 fail$|\d+ (filtered out|skip|todo)$|\S+\.(test|spec)\.[cm]?[jt]sx?:$|>\s|\$\s)/i;
   const tests = (count: number) => count + (count === 1 ? " test passes" : " tests pass");
   if (passed) {
     for (const line of lines) {
       const count = line.match(/^(\d+) pass$/i)?.[1] ?? line.match(/^# pass (\d+)$/i)?.[1] ?? line.match(/^Tests:?\s+(\d+) passed/i)?.[1] ?? line.match(/^(\d+) passing\b/i)?.[1];
       if (count && +count > 0) return tests(+count);
     }
-    return "";
+    // A check that prints its own result ("arpeh.xyz serves the landing page"): the last line it printed is that result.
+    const said = lines.filter(line => !noise.test(line)).at(-1) ?? "";
+    return said.length > 160 ? said.slice(0, 159) + "…" : said;
   }
   // Source lines a failed test quotes ("14 | function run(…)", the "^" under them) are context, never the error.
   const useful = lines.filter(line => !noise.test(line) && !/^\d+\s*\|/.test(line) && !/^[\^~\s]+$/.test(line));
@@ -72,8 +74,15 @@ export function checkLine(output: string | null | undefined, passed: boolean): s
   return telling ? short(telling) : "";
 }
 
+/** The one line under a card's title wherever cards are listed (the board, the project status the Result reads, the
+ * agent's board): where an unchecked card stands, else the telling line of its check's last run. */
+export function taskResult(task: { script?: string | null; verdict?: { exit: number; output?: string | null } | null; error?: string | null; question?: string | null }): string {
+  if (task.question || task.error || !task.script || !task.verdict) return taskWord(task);
+  return checkLine(task.verdict.output, task.verdict.exit === 0).replace(/^(PASS|FAIL):\s*/i, "");
+}
+
 /** The lane as the agent and the starter page name it. */
 export const laneTitle = (lane: Lane) => lane === "passing" ? "Passing" : lane === "failing" ? "Failing" : "Inbox";
 
 /** The functions above as page-script source. */
-export const CARD_LANE_JS = [taskLane, taskWord, checkLine, cardLane, cardLaneWord].map(String).join("\n");
+export const CARD_LANE_JS = [taskLane, taskWord, checkLine, taskResult, cardLane, cardLaneWord].map(String).join("\n");

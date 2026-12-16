@@ -139,7 +139,7 @@ export function saveSource(roots: Roots, ray: string, ref: string, text: unknown
 /** One embed of the document `from`, resolved against the live source. */
 export function resolveEmbed(roots: Roots, ray: string, from: string, ref: string, include = false) {
   const parsed = parseRef(String(ref ?? ""));
-  if (parsed.error) return { error: parsed.error };
+  if ("error" in parsed) return { error: parsed.error };
   const artifact = from.startsWith("artifact:") ? documentArtifact(roots, ray, from) : null;
   const fromFile = artifact ? artifact.base : sourceFile(roots, ray, from);
   const typed = String(parsed.path).replace(/\\/g, "/");
@@ -188,7 +188,7 @@ export function resolveEmbed(roots: Roots, ray: string, from: string, ref: strin
       const title = headings.get(section.toLowerCase());
       if (!title) return { error:"Section " + section + " was not found in " + typed };
       const span = extract(text, { ...parsed, heading:title }, true);
-      if (span.error) return { error:span.error };
+      if ("error" in span) return { error:span.error };
       start ??= span.start;
       excerpts.push("#### " + title + "\n\n" + span.text);
     }
@@ -196,7 +196,7 @@ export function resolveEmbed(roots: Roots, ray: string, from: string, ref: strin
       start, text:excerpts.join("\n\n"), kind:"md", lang:"markdown" };
   }
   const span = extract(text, parsed, md);
-  if (span.error) return { error: span.error };
+  if ("error" in span) return { error: span.error };
   return { source: target, title: parsed.alias || (md ? firstSourceHeading(text) : "") || path.basename(file), label: span.label || "",
     start: span.start, end: span.end, text: span.text, kind: md && parsed.kind !== "lines" ? "md" : "code", lang: languageOf(file) };
 }
@@ -260,7 +260,7 @@ export async function handleDocSources(req: Request, roots: Roots, names: string
       catch (error) { return json({ error: "Could not build the PDF: " + (error instanceof Error ? error.message : String(error)) }, 503); }
       pdfCache.delete(stamp); pdfCache.set(stamp, pdf!);
       if (pdfCache.size > 12) pdfCache.delete(pdfCache.keys().next().value!);
-      return new Response(pdf, { headers: { "content-type": "application/pdf", "cache-control": "no-store",
+      return new Response(pdf as Uint8Array<ArrayBuffer>, { headers: { "content-type": "application/pdf", "cache-control": "no-store",
         "content-disposition": (url.searchParams.get("download") === "1" ? "attachment" : "inline") + '; filename="' + name + '.pdf"' } });
     }
     if (req.method === "GET" && kind === "history") {

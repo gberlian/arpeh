@@ -30,8 +30,8 @@ test("the Context window's instructions and tools are the ones a turn sends", as
   const before = { cache: process.env.JSX_AI_PROMPT_CACHE, auth: process.env.JSX_AI_ANTHROPIC_AUTH };
   const preview = nextRequest(system, tools(), "# Context\n\nBrief.", cfg, "C:/tmp/checkout");
   // The server's own environment is left as it was.
-  expect(process.env.JSX_AI_PROMPT_CACHE).toBe(before.cache);
-  expect(process.env.JSX_AI_ANTHROPIC_AUTH).toBe(before.auth);
+  expect<string | undefined>(process.env.JSX_AI_PROMPT_CACHE).toBe(before.cache);
+  expect<string | undefined>(process.env.JSX_AI_ANTHROPIC_AUTH).toBe(before.auth);
 
   let sent: any = null;
   globalThis.fetch = (async (_url: string, init: RequestInit) => {

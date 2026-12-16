@@ -12,7 +12,7 @@ test("model choices are provider supplied, deduplicated, not a board alias list"
   assert.throws(() => parseModelCatalog({}));
 });
 test("discovery never invents options when the provider fails", async () => {
-  const request = (async () => new Response("unavailable",{status:503})) as typeof fetch;
+  const request = (async () => new Response("unavailable",{status:503})) as unknown as typeof fetch;
   await assert.rejects(discoverModels("http://localhost/catalog",request),/503/);
 });
 test("exact discovered model ID is saved only for the chosen project", () => {

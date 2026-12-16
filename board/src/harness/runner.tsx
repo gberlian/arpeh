@@ -156,7 +156,7 @@ export async function runTurn(raysRoot: string, ray: string): Promise<TurnRecord
   let err = "";
   try {
     const env = { ...process.env, HARNESS_TURN_CHILD: "1", RAYS_ROOT: raysRoot };
-    const p = Bun.spawn([process.execPath, TURN_CLI, "--child", ray], { cwd: path.dirname(path.dirname(import.meta.dir)), env, stdout: "pipe", stderr: "pipe", windowsHide: true } as any);
+    const p = Bun.spawn([process.execPath, TURN_CLI, "--child", ray], { cwd: path.dirname(path.dirname(import.meta.dir)), env, stdout: "pipe", stderr: "pipe", windowsHide: true });
     const timer = setTimeout(() => { err = "turn process killed after 25 min"; p.kill(); }, 25 * 60_000);
     const [outText, errText] = await Promise.all([new Response(p.stdout as ReadableStream).text().catch(() => ""), new Response(p.stderr as ReadableStream).text().catch(() => "")]);
     const code = await p.exited; clearTimeout(timer);
@@ -265,7 +265,7 @@ async function runTurnHere(raysRoot: string, ray: string): Promise<TurnRecord | 
     rec.steps = result.steps.map((s) => ({ index: s.index, ms: s.durationMs, ctx: ((u) => (u?.inputTokens ?? 0) + (u?.cacheReadTokens ?? 0) + (u?.cacheWriteTokens ?? 0))((s.response as any).usage),
       ...stepUsage((s.response as any).usage),
       ...((cfg.provider === "claude" || direct) && s.response.text?.trim() ? { responseText: s.response.text.trim().slice(0, 8000) } : {}),
-      tools: (s.response.toolCalls ?? []).map((c: CanonicalToolCall) => ({
+      tools: ((s.response.toolCalls ?? []) as readonly CanonicalToolCall[]).map(c => ({
       name: c.name, ...callTitle(c.args), args: JSON.stringify(c.args).slice(0, 8000), startedMs: toolStarted.get(c.id), ms: toolMs.get(c.id), out: toolOut.get(c.id),
       error: s.toolResults.some((r) => r.toolCallId === c.id && r.isError) || undefined })) }));
     rec.answer = [...result.steps].reverse().find((s) => s.response.text?.trim())?.response.text?.trim() ?? "";

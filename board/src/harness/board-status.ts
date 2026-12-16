@@ -4,7 +4,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { boardTasks, taskColumn } from "../board-tasks.ts";
-import { checkLine, taskWord } from "../card-lane.ts";
+import { taskResult, taskWord } from "../card-lane.ts";
 import { syncPlanCardsIfChanged } from "../plan-cards.ts";
 import { boardProjects, getBoardProject } from "../delivery-projects.ts";
 import { readDecision } from "../decisions.ts";
@@ -32,8 +32,9 @@ export function boardStatus(root: string, ray: string, projectId: string) {
   const rows: Row[] = [
     ...tasks.map(task => {
       const lane = taskColumn(task);
-      const detail = lane === "Inbox" ? " (" + (taskWord(task) || "no check yet") + ")"
-        : lane === "Failing" && task.verdict ? " — " + firstLine(checkLine(task.verdict.output, false), 120) : "";
+      // Failing and Passing cards carry the telling line of their check's last run, as the cards on the board do.
+      const result = lane === "Inbox" ? "" : firstLine(taskResult(task), 120);
+      const detail = lane === "Inbox" ? " (" + (taskWord(task) || "no check yet") + ")" : result ? " — " + result : "";
       return { lane, line: taskLine(task, detail) };
     }),
   ];

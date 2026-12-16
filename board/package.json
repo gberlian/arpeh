@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "check:types": "tsc -p tsconfig.json",
     "check:client": "tsc -p tsconfig.client.json"
   },
   "dependencies": {
@@ -15,6 +16,7 @@
     "tradjs": "4.6.5"
   },
   "devDependencies": {
+    "@types/bun": "1.2.21",
     "@types/markdown-it": "14.1.2",
     "typescript": "5.9.3"
   }

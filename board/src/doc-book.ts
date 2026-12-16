@@ -42,7 +42,7 @@ function reader() {
 }
 /** `input`: Markdown text, or the parts of a document ({ ref, text, title }); `ray` resolves their relative images;
  * `picture(ref, src)` returns a document's own picture as a data: address, or null. */
-export function bookHtml(input, ray = '', print = false, picture = null) {
+export function bookHtml(input, ray = '', print = false, picture: ((ref: string, src: string) => string | null) | null = null) {
   const parts = typeof input === 'string' ? [{ ref: '', text: input }] : input;
   const body = parts.map((part) => {
     const rel = String(part.ref || '').startsWith('rays:') ? String(part.ref).slice(5) : '';

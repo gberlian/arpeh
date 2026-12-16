@@ -56,7 +56,7 @@ export async function handleProjectChats(req: Request, root: string, names: stri
     if (section && (section !== "model" || !id || turnId)) throw new ChatError("Not found.", 404);
     if (!cfg) throw new ChatError("Connect an AI account for this workspace first.", 409);
     const choice = modelChoice(input, workspaceModel(cfg), await projectModelOptions(cfg.provider, cfg.model, root, ray));
-    if ("error" in choice) throw new ChatError(choice.error, 400);
+    if (choice.error !== undefined) throw new ChatError(choice.error, 400);
     if (id) return Response.json(updateProjectChatModel(root, ray, id, choice.model, choice.effort));
     if (cfg.workflow === "delivery" || hasDeliveryProjects(root, ray)) throw new ChatError("Create a project and enable its agent from the board.", 409);
     return Response.json(await createProjectChat(root, ray, { ...input, ...choice }), { status:201 });

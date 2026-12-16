@@ -45,7 +45,7 @@ test("Apetown signs in independently, verifies identity, and serializes token ro
         return Response.json({ access_token:"next-access", refresh_token:"next-refresh", expires_in:3600 });
       }
       expect(form.get("redirect_uri")).toBe(url.searchParams.get("redirect_uri"));
-      expect(createHash("sha256").update(form.get("code_verifier")!).digest("base64url")).toBe(url.searchParams.get("code_challenge"));
+      expect(createHash("sha256").update(form.get("code_verifier")!).digest("base64url")).toBe(url.searchParams.get("code_challenge")!);
       return Response.json({ access_token:"fixture-access", refresh_token:"fixture-refresh", expires_in:1, scope, id_token:jwt });
     }) as typeof fetch;
     const callback = new URLSearchParams({ state:url.searchParams.get("state")!, client_id:"demo-client", code:"fixture-code" });

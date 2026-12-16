@@ -158,7 +158,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
         const cfg = readConfig(root, ray!);
         if (!cfg) throw new DeliveryError("Connect an AI account first.");
         choice = modelChoice(body, workspaceModel(cfg), await projectModelOptions(cfg.provider, cfg.model, root, ray!));
-        if ("error" in choice) throw new DeliveryError(choice.error);
+        if (choice.error !== undefined) throw new DeliveryError(choice.error);
       }
       const chat = await enableDeliveryAgent(root, ray!, project);
       if (choice) updateProjectChatModel(root, ray!, chat.id, choice.model, choice.effort);

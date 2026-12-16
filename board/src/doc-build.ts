@@ -194,7 +194,7 @@ function expand(workspace: string, opts: BuildOptions, text: string, fromFile: s
     const fail = (error: string) => { problems.push({ file: top, line, ref, error }); return staticEmbed({ ref, error }) as string; };
     const parsed = parseRef(ref);
     let quote: string;
-    if (parsed.error) quote = fail(parsed.error);
+    if ("error" in parsed) quote = fail(parsed.error);
     else if (depth >= MAX_EMBED_DEPTH) quote = fail("embeds nested deeper than " + MAX_EMBED_DEPTH);
     else {
       const where = locate(workspace, opts, fromFile, String(parsed.path).replace(/\\/g, "/"));
@@ -206,7 +206,7 @@ function expand(workspace: string, opts: BuildOptions, text: string, fromFile: s
         if (source !== undefined) {
           const md = isMarkdownPath(where.file);
           const span = extract(source, parsed, md);
-          if (span.error) quote = fail(span.error);
+          if ("error" in span) quote = fail(span.error);
           else {
             const kind = md && parsed.kind !== "lines" ? "md" : "code";
             const inner = kind === "md" ? expand(workspace, opts, span.text, where.file, depth + 1, problems, top) : span.text;
@@ -317,8 +317,9 @@ export function checkLiveDocs(workspace: string, repo: string, opts: BuildOption
     problems.push(...found2.filter(p => !/^images are not quoted/.test(p.error)));
     for (const { ref, line } of found) {
       const parsed = parseRef(ref);
-      const typed = String(parsed.path ?? "").replace(/\\/g, "/");
-      if (parsed.error || typed.startsWith("@")) continue;
+      if ("error" in parsed) continue;
+      const typed = String(parsed.path).replace(/\\/g, "/");
+      if (typed.startsWith("@")) continue;
       const where = locate(workspace, opts, file, typed);
       if ("error" in where || inside(repo, where.file)) continue;
       const grants = nearestGrants(file, repo) ?? [];

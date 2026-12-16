@@ -16,7 +16,7 @@ test("saved Codex startup failures and network failures have distinct short summ
 const hanging = (calls: string[]) => (async (_url: any, i: RequestInit) => {
   calls.push(JSON.parse(String(i.body)).stream ? "stream" : "plain");
   return new Promise<Response>((_, reject) => i.signal!.addEventListener("abort", () => reject(i.signal!.reason), { once: true }));
-}) as typeof fetch;
+}) as unknown as typeof fetch;
 
 const sse = (events: object[]) => events.map(e => `event: ${(e as any).type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
 const MESSAGE = [
@@ -35,7 +35,7 @@ const MESSAGE = [
 
 test("a 429 asking to wait 20 minutes ends the call at once with a plain reason", async () => {
   let calls = 0;
-  const base = (async () => { calls++; return new Response(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "This request would exceed your account's rate limit." } }), { status: 429, headers: { "retry-after": "1200" } }); }) as typeof fetch;
+  const base = (async () => { calls++; return new Response(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "This request would exceed your account's rate limit." } }), { status: 429, headers: { "retry-after": "1200" } }); }) as unknown as typeof fetch;
   const t0 = Date.now();
   const error = await guardedModelFetch(base, { sleep: noSleep })(URL_, init()).catch(e => e);
   expect(error).toBeInstanceOf(ModelCallError);
@@ -48,7 +48,7 @@ test("a 429 asking to wait 20 minutes ends the call at once with a plain reason"
 test("a short retry-after is waited once, then the answer comes through", async () => {
   let calls = 0; const waits: number[] = [];
   const base = (async () => (++calls === 1 ? new Response("{}", { status: 529, headers: { "retry-after": "3" } })
-    : new Response(sse(MESSAGE), { headers: { "content-type": "text/event-stream" } }))) as typeof fetch;
+    : new Response(sse(MESSAGE), { headers: { "content-type": "text/event-stream" } }))) as unknown as typeof fetch;
   const r = await guardedModelFetch(base, { sleep: async ms => { waits.push(ms); } })(URL_, init());
   expect(calls).toBe(2); expect(waits).toEqual([3000]);
   expect((await r.json()).content[0].text).toBe("Hello");
@@ -70,7 +70,7 @@ test("headers but no first byte of the body: retried once; the second attempt's 
     calls++;
     if (calls === 1) return new Response(new ReadableStream({ start() {} }), { headers: { "content-type": "text/event-stream" } });
     return new Response(sse(MESSAGE), { headers: { "content-type": "text/event-stream" } });
-  }) as typeof fetch;
+  }) as unknown as typeof fetch;
   const r = await guardedModelFetch(base, { firstByteMs: 60, sleep: noSleep })(URL_, init());
   const message = await r.json();
   expect(calls).toBe(2);
@@ -81,7 +81,7 @@ test("headers but no first byte of the body: retried once; the second attempt's 
 
 test("other requests pass through unchanged, and the turn's own abort is not retried", async () => {
   const seen: string[] = [];
-  const base = (async (u: any) => { seen.push(String(u)); return new Response("ok"); }) as typeof fetch;
+  const base = (async (u: any) => { seen.push(String(u)); return new Response("ok"); }) as unknown as typeof fetch;
   expect(await (await guardedModelFetch(base)("http://x.test/api/state")).text()).toBe("ok");
   expect(seen).toEqual(["http://x.test/api/state"]);
   const calls: string[] = [], turn = new AbortController();

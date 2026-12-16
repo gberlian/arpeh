@@ -37,7 +37,7 @@ async function withPage(running: boolean, work: (page: any, browser: any, reopen
   const browser = await puppeteer.launch({ executablePath:CHROME, headless:true, args:["--no-sandbox"] });
   try {
     const page = await browser.newPage();
-    page.on("pageerror", error => console.error("Browser error:", error.message));
+    page.on("pageerror", (error: unknown) => console.error("Browser error:", error instanceof Error ? error.message : error));
     await page.setViewport({ width:1400, height:1000 });
     // The page opens the first project listed; the tests need the one with cards and turns (10 Dec: a new empty project came first).
     const listed = await fetch(new URL("/api/rays/" + RAY + "/projects", url), { signal:AbortSignal.timeout(8000) }).then(r => r.json()).then(d => d.projects || [], () => []);
@@ -173,6 +173,8 @@ test("the requirement board draws its lanes and cards, and a card opens its wind
     await page.waitForSelector(".board-task-card", { timeout:15000 });
     const board = await page.evaluate(() => ({
       cards:document.querySelectorAll(".board-task-card").length,
+      // Passing cards whose line is what their check printed, not a test count.
+      ownResults:[...document.querySelectorAll(".task-lane.passing .board-task-card small")].map(x => x.textContent || "").filter(line => line && !/tests? pass(es)?$/.test(line)).length,
       lanes:[...document.querySelectorAll(".task-lane h3, .task-inbox > .task-heading h3")].map(x => x.textContent),
       tabs:document.querySelectorAll("[data-board-project]").length,
       title:document.querySelector(".delivery-heading h1")?.textContent || "",
@@ -191,6 +193,7 @@ test("the requirement board draws its lanes and cards, and a card opens its wind
     console.log("board:", JSON.stringify(board), "card window:", JSON.stringify(detail), "errors:", JSON.stringify(errors.slice(0, 4)));
     expect(errors).toEqual([]);
     expect(board.cards).toBeGreaterThan(5);
+    expect(board.ownResults).toBeGreaterThan(0);
     expect(board.lanes).toEqual(["Inbox", "Failing", "Passing"]);
     expect(board.tabs).toBeGreaterThan(0);
     expect(board.title.length).toBeGreaterThan(0);
@@ -663,7 +666,7 @@ test('project activity lights', async () => {
   try { await withPage(false,async page=>{
     const selector='.delivery-project-nav button:nth-child(2) .dot.running';
     await page.waitForSelector(selector,{timeout:5000});
-    expect(await page.$$eval('.delivery-project-nav .running',nodes=>nodes.length)).toBe(1);
+    expect(await page.$$eval('.delivery-project-nav .running',(nodes: Element[])=>nodes.length)).toBe(1);
     active=false;
     await page.waitForSelector(selector,{hidden:true,timeout:12000});
   }); } finally {intercept=null;}
@@ -681,9 +684,9 @@ test('Context shows shared access rules', async () => {
   try { await withPage(false,async page=>{
     await page.evaluate('document.getElementById("parallel-context").click()');
     await page.waitForSelector('[data-context-access]',{visible:true,timeout:8000});
-    expect(await page.$eval('[data-context-access]',el=>el.innerText)).toContain(OWNER_WORK_LINE);
+    expect(await page.$eval('[data-context-access]',(el: Element)=>(el as HTMLElement).innerText)).toContain(OWNER_WORK_LINE);
     await page.click('[data-request-tab=instructions]');
-    expect(await page.$eval('[data-request-part=instructions]',el=>el.innerText)).toContain(OWNER_WORK_LINE);
+    expect(await page.$eval('[data-request-part=instructions]',(el: Element)=>(el as HTMLElement).innerText)).toContain(OWNER_WORK_LINE);
   }); } finally {intercept=null;}
 },20000);
 

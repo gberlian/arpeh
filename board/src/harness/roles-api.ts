@@ -21,7 +21,7 @@ export async function catalog(url: string): Promise<RoleModel[]> {
     const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
     const rows = ((await r.json()) as any)?.models;
     if (Array.isArray(rows)) {
-      const got = rows.flatMap((m: any) => typeof m?.id !== "string" ? [] : /^claude-/.test(m.id) ? [{ id: m.id, name: String(m.name ?? m.id), provider: "claude" as const }]
+      const got = rows.flatMap((m: any): RoleModel[] => typeof m?.id !== "string" ? [] : /^claude-/.test(m.id) ? [{ id: m.id, name: String(m.name ?? m.id), provider: "claude" as const }]
         : m.id.startsWith("codex:") && !legacyGPT(m.id.slice(6)) ? [{ id: m.id, name: String(m.name ?? m.id) + " (Codex)", provider: "codex" as const }] : []);
       if (got.length) models = got;
     }

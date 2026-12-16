@@ -91,7 +91,8 @@ export function trackerRows(markdown: string, ray: string, max = 12): Cell["trac
 }
 
 export function handoffs(ray: string, now = Date.now(), config: BoardConfig = loadConfig()): Cell["handoffs"] {
-  return handoffSource.read(config, ray, now) ?? { running: [], queued: [], done: [], low: false, results: [] };
+  // The handoff source reads synchronously.
+  return (handoffSource.read(config, ray, now) as Cell["handoffs"] | null) ?? { running: [], queued: [], done: [], low: false, results: [] };
 }
 
 /** The active session transcript is looked up under the configured Claude directory. */
@@ -177,9 +178,10 @@ export async function board(config: BoardConfig = loadConfig(), checks?: CheckSe
     if (typeof info.ctx === "number" && Number.isFinite(info.ctx)) card.usage.ctx = info.ctx;
     if (typeof info.cacheLeftMin === "number" && Number.isFinite(info.cacheLeftMin)) card.cacheLeftMin = info.cacheLeftMin;
   }
+  const shelfRays: Awaited<ReturnType<typeof readShelf>>["rays"] = shelf.rays;
   const cells = liveCells.map((c) => {
     const card = makeRayCard(config.raysRoot, c.ray, led.jobs, led.error);
-    return { ...c, ...card, shelf: shelf.rays[c.ray] ?? Object.values(shelf.rays).find(s => s.ray.toLowerCase() === c.ray.toLowerCase()) ?? null,
+    return { ...c, ...card, shelf: shelfRays[c.ray] ?? Object.values(shelfRays).find(s => s.ray.toLowerCase() === c.ray.toLowerCase()) ?? null,
       ...(checks ? { goals: checks.decorate(card).goals } : {}) };
   });
   let keepers: KeeperHealth[] = [];

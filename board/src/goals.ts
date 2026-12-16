@@ -68,7 +68,8 @@ export function parseGoals(markdown: string, ray: string): RayGoals {
   const name = markdown.match(/^\s*#\s+(.+?)\s*$/m)?.[1]?.trim() || ray;
   const goals: Goal[] = [];
   let goal: Goal | null = null;
-  let field: "want" | "check" | "research" | "now" | "next" | "result" | "purpose" | "plan" | null = null;
+  type Field = "want" | "check" | "research" | "now" | "next" | "result" | "purpose" | "plan";
+  let field: Field | null = null;
   for (const line of markdown.replace(/\r\n/g, "\n").split("\n")) {
     const heading = /^\s*##\s+(\d+)\s*[.)]\s*(.+?)\s*$/.exec(line);
     if (heading) {
@@ -92,7 +93,7 @@ export function parseGoals(markdown: string, ray: string): RayGoals {
     // Some rays write '- **Now (23 Nov):**', others write 'Now:' or '- Next —'.
     const labelled = /^\s*(?:[-*+]\s+)?(?:\*\*)?(Want|Check|Research|Now|Next|Result|Purpose|Plan)(?:\s*\(([^)]*)\))?(?:\*\*)?\s*(?::|\s+[-–—])\s*(.*)$/i.exec(line);
     if (labelled) {
-      field = labelled[1]!.toLowerCase() as typeof field;
+      field = labelled[1]!.toLowerCase() as Field;
       const value = unquote(labelled[3] ?? "").replace(/^\*\*\s*/, "");
       const stamp = field === "now" ? labelled[2] : null;
       if (field && value) goal[field] = (goal[field] ?? "") + (goal[field] ? "\n" : "") + (stamp ? `(${stamp}) ` : "") + value;

@@ -12,7 +12,7 @@ type Status = {
   documents?: { count: number; words: number };
   services: { label?: string; url: string; status: number | null; checkedAt?: string; ok: boolean }[];
   requirements: { total: number; passing: number; failing: number; inbox: number;
-    cards: { id: string; lane: keyof typeof outcomes; text: string; at?: string }[] };
+    cards: { id: string; lane: keyof typeof outcomes; text: string; at?: string; line?: string }[] };
 };
 
 function Facts({ status }: { status: Status }) {
@@ -34,7 +34,7 @@ function Requirements({ cards }: { cards: Status["requirements"]["cards"] }) {
   return <>{cards.map(card => {
     const [label, style] = outcomes[card.lane] || outcomes.inbox;
     return <li key={card.id}>
-      <span>{card.text}</span>
+      <span>{card.text}{card.line ? <small style={{ display:"block" }}>{card.line}</small> : null}</span>
       <span class={style}>{label}{card.at && <small> {time(card.at)}</small>}</span>
     </li>;
   })}</>;

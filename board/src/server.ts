@@ -102,7 +102,7 @@ async function request(req:import('node:http').IncomingMessage,scheme:'http'|'ht
       /^\/api\/rays\/[\w.-]+\/source$/.test(route)?4_100_000:65536;
     const chunks:Buffer[]=[];let size=0;for await(const c of req){size+=c.length;if(size>limit)throw Object.assign(Error('Request too large'),{status:413});chunks.push(c);}body=Buffer.concat(chunks);
   }
-  return new Request(new URL(req.url||'/',`${scheme}://${host}`),{method,headers,body});
+  return new Request(new URL(req.url||'/',`${scheme}://${host}`),{method,headers,body:body as Buffer<ArrayBuffer>|undefined});
 }
 async function send(res:import('node:http').ServerResponse,r:Response){res.writeHead(r.status,{...Object.fromEntries(r.headers),'cache-control':'no-store','x-content-type-options':'nosniff'});res.end(Buffer.from(await r.arrayBuffer()));}
 const guest=s.sharePort===undefined?null:createServer(async(req,res)=>{
