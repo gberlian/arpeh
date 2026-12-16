@@ -82,3 +82,43 @@ export function projectDirs(raysRoot: string, ray: string, codeRoot = loadConfig
     .map((d) => path.resolve(d)).filter((d, i, all) => existsSync(d) && all.findIndex((x) => x.toLowerCase() === d.toLowerCase()) === i);
   return dirs;
 }
+
+/** The page a remote opens in a browser (GitHub, GitLab, any host served over HTTPS); empty for a plain path or SSH server. */
+export function remoteWebUrl(remote: string): string {
+  const s = remote.trim().replace(/\.git\/?$/, "");
+  const ssh = /^(?:ssh:\/\/)?git@([\w.-]+)[:/](.+)$/.exec(s);
+  if (ssh) return "https://" + ssh[1] + "/" + ssh[2];
+  try { const u = new URL(s); return /^https?:$/.test(u.protocol) ? u.protocol + "//" + u.host + u.pathname.replace(/\/$/, "") : ""; } catch { return ""; }
+}
+export type RepoRemote = { name: string; url: string; web: string };
+/** The remote the Repo tab shows and pulls from: origin, else the first one; the address is shown without its user name. */
+export async function repoRemote(dir: string): Promise<RepoRemote | null> {
+  const rows = (await gitQueued(dir, ["remote", "-v"])).stdout.split(/\r?\n/).map(l => /^(\S+)\s+(\S+)\s+\(fetch\)$/.exec(l)).filter((m): m is RegExpExecArray => m !== null);
+  const m = rows.find(row => row[1] === "origin") ?? rows[0];
+  if (!m) return null;
+  return { name: m[1], url: m[2].replace(/^([a-z+]+:\/\/)[^@/]*@/i, "$1"), web: remoteWebUrl(m[2]) };
+}
+/** Commits the branch has that the remote's copy lacks (ahead) and the reverse (behind), as of the last fetch. */
+export async function repoSync(dir: string, remote: string, branch: string): Promise<{ ahead: number; behind: number } | null> {
+  if (!branch) return null;
+  const r = await gitQueued(dir, ["rev-list", "--left-right", "--count", "refs/heads/" + branch + "...refs/remotes/" + remote + "/" + branch]);
+  const m = /^(\d+)\s+(\d+)/.exec(r.stdout.trim());
+  return r.status || !m ? null : { ahead: Number(m[1]), behind: Number(m[2]) };
+}
+/** Pull on the Repo tab: fetches the remote and fast-forwards the branch; a branch with its own commits or changes is left as it is. */
+export async function pullRepo(dir: string, wanted = ""): Promise<{ updated: boolean; commits: number; note: string }> {
+  const remote = await repoRemote(dir);
+  if (!remote) throw new Error("This repository has no remote to pull from.");
+  const fetched = await gitQueued(dir, ["fetch", "--prune", remote.name], { timeout: 60_000 });
+  if (fetched.status) throw new Error("Could not reach the remote: " + (fetched.stderr.trim().split(/\r?\n/).pop() || "git fetch failed").slice(0, 200));
+  const current = (await gitQueued(dir, ["branch", "--show-current"])).stdout.trim(), branch = wanted || current;
+  const target = remote.name + "/" + branch;
+  if (!branch || (await gitQueued(dir, ["rev-parse", "--verify", "--quiet", "refs/remotes/" + target])).status) throw new Error("The remote has no branch " + (branch || "for this folder") + ".");
+  const head = async () => (await gitQueued(dir, ["rev-parse", "--verify", "--quiet", "refs/heads/" + branch])).stdout.trim();
+  const before = await head();
+  const moved = branch === current ? await gitQueued(dir, ["merge", "--ff-only", target]) : await gitQueued(dir, ["fetch", ".", "refs/remotes/" + target + ":refs/heads/" + branch]);
+  if (moved.status) throw new Error("Not pulled: " + branch + " has commits or uncommitted changes that " + target + " does not.");
+  const after = await head();
+  const commits = before === after ? 0 : Number((await gitQueued(dir, ["rev-list", "--count", (before ? before + ".." : "") + after])).stdout.trim()) || 0;
+  return { updated: before !== after, commits, note: commits ? "Pulled " + commits + " commit" + (commits === 1 ? "" : "s") + " from " + target + "." : "Already up to date with " + target + "." };
+}

@@ -109,7 +109,7 @@ test("GET .../status answers JSON through the project routes", async () => {
   } finally { rmSync(root, { recursive: true, force: true }); clearStatusCache(); }
 });
 
-test("the result page embeds each registered app service in its own frame", async () => {
+test("the result page lists each registered app service as a link, without a frame", async () => {
   const { deliveryProjectFolder, projectPreviewFile, readDeliveryPreviews } = await import("./delivery-projects.ts");
   const { starterOutcomePage } = await import("./outcome-starter.ts");
   const { projectStatus } = await import("./project-status.ts");
@@ -124,8 +124,9 @@ test("the result page embeds each registered app service in its own frame", asyn
     assert.deepEqual(readDeliveryPreviews(path.join(root, ray)).map(service => service.name), ["calendar", "clock"]);
     const html = await starterOutcomePage(root, ray, project.id, "localhost").text();
     assert.match(html, /<script type="module" src=".\/index.tsx"><\/script>/);
-    assert.match(html, /title="calendar" src="http:\/\/localhost:43202\/"/);
-    assert.match(html, /title="clock" src="http:\/\/localhost:43201\/"/);
+    assert.match(html, /<a href="http:\/\/localhost:43202\/"[^>]*>calendar ↗<\/a>/);
+    assert.match(html, /<a href="http:\/\/localhost:43201\/"[^>]*>clock ↗<\/a>/);
+    assert.doesNotMatch(html, /<iframe/i);
     const status = await projectStatus(root, ray, project.id, { fetcher:async () => new Response("ok") });
     assert.deepEqual(status.services.map(service => service.label), ["calendar", "clock"]);
   } finally { rmSync(root, { recursive:true, force:true }); }

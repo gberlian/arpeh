@@ -4768,8 +4768,14 @@ function projectCodeNodes(project, repo) {
   if (!repo) return [h('p', { class:'mute' }, 'No repository for this project.')];
   // The Repo tab (owner 6 Dec): where the repository is, its remote, branch, last commit and uncommitted changes.
   const last = repo.commits[0];
+  const sync = repo.sync, syncText = !sync ? '' : [sync.behind ? sync.behind + ' behind' : '', sync.ahead ? sync.ahead + ' not pushed' : ''].filter(Boolean).join(' · ') || 'up to date at the last pull';
   const fact = (label, value) => h('div', { class:'repo-fact' }, h('span', null, label), h('code', { title:String(value) }, String(value)));
-  return [h('div', { class:'repo-facts' }, fact('Folder', repo.path), repo.remote ? fact('Remote', repo.remote) : null, h('div', { class:'repo-fact' }, h('span', null, 'Branch'), h('div', { class:'repo-branch' },
+  return [h('div', { class:'repo-facts' }, fact('Folder', repo.path), h('div', { class:'repo-fact' }, h('span', null, 'Remote'), h('div', { class:'repo-branch' },
+        // Owner 17 Dec: the remote opens the repository's page, and Pull brings in its newer commits.
+        !repo.remote ? h('span', { class:'mute' }, 'No remote configured') : repo.remoteWeb ? h('a', { href:repo.remoteWeb, target:'_blank', rel:'noopener noreferrer', title:'Open the repository', 'data-no-translate':'' }, String(repo.remote) + ' ↗') : h('code', { title:String(repo.remote) }, String(repo.remote)),
+        repo.remote && syncText ? h('small', { class:'mute' }, syncText) : null,
+        P?.editEnabled && repo.remote ? h('button', { type:'button', class:'quiet', 'data-project-pull':project.id, disabled:!!repo.pulling }, repo.pulling ? 'Pulling…' : 'Pull') : null,
+        repo.pullNote ? h('small', { role:'status' }, String(repo.pullNote)) : null)), h('div', { class:'repo-fact' }, h('span', null, 'Branch'), h('div', { class:'repo-branch' },
         h('code', { title:String(repo.mainBranch || repo.branch || '') }, String(repo.mainBranch || repo.branch || 'None')),
         repo.mainBranch && repo.branch && repo.mainBranch !== repo.branch ? h('small', { class:'mute' }, 'the folder is on ' + repo.branch) : null,
         // Owner 11 Dec: the branch and its switch share one row; the choice is made in a window.
@@ -4927,6 +4933,18 @@ projectDetails.addEventListener("click", e => {
   const button = e.target.closest?.("[data-project-branch-switch]");
   const id = button?.dataset.projectBranchSwitch, repo = id && detailCache.get(id + ":code")?.repo;
   if (repo) openBranchDialog(id, repo);
+});
+projectDetails.addEventListener("click", async e => {
+  const id = e.target.closest?.("[data-project-pull]")?.dataset.projectPull, repo = id && detailCache.get(id + ":code")?.repo;
+  if (!repo || repo.pulling) return;
+  repo.pulling = true; repo.pullNote = ""; renderProjectDetails();
+  let note = "";
+  try { note = (await projectAction(deliveryUrl + "/" + id + "/code", { pull:true })).note; } catch (error) { note = error.message; }
+  repo.pulling = false; repo.pullNote = note;
+  detailCache.get(id + ":code").at = 0;
+  if (selectedProject === id && projectDetail === "code") await loadProjectDetail(true);
+  const now = detailCache.get(id + ":code")?.repo;
+  if (now) { now.pullNote = note; renderProjectDetails(); }
 });
 /** The window where the owner picks the branch a project's work and comparisons use. */
 function openBranchDialog(id, repo) {

@@ -67,7 +67,6 @@ ul { list-style:none; margin:0; padding:0; border-top:1px solid var(--rule); }
 li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 14px; padding:8px 0; border-bottom:1px solid var(--rule); }
 li small { color:var(--mute); font-variant-numeric:tabular-nums; }
 .pass { color:var(--pass); } .fail { color:var(--fail); } .wait { color:var(--mute); }
-.live { width:100%; height:min(62vh,560px); border:1px solid var(--rule); border-radius:6px; background:#fff; }
 a { color:inherit; text-underline-offset:3px; }
 dl#status { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:3px 14px; margin:14px 0 0; }
 dl#status:empty { display:none; } dl#status dt { color:var(--mute); } dl#status dd { margin:0; min-width:0; overflow-wrap:anywhere; }
@@ -76,8 +75,7 @@ dl#status:empty { display:none; } dl#status dt { color:var(--mute); } dl#status 
 ${m.result ? `<p>${esc(m.result)}</p>` : ""}${m.purpose ? `<p class="mute">${esc(m.purpose)}</p>` : ""}
 <dl id="status"></dl>
 <h2 id="req-head" hidden>Requirements</h2><ul id="requirements"></ul>
-${m.services.map(service => `<h2><a href="${esc(service.url)}" target="_blank" rel="noopener noreferrer">${esc(service.label)}</a></h2>
-<iframe class="live" title="${esc(service.label)}" src="${esc(service.url)}" loading="lazy"></iframe>`).join("")}
+${m.services.length ? `<h2>Services</h2><ul>${m.services.map(service => `<li><a href="${esc(service.url)}" target="_blank" rel="noopener noreferrer">${esc(service.label)} ↗</a><small>${esc(service.url)}</small></li>`).join("")}</ul>` : ""}
 ${m.files.length ? `<h2>Files</h2><ul>${m.files.map(name =>
     `<li><a href="${esc(base + name.split("/").map(encodeURIComponent).join("/"))}" target="_blank" rel="noopener">${esc(name)}</a></li>`).join("")}</ul>` : ""}
 </main><script type="module" src="./index.tsx"></script></body></html>
