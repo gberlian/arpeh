@@ -189,7 +189,14 @@ test("the requirement board draws its lanes and cards, and a card opens its wind
       coloured:document.querySelectorAll('.task-detail [data-scroll-key="task-script"].hl span[class^="hljs-"]').length,
       output:(document.querySelector(".task-detail [data-run-output] .check-log")?.textContent || "").length,
       runs:document.querySelectorAll(".task-detail [data-run-index]").length,
+      menuRef:document.querySelector('.board-task-card .card-menu [data-card-action="copy"]')?.getAttribute("data-card-ref") || "",
     }));
+    // Copy reference in the card window: the button answers the click (the clipboard itself may be closed to a headless page).
+    await page.click(".task-detail [data-copy-task-ref]");
+    await page.waitForFunction('/^Cop/.test(document.querySelector(".task-detail [data-copy-task-ref]")?.textContent || "") && document.querySelector(".task-detail [data-copy-task-ref]").textContent !== "Copy reference"', { timeout:5000 });
+    const copied = await page.evaluate(() => document.querySelector(".task-detail [data-copy-task-ref]")?.textContent || "");
+    console.log("card reference:", detail.menuRef, "| window button after click:", copied);
+    expect(detail.menuRef).toMatch(/^requirement [0-9a-f-]{36} in \S+ ".+"$/);
     console.log("board:", JSON.stringify(board), "card window:", JSON.stringify(detail), "errors:", JSON.stringify(errors.slice(0, 4)));
     expect(errors).toEqual([]);
     expect(board.cards).toBeGreaterThan(5);

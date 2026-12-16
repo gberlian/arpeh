@@ -3833,12 +3833,21 @@ function taskNode(task) {
 const writingChecks = new Set();
 // Every card has one ⋯ menu (owner 7 Dec: "how do i delete it?"). Owner 8 Dec: Delete acts at once, no confirmation, and
 // cards have no Archive.
+// Owner 17 Dec ("why i cannot copy reference to this card"): the same words a message's Copy reference gives, with the card's ID.
+function cardReference(id, text) {
+  return "requirement " + String(id || "") + " in " + RAY + ' "' + String(text || "").split(String.fromCharCode(10)).join(" ").slice(0, 80) + '"';
+}
+async function copyCardReference(button, ref) {
+  try { await navigator.clipboard.writeText(ref); button.textContent = "Copied"; } catch { button.textContent = "Copy failed"; }
+}
 function cardMenuNode(attrs, title) {
   if (!P?.editEnabled) return null;
   return h('details', { class:'row-menu card-menu' }, h('summary', { 'aria-label':'Actions for ' + title.slice(0, 80) }, '⋯'),
-    h('div', null, h('button', { type:'button', 'data-card-action':'delete', ...attrs }, 'Delete')));
+    h('div', null, h('button', { type:'button', 'data-card-action':'copy', 'data-card-ref':cardReference(attrs['data-task-ref'], title) }, 'Copy reference'),
+      h('button', { type:'button', 'data-card-action':'delete', ...attrs }, 'Delete')));
 }
 async function cardAction(button) {
+  if (button.dataset.cardAction === "copy") { await copyCardReference(button, button.dataset.cardRef); return; }
   const { taskRef, taskProject } = button.dataset;
   const card = button.closest(".board-task-card");
   // The card leaves its lane at once; it comes back with the error if the delete fails.
@@ -4284,12 +4293,13 @@ function inspectBoardTask(task, reopen = false) {
     project ? h("p", { key:"project", class:"mute" }, String(project.title)) : null,
     h("h2", { key:"title" }, inlineBriefNode("Edit task", "title", task.text, task.text, P?.editEnabled && !task.checking, { "data-brief-task":task.id, "data-brief-project":task.project })),
     task.details ? h("p", { key:"details", class:"task-details" }, String(task.details)) : null,
-    result, rerun ? h("div", { key:"rerun", class:"task-detail-actions" }, rerun) : null,
+    result, h("div", { key:"rerun", class:"task-detail-actions" }, rerun, h("button", { type:"button", class:"quiet", "data-copy-task-ref":"1" }, "Copy reference")),
     h("output", { key:"error", class:"delivery-error task-error-line", role:"status" }, task.question ? "" : errorLine(task.error)), needsDetail,
     scriptColumn || outputColumn ? h("div", { key:"grid", class:"check-grid" }, scriptColumn, outputColumn) : null,
     runs.length > 1 ? h("h3", { key:"runs-title" }, "Runs") : null,
     runs.length > 1 ? h("div", { key:"runs", class:"check-runs" }, runRowNodes(runs, session.run)) : null));
   highlightBash(pbody.querySelector('[data-scroll-key="task-script"]'));
+  pbody.querySelector("[data-copy-task-ref]")?.addEventListener("click", e => { void copyCardReference(e.currentTarget, cardReference(task.id, task.text)); });
   for (const row of pbody.querySelectorAll("[data-run-index]")) row.addEventListener("click", () => {
     session.run = Number(row.dataset.runIndex);
     const chosen = runs[session.run], column = pbody.querySelector("[data-run-output]");
