@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -153,3 +153,70 @@ test("teammate account lifecycle on the workspace listener with six-character te
     expect((await signIn("invalid demo password", "unknown.account")).status).toBe(429);
   } finally { await stop(); rmSync(sandbox, { recursive: true, force: true }); }
 }, 25000);
+
+test("an owner changes a teammate's access and a whole-workspace teammate creates a project", async () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "arpeh-access-test-"));
+  const root = path.join(sandbox, "workspaces"), data = path.join(sandbox, "data"), home = path.join(sandbox, "home"), code = path.join(sandbox, "code");
+  const host = "team.example.test", origin = "https://" + host, [ownerPort, teamPort] = await ports();
+  const ownerOrigin = "http://127.0.0.1:" + ownerPort, log = path.join(sandbox, "board.log");
+  for (const dir of [home, data, code, path.join(root, "museum", "docs")]) mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(root, "museum", "GOALS.md"), "# museum\n");
+  writeFileSync(path.join(data, "settings.json"), JSON.stringify({ root, codeRoot: code, port: ownerPort, publicBoard: { port: teamPort, host, teamAccounts: true }, token: randomUUID(), runtime: process.execPath, runtimeArgs: [], ownsRoot: true, agent: "claude-code", scheduledChecks: false }));
+  const child = Bun.spawn([process.execPath, new URL("./server.ts", import.meta.url).pathname], { env: { NODE_ENV: "test", HOME: home, USERPROFILE: home, PATH: process.env.PATH, APETOWN_HOME: data, APETOWN_AGENTS: "off" }, stdout: Bun.file(log), stderr: "inherit" });
+  try {
+    let up = false;
+    for (let i = 0; i < 80 && child.exitCode === null && !up; i++) {
+      up = await fetch(ownerOrigin + "/health", { signal: AbortSignal.timeout(500) }).then(r => r.ok, () => false);
+      if (!up) await Bun.sleep(50);
+    }
+    if (!up) throw Error("Fixture board did not start: " + readFileSync(log, "utf8"));
+    const team = (endpoint: string, init: RequestInit = {}) => fetch(`http://127.0.0.1:${teamPort}${endpoint}`, {
+      redirect: "manual", signal: AbortSignal.timeout(8000), ...init, headers: { host, ...init.headers },
+    });
+    const ownerWrite = async (body: object, endpoint = "/api/rays/museum/people") => {
+      const html = await fetch(ownerOrigin + "/board/p/museum").then(r => r.text());
+      const token = JSON.parse(/id="board-page-data">([^<]+)/.exec(html)![1]!).token;
+      return fetch(ownerOrigin + endpoint, { method: "POST", headers: { "content-type": "application/json", origin: ownerOrigin, "x-decision-token": token }, body: JSON.stringify(body) });
+    };
+    const form = (endpoint: string, fields: Record<string, string>, cookie?: string) => team(endpoint, { method: "POST", headers: { origin, ...(cookie ? { cookie } : {}) }, body: new URLSearchParams(fields) });
+    const cookie = (response: Response) => response.headers.get("set-cookie")!.split(";")[0]!;
+    const hall = randomUUID();
+    expect((await ownerWrite({ id: hall, title: "Hall", expectations: "Open the hall" }, "/api/rays/museum/projects")).status).toBe(201);
+    const added = await ownerWrite({ action: "add", name: "Anna", username: "anna", password: "Ab3m7Z", projectId: hall });
+    expect(added.status).toBe(200);
+    const person = (await added.json()).people[0];
+    expect(person.projectId).toBe(hall);
+    const pending = cookie(await form("/sign-in", { username: "anna", password: "Ab3m7Z" }));
+    const session = cookie(await form("/account/password", { current: "Ab3m7Z", password: "a proper new password A", confirmation: "a proper new password A" }, pending));
+    const me = async () => (await team("/api/board/me", { headers: { cookie: session } })).json();
+    const create = async (title: string) => {
+      const token = await team("/api/board/page-token", { method: "POST", headers: { origin, cookie: session } }).then(r => r.json()).then(d => String(d.token ?? ""), () => "");
+      return team("/api/rays/museum/projects", { method: "POST", headers: { "content-type": "application/json", origin, cookie: session, "x-decision-token": token },
+        body: JSON.stringify({ id: randomUUID(), title, expectations: "Show it", repository: { kind: "folder", path: home } }) });
+    };
+    const repositories = () => readdirSync(code).length, before = repositories();
+    // Limited to one project: no new projects.
+    expect((await me()).projectId).toBe(hall);
+    expect((await create("Annex")).status).not.toBe(201);
+    expect(repositories()).toBe(before);
+    // The owner widens the same login to the whole workspace; the password and the open session stay.
+    expect((await ownerWrite({ action: "access", id: person.id, projectId: randomUUID() })).status).toBe(400);
+    const widened = await ownerWrite({ action: "access", id: person.id });
+    expect(widened.status).toBe(200);
+    expect((await widened.json()).people[0].projectId).toBeUndefined();
+    expect((await me()).projectId).toBeUndefined();
+    const made = await create("Annex");
+    expect(made.status).toBe(201);
+    expect((await made.json()).title).toBe("Annex");
+    // A teammate's project always gets a new repository, never a folder they name on the host.
+    expect(repositories()).toBe(before + 1);
+    expect(existsSync(path.join(home, ".git"))).toBe(false);
+    const listed = await (await team("/api/rays/museum/projects", { headers: { cookie: session } })).json();
+    expect(listed.projects.map((p: { title: string }) => p.title).sort()).toEqual(["Annex", "Hall"]);
+    // And narrows it back.
+    expect((await ownerWrite({ action: "access", id: person.id, projectId: hall })).status).toBe(200);
+    expect((await me()).projectId).toBe(hall);
+    expect((await create("Cellar")).status).not.toBe(201);
+    expect(repositories()).toBe(before + 1);
+  } finally { child.kill(); await child.exited; rmSync(sandbox, { recursive: true, force: true }); }
+}, 40000);

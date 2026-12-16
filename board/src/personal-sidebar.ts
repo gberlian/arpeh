@@ -2,7 +2,7 @@
 /** Owner 11 Dec: a personal sidebar on every board page, hidden until its arrow is clicked: who is signed in, Log out
  * (a teammate), settings of this device (theme, interface language, document line spacing) and personal links.
  * For a teammate it also hides the controls only the owner may use. */
-export type Me = { guest: boolean; name: string; workspace: string | null; username?: string; workspaces?: string[] };
+export type Me = { guest: boolean; name: string; workspace: string | null; username?: string; workspaces?: string[]; /** Set for a login limited to one project. */ projectId?: string };
 const CSS = [
   '#personal-sidebar-toggle{position:fixed;left:0;bottom:18px;z-index:60;width:18px;height:46px;padding:0;border:1px solid var(--rule);border-left:0;border-radius:0 8px 8px 0;background:var(--row);color:var(--mute);font:inherit;line-height:1;cursor:pointer;opacity:.8}',
   '#personal-sidebar-toggle:hover,#personal-sidebar-toggle[aria-expanded=true]{opacity:1;color:var(--text)}',

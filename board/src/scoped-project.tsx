@@ -154,7 +154,7 @@ export class ScopedProject {
       // Same shell, theme, locale, personal sidebar and workspace bundle. Never issue an owner token.
       const shell = projectPage(grant.workspace, "", "", false, undefined, access);
       const themed = injectTheme(shell, { active: DEFAULT_THEME, themes: [] }, false);
-      const html = injectSidebar(injectLocale(themed), { guest:true, name:member.name, username:member.username, workspace:member.workspace });
+      const html = injectSidebar(injectLocale(themed), { guest:true, name:member.name, username:member.username, workspace:member.workspace, projectId:member.projectId });
       const nonce = randomUUID();
       return new Response(html.replaceAll("<script>", `<script nonce="${nonce}">`), {
         headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-src ${result || "'self'"}; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`, "referrer-policy": "same-origin" },

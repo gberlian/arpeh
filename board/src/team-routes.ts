@@ -80,6 +80,13 @@ export async function handleTeamPeople(req: Request, accounts: TeamAccounts, wor
       await accounts.add(workspace, { ...body, projectId: projectId ?? undefined });
     }
     else if (body?.action === "share") accounts.share(workspace, body.username);
+    else if (body?.action === "access") {
+      const projectId = body.projectId;
+      if (projectId != null && (typeof projectId !== "string" || !projects().some(project => project.id === projectId)))
+        throw new AccountError("Choose a project in this workspace.");
+      if (requireProject && projectId == null) throw new AccountError("Choose a project in this workspace.");
+      accounts.access(workspace, body.id, projectId ?? undefined);
+    }
     else if (body?.action === "reset") await accounts.reset(workspace, body.id, body.password);
     else throw new AccountError("Unknown action.");
     return list();

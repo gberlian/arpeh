@@ -124,7 +124,8 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       const body = await req.json().catch(() => null);
       if (!body || typeof body !== "object" || Array.isArray(body)) throw new DeliveryError("Invalid request.");
       // One project, one repository (owner 6 Dec): a new one, an existing folder, or a GitHub clone, never shared.
-      const choice = parseRepositoryChoice(body.repository);
+      // A teammate always gets a new repository: only the owner points a project at a folder of the host.
+      const choice = parseRepositoryChoice(memberName(req) ? undefined : body.repository);
       projectBrief(body);
       if (typeof body.id !== "string" || !DELIVERY_ID.test(body.id)) throw new DeliveryError("Invalid project ID.");
       const existing = choice.kind === "new" ? undefined : projectRepository(root, ray!, body.id);

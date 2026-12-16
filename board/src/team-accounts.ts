@@ -96,6 +96,14 @@ export class TeamAccounts {
     account.also = [...(account.also ?? []), workspace];
     this.save(accounts);
   }
+  /** Changes a login between one project and the whole workspace; its password and sessions stay. */
+  access(workspace: string, id: unknown, projectId: string | undefined) {
+    const accounts = this.read(), account = accounts.find(a => a.workspace === workspace && a.id === id);
+    if (!account) throw new AccountError("Teammate not found in this workspace.", 404);
+    if (projectId && account.also?.length) throw new AccountError("That login also opens other workspaces. Revoke it there first.", 409);
+    if (projectId) account.projectId = projectId; else delete account.projectId;
+    this.save(accounts);
+  }
   async reset(workspace: string, id: unknown, value: unknown) {
     const password = usedPassword(value, 6);
     if (!this.list(workspace).some(a => a.id === id)) throw new AccountError("Teammate not found in this workspace.", 404);

@@ -21,7 +21,7 @@ export function memberMay(workspace: string, method: string, p: string, query: U
   }
   if (method !== "POST") return false;
   if (p === "/api/board/page-token" || p === "/api/decisions/answer") return true; // the answer's workspace is checked on its body
-  return new RegExp("^/api/rays/" + workspace + "/(?:projects/[a-z0-9-]+/(?:chat|enable)|chats/[a-z0-9-]+(?:/(?:model|context|turns/[a-z0-9-]+))?)$").test(p);
+  return new RegExp("^/api/rays/" + workspace + "/(?:projects(?:/[a-z0-9-]+/(?:chat|enable))?|chats/[a-z0-9-]+(?:/(?:model|context|turns/[a-z0-9-]+))?)$").test(p);
 }
 
 const addressFile = (dir: string) => path.join(dir, "team-address.json");
