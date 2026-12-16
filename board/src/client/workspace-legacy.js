@@ -6,7 +6,7 @@ import { esc, ago, post } from "./page-shared.js";
 import { mountRowMenu } from "./row-menu.js";
 import { copyDocumentReference, markdownInto, documentMarkdown, renderBoardDocument, finishDocumentMarkdown, wireDocumentLinks, setDocumentLinkOpener } from "./document-markdown.js";
 import { taskLane, taskWord, checkLine, taskResult, cardLane, cardLaneWord } from "../card-lane.ts";
-import { CHAT_IMAGE_TYPES, MAX_CHAT_IMAGES, MAX_CHAT_IMAGE_BYTES } from "../chat-image-limits.ts";
+import { CHAT_IMAGE_TYPES, MAX_CHAT_IMAGES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_FILE_BYTES } from "../chat-image-limits.ts";
 import { createChatMarkdown } from "../session-chat-render.ts";
 import { bashTokens } from "../bash-highlight.ts";
 import { mountDocumentTabs } from "./document-tabs";
@@ -2231,9 +2231,10 @@ const chatImageDrafts = document.getElementById("chat-image-drafts");
 let legacyChatAttachments = false;
 let renderedDraftImages, renderedDraftSending;
 const imageFormats = CHAT_IMAGE_TYPES;
-const imageCountLimit = MAX_CHAT_IMAGES, imageBytesLimit = MAX_CHAT_IMAGE_BYTES;
+const imageCountLimit = MAX_CHAT_IMAGES, imageBytesLimit = MAX_CHAT_IMAGE_BYTES, fileBytesLimit = MAX_CHAT_FILE_BYTES;
 const imageExtensions = { png:"image/png", jpg:"image/jpeg", jpeg:"image/jpeg", gif:"image/gif", webp:"image/webp" };
-const chatFileType = file => file.type || imageExtensions[file.name.split(".").at(-1).toLowerCase()];
+const chatFileType = file => file.type || imageExtensions[file.name.split(".").at(-1).toLowerCase()] || "application/octet-stream";
+const isChatPicture = file => imageFormats.includes(chatFileType(file));
 const canAttachImages = () => !access && (!TASK_BOARD || !!activeChat || legacyChatAttachments);
 function paintChatImages(state) {
   chatAttachButton.hidden = !canAttachImages();
@@ -2245,9 +2246,10 @@ function paintChatImages(state) {
   chatImageDrafts.replaceChildren(...(state.images || []).map(item => {
     const preview = document.createElement("div");
     preview.className = "chat-image-draft";
-    const image = document.createElement("img");
-    image.src = item.url;
-    image.alt = item.file.name || "Attached image";
+    const shown = isChatPicture(item.file);
+    const image = document.createElement(shown ? "img" : "span");
+    if (shown) image.src = item.url; else { image.textContent = item.file.name; preview.classList.add("file"); }
+    image.alt = item.file.name || "Attached file";
     preview.title = image.alt;
     const remove = document.createElement("button");
     remove.type = "button";
@@ -2270,10 +2272,11 @@ function addChatImages(files) {
   const previous = state.images || [];
   let error = "";
   if (!canAttachImages()) error = "Open an agent chat to send images.";
-  else if (selected.some(file => !imageFormats.includes(chatFileType(file)) || !file.size)) error = "Choose a PNG, JPEG, GIF or WebP image.";
-  else if (previous.length + selected.length > imageCountLimit) error = "Attach up to four images.";
-  else if (previous.reduce((sum, item) => sum + item.file.size, 0) + selected.reduce((sum, file) => sum + file.size, 0) > imageBytesLimit) {
-    error = "Attachments can total up to 8 MB.";
+  else if (selected.some(file => !file.size)) error = "An empty file cannot be attached.";
+  else if (selected.some(file => isChatPicture(file) && file.size > imageBytesLimit)) error = "An image can be up to 8 MB.";
+  else if (previous.length + selected.length > imageCountLimit) error = "Attach up to four files.";
+  else if (previous.reduce((sum, item) => sum + item.file.size, 0) + selected.reduce((sum, file) => sum + file.size, 0) > fileBytesLimit) {
+    error = "Attachments can total up to 32 MB.";
   }
   if (!error) {
     state.images = [...previous, ...selected.map(file => ({ file, url:URL.createObjectURL(file) }))];
@@ -2330,6 +2333,7 @@ function chatImagesHtml(images) {
   if (!images?.length) return "";
   return '<div class="chat-image-message">' + images.map(image => {
     const href = "/api/rays/" + encodeURIComponent(RAY) + "/chat-images/" + encodeURIComponent(image.file);
+    if (!/\.(png|jpg|gif|webp)$/.test(image.file)) return '<a class="chat-file" href="' + esc(href) + '" download="' + esc(image.name) + '">' + esc(image.name) + '</a>';
     return '<a href="' + esc(href) + '" data-chat-image="' + esc(image.name) + '" target="_blank" rel="noopener">' +
       '<img src="' + esc(href) + '" alt="' + esc(image.name) + '" loading="lazy"></a>';
   }).join("") + '</div>';

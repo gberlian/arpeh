@@ -20,7 +20,7 @@ import { markOutsideSeen, outsideCommits, outsideCommitsSection, recordOwnCommit
 import { CONTEXT_MAX_CHARS, autoCompact, buildChatContext, chatBrief, contextPath, dropSetupHeader, ensureChatContext, messageHeading, oldConversation, seedFromChat, storedTurnRecord, writeContext, type StoredTurn } from "./chat-context.ts";
 import { OWNER_WORK_LINE, projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
 import { nextRequest, type RequestTokens } from "./request-preview.ts";
-import { chatImageAttachments, chatImageView, discardChatImages, saveChatImages, type ChatImage, type ChatImageUpload } from "./chat-images.ts";
+import { chatFileNote, chatImageAttachments, chatImageView, discardChatImages, saveChatImages, type ChatImage, type ChatImageUpload } from "./chat-images.ts";
 import { taskToolTitle } from "../board-tasks.ts";
 import { turnErrorSummary } from "./model-fetch.ts";
 
@@ -638,7 +638,7 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
   const cfg = chatConfig(root, ray, chat);
   if (typeof input.id !== "string" || !CHAT_ID.test(input.id)) throw new ChatError("Invalid message ID.");
   const text = resume ? "Continue" : typeof input.text === "string" ? input.text.trim() : "";
-  if ((!text && !requestedImages.length) || text.length > 16_000 || text.includes("\0")) throw new ChatError("Enter a message of up to 16,000 characters or attach an image.");
+  if ((!text && !requestedImages.length) || text.length > 16_000 || text.includes("\0")) throw new ChatError("Enter a message of up to 16,000 characters or attach a file.");
   const dir = directory(root, ray, id);
   const existing = read<Turn>(turnFile(dir, input.id));
   if (existing?.text === text && existing.continuedFrom === resume && (resume || (existing.images?.length ?? 0) === requestedImages.length &&
@@ -738,7 +738,7 @@ export async function runProjectChatTurn(
     const request = turn.continuedFrom && original
       ? continuationMessage(original.text, readEvents(dir, turn.continuedFrom))
       : (turn.by ? "[" + turn.by + "] " : "") + (turn.text || "Look at the attached image."); // owner 11 Dec: the agent sees who wrote
-    const message = conflictNote(readMerges(dir)) + outsideCommitsSection(outside) + request;
+    const message = conflictNote(readMerges(dir)) + outsideCommitsSection(outside) + request + chatFileNote(root, ray, turn.images);
     let answer = await reply({ ownerAccess:turn.ownerAccess === true && !turn.by, context, message, heading, history:contextHistory(context, message, heading), model:turn.model, effort:turn.effort, provider:turn.provider === "claude" || turn.provider === "codex" ? turn.provider : undefined, auth:turn.auth,
       turnStarted:Date.parse(turn.at), attachments, stop:stop.signal,
       record: event => appendFileSync(eventFile(dir, turnId), JSON.stringify(event) + "\n"),

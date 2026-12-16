@@ -1,10 +1,14 @@
 import { CHAT_IMAGE_TYPES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_IMAGES } from "./harness/chat-images.ts";
 
-export const CHAT_IMAGE_HTML = `<div id="chat-image-drafts" class="chat-image-drafts" aria-label="Images to send" hidden></div>
-<input type="file" id="chat-image-file" accept="${CHAT_IMAGE_TYPES.join(",")}" multiple hidden>`;
-export const CHAT_IMAGE_BUTTON = '<button type="button" id="chat-attach-image" aria-label="Attach images" title="Attach images"><span aria-hidden="true">+</span></button>';
+export const CHAT_IMAGE_HTML = `<div id="chat-image-drafts" class="chat-image-drafts" aria-label="Files to send" hidden></div>
+<input type="file" id="chat-image-file" multiple hidden>`;
+export const CHAT_IMAGE_BUTTON = '<button type="button" id="chat-attach-image" aria-label="Attach files" title="Attach files"><span aria-hidden="true">+</span></button>';
 
 export const CHAT_IMAGE_CSS = `
+.chat-image-draft.file { width:auto; max-width:220px; height:30px; display:flex; align-items:center; padding-inline:8px 32px; border:1px solid var(--rule); border-radius:6px; box-sizing:border-box; font-size:12px; }
+.chat-image-draft.file span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.chat-image-message a.chat-file { padding:6px 10px; font-size:13px; text-decoration:none; color:var(--text); }
+.chat-image-message a.chat-file::before { content:"↓ "; }
 .chat-compose.image-drop { outline:2px dashed var(--done); outline-offset:2px; }
 .compose-bar:has(#chat-status.err) { flex-wrap:wrap; }
 .compose-bar:has(#chat-status.err) #chat-send { margin-inline-start:auto; }

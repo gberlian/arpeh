@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { extract } from "jsx-ai";
 import { chatGPTRequest } from "./chatgpt-responses.ts";
-import { chatImageAttachments, chatImageView, parseChatImages, saveChatImages, serveChatImage } from "./chat-images.ts";
+import { CHAT_IMAGE_ROUTE, chatFileNote, chatImageAttachments, chatImageView, parseChatImages, saveChatImages, serveChatImage } from "./chat-images.ts";
 import { projectChatRequest } from "./project-chat-prompt.ts";
 
 const data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWioAAAAASUVORK5CYII=";
@@ -40,4 +40,30 @@ test("chat image uploads reject unrelated bytes, mismatched media types and exce
   expect(() => parseChatImages([{ ...upload, data:Buffer.from("text").toString("base64") }])).toThrow("valid PNG");
   expect(() => parseChatImages([{ ...upload, mimeType:"image/jpeg" }])).toThrow("valid PNG");
   expect(() => parseChatImages(Array(5).fill(upload))).toThrow("up to four");
+});
+
+test("a zip or any other file is saved under its extension, served as a download and named to the agent by its path", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "apetown-chat-file-"));
+  try {
+    const bytes = Buffer.from("PK\u0003\u0004 zip body"), zip = { name:"folder/data.zip", mimeType:"application/zip", data:bytes.toString("base64") };
+    const saved = saveChatImages(root, "gallery", parseChatImages([zip, upload]));
+    expect(saved[0]!.file).toMatch(/\.zip$/);
+    expect(chatImageView(saved)[0]).toEqual({ name:"data.zip", file:saved[0]!.file });
+    expect(CHAT_IMAGE_ROUTE.test("/api/rays/gallery/chat-images/" + saved[0]!.file)).toBe(true);
+    const response = serveChatImage(root, "gallery", saved[0]!.file);
+    expect(response.headers.get("content-type")).toBe("application/octet-stream");
+    expect(response.headers.get("content-disposition")).toBe("attachment");
+    expect(Buffer.from(await response.arrayBuffer()).equals(bytes)).toBe(true);
+    // Only the picture is shown to the model; the zip reaches the agent as a path in the message.
+    expect(chatImageAttachments(root, "gallery", saved)).toHaveLength(1);
+    const note = chatFileNote(root, "gallery", saved);
+    expect(note).toContain("- data.zip: ");
+    expect(note).toContain(saved[0]!.file);
+    expect(note).not.toContain(saved[1]!.file);
+    expect(chatFileNote(root, "gallery", [saved[1]!])).toBe("");
+    expect(parseChatImages([{ ...zip, name:"fake.png" }])[0]!.ext).toBe("bin");
+    expect(() => parseChatImages([{ ...zip, data:"" }])).toThrow("could not be read");
+  } finally {
+    rmSync(root, { recursive:true, force:true });
+  }
 });
