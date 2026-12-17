@@ -51,7 +51,7 @@ async function install(args:string[]){const previous=existsSync(file)?settings()
   for(const name of ['board']){const dest=path.join(dir,name);if(path.resolve(source,name)!==dest){rmSync(dest,{recursive:true,force:true});cpSync(path.join(source,name),dest,{recursive:true,filter:(f)=>path.basename(f)!=='node_modules'});}}
   // The built-in agent needs jsx-ai (board/package.json); install it next to the copied board.
   { const b=path.join(dir,'board'); const bun=process.versions.bun?process.execPath:'bun';
-    const r=spawnSync(bun,['install','--production','--no-save'],{cwd:b,stdio:'inherit',windowsHide:true});
+    const r=spawnSync(bun,['install','--production','--no-save','--omit=peer'],{cwd:b,stdio:'inherit',windowsHide:true});
     if(r.status!==0){const n=spawnSync(process.platform==='win32'?'npm.cmd':'npm',['install','--omit=dev','--no-audit','--no-fund'],{cwd:b,stdio:'inherit',windowsHide:true,shell:process.platform==='win32'});if(n.status!==0)throw new Error('Could not install the agent library (jsx-ai): run bun install in '+b);}
     // 6 Dec: the board code needs jsx-ai 0.23 (context file) while the registry still has 0.22, so an installed board
     // failed to start. A checkout that carries a different jsx-ai than the registry gave installs its own copy.
@@ -70,6 +70,7 @@ async function install(args:string[]){const previous=existsSync(file)?settings()
   else writeFileSync(path.join(dir,'bin','arpe'),`#!/usr/bin/env bash\nexec ${[runtime,...runtimeArgs,entry].map(sh).join(' ')} "$@"\n`,{mode:0o755});
   // Apetown is the primary installed command; retain arpe for this release.
   cpSync(path.join(dir,'bin',process.platform==='win32'?'arpe.cmd':'arpe'),path.join(dir,'bin',process.platform==='win32'?'apetown.cmd':'apetown'));
+  cpSync(path.join(dir,'bin',process.platform==='win32'?'arpe.cmd':'arpe'),path.join(dir,'bin',process.platform==='win32'?'arpeh.cmd':'arpeh'));
   // Compatibility wrapper: stderr keeps machine-readable stdout unchanged.
   if(process.platform==='win32')writeFileSync(path.join(dir,'bin','ray.cmd'),`@echo off\r\necho ray has been renamed to arpe. 1>&2\r\ncall "%~dp0arpe.cmd" %*\r\nexit /b %errorlevel%\r\n`);
   else writeFileSync(path.join(dir,'bin','ray'),`#!/usr/bin/env bash\nprintf '%s\\n' 'ray has been renamed to arpe.' >&2\nexec ${sh(path.join(dir,'bin','arpe'))} "$@"\n`,{mode:0o755});

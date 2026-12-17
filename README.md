@@ -36,6 +36,65 @@ A **task** starts in Inbox. A missing deliverable moves to Failing once the boar
 
 ## Quick start
 
+With [Bun](https://bun.sh) and Git installed:
+
+```sh
+bunx arpeh
+```
+
+This installs the board into `~/.arpe`, starts it and opens `http://localhost:5195/board`. `npx arpeh` does the same with Node 18 or later (it needs `curl` and `unzip` to fetch Bun). Run it again after a new release to upgrade; workspaces are kept.
+
+## Run on a server
+
+These steps are written so that a person or their agent can follow them on a fresh Linux host. The board listens on loopback only; nothing is public until you route a hostname to it in step 5.
+
+1. Install the tools and Bun:
+
+   ```sh
+   sudo apt-get install -y git curl unzip
+   curl -fsSL https://bun.sh/install | bash && export PATH="$HOME/.bun/bin:$PATH"
+   ```
+
+2. Install and start the board (set `RAY_BOARD_PORT` for a port other than 5195):
+
+   ```sh
+   bunx --bun arpeh --no-open
+   ```
+
+   It prints `PASS install: http://localhost:5195/board`.
+
+3. Create a workspace:
+
+   ```sh
+   ~/.arpe/bin/arpeh new NAME "What this workspace is for"
+   ```
+
+   Its page is `/board/p/NAME` and its files are in `~/rays/NAME`.
+
+4. Open the board from your own device through SSH and connect an AI account:
+
+   ```sh
+   ssh -N -L 127.0.0.1:5195:127.0.0.1:5195 USER@SERVER
+   ```
+
+   Open `http://127.0.0.1:5195/board/p/NAME`, choose **Connect AI**, sign in to Claude or ChatGPT, then add a project with **+**.
+
+5. Teammate logins (optional). Add this to `~/.arpe/settings.json`, with a free port and your hostname:
+
+   ```json
+   "publicBoard": { "port": 5196, "host": "team.example.org", "teamAccounts": true }
+   ```
+
+   Restart the board (step 6) and route `https://team.example.org` to `http://127.0.0.1:5196` with your HTTPS proxy or tunnel; it must set `X-Forwarded-Proto`. Never route the owner port 5195. Then on the board: workspace folder → **People** → **Add teammate**; they sign in at `https://team.example.org/sign-in`.
+
+6. Restart, or start after a reboot:
+
+   ```sh
+   ~/.arpe/bin/arpeh stop; RAY_NO_BROWSER=1 ~/.arpe/bin/arpeh board
+   ```
+
+## Install from a checkout
+
 ### macOS or Linux
 
 You need Git, Bash, `curl`, and `unzip`. The installer uses Bun and sets up the local board.

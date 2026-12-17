@@ -17,7 +17,7 @@ Use `--root` and `--port` at installation to set the project folder and board po
 
 To uninstall, run `bash install.sh --uninstall` or `.\install.ps1 -Uninstall` in the checkout. The default uninstall preserves your projects. The explicit `--purge` or `-Purge` option permanently deletes the installer-created project folder, including your work.
 
-The npm package in this repository is private and intended for local packaging tests. The release notes track publication. The portability notes cover runtime and platform differences.
+The npm package is `arpeh`: `bunx arpeh` installs and starts the board, and running it again after a release upgrades it. The release notes describe publication. The portability notes cover runtime and platform differences.
 
 ![[release.md]]
 
