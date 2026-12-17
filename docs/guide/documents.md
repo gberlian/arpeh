@@ -59,3 +59,7 @@ Without the `apetown` command, run `bun board/src/doc-build.ts build|check [work
 ## Limits
 
 Embeds read text files inside the workspaces folder, the code folder or a project's repository. They never open a folder whose name starts with a dot (such as `.git` or `.env`), a binary file or a file over 2 MB, and a link may not lead outside those folders.
+
+## Code by name
+
+`![[../src/file.ts#functionName]]` on a line of its own shows that function, class, constant or type from the comment above it to the end of its body, and follows it when its lines move. `#L10-L20` is for code that has no name.

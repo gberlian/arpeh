@@ -100,3 +100,21 @@ test("the Book and PDF page of a repository document carries the document's own 
     }
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
+
+// Owner 17 Dec: a document references the exact function by name, and the reference follows it when lines move.
+test("a code reference by name shows that declaration with its comment and follows it when its lines move", () => {
+  const { base, roots } = fixture();
+  try {
+    const file = path.join(roots.code, "repo", "src", "b.ts"), from = "rays:ws/docs/note.md", ref = "../../../code/repo/src/b.ts#";
+    const body = "/** Adds. */\nexport function add(a: number, b: { n: number }) {\n  if (a) { return a + b.n; }\n  return 0;\n}\n\nexport const twice = (n: number) => n * 2;\nconst after = 1;\n";
+    writeFileSync(file, body);
+    const add = resolveEmbed(roots, "ws", from, ref + "add") as any;
+    assert.deepEqual([add.start, add.end, add.label, add.kind], [1, 5, "add", "code"]);
+    assert.equal(add.text, body.split("\n").slice(0, 5).join("\n"));
+    assert.equal((resolveEmbed(roots, "ws", from, ref + "twice") as any).text, "export const twice = (n: number) => n * 2;");
+    writeFileSync(file, "// moved\n\n" + body);
+    const moved = resolveEmbed(roots, "ws", from, ref + "add") as any;
+    assert.deepEqual([moved.start, moved.end], [3, 7]);
+    assert.match((resolveEmbed(roots, "ws", from, ref + "missing") as any).error, /not declared/);
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});

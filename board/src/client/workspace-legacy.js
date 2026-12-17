@@ -2932,8 +2932,8 @@ async function loadParallelChat() {
   try {
     const response = access ? {ok:true, data:await access.chat()} : await pollJson(thisChatUrl(id), { signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw Error("Could not load this chat.");
-    const data = response.data;
     if (request !== parallelRequest) return;
+    const data = withSentMessage(response.data, id);
     const completed = activeChatData?.busy && !data.busy;
     if (quotaProvider !== (data.provider || "")) {
       const was = quotaProvider;
@@ -3504,18 +3504,44 @@ newChatForm.onsubmit = async e => {
   } catch (error) { formOutput.textContent = error.message; }
   finally { button.disabled = false; newChatForm.querySelector("[data-cancel]").disabled = false; }
 };
+// Owner 17 Dec: a sent message is in the chat the moment it is sent, before the board has answered; the board's own
+// copy replaces it when it arrives, and a message the board refused leaves the chat again (the draft stays in the box).
+function withSentMessage(data, id) {
+  const sent = withSentMessage.sent;
+  if (!sent || sent.chat !== id || !Array.isArray(data?.turns)) return data;
+  if (data.turns.some(turn => turn.id === sent.turn.id) || Date.now() - sent.at > 30000) { withSentMessage.sent = null; return data; }
+  return { ...data, busy:true, turns:[...data.turns, sent.turn] };
+}
+function showSentMessage(id, turn) {
+  withSentMessage.sent = { chat:id, at:Date.now(), turn:{ events:[], at:new Date().toISOString(), ...turn } };
+  if (activeChat !== id || !Array.isArray(activeChatData?.turns)) return;
+  const data = withSentMessage(activeChatData, id);
+  activeChatData = data; chatSignature = JSON.stringify(data);
+  followLog = true;
+  drawParallelChat(data); drawAgentState(data);
+}
+function forgetSentMessage(id) {
+  if (withSentMessage.sent?.chat === id) withSentMessage.sent = null;
+  chatSignature = "";
+}
 async function sendParallelMessage(id, text, state, images, settings) {
   if (access) {
-    await access.send(text);
+    showSentMessage(id, { id:"sending-" + Date.now(), text });
+    try { await access.send(text); } finally { forgetSentMessage(id); }
     state.status = "";
     activeChatData = { ...activeChatData, busy:true };
     await loadParallelChat();
     return;
   }
   const message = await chatMessageFor(state, text, images, settings);
-  const response = await withPageToken(thisChatUrl(id), JSON.stringify(message), AbortSignal.timeout(15000));
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw Error(data.error || "Could not send this message.");
+  showSentMessage(id, { id:message.id, text:settings?.resumeTurnId ? "Continue" : text.trim() || (images || []).map(image => image.file?.name).filter(Boolean).join(", ") });
+  let response, data;
+  try {
+    response = await withPageToken(thisChatUrl(id), JSON.stringify(message), AbortSignal.timeout(15000));
+    data = await response.json().catch(() => ({}));
+  } catch (error) { forgetSentMessage(id); void loadParallelChat(); throw error; }
+  if (!response.ok || data.probe) forgetSentMessage(id);
+  if (!response.ok) { void loadParallelChat(); throw Error(data.error || "Could not send this message."); }
   state.retry = null;
   state.status = data.probe ? "Sent · probe recorded" : "";
   if (activeChat === id) {

@@ -195,10 +195,43 @@ export function resolveEmbed(roots: Roots, ray: string, from: string, ref: strin
     return { source:target, title:firstSourceHeading(text) || path.basename(file), label:"",
       start, text:excerpts.join("\n\n"), kind:"md", lang:"markdown" };
   }
-  const span = extract(text, parsed, md);
+  const span = !md && parsed.kind === "heading" ? codeSymbol(text, parsed.heading) : extract(text, parsed, md);
   if ("error" in span) return { error: span.error };
   return { source: target, title: parsed.alias || (md ? firstSourceHeading(text) : "") || path.basename(file), label: span.label || "",
     start: span.start, end: span.end, text: span.text, kind: md && parsed.kind !== "lines" ? "md" : "code", lang: languageOf(file) };
+}
+
+/** `![[src/a.ts#sendToChat]]`: a declaration in a code file by its name, from the comment above it to the end of its
+ * body, so a document's reference follows the function when its lines move (owner 17 Dec). */
+export function codeSymbol(text: string, name: string): { text: string; start: number; end: number; label: string } | { error: string } {
+  if (!/^[A-Za-z_$][\w$]*$/.test(name)) return { error: "headings and phrases work in Markdown files only; in code use a declared name (#sendToChat) or lines (#L10-L20)" };
+  const lines = text.replace(/\r\n/g, "\n").split("\n"), at0 = (i: number) => lines[i] ?? "";
+  const word = name.replace(/\$/g, "\\$"), modifiers = "(?:(?:export|default|declare|async|abstract|public|private|protected|static|readonly|pub)\\s+)*";
+  const declared = new RegExp("^\\s*" + modifiers + "(?:function\\*?|class|interface|type|enum|const|let|var|def|fn|func|struct|trait)\\s+" + word + "(?![\\w$])");
+  const method = new RegExp("^\\s*" + modifiers + word + "\\s*(?:<[^>()]*>)?\\(.*\\{\\s*$");
+  let at = lines.findIndex(line => declared.test(line));
+  if (at < 0) at = lines.findIndex(line => method.test(line));
+  if (at < 0) return { error: `"${name}" is not declared in this file` };
+  const bare = (line: string) => line.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, '""').replace(/\/\/.*$/, "");
+  const indent = (line: string) => line.length - line.trimStart().length;
+  let end = at;
+  if (/:\s*$/.test(bare(at0(at))) && /^\s*(?:async\s+)?(?:def|class)\s/.test(at0(at))) {
+    for (let i = at + 1; i < lines.length && (!at0(i).trim() || indent(at0(i)) > indent(at0(at))); i++) if (at0(i).trim()) end = i;
+  } else {
+    let depth = 0, round = 0, body = false;
+    for (let i = at; i < lines.length; i++) {
+      const code = bare(at0(i));
+      for (const ch of code) {
+        if (ch === "(") round++; else if (ch === ")") round--;
+        if ("{([".includes(ch)) { depth++; if (ch === "{" && round === 0) body = true; } else if ("})]".includes(ch)) depth--;
+      }
+      end = i;
+      if (depth <= 0 && (body || /[;,]\s*$/.test(code) || !at0(i + 1).trim())) break;
+    }
+  }
+  let start = at;
+  while (start > 0 && /^\s*(?:\/\/|\/\*|\*|#|@)/.test(at0(start - 1))) start--;
+  return { text: lines.slice(start, end + 1).join("\n"), start: start + 1, end: end + 1, label: name };
 }
 
 const PICTURES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml" };

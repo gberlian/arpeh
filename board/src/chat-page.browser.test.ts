@@ -899,3 +899,38 @@ test("the document window draws headings larger than the text around them and co
     }
   });
 }, 120000);
+
+// Owner 17 Dec: on a slow connection a sent message appeared only after the board had answered twice.
+test("a sent message is in the chat at once, before the board has answered", async () => {
+  let posted = 0;
+  intercept = async (r, u) => {
+    if (!/\/chats\/[^/?]+$/.test(u)) return false;
+    if (r.method() === "POST") {
+      posted++;
+      const id = JSON.parse(r.postData() || "{}").id;
+      await sleep(4000);
+      r.respond({ status:202, contentType:"application/json", body:JSON.stringify({ id }) });
+      return true;
+    }
+    if (r.method() !== "GET") return false;
+    const headers = { ...r.headers() }; delete headers["if-none-match"];
+    const res = await fetch(u, { headers });
+    let body = await res.text();
+    try { const d = JSON.parse(body); if (d && Array.isArray(d.turns)) { d.busy = false; delete d.preparing; body = JSON.stringify(d); } } catch { /* not the chat's JSON */ }
+    r.respond({ status:res.status, contentType:"application/json", body });
+    return true;
+  };
+  try {
+    await withPage(false, async (page) => {
+      await page.waitForFunction('document.getElementById("parallel-log").children.length > 0', { timeout:15000 });
+      await page.evaluate('(() => { const t = document.getElementById("chat-text"); t.value = "PROBE instant message"; t.dispatchEvent(new Event("input", { bubbles:true })); })()');
+      await page.waitForFunction('!document.getElementById("chat-send").disabled', { timeout:15000 });
+      await page.evaluate('document.getElementById("chat-compose").requestSubmit()');
+      const began = Date.now();
+      await page.waitForFunction('document.getElementById("parallel-log").textContent.includes("PROBE instant message")', { timeout:1500 });
+      console.log("sent message shown after", Date.now() - began, "ms; board answered:", posted ? "not yet (held 4 s)" : "never asked");
+      expect(posted).toBe(1);
+      await page.evaluate('(() => { const t = document.getElementById("chat-text"); t.value = ""; t.dispatchEvent(new Event("input", { bubbles:true })); })()');
+    });
+  } finally { intercept = null; }
+}, 60000);
