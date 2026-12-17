@@ -212,6 +212,31 @@ test("the requirement board draws its lanes and cards, and a card opens its wind
   });
 }, 60000);
 
+test("hovering a requirement card shows its check script and latest output", async () => {
+  await withPage(false, async (page, _browser, reopen) => {
+    await reopen();
+    await page.waitForSelector(".task-lane.passing .board-task-card", { timeout:15000 });
+    await page.hover(".task-lane.passing .board-task-card .task-card-title");
+    await page.waitForSelector(".card-hover pre.check-log", { timeout:5000 });
+    const seen = await page.evaluate(() => ({
+      script:document.querySelector(".card-hover [data-hover-script]")?.textContent || "",
+      meta:document.querySelector(".card-hover .card-hover-meta")?.textContent || "",
+      output:(document.querySelector(".card-hover [data-hover-output]")?.textContent || "").length,
+      window:!!document.querySelector(".task-detail"),
+      lanes:[...document.querySelectorAll(".task-inbox, .task-lane.passing")].map(x => Math.round(x.getBoundingClientRect().left)),
+    }));
+    await page.mouse.move(2, 2);
+    await page.waitForFunction('!document.querySelector(".card-hover")', { timeout:5000 });
+    console.log("hover preview:", JSON.stringify({ ...seen, script:seen.script.slice(0, 90) }));
+    expect(seen.script.length).toBeGreaterThan(5);
+    expect(seen.meta).toMatch(/^Passed/);
+    expect(seen.output).toBeGreaterThan(0);
+    expect(seen.window).toBe(false);
+    // One column on the left: Inbox and Passing start at the same edge.
+    expect(seen.lanes[0]).toBe(seen.lanes[1]);
+  });
+}, 60000);
+
 const isOpen = (page: any, dialog: string) => page.evaluate('document.getElementById("' + dialog + '").open') as Promise<boolean>;
 const waitOpen = (page: any, dialog: string) => page.waitForFunction('document.getElementById("' + dialog + '").open', { timeout:8000 });
 async function openWorkspaceSettings(page: any) {

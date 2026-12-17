@@ -106,11 +106,8 @@ export const DELIVERY_BOARD_CSS = `
 .project-lead:has(.delivery-preview:not([data-preview-key=""])) .project-context { margin-bottom:0; }
 .project-work { display:grid; grid-template-columns:minmax(0,1fr); gap:18px 22px; align-items:start; }
 .project-work .task-lanes { display:contents; }
-@container (min-width:730px) {
-  .project-lead:has(.delivery-preview:not([data-preview-key=""])) { grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:22px; align-items:start; }
-  .project-work { grid-template-columns:repeat(3,minmax(0,1fr)); }
-}
-@container (max-width:729px) { .task-lane.empty { display:none; } }
+/* Owner 17 Dec: one column at every width: the brief, the Result across the whole row, then Inbox, Failing and Passing. */
+.task-lane.empty { display:none; }
 .summary-tabs a { margin-inline-start:auto; align-self:center; }
 #result-panel-content { min-width:0; }
 .summary-reader iframe { display:block; width:100%; height:min(74dvh,900px); border:1px solid var(--rule); border-radius:6px; color-scheme:light; background:white; }
@@ -146,6 +143,10 @@ export const DELIVERY_BOARD_CSS = `
 .board-task-card > .card-menu summary { border-color:transparent; }
 .board-task-card:hover > .card-menu summary, .board-task-card > .card-menu[open] summary { border-color:var(--rule); }
 .task-card-title { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; white-space:pre-wrap; }
+.card-hover { position:fixed; z-index:80; width:min(640px,calc(100vw - 16px)); overflow:hidden; padding:10px 12px 2px; background:var(--card); border:1px solid var(--mute); border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.3); pointer-events:none; }
+.card-hover pre.check-log { max-height:none; overflow:hidden; margin:0 0 8px; }
+.card-hover-meta { margin:0 0 4px; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
+.card-hover-meta.pass { color:var(--pass); } .card-hover-meta.fail { color:var(--fail); }
 .task-empty { color:var(--mute); margin:0; }
 /* Owner 8 Dec: one compact line that grows as the owner types; Enter adds, Shift+Enter starts a new line. */
 .task-add { display:block; }

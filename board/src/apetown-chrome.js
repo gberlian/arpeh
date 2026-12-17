@@ -57,13 +57,13 @@
     // Chat column: about a third of the window by default; a width the owner dragged is kept as a share of the window.
     var proj = document.querySelector(".proj");
     if (proj) {
-      var key = "arpe-chat-width-pct", pct = 35;
+      var key = "arpe-chat-width-pct", pct = 46;
       try {
-        pct = Number(localStorage.getItem(key)) || 35;
+        pct = Number(localStorage.getItem(key)) || 46;
         var saved = localStorage.getItem("board-chat-width");
         if (saved && !localStorage.getItem(key)) { pct = Math.round(Number(saved) / innerWidth * 100); localStorage.setItem(key, String(pct)); }
       } catch (e) {}
-      if (pct < 20 || pct > 70) pct = 35;
+      if (pct < 20 || pct > 70) pct = 46;
       if (document.documentElement.getAttribute("data-board-theme") === "Apetown") proj.style.setProperty("--chatw", pct + "%");
       var grip = document.getElementById("chat-resize");
       if (grip) grip.addEventListener("pointerup", function () {

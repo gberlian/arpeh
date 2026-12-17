@@ -7,7 +7,7 @@ import { ChatError, checkoutPath, enableDeliveryAgent, getProjectChat, listProje
 import { modelChoice, projectModelOptions, workspaceModel } from "./harness-routes.ts";
 import { archiveSkill, deleteSkill, deliverySkills, installProjectSkill, projectSkillRows, readDeliverySkill, readInstalledSkill, setProjectSkill } from "./harness/skills.ts";
 import { ask, DecisionError } from "./decisions.ts";
-import { pullRepo, repoCommits, repoRemote, repoRowAsync, repoSync } from "./repos-tab.ts";
+import { pullRepo, pushRepo, repoCommits, repoRemote, repoRowAsync, repoSync } from "./repos-tab.ts";
 import { gitQueued } from "./git-queue.ts";
 import { readConfig } from "./harness/provider.ts";
 import { addBoardTask, addTaskDetail, applyBoardVerdict, archiveBoardTask, boardTask, boardTasks, deleteBoardTask, isBoardTaskChecking, reviseInboxTask, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
@@ -137,6 +137,14 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       return Response.json(project, { status: 201 });
     } else if (!artifact && action === "code") {
       const body = await req.json().catch(() => null);
+      if (body?.push) {
+        // Push on the Repo tab (owner 17 Dec): it changes no file in the folder, so a running reply does not block it.
+        getBoardProject(root, ray!, id);
+        const dir = projectCodeRepository(root, ray!, id);
+        if (!dir) throw new DeliveryError("This project has no repository.", 404);
+        try { return Response.json(await pushRepo(dir, projectMainBranch(root, ray!, id) ?? "")); }
+        catch (error) { throw new DeliveryError(error instanceof Error ? error.message : "Could not push."); }
+      }
       if (runningTurns(root, ray!).some(turn => turn.chat === id)) throw new DeliveryError(body?.pull ? "Wait for this project's reply to finish before pulling." : "Wait for this project's reply to finish before changing its main branch.", 409);
       if (body?.pull) {
         // Pull on the Repo tab (owner 17 Dec): the remote's newer commits, fast-forward only.

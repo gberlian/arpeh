@@ -3835,6 +3835,43 @@ function taskNode(task) {
     h('span', { class:'task-card-title' }, String(task.text)), info ? h('small', { class:bad ? 'bad' : undefined, 'data-writing':writing ? '1' : undefined }, String(info)) : null);
 }
 const writingChecks = new Set();
+// Owner 17 Dec: hovering a card shows its whole check and its latest output, so the card's window need not be opened.
+let cardHover = null, cardHoverCard = null, cardHoverTimer = 0;
+function hideCardHover() { clearTimeout(cardHoverTimer); cardHover?.remove(); cardHover = null; }
+function showCardHover(card) {
+  hideCardHover();
+  if (!card.isConnected) return;
+  const task = deliveryData?.projects.find(project => project.id === card.dataset.taskProject)?.tasks.find(item => item.id === card.dataset.taskId);
+  const run = task && taskRuns(task).at(-1);
+  if (!task || !task.script && !run) return;
+  const box = document.createElement("div");
+  box.className = "card-hover"; box.setAttribute("role", "tooltip");
+  if (task.script) {
+    const pre = document.createElement("pre");
+    pre.className = "check-log"; pre.dataset.hoverScript = "1"; pre.textContent = String(task.script); highlightBash(pre); box.append(pre);
+  }
+  if (run) {
+    const meta = document.createElement("div"), out = document.createElement("pre"), NL = String.fromCharCode(10);
+    meta.className = "card-hover-meta" + (run.exit === 0 ? " pass" : " fail");
+    meta.textContent = [runWord(run.exit), checkDuration(run.ms), runAge(run.at)].filter(Boolean).join(" · ");
+    const lines = String(plainCheckOutput(run.output) || "No output").trimEnd().split(NL);
+    out.className = "check-log"; out.dataset.hoverOutput = "1"; out.textContent = (lines.length > 30 ? "…" + NL : "") + lines.slice(-30).join(NL);
+    box.append(meta, out);
+  }
+  document.body.append(box);
+  cardHover = box;
+  const r = card.getBoundingClientRect(), below = innerHeight - r.bottom - 12, above = r.top - 12, under = below >= box.offsetHeight || below >= above;
+  box.style.maxHeight = Math.max(120, under ? below : above) + "px";
+  box.style.top = (under ? r.bottom + 4 : Math.max(8, r.top - 4 - box.offsetHeight)) + "px";
+  box.style.left = Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + "px";
+}
+document.addEventListener("mouseover", e => {
+  const card = e.target.closest?.(".card-menu") ? null : e.target.closest?.(".board-task-card") || null;
+  if (card === cardHoverCard) return;
+  cardHoverCard = card; hideCardHover();
+  if (card) cardHoverTimer = setTimeout(() => showCardHover(card), 300);
+});
+for (const kind of ["mousedown", "wheel", "keydown"]) document.addEventListener(kind, hideCardHover, { capture:true, passive:true });
 // Every card has one ⋯ menu (owner 7 Dec: "how do i delete it?"). Owner 8 Dec: Delete acts at once, no confirmation, and
 // cards have no Archive.
 // Owner 17 Dec ("why i cannot copy reference to this card"): the same words a message's Copy reference gives, with the card's ID.
@@ -4790,7 +4827,8 @@ function projectCodeNodes(project, repo) {
         // Owner 17 Dec: the remote opens the repository's page, and Pull brings in its newer commits.
         !repo.remote ? h('span', { class:'mute' }, 'No remote configured') : repo.remoteWeb ? h('a', { href:repo.remoteWeb, target:'_blank', rel:'noopener noreferrer', title:'Open the repository', 'data-no-translate':'' }, String(repo.remote) + ' ↗') : h('code', { title:String(repo.remote) }, String(repo.remote)),
         repo.remote && syncText ? h('small', { class:'mute' }, syncText) : null,
-        P?.editEnabled && repo.remote ? h('button', { type:'button', class:'quiet', 'data-project-pull':project.id, disabled:!!repo.pulling }, repo.pulling ? 'Pulling…' : 'Pull') : null,
+        P?.editEnabled && repo.remote ? h('button', { type:'button', class:'quiet', 'data-project-pull':project.id, disabled:!!repo.pulling }, repo.pulling === 'pull' ? 'Pulling…' : 'Pull') : null,
+        P?.editEnabled && repo.remote ? h('button', { type:'button', class:'quiet', 'data-project-push':project.id, disabled:!!repo.pulling }, repo.pulling === 'push' ? 'Pushing…' : 'Push') : null,
         repo.pullNote ? h('small', { role:'status' }, String(repo.pullNote)) : null)), h('div', { class:'repo-fact' }, h('span', null, 'Branch'), h('div', { class:'repo-branch' },
         h('code', { title:String(repo.mainBranch || repo.branch || '') }, String(repo.mainBranch || repo.branch || 'None')),
         repo.mainBranch && repo.branch && repo.mainBranch !== repo.branch ? h('small', { class:'mute' }, 'the folder is on ' + repo.branch) : null,
@@ -4951,11 +4989,11 @@ projectDetails.addEventListener("click", e => {
   if (repo) openBranchDialog(id, repo);
 });
 projectDetails.addEventListener("click", async e => {
-  const id = e.target.closest?.("[data-project-pull]")?.dataset.projectPull, repo = id && detailCache.get(id + ":code")?.repo;
+  const syncButton = e.target.closest?.("[data-project-pull],[data-project-push]"), push = !!syncButton?.dataset.projectPush, id = syncButton && (syncButton.dataset.projectPush || syncButton.dataset.projectPull), repo = id && detailCache.get(id + ":code")?.repo;
   if (!repo || repo.pulling) return;
-  repo.pulling = true; repo.pullNote = ""; renderProjectDetails();
+  repo.pulling = push ? "push" : "pull"; repo.pullNote = ""; renderProjectDetails();
   let note = "";
-  try { note = (await projectAction(deliveryUrl + "/" + id + "/code", { pull:true })).note; } catch (error) { note = error.message; }
+  try { note = (await projectAction(deliveryUrl + "/" + id + "/code", push ? { push:true } : { pull:true })).note; } catch (error) { note = error.message; }
   repo.pulling = false; repo.pullNote = note;
   detailCache.get(id + ":code").at = 0;
   if (selectedProject === id && projectDetail === "code") await loadProjectDetail(true);

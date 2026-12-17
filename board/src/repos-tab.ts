@@ -101,7 +101,7 @@ export async function repoRemote(dir: string): Promise<RepoRemote | null> {
 /** Commits the branch has that the remote's copy lacks (ahead) and the reverse (behind), as of the last fetch. */
 export async function repoSync(dir: string, remote: string, branch: string): Promise<{ ahead: number; behind: number } | null> {
   if (!branch) return null;
-  const r = await gitQueued(dir, ["rev-list", "--left-right", "--count", "refs/heads/" + branch + "...refs/remotes/" + remote + "/" + branch]);
+  const r = await gitQueued(dir, ["rev-list", "--left-right", "--count", "refs/heads/" + branch + "...refs/remotes/" + remote + "/" + await remoteBranch(dir, remote, branch)]);
   const m = /^(\d+)\s+(\d+)/.exec(r.stdout.trim());
   return r.status || !m ? null : { ahead: Number(m[1]), behind: Number(m[2]) };
 }
@@ -112,7 +112,7 @@ export async function pullRepo(dir: string, wanted = ""): Promise<{ updated: boo
   const fetched = await gitQueued(dir, ["fetch", "--prune", remote.name], { timeout: 60_000 });
   if (fetched.status) throw new Error("Could not reach the remote: " + (fetched.stderr.trim().split(/\r?\n/).pop() || "git fetch failed").slice(0, 200));
   const current = (await gitQueued(dir, ["branch", "--show-current"])).stdout.trim(), branch = wanted || current;
-  const target = remote.name + "/" + branch;
+  const target = remote.name + "/" + await remoteBranch(dir, remote.name, branch);
   if (!branch || (await gitQueued(dir, ["rev-parse", "--verify", "--quiet", "refs/remotes/" + target])).status) throw new Error("The remote has no branch " + (branch || "for this folder") + ".");
   const head = async () => (await gitQueued(dir, ["rev-parse", "--verify", "--quiet", "refs/heads/" + branch])).stdout.trim();
   const before = await head();
@@ -121,4 +121,28 @@ export async function pullRepo(dir: string, wanted = ""): Promise<{ updated: boo
   const after = await head();
   const commits = before === after ? 0 : Number((await gitQueued(dir, ["rev-list", "--count", (before ? before + ".." : "") + after])).stdout.trim()) || 0;
   return { updated: before !== after, commits, note: commits ? "Pulled " + commits + " commit" + (commits === 1 ? "" : "s") + " from " + target + "." : "Already up to date with " + target + "." };
+}
+
+/** The remote's branch a local branch follows: its configured upstream on that remote, else the branch of the same name. */
+async function remoteBranch(dir: string, remote: string, branch: string): Promise<string> {
+  const up = await gitQueued(dir, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", branch + "@{upstream}"]);
+  const name = up.status ? "" : up.stdout.trim();
+  return name.startsWith(remote + "/") ? name.slice(remote.length + 1) : branch;
+}
+/** Push on the Repo tab (owner 17 Dec): sends the branch's new commits to the remote; never forces, and refuses when the remote has commits the branch lacks. */
+export async function pushRepo(dir: string, wanted = ""): Promise<{ pushed: number; note: string }> {
+  const remote = await repoRemote(dir);
+  if (!remote) throw new Error("This repository has no remote to push to.");
+  const branch = wanted || (await gitQueued(dir, ["branch", "--show-current"])).stdout.trim();
+  if (!branch || (await gitQueued(dir, ["rev-parse", "--verify", "--quiet", "refs/heads/" + branch])).status) throw new Error("There is no branch to push.");
+  const fetched = await gitQueued(dir, ["fetch", "--prune", remote.name], { timeout: 60_000 });
+  if (fetched.status) throw new Error("Could not reach the remote: " + (fetched.stderr.trim().split(/\r?\n/).pop() || "git fetch failed").slice(0, 200));
+  const onRemote = await remoteBranch(dir, remote.name, branch), target = remote.name + "/" + onRemote;
+  const sync = await repoSync(dir, remote.name, branch);
+  if (sync?.behind) throw new Error("Not pushed: " + target + " has " + sync.behind + " commit" + (sync.behind === 1 ? "" : "s") + " that " + branch + " lacks. Pull first.");
+  if (sync && !sync.ahead) return { pushed: 0, note: "Nothing to push: " + target + " is up to date." };
+  const count = sync ? sync.ahead : Number((await gitQueued(dir, ["rev-list", "--count", "refs/heads/" + branch])).stdout.trim()) || 0;
+  const sent = await gitQueued(dir, ["push", remote.name, "refs/heads/" + branch + ":refs/heads/" + onRemote], { timeout: 120_000 });
+  if (sent.status) throw new Error("Not pushed: " + (sent.stderr.trim().split(/\r?\n/).pop() || "git push failed").slice(0, 200));
+  return { pushed: count, note: "Pushed " + count + " commit" + (count === 1 ? "" : "s") + " to " + target + "." };
 }

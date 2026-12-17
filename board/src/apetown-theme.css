@@ -95,7 +95,7 @@ nav.top > a[href="/api/stats"], nav.top > a[href="/board/bench"] { display: none
 /* Чат по умолчанию ~35% ширины; граница перетаскивается (исходная ручка доски, ширина запоминается). */
 /* Чат по умолчанию ~35% окна. Исходная доска помнит ширину в localStorage — её ширину в процентах
    не помнит, поэтому после первой подгонки считаем 35% от текущей ширины окна. */
-.proj { grid-template-columns: minmax(0, 1fr) var(--chatw, 35%) !important; height: calc(100vh - 44px) !important; }
+.proj { grid-template-columns: minmax(0, 1fr) var(--chatw, 46%) !important; height: calc(100vh - 44px) !important; }
 .chat-resize { display: block !important; left: -4px; width: 8px; }
 .chat-resize:hover, .chat-resize.on { background: var(--busy) !important; opacity: .55; }
 .rpm { background: var(--ink) !important; padding: 22px 28px 60px !important; }

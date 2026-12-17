@@ -93,7 +93,7 @@ dialog#dlg { box-sizing:border-box; width:min(560px, calc(100vw - 32px)); max-he
 .tabs a { padding:8px 10px; color:var(--mute); text-decoration:none; white-space:nowrap; border-bottom:2px solid transparent; }
 .tabs a:hover { color:var(--text); } .tabs a.on { color:var(--text); border-bottom-color:var(--busy); }
 .tabs a .dot { margin-right:5px; width:6px; height:6px; }
-.proj { display:grid; grid-template-columns:minmax(0,1fr) var(--chatw,420px); height:calc(100vh - 48px); }
+.proj { display:grid; grid-template-columns:minmax(0,1fr) var(--chatw,46%); height:calc(100vh - 48px); }
 .rpm { overflow-y:auto; padding:14px 22px 60px; }
 .chat { border-left:1px solid var(--rule); display:flex; flex-direction:column; min-height:0; min-width:0; background:var(--row); position:relative; }
 html, body { overflow-x:hidden; }
@@ -551,7 +551,7 @@ aside.panel h2 { font-size:calc(18px * var(--font-scale)); font-weight:500; marg
 .imgs img { width:100%; border-radius:4px; border:1px solid var(--rule); }
 .main-pane { min-width:0; min-height:0; overflow:auto; }
 .main-pane .rpm { overflow:visible; }
-.proj.docs-open { grid-template-columns:220px minmax(0,1fr) var(--chatw,420px); }
+.proj.docs-open { grid-template-columns:220px minmax(0,1fr) var(--chatw,46%); }
 .docs-sidebar { min-width:0; overflow:auto; border-right:1px solid var(--rule); background:var(--row); padding:10px; }
 .docs-sidebar header { display:flex; align-items:center; justify-content:space-between; }
 .docs-sidebar input { width:100%; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; padding:7px; font:inherit; margin:8px 0; }
