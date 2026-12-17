@@ -600,26 +600,12 @@ aside.panel h2 { font-size:calc(18px * var(--font-scale)); font-weight:500; marg
   .prow .ago { grid-column:2; grid-row:1; }
   nav.top { padding:10px 16px; }
 }
-/* Owner 7 Dec: the project page's left side stays put (vision, tabs, brief and summary row) and each of the Inbox,
-   Failing and Passing columns scrolls on its own, its heading and the add box pinned on top. The brief and the summary
-   share a capped row with their own scroll; a narrow or short pane (phone) keeps normal scrolling. */
-.delivery-layout .main-pane { container:mainpane / size; }
-@container mainpane (min-width:790px) and (min-height:420px) {
-  .delivery-layout .main-pane .rpm { height:100%; }
-  .delivery-layout .delivery-board { --lead-cap:min(38dvh,46cqh); height:100%; box-sizing:border-box; display:flex; flex-direction:column; padding-bottom:0; }
-  .delivery-layout .delivery-board > .delivery-error:empty { display:none; }
-  .delivery-layout .delivery-project { flex:1; min-height:0; display:flex; flex-direction:column; }
-  .delivery-layout .project-lead { flex:none; margin-bottom:16px; }
-  .delivery-layout .project-brief { max-height:var(--lead-cap); overflow-y:auto; }
-  .delivery-layout .delivery-preview { max-height:var(--lead-cap); display:flex; flex-direction:column; }
-  .delivery-layout .delivery-preview:has(.delivery-site) { height:var(--lead-cap); }
-  .delivery-layout .delivery-preview > * { flex:none; }
-  .delivery-layout .delivery-preview > :is(.preview-document,.delivery-site) { flex:1 1 auto; min-height:0; max-height:none; height:auto; }
-  .delivery-layout .delivery-preview > img { min-height:0; max-height:100%; }
-  .delivery-layout .project-work { flex:1; min-height:0; grid-template-rows:minmax(0,1fr); grid-auto-rows:auto; align-items:stretch; }
-  .delivery-layout .project-work :is(.task-inbox,.task-lane) { display:flex; flex-direction:column; min-height:0; }
-  .delivery-layout .project-work :is(.task-heading,.task-add,.task-add-error) { flex:none; }
-  .delivery-layout .project-work .task-items { flex:1 1 auto; min-height:0; overflow-y:auto; padding:0 4px 14px 0; }
+/* Owner 17 Dec: the left side scrolls as one page, so every list shows all its cards. Inbox takes the row; Failing and
+   Passing sit side by side when both have cards and the pane is wide enough. */
+.delivery-layout .main-pane { container:mainpane / inline-size; }
+@container mainpane (min-width:640px) {
+  .delivery-layout .project-work:has(.task-lane.failing:not(.empty)):has(.task-lane.passing:not(.empty)) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .delivery-layout .project-work :is(.task-inbox,.task-lane.turn-failures) { grid-column:1 / -1; }
 }
 `;
 

@@ -94,7 +94,9 @@ export async function modelCatalog(cfg?: Pick<HarnessConfig, "provider"> & Parti
   const entries = new Map<string, CatalogModel>();
   const add = (id: string, name = id, settings?: Pick<Listed, "efforts" | "defaultEffort">) => {
     const provider = providerOfModel(id);
-    if ((!cfg || cfg.provider === provider) && !legacyGPT(id) && !entries.has(id)) entries.set(id, { id, name, provider, ...settings });
+    // A GPT model named only by the saved choice (the plan's model list could not be read) still offers its thinking levels.
+    const known = settings ?? (provider === "codex" && responsesEfforts(id).length ? { efforts:responsesEfforts(id) } : undefined);
+    if ((!cfg || cfg.provider === provider) && !legacyGPT(id) && !entries.has(id)) entries.set(id, { id, name, provider, ...known });
   };
   if (claudeOn) {
     for (const m of claude) add(m.id, m.name, nativeClaude ? { efforts:[...CLAUDE_CODE_EFFORTS] } : undefined);

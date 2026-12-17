@@ -232,8 +232,25 @@ test("hovering a requirement card shows its check script and latest output", asy
     expect(seen.meta).toMatch(/^Passed/);
     expect(seen.output).toBeGreaterThan(0);
     expect(seen.window).toBe(false);
-    // One column on the left: Inbox and Passing start at the same edge.
-    expect(seen.lanes[0]).toBe(seen.lanes[1]);
+    // Inbox takes the row; Passing starts at the same edge, or in the second column beside Failing.
+    expect(seen.lanes[0]).toBeLessThanOrEqual(seen.lanes[1]!);
+  });
+}, 60000);
+
+test("every requirement list shows all its cards and the left side scrolls as one page", async () => {
+  await withPage(false, async (page, _browser, reopen) => {
+    const sized: any = page;
+    await (sized.setViewport ? sized.setViewport({ width:1600, height:900 }) : sized.setViewportSize({ width:1600, height:900 }));
+    await reopen();
+    await page.waitForSelector(".task-lane.passing .board-task-card", { timeout:15000 });
+    const seen = await page.evaluate(() => {
+      const lists = [...document.querySelectorAll(".project-work .task-items")].filter(x => x.children.length);
+      return { lists:lists.length, cards:document.querySelectorAll(".project-work .board-task-card").length,
+        clipped:lists.filter(x => x.scrollHeight > x.clientHeight + 1 || /auto|scroll/.test(getComputedStyle(x).overflowY)).length };
+    });
+    console.log("requirement lists:", JSON.stringify(seen));
+    expect(seen.lists).toBeGreaterThan(0);
+    expect(seen.clipped).toBe(0);
   });
 }, 60000);
 

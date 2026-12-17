@@ -86,3 +86,14 @@ test("the model lists are read once a day and kept on disk, so a restart does no
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a saved GPT model offers thinking levels when the plan's model list is empty", async () => {
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const os = await import("node:os"), path = await import("node:path");
+  const { modelCatalog } = await import("./model-catalog.ts");
+  const file = path.join(mkdtempSync(path.join(os.tmpdir(), "catalog-")), "model-catalog.json");
+  writeFileSync(file, "{}");
+  const list = await modelCatalog({ provider:"codex", auth:"chatgpt-plan" }, "gpt-6.2-sol", "", { file });
+  const saved = list.find(model => model.id === "gpt-6.2-sol");
+  expect(saved?.efforts).toContain("low");
+});
