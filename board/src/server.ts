@@ -164,7 +164,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     const access=team?await teamAccess({path:p,method:req.method,enabled:publicBoard?.teamAccounts===true,sameOrigin,request:()=>request(req,'https'),accounts:teamAccounts,token:teamToken,requireProject:publicBoard?.projectAccountsOnly===true,workspaceExists:name=>projectNames(s.root).includes(name)}):null;
     if(access?.response){await send(res,access.response);return;}
     const signed=access?.member??null, also=signed?.also??[], mine=signed?[signed.workspace,...also]:[];
-    const asked=also.length?[/^\/(?:board\/p|api\/rays|api\/board\/project)\/([a-z0-9][a-z0-9-]{0,63})(?:\/|$)/.exec(p)?.[1],u.searchParams.get('workspace'),u.searchParams.get('ray'),u.searchParams.get('project')].find(w=>!!w&&also.includes(w)&&projectNames(s.root).includes(w)):undefined;
+    const asked=also.length?[/^\/(?:board\/[pw]|api\/rays|api\/board\/project)\/([a-z0-9][a-z0-9-]{0,63})(?:\/|$)/.exec(p)?.[1],u.searchParams.get('workspace'),u.searchParams.get('ray'),u.searchParams.get('project')].find(w=>!!w&&also.includes(w)&&projectNames(s.root).includes(w)):undefined;
     // A login opened to further workspaces acts there as a whole-workspace teammate.
     const member=signed&&asked?{...signed,workspace:asked}:signed;
     if(member?.projectId!==undefined){

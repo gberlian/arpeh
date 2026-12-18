@@ -8,7 +8,8 @@ export function mountWorkspaceHome({ ray, token }) {
   const $ = id => document.getElementById(id);
   const listEl = $('ws-projects'), feedEl = $('ws-feed'), form = $('ws-compose'), note = $('ws-note'), briefEl = $('ws-brief'), switcher = $('ws-switch');
   const text = form.elements.text, target = form.elements.target, sendButton = form.querySelector('button[type=submit]');
-  let projects = [], turns = [], pending = [], md = null, sending = false, feedKey = '', listKey = '', first = true;
+  let projects = [], turns = [], pending = [], md = null, sending = false, feedKey = '', listKey = '', first = true, keep = false;
+  const opened = new Set();
   let lastProject = '';
   try { lastProject = sessionStorage.getItem('ws-last-' + ray) || ''; } catch {}
   const lane = t => t.verdict?.exit === 1 ? 'failing' : t.verdict?.exit === 0 && t.script ? 'passing' : 'inbox';
@@ -24,17 +25,16 @@ export function mountWorkspaceHome({ ray, token }) {
     const key = JSON.stringify(projects);
     if (key === listKey) return;
     listKey = key;
-    render(projects.length ? h('div', null, projects.map(p => h('div', { key:p.id, class:'ws-project' },
-      h('a', { key:'open', class:'ws-open', href:projectHref(p.id), title:'Open ' + p.title },
-        h('span', { key:'dot', class:'dot' + (p.working ? ' running' : ''), title:p.working ? 'Agent working' : 'Agent idle' }), h('b', { key:'t' }, p.title)),
-      h('span', { key:'counts', class:'ws-counts' }, p.counts.failing ? h('i', { key:'f', class:'bad' }, p.counts.failing + ' failing') : null,
-        h('i', { key:'p' }, p.counts.passing + ' passing'), p.counts.inbox ? h('i', { key:'n' }, p.counts.inbox + ' in inbox') : null),
-      p.purpose ? h('p', { key:'purpose', class:'ws-purpose' }, p.purpose) : null,
-      h('span', { key:'links', class:'ws-links' }, h('a', { key:'open', href:projectHref(p.id) }, 'Open'),
-        p.result ? h('a', { key:'result', href:p.result, target:'_blank', rel:'noopener' }, 'Result ↗') : null,
-        h('button', { key:'to', type:'button', class:'quiet', onClick:() => { target.value = p.id; text.focus(); } }, 'Message')))))
-      : h('p', { class:'mute' }, 'No projects yet. Create the first one with New project.'), listEl);
-    const options = [['', 'The project it is about'], ...projects.map(p => [p.id, p.title])];
+    render(projects.length ? h('div', { class:'ws-list' }, projects.map(p => h('div', { key:p.id, class:'ws-project' },
+      h('div', { key:'head', class:'ws-head' },
+        h('span', { key:'dot', class:'dot' + (p.working ? ' running' : ''), title:p.working ? 'Agent working' : 'Agent idle' }),
+        h('a', { key:'open', class:'ws-open', href:projectHref(p.id), title:'Open ' + p.title }, p.title),
+        p.result ? h('a', { key:'result', class:'ws-result', href:p.result, target:'_blank', rel:'noopener', title:'Open its Result in a new tab' }, 'Result ↗') : null),
+      h('div', { key:'counts', class:'ws-counts' }, p.counts.failing ? h('span', { key:'f', class:'bad' }, p.counts.failing + ' failing') : null,
+        h('span', { key:'p' }, p.counts.passing + ' passing'), p.counts.inbox ? h('span', { key:'n' }, p.counts.inbox + ' in inbox') : null),
+      p.purpose ? h('p', { key:'purpose', class:'ws-purpose', title:p.purpose }, p.purpose) : null)))
+      : h('p', { class:'ws-mute' }, 'No projects yet. Create the first one with + New project.'), listEl);
+    const options = [['', 'Auto: the project it is about'], ...projects.map(p => [p.id, 'To ' + p.title])];
     if (target.options.length !== options.length || [...target.options].some((o, i) => o.value !== options[i][0] || o.textContent !== options[i][1])) {
       const chosen = target.value;
       target.replaceChildren(...options.map(([value, label]) => Object.assign(document.createElement('option'), { value, textContent:label })));
@@ -45,18 +45,22 @@ export function mountWorkspaceHome({ ray, token }) {
   const shown = () => [...turns, ...pending.filter(p => !turns.some(t => !p.before.has(t.turn) && t.projectId === p.projectId && String(t.text).trim() === p.text))];
   function drawFeed() {
     const all = shown();
-    const key = JSON.stringify([all.map(t => [t.turn, t.busy, t.answer?.length, t.error, t.title]), !!md, projects.length]);
+    const key = JSON.stringify([all.map(t => [t.turn, t.busy, t.answer?.length, t.error, t.title, opened.has(t.turn)]), !!md, projects.length]);
     if (key === feedKey) return;
     feedKey = key;
-    const follow = first || feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight < 80;
-    render(all.length ? h('div', null, all.map(t => h('article', { key:t.turn, class:'ws-turn' },
-      h('div', { key:'ask', class:'ws-ask' },
-        h('header', { key:'h' }, h('b', { key:'by' }, t.by || 'You'), ' → ', h('a', { key:'to', href:projectHref(t.projectId) }, t.title || titleOf(t.projectId) || 'project'), h('time', { key:'at' }, time(t.at))),
-        h('p', { key:'text' }, t.text)),
-      t.busy ? h('div', { key:'busy', class:'ws-answer working' }, t.pending ? 'Sending…' : 'Working… ', t.pending ? null : h('a', { key:'open', href:projectHref(t.projectId) }, 'watch it in the project'))
-        : t.error ? h('div', { key:'err', class:'ws-answer bad' }, t.error)
-        : t.answer ? h('div', { key:'answer', class:'ws-answer md', 'data-turn':t.turn }) : null)))
-      : h('p', { class:'ws-empty' }, 'Write what should be done. Each message goes to the project it is about; pick one under To to choose it yourself.'), feedEl);
+    const follow = !keep && (first || feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight < 80);
+    keep = false;
+    render(all.length ? h('div', null, all.map(t => {
+      const name = t.title || titleOf(t.projectId) || 'project', long = !t.busy && (t.answer?.length || 0) > 600, clipped = long && !opened.has(t.turn);
+      return h('article', { key:t.turn, class:'ws-turn' },
+        h('div', { key:'meta', class:'ws-meta' }, t.by ? h('span', { key:'by' }, t.by) : null, h('a', { key:'to', href:projectHref(t.projectId), title:'Open ' + name }, name), h('time', { key:'at' }, time(t.at))),
+        h('div', { key:'ask', class:'ws-ask' }, h('p', { key:'p' }, t.text)),
+        t.busy ? h('div', { key:'busy', class:'ws-answer working' }, h('span', { key:'d', class:'dot running' }),
+            h('span', { key:'t' }, t.pending ? 'Sending to ' + name + '…' : name + ' is working…'), t.pending ? null : h('a', { key:'open', href:projectHref(t.projectId) }, 'Watch'))
+          : t.error ? h('div', { key:'err', class:'ws-answer bad' }, t.error)
+          : t.answer ? h('div', { key:'answer', class:'ws-answer md' + (clipped ? ' clip' : ''), 'data-turn':t.turn }) : null,
+        long ? h('button', { key:'more', type:'button', class:'ws-more', onClick:() => { if (opened.has(t.turn)) opened.delete(t.turn); else opened.add(t.turn); keep = true; drawFeed(); } }, clipped ? 'Show all' : 'Show less') : null);
+    })) : h('p', { class:'ws-empty' }, 'Write what should be done. It goes to the project it is about.'), feedEl);
     for (const el of feedEl.querySelectorAll('.ws-answer.md')) {
       const t = all.find(x => x.turn === el.dataset.turn);
       if (!t) continue;
@@ -79,11 +83,11 @@ export function mountWorkspaceHome({ ray, token }) {
           result:page ? api + '/projects/' + encodeURIComponent(p.id) + '/preview/.apetown/index.html?v=' + encodeURIComponent(page.version) : '' };
       });
       drawProjects(); drawFeed();
-    } catch { if (!projects.length) render(h('p', { class:'bad' }, 'Could not load the projects.'), listEl); }
+    } catch { if (!projects.length) render(h('p', { class:'ws-mute' }, 'Could not load the projects.'), listEl); }
   }
   async function loadFeed() {
     try {
-      const r = await fetch(api + '/feed?limit=60', { cache:'no-store' });
+      const r = await fetch(api + '/feed?limit=40', { cache:'no-store' });
       if (!r.ok) return;
       turns = (await r.json()).turns || [];
       drawFeed();
@@ -98,6 +102,9 @@ export function mountWorkspaceHome({ ray, token }) {
     } catch {}
   }
   switcher.onchange = () => { location.href = '/board/w/' + encodeURIComponent(switcher.value); };
+
+  const grow = () => { text.style.height = 'auto'; text.style.height = Math.min(text.scrollHeight + 2, innerHeight * 0.4) + 'px'; };
+  text.addEventListener('input', grow);
 
   async function send(event) {
     event?.preventDefault();
@@ -115,7 +122,7 @@ export function mountWorkspaceHome({ ray, token }) {
         to = d.project.id; why = d.reason || '';
       }
       item = { turn:'pending:' + crypto.randomUUID(), projectId:to, text:message, at:new Date().toISOString(), busy:true, pending:true, before:new Set(turns.map(t => t.turn)) };
-      pending.push(item); text.value = ''; first = true; drawFeed();
+      pending.push(item); text.value = ''; grow(); first = true; drawFeed();
       note.textContent = 'Sending to ' + titleOf(to) + '…';
       const r = await fetch(api + '/projects/' + encodeURIComponent(to) + '/chat', { method:'POST', headers:{ 'content-type':'application/json', 'x-decision-token':token },
         body:JSON.stringify({ id:crypto.randomUUID(), text:message }) });
@@ -124,10 +131,10 @@ export function mountWorkspaceHome({ ray, token }) {
       item.pending = false;
       lastProject = to;
       try { sessionStorage.setItem('ws-last-' + ray, to); } catch {}
-      note.textContent = 'Sent to ' + titleOf(to) + (why ? ' · ' + why : '');
+      note.textContent = 'Sent to ' + titleOf(to) + (why ? ': ' + why : '');
       void loadFeed();
     } catch (error) {
-      if (item) { pending = pending.filter(p => p !== item); if (!text.value) text.value = message; feedKey = ''; drawFeed(); }
+      if (item) { pending = pending.filter(p => p !== item); if (!text.value) { text.value = message; grow(); } feedKey = ''; drawFeed(); }
       note.textContent = error.message; note.classList.add('bad');
     } finally { sending = false; sendButton.disabled = false; }
   }
