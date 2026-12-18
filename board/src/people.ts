@@ -10,11 +10,11 @@ export const PEOPLE_ROUTE = /^\/api\/rays\/([a-z0-9][a-z0-9-]{0,63})\/people$/;
 export function memberMay(workspace: string, method: string, p: string, query: URLSearchParams): boolean {
   const rays = `/api/rays/${workspace}/`, board = `/api/board/project/${workspace}`;
   if (method === "GET" || method === "HEAD") {
-    if (p === `/board/p/${workspace}`) return true;
+    if (p === `/board/p/${workspace}` || p === `/board/w/${workspace}`) return true;
     if (p === board || (p.startsWith(board + "/") && /^(?:chat|usage|artifact|doc|doc-asset|decision|decision-image|card)$/.test(p.slice(board.length + 1)))) return true;
-    if (p.startsWith(rays) && /^(?:chat|usage|model|docs|embed|source|book|pdf|history|projects(?:\/[a-z0-9-]+\/(?:artifacts(?:\/[a-z0-9-]+)?|tasks|code(?:\/commits)?|skills|decisions|status|summary|preview\/.+))?|chats(?:\/[a-z0-9-]+(?:\/(?:context|model|turns(?:\/[a-z0-9-]+)?))?)?|chat-images\/[a-z0-9._-]+)$/.test(p.slice(rays.length))) return true;
+    if (p.startsWith(rays) && /^(?:feed|route|chat|usage|model|docs|embed|source|book|pdf|history|projects(?:\/[a-z0-9-]+\/(?:artifacts(?:\/[a-z0-9-]+)?|tasks|code(?:\/commits)?|skills|decisions|status|summary|preview\/.+))?|chats(?:\/[a-z0-9-]+(?:\/(?:context|model|turns(?:\/[a-z0-9-]+)?))?)?|chat-images\/[a-z0-9._-]+)$/.test(p.slice(rays.length))) return true;
     if (p.startsWith("/board/vendor/") || p.startsWith("/board/client/") || ["/board/notifications.js", "/board/sw.js", "/board/manifest.webmanifest", "/board/icon.svg", "/api/board/themes", "/api/board/projects"].includes(p)) return true;
-    if (p === "/api/board/subscription-usage") return query.get("workspace") === workspace;
+    if (p === "/api/board/subscription-usage") return query.get("workspace") === workspace && !query.has("account");
     if (p === "/api/decisions/image") return query.get("ray") === workspace;
     if (p === "/api/board/shared/services") return query.get("project") === workspace;
     return false;

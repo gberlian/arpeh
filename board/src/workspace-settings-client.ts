@@ -89,6 +89,7 @@ export const SUBSCRIPTIONS_CSS = `.subscription-group { display:grid; gap:5px; m
 .subscription-signin form { display:flex; gap:6px; width:100%; }
 .subscription-signin input { flex:1; min-width:0; }
 #board-subscriptions-status.bad { color:var(--bad, #d66); }
+.subscription-usage { display:block; color:var(--mute); }
 `;
 
 export const WORKSPACE_SETTINGS_CSS = `

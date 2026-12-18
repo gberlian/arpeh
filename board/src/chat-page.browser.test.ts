@@ -475,7 +475,7 @@ test("workspace header opens the three workspace tabs", async () => {
     await withPage(false, async (page) => {
       await page.evaluate('document.getElementById("workspace-location").click()');
       await waitOpen(page, "workspace-repo-dialog");
-      expect(await page.evaluate('Array.from(document.querySelector("nav.project-top").children, e => e.id || e.className)')).toEqual(["pick", "workspace-location", "open-workspace-settings"]);
+      expect(await page.evaluate('Array.from(document.querySelector("nav.project-top").children, e => e.id || e.className)')).toEqual(["pick", "workspace-home-link", "workspace-location", "open-workspace-settings"]);
       expect(await page.evaluate('Array.from(document.querySelectorAll("#workspace-repo-dialog [role=tab]"), e => e.textContent)')).toEqual(["Repository", "Services", "People"]);
       await page.waitForFunction('document.querySelectorAll("#workspace-repo-body .detail-row").length === 1', { timeout:15000 });
       expect(await page.evaluate('document.querySelector("#workspace-repo-body .detail-row a").textContent')).toBe("Add the plan");

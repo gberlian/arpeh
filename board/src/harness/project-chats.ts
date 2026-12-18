@@ -936,3 +936,14 @@ export function resumeInterruptedTurns(root: string, ray: string, { maxAgeMs = 6
   }
   return resumed;
 }
+
+/** Owner 18 Dec: the newest turns of every project's chat, oldest first, for the workspace page's one chat. */
+export function workspaceFeed(root: string, ray: string, limit = 60) {
+  return entries(chatRoot(root, ray)).filter(id => CHAT_ID.test(id)).flatMap(id => {
+    const dir = directory(root, ray, id), chat = read<ProjectChat>(path.join(dir, "chat.json"));
+    if (!chat?.projectId) return [];
+    const projectId = chat.projectId;
+    return getTurns(dir).slice(-limit).map(t => ({ chat: id, projectId, turn: t.id, at: t.at, endedAt: t.endedAt, text: t.text, by: t.by,
+      answer: t.answer?.slice(0, 20_000), error: t.error ? turnErrorSummary(t.error) : undefined, busy: busy(t), source: t.source }));
+  }).sort((a, b) => a.at.localeCompare(b.at)).slice(-limit);
+}

@@ -14,7 +14,7 @@ async function load() {
   // Owner 2 Dec: a board with no projects opens on the new-project screen itself.
   if (!d.projects.length && d.editEnabled) { tradRender(null, list); if (onb.hidden || onb.classList.contains("in-dlg")) showOnboard(false); return; }
   if (!onb.classList.contains("in-dlg") && !onb.hidden) { onb.hidden = true; }
-  tradRender(h(Fragment, null, d.projects.map(p => h("a", { class: "prow", key: p.ray, href: "/board/p/" + encodeURIComponent(p.ray) },
+  tradRender(h(Fragment, null, d.projects.map(p => h("a", { class: "prow", key: p.ray, href: "/board/w/" + encodeURIComponent(p.ray) },
     h("span", { class: "name" }, p.ray),
     h("span", { class: "vision", title: p.vision }, p.vision),
     h("span", { class: "ago" }, ago(p.lastActivity))))), list);

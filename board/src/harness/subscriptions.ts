@@ -252,3 +252,13 @@ export function cancelSubscriptionSignIn(id: unknown) {
   const attempt = typeof id === "string" ? attempts.get(id) : undefined;
   if (attempt && !attempt.done) stopAttempt(attempt, "Cancelled.");
 }
+
+/** Owner 18 Dec: whether a saved subscription (or this computer's own sign-in) has this id. */
+export const subscriptionKnown = (provider: SubscriptionProvider, id: string) => known(readState(), provider, id);
+/** The profile folder of one saved subscription; undefined for this computer's own sign-in. */
+export const subscriptionHome = (provider: SubscriptionProvider, id: string) => id === OWN ? undefined : accountDir({ id, provider });
+/** The environment that points a provider's command at one subscription. */
+export function subscriptionEnv(provider: SubscriptionProvider, id: string, env: Record<string, string | undefined> = { ...process.env }) {
+  setProfile(env, provider, subscriptionHome(provider, id));
+  return env;
+}

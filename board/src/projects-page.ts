@@ -12,12 +12,13 @@ import { NOTIFY_CSS, appHead } from "./turn-notify-client.ts";
 /** HTML for /board/projects and /board/p/<ray>. Same palette and type as /board: dense, few words. */
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
-const HEAD = (title: string, extra = "", localOnly = false) => `<!doctype html><html lang="en"><head><meta charset="utf-8">${extra}
+export const HEAD = (title: string, extra = "", localOnly = false) => `<!doctype html><html lang="en"><head><meta charset="utf-8">${extra}
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>
 ${localOnly ? "" : `<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">`}
 <style>::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--scrollbar);border-radius:8px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-hover);background-clip:padding-box}*{scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}${CSS}${NOTIFY_CSS}${DOC_STYLE}${DELIVERY_BOARD_CSS}${ROW_MENU_CSS}${WORKSPACE_SETTINGS_CSS}${TEAM_PEOPLE_CSS}${CHAT_IMAGE_CSS}${CHAT_DICTATION_CSS}</style></head>`;
 
 const CSS = `
+.workspace-home-link { color:var(--soft); text-decoration:none; white-space:nowrap; padding:0 4px; } .workspace-home-link:hover { color:var(--text); }
 body[data-project-account] :is(.project-nav-row,#workspace-location,#open-workspace-settings, #parallel-model-label, #parallel-effort-label, #parallel-context, #agent-menu-trigger, [data-project-detail="decisions"], [data-project-detail="code"], [data-project-detail="skills"]) { display:none!important; }
 body[data-project-account] #pick-btn:disabled { cursor:default;opacity:1; }
 
@@ -622,6 +623,7 @@ ${boardNav('workspaces', '<button id="new" hidden>New workspace</button>')}
 #home-subscriptions > :is(div, output) { display:block; max-width:604px; margin:0 18px; }
 #home-subscriptions .subscription-signin input { background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; padding:5px; font:inherit; }
 #board-subscriptions-status { color:var(--mute); margin-top:6px; }
+.subscription-usage { display:block; color:var(--mute); }
 </style>
 <section class="home-section" id="home-workspaces"><h2>Workspaces</h2>
 <main class="list" id="list"></main>
@@ -660,7 +662,7 @@ export function projectPage(ray: string, decisionToken = "", place = "", taskBoa
   }).join("");
   return `${HEAD((place === "docs" ? "Documents" : place ? place[0]!.toUpperCase() + place.slice(1) : ray) + " · board", access ? "" : appHead(ray), !!access)}<body${access ? ' data-project-account="1"' : ""}>
 <div class="proj project-shell${taskBoard ? "" : " delivery-layout"}" id="project-layout"><div class="left-pane"><nav class="top project-top" aria-label="Workspaces"><div class="pick"><button id="pick-btn" ${access ? 'disabled aria-label="Workspace"' : 'aria-label="Switch workspace"'} aria-haspopup="true" aria-expanded="false"><span class="dot" id="pick-dot"></span><b id="pick-name"></b>${access ? "" : "<i>▾</i>"}</button><div class="pick-menu" id="pick-menu" hidden></div></div>
-<button type="button" id="workspace-location" class="workspace-location" aria-label="Open workspace folder details" aria-haspopup="dialog" data-no-translate hidden></button>${access ? "" : WORKSPACE_SETTINGS_BUTTON}
+${access ? '' : `<a class="workspace-home-link" href="/board/w/${encodeURIComponent(ray)}" title="Workspace page: every project and one chat">All projects</a>`}<button type="button" id="workspace-location" class="workspace-location" aria-label="Open workspace folder details" aria-haspopup="dialog" data-no-translate hidden></button>${access ? "" : WORKSPACE_SETTINGS_BUTTON}
 </nav><div class="mobile-panes" id="mobile-panes" role="group" aria-label="Show"><button type="button" data-mobile-pane="board" aria-pressed="true">Project</button><button type="button" data-mobile-pane="agents" aria-pressed="false">Chat</button></div>
 <section class="workspace-intro" id="workspace-intro" aria-label="Workspace brief"><div id="workspace-brief"></div></section>
 <div class="delivery-project-nav-row" id="delivery-nav" hidden><div id="delivery-tabs"></div></div>

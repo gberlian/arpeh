@@ -344,7 +344,7 @@ async function tabs() {
   const d = await (await fetch("/api/board/projects", { cache: "no-store" })).json();
   const me = d.projects.find((p) => p.ray === RAY); if (me) document.getElementById("pick-dot").className = "dot" + (me.turns ? " running" : "");
   pickMenu.replaceChildren(...tradNodes(
-    ...[...d.projects].sort((a, b) => (Number(b.lastActivity) || 0) - (Number(a.lastActivity) || 0)).map((p) => h("a", { key:"p:" + p.ray, href:"/board/p/" + encodeURIComponent(p.ray), class:p.ray === RAY ? "on" : undefined, title:p.ray + (p.turns ? " · agent responding" : " · no agent responding") }, h("span", { class:"dot" + (p.turns ? " running" : "") }), String(p.name || p.ray))),
+    ...[...d.projects].sort((a, b) => (Number(b.lastActivity) || 0) - (Number(a.lastActivity) || 0)).map((p) => h("a", { key:"p:" + p.ray, href:"/board/w/" + encodeURIComponent(p.ray), class:p.ray === RAY ? "on" : undefined, title:p.ray + (p.turns ? " · agent responding" : " · no agent responding") }, h("span", { class:"dot" + (p.turns ? " running" : "") }), String(p.name || p.ray))),
     d.editEnabled ? h("hr", { key:"rule" }) : null,
     d.editEnabled ? h("a", { key:"new", href:"/board/projects?new=1" }, "+ New workspace") : null));
 }
@@ -3598,6 +3598,9 @@ document.addEventListener("click", event => {
 let deliveryData = null, deliveryError = "", deliveryLoading = null, deliveryDraft, deliverySignature = "";
 let selectedProject = "";
 try { selectedProject = sessionStorage.getItem("board-project-" + RAY) || ""; } catch {}
+// Owner 18 Dec: the workspace page opens a project with ?project=<id>.
+const askedProject = new URLSearchParams(location.search).get("project");
+if (askedProject) { selectedProject = askedProject; try { sessionStorage.setItem("board-project-" + RAY, askedProject); } catch {} }
 const taskDrafts = new Map();
 const taskErrors = new Map();
 function selectBoardProject(id) {
@@ -3708,6 +3711,8 @@ function showDeliveryForm() {
   deliveryDialog.showModal();
 }
 deliveryForm.querySelector("[data-cancel]").onclick = () => deliveryDialog.close();
+// Owner 18 Dec: New project on the workspace page opens this form.
+if (new URLSearchParams(location.search).get("new") === "1") { const here = new URL(location.href); here.searchParams.delete("new"); history.replaceState(null, "", here); setTimeout(showDeliveryForm, 0); }
 deliveryDialog.addEventListener("cancel", e => {
   if (deliveryForm.querySelector("[type=submit]").disabled) e.preventDefault();
 });

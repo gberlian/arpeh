@@ -7,6 +7,48 @@ export function mountSubscriptions({ withPageToken, onDraw, onNote, onChange }) 
   const subscriptionsStatus = document.getElementById("board-subscriptions-status");
   const subscriptionNames = { claude:"Claude", codex:"ChatGPT" };
   let subscriptions = null, subscriptionSignIn = null, subscriptionBusy = false, subscriptionPoll = 0;
+  // Owner 18 Dec: each subscription's 5-hour and weekly use and when each resets; Refresh usage reads them again.
+  const usage = new Map();
+  let usageBusy = false, usageAsked = false;
+  function resetText(ms) {
+    if (!ms) return "";
+    const mins = Math.round((ms - Date.now()) / 60000);
+    if (mins <= 0) return "has reset";
+    const d = Math.floor(mins / 1440), hr = Math.floor(mins % 1440 / 60), m = mins % 60;
+    const when = new Date(ms).toLocaleString([], d ? { weekday:"short", hour:"2-digit", minute:"2-digit" } : { hour:"2-digit", minute:"2-digit" });
+    return "resets " + when + " (in " + (d ? d + " d " + hr + " h" : hr ? hr + " h " + m + " min" : m + " min") + ")";
+  }
+  function usageNodes(a) {
+    if (!a.signedIn) return null;
+    const u = usage.get(a.provider + ":" + a.id);
+    if (!u || u.loading && !u.windows) return h("small", { key:"usage", class:"subscription-usage" }, u ? "Reading usage…" : "");
+    if (u.error) return h("small", { key:"usage", class:"subscription-usage" }, u.error);
+    const row = (name, w) => w ? h("small", { key:"usage:" + name, class:"subscription-usage" }, name + " " + Math.round(w.resetsAt && w.resetsAt <= Date.now() ? 0 : w.percent) + "% used · " + resetText(w.resetsAt)) : null;
+    const rows = [row("5h", u.fiveHour), row("Week", u.weekly)].filter(Boolean);
+    return rows.length ? rows : h("small", { key:"usage", class:"subscription-usage" }, "No limits reported");
+  }
+  function usageHead() {
+    if (!(subscriptions?.accounts || []).some(a => a.signedIn)) return null;
+    return h("p", { key:"usage-head", class:"subscription-usage-head" },
+      h("button", { type:"button", class:"quiet", "data-usage-refresh":"1", disabled:usageBusy ? true : undefined, onClick:() => loadUsage(true) }, usageBusy ? "Reading usage…" : "Refresh usage"));
+  }
+  async function loadUsage(refresh) {
+    const rows = (subscriptions?.accounts || []).filter(a => a.signedIn);
+    if (!rows.length || usageBusy) return;
+    usageBusy = true;
+    for (const a of rows) { const k = a.provider + ":" + a.id; usage.set(k, { ...(usage.get(k) || {}), loading:true, error:undefined }); }
+    drawSubscriptions();
+    await Promise.all(rows.map(async a => {
+      const k = a.provider + ":" + a.id;
+      try {
+        const r = await fetch("/api/board/subscription-usage?" + new URLSearchParams({ provider:a.provider, account:a.id, ...(refresh ? { refresh:"1" } : {}) }), { cache:"no-store" });
+        const d = await r.json();
+        usage.set(k, d.error ? { error:d.error } : d);
+      } catch { usage.set(k, { error:"Could not read the usage." }); }
+      drawSubscriptions();
+    }));
+    usageBusy = false; drawSubscriptions();
+  }
   function subscriptionsNote(text, error = false) {
     onNote?.(text, error);
     subscriptionsStatus.textContent = text;
@@ -32,14 +74,14 @@ export function mountSubscriptions({ withPageToken, onDraw, onNote, onChange }) 
     onDraw?.(!!subscriptionSignIn);
     if (!subscriptions) { tradRender(h("p", { class:"mute" }, "Loading subscriptions…"), subscriptionsBox); return; }
     const signIn = subscriptionSignIn, off = subscriptionBusy || signIn ? true : undefined;
-    tradRender(h("div", { class:"subscription-groups" }, (subscriptions.signIn || []).map(provider => {
+    tradRender(h("div", { class:"subscription-groups" }, usageHead(), (subscriptions.signIn || []).map(provider => {
       const name = subscriptionNames[provider] || provider;
       const rows = (subscriptions.accounts || []).filter(a => a.provider === provider);
       return h("div", { key:provider, class:"subscription-group" },
         h("strong", { key:"name" }, name),
         rows.map(a => h("div", { key:"account:" + a.id, class:"subscription-row" + (a.active ? " active" : "") },
           h("span", { key:"label", class:"subscription-label", "data-no-translate":"" }, h("strong", { key:"name" }, a.label),
-            h("small", { key:"plan" }, [a.plan, a.signedIn ? "" : "signed out"].filter(Boolean).join(" · ") || name)),
+            h("small", { key:"plan" }, [a.plan, a.signedIn ? "" : "signed out"].filter(Boolean).join(" · ") || name), usageNodes(a)),
           !a.signedIn ? h("button", { key:"signin", type:"button", class:"quiet", disabled:off, onClick:() => beginSubscriptionSignIn(provider, a.id) }, "Sign in") :
             a.active ? h("span", { key:"use", class:"subscription-in-use" }, "Board default") :
             h("button", { key:"use", type:"button", class:"quiet", disabled:off, onClick:() => subscriptionAction({ action:"use", provider, account:a.id }, a.label + " is now the board default.") }, "Make default"),
@@ -53,6 +95,7 @@ export function mountSubscriptions({ withPageToken, onDraw, onNote, onChange }) 
       const r = await fetch("/api/board/subscriptions", { cache:"no-store" });
       if (!r.ok) throw Error("Could not load the subscriptions.");
       subscriptions = await r.json();
+      if (!usageAsked) { usageAsked = true; void loadUsage(false); }
       drawSubscriptions();
     } catch (error) { tradRender(null, subscriptionsBox); subscriptionsNote("Could not load the subscriptions.", true); }
   }
@@ -96,6 +139,7 @@ export function mountSubscriptions({ withPageToken, onDraw, onNote, onChange }) 
   }
 
   function open() {
+    usageAsked = false;
     subscriptions = null;
     drawSubscriptions();
     subscriptionsNote("");

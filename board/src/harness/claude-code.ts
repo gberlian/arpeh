@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { noteQuota } from "./subscription-usage.ts";
-import { applySubscriptionEnv, subscriptionInUse, workspaceOfFolder } from "./subscriptions.ts";
+import { applySubscriptionEnv, subscriptionEnv, subscriptionInUse, workspaceOfFolder } from "./subscriptions.ts";
 import { extract, type CallOptions, type JsonObject, type JsxAiNode, type LLMResponse, type ToolCall } from "jsx-ai";
 
 type CliUsage = {
@@ -48,9 +48,9 @@ async function readOutput(stream: ReadableStream<Uint8Array>, onProgress?: (p: M
   return output;
 }
 
-async function runClaudeCode(input: string, args: string[], signal: AbortSignal, cwd?: string, onProgress?: (p: ModelProgress) => void, workspace = workspaceOfFolder(cwd), onChunk?: () => void) {
+async function runClaudeCode(input: string, args: string[], signal: AbortSignal, cwd?: string, onProgress?: (p: ModelProgress) => void, workspace = workspaceOfFolder(cwd), onChunk?: () => void, account?: string) {
   // The workspace's own subscription, else the board default (owner 10 Dec).
-  const { ANTHROPIC_API_KEY: _apiKey, ANTHROPIC_AUTH_TOKEN: _authToken, ...env } = process.env.APETOWN_PIN_SUBSCRIPTIONS === "1" ? process.env : applySubscriptionEnv({ ...process.env }, workspace);
+  const { ANTHROPIC_API_KEY: _apiKey, ANTHROPIC_AUTH_TOKEN: _authToken, ...env } = process.env.APETOWN_PIN_SUBSCRIPTIONS === "1" ? process.env : account !== undefined ? subscriptionEnv("claude", account) : applySubscriptionEnv({ ...process.env }, workspace);
   const child = Bun.spawn([
     "claude", "-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--strict-mcp-config",
     "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", ...(onProgress ? ["--include-partial-messages"] : []), ...args,
@@ -161,5 +161,14 @@ export async function probeClaudeCodeQuota(workspace?: string) {
   try {
     const { output } = await runClaudeCode(input, ["--model", "claude-haiku-5-5"], AbortSignal.timeout(15000), undefined, undefined, workspace);
     return noteQuota(output, undefined, subscriptionInUse("claude", workspace));
+  } catch { return null; }
+}
+
+/** Owner 18 Dec: one subscription's quota, read with a one-word reply on that subscription (the Subscriptions window). */
+export async function probeClaudeCodeQuotaOf(account: string) {
+  const input = JSON.stringify({ type:"user", message:{ role:"user", content:[{ type:"text", text:"Reply with the single word ok." }] } }) + String.fromCharCode(10);
+  try {
+    const { output } = await runClaudeCode(input, ["--model", "claude-haiku-5-5"], AbortSignal.timeout(15000), undefined, undefined, undefined, undefined, account);
+    return noteQuota(output, undefined, account);
   } catch { return null; }
 }

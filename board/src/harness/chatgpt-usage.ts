@@ -47,3 +47,20 @@ export async function chatGPTUsage(now = Date.now(), fetcher: typeof fetch = fet
   held = { at: now, value };
   return value;
 }
+
+const heldIn = new Map<string, { at: number; value: ChatGPTUsage | null }>();
+/** Owner 18 Dec: the usage of the ChatGPT subscription signed in at one Codex home (a saved subscription's folder). */
+export async function chatGPTUsageIn(home: string, now = Date.now(), fetcher: typeof fetch = fetch, refresh = false): Promise<ChatGPTUsage | null> {
+  const kept = heldIn.get(home);
+  if (kept && now - kept.at < (refresh ? 15_000 : 60_000)) return kept.value;
+  let value: ChatGPTUsage | null = null;
+  try {
+    const auth = JSON.parse(readFileSync(path.join(home, "auth.json"), "utf8")), token = auth.tokens?.access_token;
+    if (token) {
+      const response = await fetcher(USAGE, { headers: { Authorization: "Bearer " + token, ...(auth.tokens.account_id ? { "ChatGPT-Account-Id": auth.tokens.account_id } : {}), "User-Agent": "codex-cli", Accept: "application/json" }, signal: AbortSignal.timeout(10_000) });
+      if (response.ok) value = parseChatGPTUsage(await response.json(), now);
+    }
+  } catch { /* no sign-in in this folder */ }
+  heldIn.set(home, { at: now, value });
+  return value;
+}
