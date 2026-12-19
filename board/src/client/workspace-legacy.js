@@ -1812,6 +1812,8 @@ async function openDocument(relative, edit = false) {
   const docContent = pbody.querySelector(".doc-body");
   try {
     const response = await fetch(API + "/doc?path=" + encodeURIComponent(relative), {cache:"no-store"});
+    // A chat link names a project document as doc:docs/x.md; when the workspace has no such file, open it from the project in view.
+    if (response.status === 404 && selectedProject && request === docRequest) return void openSourceInPanel("repo:" + selectedProject + "/" + relative, 0, edit);
     if (!response.ok) throw Error("Document unavailable (" + response.status + ")");
     const html = await response.text(); if (request !== docRequest) return;
     const fragment = new DOMParser().parseFromString(html,"text/html");
