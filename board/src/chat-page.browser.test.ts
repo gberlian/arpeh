@@ -966,23 +966,23 @@ test("a reply lists the documents its turn changed and the requests it sent to o
     if (r.method() !== "GET" || !/\/chats\/[^/?]+(\?|$)/.test(u)) return false;
     const res = await fetch(u, { headers:r.headers() });
     const d: any = await res.json().catch(() => null);
-    if (d?.turns?.length) { const t = d.turns.at(-1); t.answer = "PROBE produced"; t.error = undefined;
+    if (d?.turns?.length) { const t = d.turns.at(-1); d.busy = false; d.waiting = []; t.answer = "PROBE produced"; t.error = undefined;
       t.produced = [{ kind:"document", ref:"repo:" + DOC_PROJECT + "/" + DOC, name:DOC }, { kind:"message", project:target?.title, projectId:target?.id, turn:sent }]; }
     await r.respond({ status:res.status, contentType:"application/json", body:JSON.stringify(d) });
     return true;
   };
   try {
     await withPage(false, async (page) => {
-      await page.waitForFunction('document.querySelectorAll("#parallel-log .turn-produced a").length === 2', { timeout:15000 });
+      await page.waitForFunction('document.querySelectorAll("#parallel-log .ex:last-child .turn-produced a").length === 2', { timeout:15000 });
       if (process.env.SHOT_DIR) await page.screenshot({ path:process.env.SHOT_DIR + "/turn-produced.png" });
-      const links = await page.evaluate('[...document.querySelectorAll("#parallel-log .turn-produced a")].map(a => ({ text:a.innerText, href:a.getAttribute("href") }))') as any;
+      const links = await page.evaluate('[...document.querySelectorAll("#parallel-log .ex:last-child .turn-produced a")].map(a => ({ text:a.innerText, href:a.getAttribute("href") }))') as any;
       console.log("produced:", JSON.stringify(links));
       expect(links[0].text).toContain(DOC);
       expect(links[1].text).toContain(String(target?.title));
       expect(links[1].href).toContain("project=" + target?.id + "#turn-" + sent);
-      await page.evaluate('document.querySelector("#parallel-log .turn-produced a[data-produced-doc]").click()');
+      await page.evaluate('document.querySelector("#parallel-log .ex:last-child .turn-produced a[data-produced-doc]").click()');
       await page.waitForFunction('(() => { const d = document.querySelector("#pbody .board-document"); return !!d && d.textContent.length > 20; })()', { timeout:15000 });
-      await page.evaluate('document.querySelector("#parallel-log .turn-produced a[data-produced-turn]").click()');
+      await page.evaluate('document.querySelector("#parallel-log .ex:last-child .turn-produced a[data-produced-turn]").click()');
       await sleep(300);
       const where = await page.evaluate('({ search:location.search, hash:location.hash })') as any;
       expect(where.search).toContain("project=" + target?.id);
