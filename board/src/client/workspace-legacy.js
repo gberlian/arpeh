@@ -1563,7 +1563,7 @@ function turnTraceNode(t) {
     const toolNode = (tool, n) => {
       const shell = typeof tool.command === "string";
       return h("div", { key:"tool:" + n, id:"trace-tool-" + i + "-" + runs.indexOf(tool), class:"trace-tool" + (tool.error ? " bad" : "") },
-        h("div", { key:"head", class:"trace-tool-head" }, h("code", { key:"name" }, tool.name), tool.title || shell ? h("span", { key:"title", class:"tt" }, String(tool.title || tool.command.split(String.fromCharCode(10))[0].slice(0, 160))) : null,
+        h("div", { key:"head", class:"trace-tool-head" }, h("code", { key:"name" }, tool.name), tool.title || shell ? h("span", { key:"title", class:"tt" }, String(tool.title || tool.command.split(String.fromCharCode(10))[0])) : null,
           h("small", { key:"meta" }, [tool.error ? "Failed" : "", direct && tool.startedMs != null ? "+" + spanMs(tool.startedMs) : "",
             tool.ms != null ? spanMs(tool.ms) : ""].filter(Boolean).join(" · "))),
         h("div", { key:"pair", class:"trace-pair" },
@@ -1586,9 +1586,9 @@ function turnTraceNode(t) {
     const reply = said ? h("div", { key:"reply", class:"trace-said msg", "data-trace-formatted":"1", ref:rawHtml(chatMd(said)) }) : null;
     // Owner 19 Dec: the steps are listed as chapters on the left; each step and tool jumps to its place.
     chapters.push({ i, title:(native ? "Turn " : "Step ") + (i + 1),
-      say:said ? said.replace(/[#*_`>]/g, "").trim().split(String.fromCharCode(10))[0].slice(0, 160) : "",
+      say:said ? said.replace(/[#*_`>]/g, "").trim().split(String.fromCharCode(10))[0] : "",
       tools:ordered.map(tool => ({ id:"trace-tool-" + i + "-" + runs.indexOf(tool), name:tool.name, bad:!!tool.error,
-        title:String(tool.title || (typeof tool.command === "string" ? tool.command.split(String.fromCharCode(10))[0] : "")).slice(0, 160) })) });
+        title:String(tool.title || (typeof tool.command === "string" ? tool.command.split(String.fromCharCode(10))[0] : "")) })) });
     // Owner 19 Dec: no folds inside the window: every step shows its tools, commands and output.
     return h("section", { key:"step:" + i, id:"trace-step-" + i, class:"trace-step" },
       h("header", { key:"caption", class:"trace-step-head" }, h("span", { key:"title", class:"trace-step-title" }, caption)),
@@ -1635,20 +1635,33 @@ function wireTraceChapters() {
   const nav = pbody.querySelector(".trace-chapters");
   panel.classList.toggle("wide", !!nav);
   if (!nav) return;
+  const items = [...nav.querySelectorAll("li[data-chapter]")];
+  let pinned = null;
+  const mark = current => {
+    for (const li of items) li.toggleAttribute("aria-current", li === current);
+    if (current && (current.offsetTop < nav.scrollTop || current.offsetTop > nav.scrollTop + nav.clientHeight - 40)) nav.scrollTop = current.offsetTop - 20;
+  };
+  // Owner 20 Dec: a click jumps at once and marks exactly the step clicked, even the last one, which cannot scroll up to the top.
   for (const button of nav.querySelectorAll("[data-trace-jump]")) button.onclick = () => {
     let target = document.getElementById(button.dataset.traceJump);
     if (target && !target.getClientRects().length) target = target.closest(".trace-step");
     if (!target) return;
-    target.scrollIntoView({ block:"start", behavior:"smooth" });
+    pinned = button.closest("li[data-chapter]");
+    mark(pinned);
+    target.scrollIntoView({ block:"start", behavior:"instant" });
     target.classList.remove("trace-flash"); void target.offsetWidth; target.classList.add("trace-flash");
   };
-  const items = [...nav.querySelectorAll("li[data-chapter]")];
   traceSpy = () => {
-    const top = panel.getBoundingClientRect().top + 60;
+    const box = panel.getBoundingClientRect();
+    if (pinned) {
+      const r = document.getElementById(pinned.dataset.chapter)?.getBoundingClientRect();
+      if (r && r.bottom > box.top && r.top < box.bottom) return;
+      pinned = null;
+    }
     let current = items[0];
-    for (const li of items) { const step = document.getElementById(li.dataset.chapter); if (step && step.getBoundingClientRect().top <= top) current = li; }
-    for (const li of items) li.toggleAttribute("aria-current", li === current);
-    if (current && (current.offsetTop < nav.scrollTop || current.offsetTop > nav.scrollTop + nav.clientHeight - 40)) nav.scrollTop = current.offsetTop - 20;
+    if (panel.scrollTop > 0 && panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 2) current = items.at(-1);
+    else for (const li of items) { const step = document.getElementById(li.dataset.chapter); if (step && step.getBoundingClientRect().top <= box.top + 60) current = li; }
+    mark(current);
   };
   panel.addEventListener("scroll", traceSpy, { passive:true });
   traceSpy();

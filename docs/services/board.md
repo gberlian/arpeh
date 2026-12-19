@@ -87,7 +87,7 @@ Each reading runs on the subscription it is for, also inside the board's own pro
 
 Every step shows its comment, its tools, each tool's command and output, with nothing folded.
 
-On the left, a chapter list names each step (its number, tool count and the first line of its comment) with one row per tool; a click scrolls the window to that step or tool, and the step being read is marked while scrolling.
+On the left, a chapter list names each step (its number, tool count and the first line of its comment) with one row per tool; a click jumps the window to that step or tool at once and marks exactly the step clicked, the last one included; while scrolling, the step being read is marked. Step comments and tool titles wrap onto more lines instead of being cut off, and steps are separated by spacing and a thin rule, with no colored stripe.
 
 ![[../../board/src/client/workspace-legacy.js#wireTraceChapters]]
 

@@ -101,7 +101,7 @@ export const WORKSPACE_SETTINGS_CSS = `
 #subscriptions-dialog output { display:block; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
 #subscriptions-dialog output:not(:empty) { margin-top:6px; }
 .workspace-toolbar { display:flex; flex:none; gap:6px; align-items:center; margin-inline-start:auto; }
-.workspace-location { font-family:monospace; background:transparent; border:0; min-width:0; margin-inline-start:auto; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.workspace-location { font-family:monospace; background:transparent; border:0; min-width:0; margin-inline-start:auto;overflow-wrap:anywhere; }
 .workspace-location, #workspace-settings-location { color:var(--mute); font-size:calc(12px * var(--font-scale)); }
 nav.top .workspace-toolbar .notify-bell { margin:0; }
 nav.top #open-workspace-settings { display:grid; place-items:center; flex:none; width:30px; height:30px; padding:0; line-height:1; font-size:19px; }

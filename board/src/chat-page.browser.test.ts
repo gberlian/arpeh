@@ -850,6 +850,59 @@ test("the turn details window lists every step as a chapter that jumps to it", a
   } finally { intercept = null; }
 }, 60000);
 
+/** A turn of eight steps whose first comment and tool title are far longer than the chapter list is wide. */
+const LONG_SAY = "PROBE long comment " + "that keeps going past the edge of the chapter list ".repeat(4) + "END-OF-COMMENT";
+const longTurn = (r: any, u: string) => {
+  if (!u.includes("/turns/")) return false;
+  const steps = Array.from({ length:8 }, (_, i) => ({ ms:1000, responseText:i === 0 ? LONG_SAY : "PROBE step " + (i + 1), tools:i === 7 ? [] : [
+    { name:"run", title:i === 0 ? "Probe tool " + "with a very long title ".repeat(6) + "END-OF-TITLE" : "Probe tool " + i, command:"echo " + i, out:Array.from({ length:30 }, (_, n) => "line " + n).join("\n"), ms:500, startedMs:i * 1000 }] }));
+  const probe = { at:at(60), ms:8000, model:"probe-model", inputMessage:"PROBE input", reply:"PROBE step 8", steps };
+  return r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ ...probe, turn:probe }) }).then(() => true);
+};
+const openLongTurn = async (page: any) => {
+  await page.evaluate('document.querySelector("#parallel-log button[data-chat-turn]").click()');
+  await page.waitForFunction('document.querySelectorAll("#pbody .pcard.trace .trace-step").length === 8', { timeout:15000 });
+};
+
+test("turn details wraps long step comments and tool titles in full, with no stripe on the steps", async () => {
+  intercept = longTurn;
+  try {
+    await withPage(false, async (page) => {
+      await openLongTurn(page);
+      const seen = await page.evaluate(`(() => { const b = document.getElementById("pbody"), say = b.querySelector(".trace-chapters .chap-say"), tool = b.querySelector(".trace-chapters .chap-tool"), head = b.querySelector(".trace-tool-head .tt");
+        const clipped = el => el.scrollWidth > el.clientWidth + 1 || getComputedStyle(el).textOverflow === "ellipsis";
+        const stripe = el => { const s = getComputedStyle(el); return parseFloat(s.borderLeftWidth) > 0 || s.boxShadow.includes("inset"); };
+        return { say:say.innerText, sayLines:say.getBoundingClientRect().height / (parseFloat(getComputedStyle(say).fontSize) * 1.2), tool:tool.innerText, clipped:[say, tool, head].filter(clipped).length,
+          stripes:[...b.querySelectorAll(".trace-step, .trace-chapters li, .trace-chapters button")].filter(stripe).length }; })()`) as any;
+      console.log("wrap:", JSON.stringify(seen));
+      expect(seen.say).toContain("END-OF-COMMENT");
+      expect(seen.tool).toContain("END-OF-TITLE");
+      expect(seen.sayLines).toBeGreaterThan(1.5);
+      expect(seen.clipped).toBe(0);
+      expect(seen.stripes).toBe(0);
+    });
+  } finally { intercept = null; }
+}, 60000);
+
+test("clicking the last step in turn details jumps there at once and marks that step", async () => {
+  intercept = longTurn;
+  try {
+    await withPage(false, async (page) => {
+      await openLongTurn(page);
+      await page.evaluate('document.querySelector("#pbody .trace-chapters [data-trace-jump=trace-step-7]").click()');
+      await sleep(150);
+      const seen = await page.evaluate('(() => { const p = document.getElementById("panel"), box = p.getBoundingClientRect(), r = document.getElementById("trace-step-7").getBoundingClientRect(); return { inView:r.top >= box.top - 1 && r.top < box.bottom - 20, current:[...document.querySelectorAll("#pbody .trace-chapters li[aria-current]")].map(li => li.dataset.chapter), scrolled:p.scrollTop }; })()') as any;
+      console.log("last step:", JSON.stringify(seen));
+      expect(seen.scrolled).toBeGreaterThan(0);
+      expect(seen.inView).toBe(true);
+      expect(seen.current).toEqual(["trace-step-7"]);
+      await page.evaluate('document.querySelector("#pbody .trace-chapters [data-trace-jump=trace-step-6]").click()');
+      await sleep(150);
+      expect(await page.evaluate('[...document.querySelectorAll("#pbody .trace-chapters li[aria-current]")].map(li => li.dataset.chapter)')).toEqual(["trace-step-6"]);
+    });
+  } finally { intercept = null; }
+}, 60000);
+
 test("personal settings change the document font, text size and width", async () => {
   const apetown = readStyleFile(new URL("./apetown-theme.css", import.meta.url), "utf8");
   await withPage(false, async (page) => {

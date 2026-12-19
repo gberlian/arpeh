@@ -234,7 +234,7 @@ export const DOC_STYLE = `.board-document { max-width: var(--my-document-width, 
 .doc-embed > summary::before { content: "▸"; color: var(--mute); }
 .doc-embed[open] > summary::before { content: "▾"; }
 .doc-embed[open] > summary { border-bottom: 1px solid var(--rule); }
-.doc-embed-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-embed-name { flex: 1; min-width: 0; overflow-wrap:anywhere; }
 .doc-embed-body { padding: 10px 14px; max-height: 60vh; overflow: auto; }
 .doc-embed > summary:hover { color: var(--text); }
 .doc-embed-source { color: var(--mute); font-weight: 400; text-decoration: none; }
