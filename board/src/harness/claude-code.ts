@@ -49,8 +49,9 @@ async function readOutput(stream: ReadableStream<Uint8Array>, onProgress?: (p: M
 }
 
 async function runClaudeCode(input: string, args: string[], signal: AbortSignal, cwd?: string, onProgress?: (p: ModelProgress) => void, workspace = workspaceOfFolder(cwd), onChunk?: () => void, account?: string) {
-  // The workspace's own subscription, else the board default (owner 10 Dec).
-  const { ANTHROPIC_API_KEY: _apiKey, ANTHROPIC_AUTH_TOKEN: _authToken, ...env } = process.env.APETOWN_PIN_SUBSCRIPTIONS === "1" ? process.env : account !== undefined ? subscriptionEnv("claude", account) : applySubscriptionEnv({ ...process.env }, workspace);
+  // The workspace's own subscription, else the board default (owner 10 Dec). A named account always wins, also in a pinned turn:
+  // owner 19 Dec, every row of Subscriptions showed the same usage because each reading ran on the pinned sign-in.
+  const { ANTHROPIC_API_KEY: _apiKey, ANTHROPIC_AUTH_TOKEN: _authToken, ...env } = account !== undefined ? subscriptionEnv("claude", account) : process.env.APETOWN_PIN_SUBSCRIPTIONS === "1" ? process.env : applySubscriptionEnv({ ...process.env }, workspace);
   const child = Bun.spawn([
     "claude", "-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--strict-mcp-config",
     "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", ...(onProgress ? ["--include-partial-messages"] : []), ...args,
@@ -168,8 +169,9 @@ export function parseToolArgs(text: string): unknown {
 export async function probeClaudeCodeQuota(workspace?: string) {
   const input = JSON.stringify({ type:"user", message:{ role:"user", content:[{ type:"text", text:"Reply with the single word ok." }] } }) + "\n";
   try {
-    const { output } = await runClaudeCode(input, ["--model", "claude-haiku-5-5"], AbortSignal.timeout(15000), undefined, undefined, workspace);
-    return noteQuota(output, undefined, subscriptionInUse("claude", workspace));
+    const account = subscriptionInUse("claude", workspace);
+    const { output } = await runClaudeCode(input, ["--model", "claude-haiku-5-5"], AbortSignal.timeout(15000), undefined, undefined, workspace, undefined, account);
+    return noteQuota(output, undefined, account);
   } catch { return null; }
 }
 

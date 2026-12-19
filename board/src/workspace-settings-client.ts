@@ -33,7 +33,6 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
   <output id="workspace-subscriptions-status" role="status"></output>
   <output id="workspace-provider-status" role="status"></output>
   <div id="workspace-model-tools" hidden><button type="button" class="quiet" id="workspace-refresh-models">Refresh models</button><output role="status"></output></div>
-  <div class="settings-manage"><button type="button" data-open-subscriptions>Manage subscriptions</button><span class="mute">Sign in to another account, sign out, or change the board default.</span></div>
 </section>
 <section id="settings-sharing" role="tabpanel" aria-labelledby="settings-sharing-tab" hidden>
 <form id="team-address-form"><div class="settings-fields">
@@ -140,6 +139,8 @@ nav.top #open-workspace-settings:hover { color:var(--text); }
 ${SUBSCRIPTIONS_CSS}.workspace-subscription-list { display:grid; gap:8px; margin-top:12px; }
 .subscription-pick { cursor:pointer; margin:0; font-size:inherit; }
 .subscription-row.signed-out { opacity:.65; }
+.subscription-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.subscription-actions button { padding:5px 11px; border-radius:6px; }
 .subscription-pick input { accent-color:var(--done); margin:0; flex:none; width:auto; }
 .subscription-add { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:6px; }
 .subscription-add .subscription-signin { flex:1; }

@@ -11,6 +11,7 @@ import { createChatMarkdown } from "../session-chat-render.ts";
 import { bashTokens } from "../bash-highlight.ts";
 import { mountDocumentTabs } from "./document-tabs";
 import { WorkspaceGrid, workspaceGroups, feedChat } from "./workspace-view";
+import { WorkspaceSubscriptionList, readUsage, loadingSubscriptions } from "./subscription-usage";
 export async function mountWorkspaceLegacy({ ray: RAY, token, view, taskBoard, access }) {
 const TASK_BOARD = !access && (taskBoard || location.hash.startsWith("#card"));
 let VIEW = view, DECISION_TOKEN = token;
@@ -5396,29 +5397,40 @@ function workspaceSubscriptionsNote(text, error = false) {
   workspaceSubscriptionsStatus.classList.toggle("bad", error);
 }
 let workspaceSubscriptionBusy = false, workspaceAddOpen = false, workspaceHadSignIn = false;
+// Owner 19 Dec: the Subscriptions tab shows each subscription's own usage and adds subscriptions itself, without a separate window.
+const workspaceUsage = new Map();
+let workspaceUsageBusy = false, workspaceUsageAsked = false;
+async function loadWorkspaceUsage(refresh) {
+  const d = workspaceSubscriptionData, c = workspaceConnection;
+  if (!d || !c || workspaceUsageBusy || !refresh && workspaceUsageAsked) return;
+  workspaceUsageAsked = true;
+  const rows = (d.accounts || []).filter(a => a.provider === "claude" && a.signedIn).map(a => ["claude:" + a.id, "claude", a.id]);
+  if (c.connected || c.local) rows.push(["chatgpt", "codex", null]);
+  if (!rows.length) return;
+  workspaceUsageBusy = true;
+  for (const [key] of rows) workspaceUsage.set(key, { ...(workspaceUsage.get(key) || {}), loading:true, error:undefined });
+  drawWorkspaceSubscriptions();
+  await Promise.all(rows.map(async ([key, provider, account]) => {
+    const reading = await readUsage(provider, account, refresh);
+    if (provider === "codex" && reading.error) workspaceUsage.delete(key); else workspaceUsage.set(key, reading);
+    drawWorkspaceSubscriptions();
+  }));
+  workspaceUsageBusy = false;
+  drawWorkspaceSubscriptions();
+}
 function drawWorkspaceSubscriptions() {
   const d = workspaceSubscriptionData, c = workspaceConnection;
-  if (!d || !c) { tradRender(h("p", { class:"mute" }, "Loading subscriptions…"), workspaceSubscriptions); return; }
+  if (!d || !c) { tradRender(loadingSubscriptions(), workspaceSubscriptions); return; }
   const locked = typeof P !== "undefined" && P?.editEnabled === false;
-  const signIn = typeof subscriptionSignIn === "undefined" ? null : subscriptionSignIn;
-  const off = locked || workspaceSubscriptionBusy || signIn ? true : undefined;
-  const pick = (value, label, kind, note, on, extra) => h("label", { key:value, class:"subscription-row subscription-pick" + (on ? " active" : "") },
-    h("input", { key:"pick", type:"radio", name:"workspace-subscription", value, "data-on":on ? "1" : "0", disabled:off, "aria-label":label + ", " + kind }),
-    h("span", { key:"label", class:"subscription-label", "data-no-translate":"" }, h("strong", { key:"name" }, label), h("small", { key:"kind" }, kind + (note ? " · " + note : ""))),
-    on ? h("span", { key:"use", class:"subscription-in-use" }, "In use") : null, extra || null);
-  const rows = (d.accounts || []).filter(a => a.provider === "claude").map(a => {
-    const on = c.provider === "claude" && !!a.inUse;
-    if (!a.signedIn) return h("div", { key:"claude:" + a.id, class:"subscription-row signed-out" },
-      h("span", { key:"label", class:"subscription-label", "data-no-translate":"" }, h("strong", { key:"name" }, a.label), h("small", { key:"kind" }, "Claude · signed out")));
-    return pick("claude:" + a.id, a.label, "Claude", a.plan, on, null);
-  });
-  const legacy = c.provider === "codex" && !c.active;
-  if (c.connected || c.local || legacy) rows.push(pick("chatgpt", c.email || "ChatGPT", "ChatGPT", legacy ? "through the Codex program" : c.connected ? "" : "Sign in", c.provider === "codex",
-    legacy && c.local ? h("button", { key:"move", type:"button", class:"quiet", disabled:off, onClick:e => { e.preventDefault(); pickWorkspaceSubscription("chatgpt"); } }, "Move to the board's own connection") : null));
-  tradRender(h("div", { class:"workspace-subscription-list" }, rows.length ? rows : h("p", { key:"none", class:"mute" }, "No subscription is connected yet. Use Manage subscriptions to sign in.")), workspaceSubscriptions);
+  const signingIn = subscriptionManager.signingIn();
+  tradRender(WorkspaceSubscriptionList({ accounts:d.accounts || [], connection:c, usage:workspaceUsage, locked, off:!!(locked || workspaceSubscriptionBusy || signingIn),
+    adding:workspaceAddOpen && !signingIn, refreshing:workspaceUsageBusy, signIn:signingIn ? subscriptionManager.signInView(signingIn.provider) : null,
+    onRefresh:() => void loadWorkspaceUsage(true), onMove:() => void pickWorkspaceSubscription("chatgpt"), onRemove:a => void removeWorkspaceSubscription(a) }), workspaceSubscriptions);
   for (const input of workspaceSubscriptions.querySelectorAll("input[type=radio]")) input.checked = input.dataset.on === "1";
+  void loadWorkspaceUsage(false);
 }
 async function loadWorkspaceSubscriptions() {
+  workspaceUsageAsked = false;
   try {
     const r = await fetch("/api/board/subscriptions?workspace=" + encodeURIComponent(RAY), { cache:"no-store" });
     if (!r.ok) throw Error("Could not load the subscriptions.");
@@ -5470,7 +5482,7 @@ workspaceSubscriptions.addEventListener("click", e => {
   if (!button) return;
   if (button.id === "workspace-add-subscription") { workspaceAddOpen = true; drawWorkspaceSubscriptions(); }
   else if (button.hasAttribute("data-add-cancel")) { workspaceAddOpen = false; drawWorkspaceSubscriptions(); }
-  else if (button.dataset.addProvider === "claude") { workspaceAddOpen = false; void beginSubscriptionSignIn("claude", ""); }
+  else if (button.dataset.addProvider === "claude") { workspaceAddOpen = false; void subscriptionManager.signIn("claude", ""); }
   else if (button.dataset.addProvider === "chatgpt") {
     workspaceAddOpen = false; workspaceSubscriptionsNote("Opening ChatGPT…");
     workspaceConnectionPost("connect").then(() => drawWorkspaceSubscriptions(), error => { workspaceSubscriptionsNote(error.message, true); drawWorkspaceSubscriptions(); });

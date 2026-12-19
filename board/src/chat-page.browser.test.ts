@@ -279,7 +279,7 @@ test("the subscriptions window opens from workspace settings and the home page s
   await withPage(false, async (page) => {
     const listed = () => page.waitForFunction('document.querySelectorAll("#subscriptions-dialog .subscription-row").length > 0 && /Add a Claude subscription/.test(document.getElementById("board-subscriptions").textContent)', { timeout:30000 });
     await openWorkspaceSettings(page);
-    await openSubscriptions(page, "workspace-settings-dialog");
+    await openSubscriptions(page, "settings");
     await listed();
     await page.evaluate('document.querySelector("#subscriptions-dialog [data-close]").click(); document.getElementById("workspace-settings-dialog").close()');
     expect(await isOpen(page, "subscriptions-dialog")).toBe(false);
@@ -297,7 +297,7 @@ test("a settings window closes on a click outside it and stays open on a click i
     await page.mouse.click(heading.x, heading.y);
     await sleep(250);
     expect(await isOpen(page, "workspace-settings-dialog")).toBe(true);
-    await openSubscriptions(page, "workspace-settings-dialog");
+    await openSubscriptions(page, "settings");
     await outside();
     expect(await isOpen(page, "subscriptions-dialog")).toBe(false);
     expect(await isOpen(page, "workspace-settings-dialog")).toBe(true);
@@ -326,7 +326,7 @@ test("switching the subscription clears the quota above the chat, then shows the
       const label = 'document.getElementById("subscription-quota").textContent';
       await page.waitForFunction(label + '.includes("5h 47%")', { timeout:15000 });
       await openWorkspaceSettings(page);
-      await openSubscriptions(page, "workspace-settings-dialog");
+      await openSubscriptions(page, "settings");
       await page.waitForFunction('[...document.querySelectorAll("#board-subscriptions .subscription-row button")].some(b => b.textContent === "Make default")', { timeout:15000 });
       await page.evaluate('[...document.querySelectorAll("#board-subscriptions .subscription-row button")].find(b => b.textContent === "Make default").click()');
       await page.waitForFunction(label + ' === "5h \u2026 \u00B7 week \u2026"', { timeout:8000 });
@@ -336,7 +336,7 @@ test("switching the subscription clears the quota above the chat, then shows the
   } finally { intercept = null; }
 }, 120000);
 
-test("settings has tabs, a plain name field with both languages, and one shared subscription list", async () => {
+test("settings has tabs, and the Subscriptions tab lists each subscription with its own usage and an Add button", async () => {
   let own = "", provider = "claude";
   const sent: any[] = [];
   const account = (id: string, email: string, active: boolean) => ({ id, provider:"claude", own:id === "own", signedIn:true, email, label:email, active, inUse:own ? id === own : active });
@@ -347,7 +347,13 @@ test("settings has tabs, a plain name field with both languages, and one shared 
       r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ provider, active:provider === "codex", local:true, connected:true, email:"gpt@example.test" }) });
       return true;
     }
-    if (u.includes("/api/board/subscription-usage") || !u.includes("/api/board/subscriptions")) return false;
+    if (u.includes("/api/board/subscription-usage")) {
+      const p = new URL(u).searchParams.get("account") === "second" ? 34 : 12;
+      const w = (key: string, percent: number, ms: number) => ({ key, label:key, percent, resetsAt:Date.now() + ms, status:"allowed" });
+      r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ at:Date.now(), status:"allowed", fiveHour:w("five_hour", p, 3600000), weekly:w("seven_day", p + 1, 86400000), windows:[] }) });
+      return true;
+    }
+    if (!u.includes("/api/board/subscriptions")) return false;
     if (r.method() === "POST") { const body = JSON.parse(r.postData() || "{}"); sent.push(body); own = body.account; }
     r.respond({ status:200, contentType:"application/json", body:list() });
     return true;
@@ -369,10 +375,12 @@ test("settings has tabs, a plain name field with both languages, and one shared 
       await page.evaluate(`document.querySelector('#workspace-subscriptions input[value="chatgpt"]').click()`);
       await page.waitForFunction(rows + ` === "claude:own claude:second chatgpt*"`, { timeout:8000 });
       expect(sent[1]).toEqual({ action:"direct" });
-      await page.evaluate(`document.querySelector("#settings-subscriptions [data-open-subscriptions]").click()`);
-      await waitOpen(page, "subscriptions-dialog");
-      expect(await page.evaluate(`!!document.getElementById("workspace-add-subscription")`)).toBe(false);
-      console.log("tabs: General (name field, reply and interface language), Subscriptions (one list, Manage subscriptions), Chat");
+      const tabText = `document.getElementById("workspace-subscriptions").textContent`;
+      await page.waitForFunction(tabText + `.includes("5h 12% used") && ` + tabText + `.includes("5h 34% used")`, { timeout:15000 });
+      expect(await page.evaluate(`!!document.querySelector("#settings-subscriptions [data-open-subscriptions]")`)).toBe(false);
+      await page.evaluate(`document.getElementById("workspace-add-subscription").click()`);
+      await page.waitForSelector("#workspace-subscriptions [data-add-provider=claude]", { timeout:8000 });
+      console.log("Subscriptions tab: " + String(await page.evaluate(tabText)).replace(/ +/g, " ").slice(0, 300));
     });
   } finally { intercept = null; }
 }, 120000);

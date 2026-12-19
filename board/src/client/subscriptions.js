@@ -1,4 +1,5 @@
 import { h, render as tradRender } from "tradjs/client";
+import { usageLines } from "./subscription-usage";
 
 export function mountSubscriptions({ withPageToken, onDraw, onNote, onChange }) {
   // Owner 10 Dec: sign in to Claude or ChatGPT subscriptions from the board (no terminal), keep several side by side,
@@ -10,22 +11,8 @@ export function mountSubscriptions({ withPageToken, onDraw, onNote, onChange }) 
   // Owner 18 Dec: each subscription's 5-hour and weekly use and when each resets; Refresh usage reads them again.
   const usage = new Map();
   let usageBusy = false, usageAsked = false;
-  function resetText(ms) {
-    if (!ms) return "";
-    const mins = Math.round((ms - Date.now()) / 60000);
-    if (mins <= 0) return "has reset";
-    const d = Math.floor(mins / 1440), hr = Math.floor(mins % 1440 / 60), m = mins % 60;
-    const when = new Date(ms).toLocaleString([], d ? { weekday:"short", hour:"2-digit", minute:"2-digit" } : { hour:"2-digit", minute:"2-digit" });
-    return "resets " + when + " (in " + (d ? d + " d " + hr + " h" : hr ? hr + " h " + m + " min" : m + " min") + ")";
-  }
   function usageNodes(a) {
-    if (!a.signedIn) return null;
-    const u = usage.get(a.provider + ":" + a.id);
-    if (!u || u.loading && !u.windows) return h("small", { key:"usage", class:"subscription-usage" }, u ? "Reading usage…" : "");
-    if (u.error) return h("small", { key:"usage", class:"subscription-usage" }, u.error);
-    const row = (name, w) => w ? h("small", { key:"usage:" + name, class:"subscription-usage" }, name + " " + Math.round(w.resetsAt && w.resetsAt <= Date.now() ? 0 : w.percent) + "% used · " + resetText(w.resetsAt)) : null;
-    const rows = [row("5h", u.fiveHour), row("Week", u.weekly)].filter(Boolean);
-    return rows.length ? rows : h("small", { key:"usage", class:"subscription-usage" }, "No limits reported");
+    return a.signedIn ? usageLines(usage.get(a.provider + ":" + a.id)) : null;
   }
   function usageHead() {
     if (!(subscriptions?.accounts || []).some(a => a.signedIn)) return null;
@@ -145,5 +132,7 @@ export function mountSubscriptions({ withPageToken, onDraw, onNote, onChange }) 
     subscriptionsNote("");
     void loadSubscriptions();
   }
-  return { open, load: loadSubscriptions, post: subscriptionPost };
+  // Owner 19 Dec: workspace Settings adds a subscription itself and shows its sign-in in place.
+  return { open, load: loadSubscriptions, post: subscriptionPost, signIn: beginSubscriptionSignIn, signingIn: () => subscriptionSignIn,
+    signInView: provider => subscriptionSignIn && subscriptionSignIn.provider === provider ? subscriptionSignInNode(subscriptionSignIn, subscriptionNames[provider] || provider) : null };
 }

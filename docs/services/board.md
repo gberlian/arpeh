@@ -42,3 +42,15 @@ The Subscriptions window reads each signed-in subscription's 5-hour and weekly u
 ![[../../board/src/harness/chatgpt-usage.ts#chatGPTUsageIn]]
 
 ![[../../board/src/harness/subscription-usage.ts#subscriptionUsage]]
+
+## Subscriptions in workspace Settings
+
+The Subscriptions tab lists every subscription with its own 5-hour and weekly use; **+ Add subscription** signs in another one in place, **Remove** drops one.
+
+![[../../board/src/client/subscription-usage.tsx#WorkspaceSubscriptionList]]
+
+![[../../board/src/client/subscription-usage.tsx#usageLines]]
+
+Each reading runs on the subscription it is for, also inside the board's own process, which is pinned to one sign-in:
+
+![[../../board/src/harness/claude-code.ts#probeClaudeCodeQuotaOf]]
