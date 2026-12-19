@@ -29,12 +29,18 @@ export function cardFacts(item: WorkspaceCard) {
 
 const plural = (n: number, word: string) => n + " " + word + (n === 1 ? "" : "s");
 
-/** The project cards on the left of the workspace view; a card opens its project. */
+/** Owner 20 Dec ("why not by date"): a working agent first, then the newest activity the card shows, unknown last. */
+export function byActivity(projects: WorkspaceCard[]) {
+  const key = (item: WorkspaceCard) => (item.agentWorking ?? item.agent?.running) ? Number.MAX_SAFE_INTEGER : Date.parse(cardFacts(item).at ?? "") || 0;
+  return [...projects].sort((a, b) => key(b) - key(a));
+}
+
+/** The project cards on the left of the workspace view, newest activity first; a card opens its project. */
 export function WorkspaceGrid({ projects, selected, canCreate, waiting = {} }: { projects: WorkspaceCard[]; selected: string; canCreate: boolean; waiting?: Record<string, number> }) {
   const working = (item: WorkspaceCard) => !!(item.agentWorking ?? item.agent?.running);
   return <div class="ws-grid">
     <div class="ws-grid-head"><h1>Projects</h1>{canCreate ? <button type="button" data-new-delivery="1">+ New project</button> : null}</div>
-    {projects.length ? <div class="ws-cards">{projects.map(item => {
+    {projects.length ? <div class="ws-cards">{byActivity(projects).map(item => {
       const facts = cardFacts(item), decisions = waiting[item.id] ?? 0, when = working(item) ? "working now" : ago(facts.at);
       return <button key={item.id} type="button" class="ws-card" data-open-project={item.id} data-chat-project={item.id === selected ? "1" : undefined} title={"Open " + item.title}>
         <span class="ws-card-head"><span class={"dot" + (working(item) ? " running" : "")} aria-label={working(item) ? "Agent working" : "Agent idle"} /><strong>{String(item.title)}</strong>{when ? <span class="ws-card-when">{when}</span> : null}</span>
@@ -46,7 +52,6 @@ export function WorkspaceGrid({ projects, selected, canCreate, waiting = {} }: {
           {decisions ? <span class="warn">{plural(decisions, "decision") + " waiting"}</span> : null}
           {facts.documents ? <span>{plural(facts.documents, "document")}</span> : null}
         </span>
-        {facts.failing.slice(0, 2).map((task, i) => <span key={"f" + i} class="ws-card-failing">{"\u2715 " + String(task.text ?? "")}</span>)}
         {facts.line ? <span class="ws-card-last">{facts.line}</span> : null}
       </button>;
     })}</div> : <p class="delivery-empty">No projects yet.</p>}

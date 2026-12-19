@@ -39,3 +39,11 @@ test("while the model is thinking the chat gets its thinking tokens and the text
     expect(maps.at(-1)).toEqual({});
   } finally { process.env.PATH = before; }
 });
+
+import { attemptedCalls } from "./claude-code.ts";
+test("board tools the model called directly in Claude Code become the step's calls", () => {
+  const line = (content: unknown[]) => JSON.stringify({ type: "assistant", message: { content } });
+  const output = [line([{ type: "text", text: "Reading the boards." }]), line([{ type: "tool_use", name: "board_status", input: { project: "a" } }]),
+    line([{ type: "tool_use", name: "board_status", input: { project: "a" } }]), line([{ type: "tool_use", name: "StructuredOutput", input: {} }])].join(String.fromCharCode(10));
+  expect(attemptedCalls(output, ["board_status", "run"])).toEqual({ calls: [{ name: "board_status", args: JSON.stringify({ project: "a" }) }], text: "Reading the boards." });
+});

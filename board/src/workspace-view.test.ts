@@ -10,3 +10,14 @@ test("a project card counts its requirements, documents and last activity", () =
   const now = Date.parse("2026-12-19T10:05:00.000Z");
   expect([ago(facts.at, now), ago(undefined, now), ago("2026-12-17T10:05:00.000Z", now)]).toEqual(["2 h ago", "", "2 d ago"]);
 });
+
+import { byActivity } from "./client/workspace-view.tsx";
+test("project cards are ordered with a working agent first, then newest activity", () => {
+  const order = byActivity([
+    { id: "old", title: "old", agent: { updatedAt: "2026-12-01T00:00:00.000Z" } },
+    { id: "none", title: "none" },
+    { id: "new", title: "new", agent: { ended: { at: "2026-12-19T00:00:00.000Z" } } },
+    { id: "busy", title: "busy", agentWorking: true, agent: { updatedAt: "2026-11-01T00:00:00.000Z" } },
+  ] as any).map(p => p.id);
+  expect(order).toEqual(["busy", "new", "old", "none"]);
+});

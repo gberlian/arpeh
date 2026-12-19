@@ -35,7 +35,6 @@ body.workspace-view .workspace-home-link { display:none; }
 .ws-card-purpose { color:var(--soft); font-size:.88em; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .ws-card-when { margin-left:auto; flex:none; color:var(--mute); font-size:.8em; white-space:nowrap; }
 .ws-card-counts .warn { color:var(--busy); }
-.ws-card-failing { color:var(--bad, #d55); font-size:.85em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ws-card-last { color:var(--mute); font-size:.85em; border-top:1px solid var(--rule); padding-top:6px; margin-top:auto; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .ws-group + .ws-group { margin-top:18px; }
 .ws-group-title { margin:0 0 6px; font-size:.78em; text-transform:uppercase; letter-spacing:.06em; color:var(--mute); }

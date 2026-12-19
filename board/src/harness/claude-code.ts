@@ -103,7 +103,7 @@ export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {
       properties:{ name:{ type:"string", enum:tools.map(tool => tool.name) }, args:{ type:"string", description:"Tool arguments as a JSON object encoded as a string." } },
     } } },
   }));
-  const intro = [prepared.system, tools.length ? "Apetown executes the tools listed below. Return proposed calls in calls and wait for their results. When ready to reply, use text and an empty calls array. Use the tool results already provided." +
+  const intro = [prepared.system, tools.length ? "Apetown executes the tools listed below. They are not your own tools: never call one directly, propose each call in calls and wait for its results. When ready to reply, use text and an empty calls array. Use the tool results already provided." +
     "\nTools:\n" + JSON.stringify(tools) : ""].filter(Boolean).join("\n\n");
   const content: JsonObject[] = intro ? [{ type:"text", text:intro }] : [];
   for (const message of prepared.messages) {
@@ -141,6 +141,10 @@ export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {
   const toolCalls: ToolCall[] = [];
   const answer = tools.length ? raw.structured_output : { text:raw.result, calls:[] };
   if (!answer || typeof answer.text !== "string" || !Array.isArray(answer.calls)) throw Error("Claude Code returned an incomplete response.");
+  // Owner 20 Dec: a workspace agent turn said "the board tool wasn't available": the model had called the tools directly
+  // (the CLI refused each one) and then sent no calls. Those attempted calls are the step's calls.
+  const attempted = answer.calls.length ? null : attemptedCalls(output, tools.map(tool => tool.name));
+  if (attempted?.calls.length) { answer.calls = attempted.calls; answer.text = attempted.text; }
   for (const call of answer.calls) {
     if (!call || !tools.some(tool => tool.name === call.name) || typeof call.args !== "string")
       throw Error("Claude Code requested an unavailable tool.");
@@ -157,6 +161,25 @@ export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {
     inputTokens:(usage.input_tokens ?? 0) + cached + written, outputTokens:usage.output_tokens ?? 0,
     cacheReadTokens:cached, cacheWriteTokens:written, thinkingTokens:usage.output_tokens_details?.thinking_tokens,
   } } : {}) };
+}
+
+/** The board's tools the model called directly in Claude Code's stream (each refused there), with its text before them. */
+export function attemptedCalls(output: string, names: string[]) {
+  const calls: { name: string; args: string }[] = [], seen = new Set<string>(), text: string[] = [];
+  for (const line of output.split(String.fromCharCode(10))) {
+    if (!line.includes('"type":"assistant"')) continue;
+    try {
+      const event = JSON.parse(line);
+      if (event.type !== "assistant") continue;
+      for (const block of event.message?.content ?? []) {
+        if (block?.type === "text" && !calls.length && block.text) text.push(block.text);
+        if (block?.type !== "tool_use" || !names.includes(block.name)) continue;
+        const args = JSON.stringify(block.input ?? {});
+        if (!seen.has(block.name + args)) { seen.add(block.name + args); calls.push({ name:block.name, args }); }
+      }
+    } catch { /* Not an assistant message. */ }
+  }
+  return { calls, text:text.join(String.fromCharCode(10)) };
 }
 
 /** Owner 18 Dec ("wtf is this"): a turn died on "Invalid escape character ?" because the model put a backslash before a

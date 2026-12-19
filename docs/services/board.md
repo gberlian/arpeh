@@ -12,7 +12,9 @@ On the workspace view, Decisions and Documents list every project's, grouped und
 
 ![[../../board/src/client/workspace-view.tsx#WorkspaceGrid]]
 
-A card shows the working light, title, last activity, purpose, requirement counts (failing, passing, inbox), decisions waiting, documents, up to two failing requirements and the first line of the last reply.
+A card shows the working light, title, last activity, purpose, requirement counts (failing, passing, inbox), decisions waiting, documents and the first line of the last reply. Cards are ordered with a working agent first, then by the newest activity the card shows:
+
+![[../../board/src/client/workspace-view.tsx#byActivity]]
 
 ![[../../board/src/client/workspace-view.tsx#cardFacts]]
 
