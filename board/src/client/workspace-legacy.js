@@ -1100,6 +1100,32 @@ let chatLoading = false;
 const compose = document.getElementById("chat-compose"), chatText = document.getElementById("chat-text"), sendBtn = document.getElementById("chat-send"), chatStatus = document.getElementById("chat-status");
 compose.onsubmit = async (e) => {
   e.preventDefault();
+  if (workspaceView && !TASK_BOARD && !workspaceTarget && chatText.value.trim() && !compose.dataset.routing) {
+    const text = chatText.value;
+    compose.dataset.routing = "1"; sendBtn.disabled = true;
+    chatStatus.classList.remove("err"); chatStatus.textContent = "Choosing the project\u2026";
+    let picked;
+    try {
+      const response = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/route?" + new URLSearchParams({ text, last:lastRouted }), { cache:"no-store", signal:AbortSignal.timeout(30000) });
+      picked = await response.json();
+      if (!response.ok) throw Error(picked.error || "Could not choose the project.");
+    } catch (error) {
+      delete compose.dataset.routing;
+      paintComposer();
+      chatStatus.textContent = error.message; chatStatus.classList.add("err");
+      return;
+    }
+    delete compose.dataset.routing;
+    lastRouted = picked.project.id;
+    if (picked.project.id !== selectedProject) {
+      chatText.value = "";
+      selectBoardProject(picked.project.id);
+      if (activeChat) await loadParallelChat();
+      chatText.value = text;
+      renderDeliveryBoard();
+    }
+    paintComposer();
+  }
   const id = activeChat, project = selectedProject, text = chatText.value, state = composerState(), images = state.images;
   if (sendBtn.disabled || !text.trim() && !images?.length) return;
   state.sending = true; state.error = false; state.status = "Sending…"; state.text = text;
@@ -3601,6 +3627,10 @@ try { selectedProject = sessionStorage.getItem("board-project-" + RAY) || ""; } 
 // Owner 18 Dec: the workspace page opens a project with ?project=<id>.
 const askedProject = new URLSearchParams(location.search).get("project");
 if (askedProject) { selectedProject = askedProject; try { sessionStorage.setItem("board-project-" + RAY, askedProject); } catch {} }
+// Owner 18 Dec: a workspace opens on its project grid in this same page; ?project=<id> opens one project. The chat on the right
+// stays the project chat; in the workspace view each message first goes to the project it is about.
+let workspaceView = !TASK_BOARD && !access && !askedProject, workspaceTarget = "", lastRouted = "";
+document.body.classList.toggle("workspace-view", workspaceView);
 const taskDrafts = new Map();
 const taskErrors = new Map();
 function selectBoardProject(id) {
@@ -4015,7 +4045,7 @@ function renderProjectNav(projects, project) {
     workspaceBrief.replaceChildren(...tradNodes(...info));
     workspaceBrief.rendered = infoKey;
   }
-  workspaceIntro.hidden = !info.length;
+  workspaceIntro.hidden = !info.length || !workspaceView;
   if (P?.name) document.getElementById("pick-name").textContent = P.name;
   const working = item => !!(item.agentWorking ?? item.agent?.running);
   const navKey = JSON.stringify([projects.map(item => [item.id, item.title, working(item)]), project?.id, P?.editEnabled]);
@@ -4032,7 +4062,8 @@ function renderProjectNav(projects, project) {
     deliveryTabs.rendered = navKey;
     if (scroll && projects.length) deliveryTabs.querySelector("nav").scrollLeft = scroll;
   }
-  deliveryNav.hidden = !P;
+  // Owner 18 Dec: the workspace view is the one map of projects; no tab row.
+  deliveryNav.hidden = true;
 }
 function renderDeliveryBoard() {
   const data = deliveryData;
@@ -4042,9 +4073,16 @@ function renderDeliveryBoard() {
   renderProjectDetails();
   const active = document.activeElement;
   const editing = rpm.contains(active) && active.matches(".task-add textarea");
-  const signature = JSON.stringify([data, project?.id, deliveryError, [...taskErrors], P?.editEnabled, P?.results]);
+  paintWorkspaceTarget(projects);
+  const signature = JSON.stringify([data, project?.id, deliveryError, [...taskErrors], P?.editEnabled, P?.results, workspaceView]);
   if (signature === deliverySignature) return;
   deliverySignature = signature;
+  if (workspaceView) {
+    const grid = document.createElement('div');
+    tradRender(h('section', { class:'delivery-board ws-board' }, h('p', { class:'delivery-error', role:'alert' }, String(deliveryError || '')), workspaceGridNode(projects)), grid);
+    rpm.replaceChildren(...grid.childNodes);
+    return;
+  }
 
   const preview = project && projectPreview(project);
   const context = project ? h('div', { class:'project-context' },
@@ -4112,6 +4150,80 @@ rpm.addEventListener("keydown", e => {
   e.preventDefault();
   e.target.form.requestSubmit();
 });
+function setWorkspaceView(on, id, push = true) {
+  if (TASK_BOARD || access) return;
+  const change = () => {
+    workspaceView = on;
+    document.body.classList.toggle("workspace-view", on);
+    if (on && projectDetail === "skills") projectDetail = "chat";
+    if (!on && id) changeDeliveryProject(id);
+    else {
+      if (VIEW !== "project") showView("project", false);
+      deliverySignature = "";
+      renderDeliveryBoard();
+      rpm.parentElement.scrollTop = 0;
+    }
+  };
+  if (push) history.pushState({ ...history.state, wsView:on }, "", "/board/p/" + encodeURIComponent(RAY) + (on ? "" : "?project=" + encodeURIComponent(id)));
+  document.documentElement.dataset.slide = on ? "back" : "in";
+  if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(change);
+  else change();
+}
+window.addEventListener("popstate", () => {
+  if (TASK_BOARD || access) return;
+  const id = new URLSearchParams(location.search).get("project") || "";
+  if (!id !== workspaceView || (id && id !== selectedProject)) setWorkspaceView(!id, id, false);
+});
+document.querySelector(".workspace-home-link")?.addEventListener("click", e => {
+  if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button || TASK_BOARD || access) return;
+  e.preventDefault();
+  setWorkspaceView(true, "");
+});
+rpm.addEventListener("click", e => {
+  if (!workspaceView) return;
+  const card = e.target.closest?.("[data-open-project]");
+  if (card) { setWorkspaceView(false, card.dataset.openProject); return; }
+  if (e.target.closest?.("[data-new-delivery]") && !deliveryDialog.open) showDeliveryForm();
+});
+document.getElementById("ws-target")?.addEventListener("change", e => {
+  workspaceTarget = e.target.value;
+  if (workspaceTarget && workspaceTarget !== selectedProject) { selectBoardProject(workspaceTarget); renderDeliveryBoard(); }
+});
+function paintWorkspaceTarget(projects) {
+  const select = document.getElementById("ws-target");
+  if (!select) return;
+  select.hidden = !workspaceView;
+  const options = [["", "Auto: the project it is about"], ...projects.map(item => [item.id, "To " + item.title])];
+  const key = JSON.stringify(options);
+  if (select.dataset.options !== key) { select.replaceChildren(...options.map(([value, label]) => new Option(label, value))); select.dataset.options = key; }
+  select.value = workspaceTarget;
+}
+function workspaceGridNode(projects) {
+  const working = item => !!(item.agentWorking ?? item.agent?.running);
+  const canCreate = P?.editEnabled || (window.__arpehMe?.guest && !window.__arpehMe.projectId);
+  return h('div', { class:'ws-grid' },
+    h('div', { class:'ws-grid-head' }, h('h1', null, 'Projects'), canCreate ? h('button', { type:'button', 'data-new-delivery':'1' }, '+ New project') : null),
+    projects.length ? h('div', { class:'ws-cards' }, projects.map(item => {
+      const counts = item.counts || {};
+      return h('button', { key:item.id, type:'button', class:'ws-card', 'data-open-project':item.id, 'data-chat-project':item.id === selectedProject ? '1' : undefined, title:'Open ' + item.title },
+        h('span', { class:'ws-card-head' }, h('span', { class:'dot' + (working(item) ? ' running' : ''), 'aria-label':working(item) ? 'Agent working' : 'Agent idle' }), h('strong', null, String(item.title))),
+        h('span', { class:'ws-card-counts' }, counts.failing ? h('span', { class:'bad' }, counts.failing + ' failing') : null,
+          counts.passing != null ? h('span', null, counts.passing + ' passing') : null, counts.inbox ? h('span', null, counts.inbox + ' in inbox') : null),
+        item.purpose ? h('span', { class:'ws-card-purpose' }, String(item.purpose)) : null);
+    })) : h('p', { class:'delivery-empty' }, 'No projects yet.'));
+}
+/** Workspace view: Decisions and Documents list every project's, grouped under its title. */
+function workspaceGroupNodes(kind) {
+  const list = (deliveryData?.projects || []).filter(item => kind === 'decisions' ? projectDecisions(item).length : projectDocuments(item).length || item.artifacts?.some(file => file.kind !== 'note'));
+  if (!list.length) return [h('p', { class:'mute' }, kind === 'decisions' ? 'No decisions yet.' : 'No documents yet.')];
+  return list.map(item => h('section', { key:item.id, class:'ws-group', 'data-group-project':item.id }, h('h3', { class:'ws-group-title' }, String(item.title)),
+    ...(kind === 'decisions' ? projectDecisionsNodes(item).slice(1) : projectDocumentsNodes(item).slice(2)).filter(Boolean)));
+}
+/** The workspace repository view lives in the Workspace folder window; the workspace view's Repo tab borrows it. */
+function restoreRepoBody() {
+  const body = document.getElementById("workspace-repo-body");
+  if (body?.home && !(workspaceView && projectDetail === "code") && projectDetails.contains(body)) body.home.after(body);
+}
 function changeDeliveryProject(id) {
   selectBoardProject(id);
   if (VIEW !== "project") showView("project", true);
@@ -4623,9 +4735,9 @@ async function readSidebarDocument(doc) {
   const parts = JSON.parse(html.getElementById("doc-data").textContent);
   return { text:parts[0]?.text || "", parts };
 }
-function loadSidebarDocuments(project) {
+function loadSidebarDocuments(project, root = projectDetails) {
   const documents = projectDocuments(project);
-  for (const row of projectDetails.querySelectorAll("[data-project-document]")) {
+  for (const row of root.querySelectorAll("[data-project-document]")) {
     if (row.dataset.loaded) continue;
     row.dataset.loaded = "1";
     const doc = documents.find(item => item.key === row.dataset.projectDocument);
@@ -4645,9 +4757,9 @@ function loadSidebarDocuments(project) {
     });
   }
 }
-async function openSidebarDocument(doc) {
+async function openSidebarDocument(doc, chosen) {
   if (doc.key.startsWith("doc:")) return openDocument(doc.name);
-  const project = deliveryData?.projects.find(item => item.id === selectedProject);
+  const project = chosen || deliveryData?.projects.find(item => item.id === selectedProject);
   if (!project) return;
   const isRepository = doc.repository || doc.key.startsWith("repo:");
   const ref = doc.source || (isRepository ? "repo:" + project.id + "/" + doc.name :
@@ -4891,19 +5003,22 @@ function renderProjectDetails() {
   const project = deliveryData?.projects.find(item => item.id === selectedProject);
   detailTabs.hidden = !project;
   sidebarProjectHeading.hidden = !project;
-  document.getElementById("sidebar-project-title").textContent = project?.title || "";
+  document.getElementById("sidebar-project-title").textContent = workspaceView ? (projectDetail === "chat" ? "\u2192 " + (project?.title || "") : RAY) : project?.title || "";
+  const skillsTab = detailTabs.querySelector('[data-project-detail="skills"]');
+  if (skillsTab) skillsTab.hidden = workspaceView;
   if (project) detailTabs.setAttribute("aria-label", project.title + " sidebar");
   const count = document.getElementById("project-decision-count");
-  const pending = project ? projectDecisions(project).filter(decisionOpen).length : 0;
+  const pending = workspaceView ? (P?.decisionInbox || []).filter(decisionOpen).length : project ? projectDecisions(project).filter(decisionOpen).length : 0;
   count.textContent = pending || "";
   count.hidden = !pending;
   for (const button of detailTabs.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.projectDetail === projectDetail));
   const show = !!project && projectDetail !== "chat";
   projectDetails.hidden = !show;
   projectDetails.closest(".chat").classList.toggle("has-project-details", show);
+  restoreRepoBody();
   if (!show) return;
   const data = detailCache.get(project.id + ":" + projectDetail);
-  const nodes = tradNodes(...(projectDetail === 'decisions' ? projectDecisionsNodes(project)
+  const nodes = tradNodes(...(workspaceView && projectDetail !== 'chat' ? (projectDetail === 'code' ? [h('div', { class:'ws-repo-slot' })] : workspaceGroupNodes(projectDetail)) : projectDetail === 'decisions' ? projectDecisionsNodes(project)
     : projectDetail === 'documents' ? projectDocumentsNodes(project)
     : !data ? [h('p', { class:'mute' }, 'Loading…')]
     : data.error ? [h('p', { class:'bad', role:'status' }, String(data.error))]
@@ -4913,7 +5028,21 @@ function renderProjectDetails() {
     projectDetails.replaceChildren(...nodes);
     projectDetails.rendered = drawn;
   }
-  if (!access && projectDetail === "documents") loadSidebarDocuments(project);
+  const slot = projectDetails.querySelector(".ws-repo-slot"), repoView = document.getElementById("workspace-repo-body");
+  if (slot && repoView && repoView.parentElement !== slot) {
+    if (!repoView.home) { repoView.home = document.createComment("workspace repository"); repoView.before(repoView.home); }
+    // Drawn once where it lives, so the renderer knows it before it moves inside the tab.
+    drawWorkspaceRepo();
+    slot.append(repoView);
+    void loadWorkspaceRepo();
+  }
+  if (!access && projectDetail === "documents") {
+    if (workspaceView) for (const group of projectDetails.querySelectorAll("[data-group-project]")) {
+      const item = deliveryData?.projects.find(entry => entry.id === group.dataset.groupProject);
+      if (item) loadSidebarDocuments(item, group);
+    }
+    else loadSidebarDocuments(project);
+  }
 }
 async function loadProjectDetail(force = false) {
   const kind = projectDetail, project = selectedProject;
@@ -4966,7 +5095,7 @@ async function openProjectText(title, url, read) {
 projectDetails.onclick = e => {
   if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
   const target = e.target.closest("button,a");
-  const project = deliveryData?.projects.find(item => item.id === selectedProject);
+  const project = deliveryData?.projects.find(item => item.id === (target?.closest("[data-group-project]")?.dataset.groupProject || selectedProject));
   if (!target || !project) return;
   if (target.dataset.docsSort) {
     docsSort = target.dataset.docsSort;
@@ -4984,7 +5113,7 @@ projectDetails.onclick = e => {
   else if (projectCreate) openProjectRecordForm(project.id, projectCreate);
   else if (projectDocument) {
     const doc = projectDocuments(project).find(item => item.key === projectDocument);
-    if (doc) void openSidebarDocument(doc);
+    if (doc) void openSidebarDocument(doc, project);
   }
   else if (openArtifact) void inspectArtifact(openArtifact);
   else if (projectSkill) void openProjectText(projectSkill, deliveryUrl + "/" + project.id + "/skills/" + encodeURIComponent(projectSkill), async response => (await response.json()).text);

@@ -143,7 +143,7 @@ export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {
   for (const call of answer.calls) {
     if (!call || !tools.some(tool => tool.name === call.name) || typeof call.args !== "string")
       throw Error("Claude Code requested an unavailable tool.");
-    const input = JSON.parse(call.args);
+    const input = parseToolArgs(call.args) as JsonObject;
     if (!input || typeof input !== "object" || Array.isArray(input)) throw Error("Claude Code returned invalid tool arguments.");
     toolCalls.push({ name:call.name, args:input });
   }
@@ -153,6 +153,15 @@ export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {
     inputTokens:(usage.input_tokens ?? 0) + cached + written, outputTokens:usage.output_tokens ?? 0,
     cacheReadTokens:cached, cacheWriteTokens:written, thinkingTokens:usage.output_tokens_details?.thinking_tokens,
   } } : {}) };
+}
+
+/** Owner 18 Dec ("wtf is this"): a turn died on "Invalid escape character ?" because the model put a backslash before a
+ * character JSON does not escape (a regex inside a shell command). Such a backslash is read as a literal backslash. */
+export function parseToolArgs(text: string): unknown {
+  try { return JSON.parse(text); } catch (error) {
+    const repaired = text.replace(/\\([\s\S])/g, (pair, c: string) => '"\\/bfnrtu'.includes(c) ? pair : "\\\\" + c);
+    try { return JSON.parse(repaired); } catch { throw Error("Claude Code returned tool arguments that are not valid JSON: " + (error as Error).message); }
+  }
 }
 
 /** A one-word reply from the smallest model: Claude Code reports the subscription quota with every reply. */

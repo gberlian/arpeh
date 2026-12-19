@@ -101,7 +101,7 @@ test("the checkout fingerprint changes on every edit, also of an already changed
 
 test("the guard's step count is a workspace setting, default 15", () => {
   const ws = mkdtempSync(path.join(tmpdir(), "ws-"));
-  assert.equal(readWorkspaceSettings(ws).noProgressSteps, 15);
+  assert.equal(readWorkspaceSettings(ws).noProgressSteps, 30);
   assert.equal(writeWorkspaceSettings(ws, { noProgressSteps: 8 }).noProgressSteps, 8);
   assert.equal(writeWorkspaceSettings(ws, { noProgressSteps: 0 }).noProgressSteps, 0);
   assert.throws(() => writeWorkspaceSettings(ws, { noProgressSteps: -1 }), /Steps without a change/);

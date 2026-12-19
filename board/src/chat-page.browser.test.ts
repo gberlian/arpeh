@@ -9,7 +9,16 @@ import { buildBoardClients } from "./client-entry.ts";
 const clientBundles = buildBoardClients();
 
 const PORT = process.env.APETOWN_BOARD_PORT || "5197", RAY = process.env.APETOWN_BOARD_WORKSPACE || "arpeh";
-const url = "http://127.0.0.1:" + PORT + "/board/p/" + RAY;
+/** Owner 18 Dec: /board/p/<workspace> opens the workspace view; these tests work on one project's page. */
+const base = "http://127.0.0.1:" + PORT + "/board/p/" + RAY;
+const listed: any[] = await fetch("http://127.0.0.1:" + PORT + "/api/rays/" + RAY + "/projects", { signal:AbortSignal.timeout(8000) }).then(r => r.ok ? r.json() : {}, () => ({})).then((d: any) => d.projects || []);
+// A project whose agent is not answering right now (a finished last message), with the most requirement cards.
+const PROJECT = process.env.APETOWN_BOARD_PROJECT || [...listed].sort((a, b) => Number(!!a.agentWorking) - Number(!!b.agentWorking) || (b.tasks?.length || 0) - (a.tasks?.length || 0))[0]?.id || "";
+const url = base + (PROJECT ? "?project=" + encodeURIComponent(PROJECT) : "");
+// A document of the opened project's repository, for the document-link test.
+const docOf = (item: any) => ["docs/onboarding.md", "README.md", "docs/how-it-works.md"].find(file => item?.repository && existsSync(item.repository + "/" + file));
+const DOC_PROJECT = (listed.find(item => item.id === PROJECT && docOf(item)) || listed.find(item => !item.agentWorking && docOf(item)) || listed.find(docOf))?.id || PROJECT;
+const DOC = docOf(listed.find(item => item.id === DOC_PROJECT)) || "docs/onboarding.md";
 const CHROME = process.env.HARNESS_CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const at = (s: number) => new Date(Date.now() - s * 1000).toISOString();
@@ -47,7 +56,7 @@ async function withPage(running: boolean, work: (page: any, browser: any, reopen
     page.on("request", async (r: any) => {
       try {
         const u = r.url().split("#")[0];
-        if (r.isNavigationRequest() && u.split("?")[0] === url) return r.respond({ status:200, contentType:"text/html; charset=utf-8", body:injectSidebar(projectPage(RAY, token), { guest:false, name:"Tester", workspace:null }) });
+        if (r.isNavigationRequest() && u.split("?")[0] === base) return r.respond({ status:200, contentType:"text/html; charset=utf-8", body:injectSidebar(projectPage(RAY, token), { guest:false, name:"Tester", workspace:null }) });
         if (r.isNavigationRequest() && u === new URL("/board/projects", url).href) return r.respond({ status:200, contentType:"text/html; charset=utf-8", body:projectsPage(token) });
         const bundle = bundles.get(new URL(u).pathname);
         if (bundle) return r.respond({ status:200, contentType:"text/javascript", body:await bundle.text() });
@@ -112,11 +121,12 @@ test("an unsent message is still in the message box after leaving the page and c
 
 test("a document link in a chat reply opens the document window, not a new tab", async () => {
   await withPage(false, async (page, browser) => {
+    if (DOC_PROJECT !== PROJECT) { await page.goto(base + "?project=" + encodeURIComponent(DOC_PROJECT), { waitUntil:"domcontentloaded" }); await page.waitForSelector("#parallel-log .ex, #parallel-log p", { timeout:20000 }); await sleep(1500); }
     const tabs = (await browser.pages()).length;
-    await page.evaluate('(() => { const a = document.createElement("a"); a.id = "probe-doc-link"; a.setAttribute("href", "docs/onboarding.md"); a.target = "_blank"; a.textContent = "docs/onboarding.md"; document.getElementById("parallel-log").prepend(a); a.click(); })()');
+    await page.evaluate('(() => { const a = document.createElement("a"); a.id = "probe-doc-link"; a.setAttribute("href", ' + JSON.stringify(DOC) + '); a.target = "_blank"; a.textContent = ' + JSON.stringify(DOC) + '; document.getElementById("parallel-log").prepend(a); a.click(); })()');
     await page.waitForFunction('!document.getElementById("panel").hidden && (document.querySelector("#pbody .board-document")?.textContent || "").length > 40', { timeout:15000 });
     expect((await browser.pages()).length).toBe(tabs);
-    expect(await page.evaluate('document.querySelector("#pbody .board-document").textContent')).toContain("onboarding");
+    expect(String(await page.evaluate('document.querySelector("#pbody .board-document").textContent')).length).toBeGreaterThan(40);
   });
 }, 60000);
 

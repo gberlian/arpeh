@@ -44,7 +44,6 @@ import { subscriptionHome, subscriptionKnown } from './harness/subscriptions.ts'
 import { cancelSubscriptionSignIn, listSubscriptions, removeSubscription, startSubscriptionSignIn, submitSubscriptionCode, subscriptionInUse, subscriptionSignInState, useSubscription } from './harness/subscriptions.ts';
 import { probeClaudeCodeQuota, probeClaudeCodeQuotaOf } from './harness/claude-code.ts';
 import { handleWorkspaceChat, WORKSPACE_CHAT_ROUTE } from './workspace-chat.ts';
-import { workspaceHomePage } from './workspace-page.ts';
 import { startTurnChecks } from './turn-checks.ts';
 import { handleTasksApi, handleTaskRecheck } from './harness/tasks-api.ts';
 import { handleThemes, readThemes, injectTheme } from './themes.ts';
@@ -286,7 +285,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     } else if(/^[/]board[/]w[/][^/]+$/.test(p)&&req.method==='GET') {
       // Owner 18 Dec: the page a workspace opens on.
       let ws='';try{ws=decodeURIComponent(p.slice(9));}catch{}
-      r=projectNames(s.root).includes(ws)?html(workspaceHomePage(ws,decisions.issueToken())):new Response('not found',{status:404});
+      r=projectNames(s.root).includes(ws)?new Response(null,{status:302,headers:{location:'/board/p/'+encodeURIComponent(ws)}}):new Response('not found',{status:404});
     } else if(WORKSPACE_CHAT_ROUTE.test(p)&&req.method==='GET') {
       const [,ws,kind]=WORKSPACE_CHAT_ROUTE.exec(p)!;
       r=projectNames(s.root).includes(ws!)?await handleWorkspaceChat(u,s.root,ws!,kind!):Response.json({error:'Not found.'},{status:404});

@@ -45,7 +45,7 @@ test("the owner can switch with a working Claude subscription", async () => {
 test("defaults: fold past 20k tokens, keep 8 turns, no display name", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "ws-settings-"));
   try {
-    assert.deepEqual(readWorkspaceSettings(dir), { foldTokens: 20_000, keepTurns: 8, maxSteps: 100, maxTurnMinutes:90, foldPercent: 90, noProgressSteps: 15 });
+    assert.deepEqual(readWorkspaceSettings(dir), { foldTokens: 20_000, keepTurns: 8, maxSteps: 100, maxTurnMinutes:90, foldPercent: 90, noProgressSteps: 30 });
     assert.equal(turnDurationMs(readWorkspaceSettings(dir)), 90 * 60_000);
     assert.equal(DEFAULT_FOLD_TOKENS, 20_000);
     assert.equal(DEFAULT_KEEP_TURNS, 8);

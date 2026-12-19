@@ -1,14 +1,20 @@
 # Board
 
-## Workspace page
+## Workspace view
 
-Switching workspace opens `/board/w/<workspace>`: projects on the left (agent light, failing / passing / inbox counts, Open, Result, Message), one chat in the middle.
+`/board/p/<workspace>` without a project opens the workspace view (`/board/w/<workspace>` redirects there): the project page's own layout, project cards on the left, the same chat on the right. A card slides into its project in place (the address gets `?project=`); the top bar's All projects link and the browser's Back slide out again.
 
-![[../../board/src/workspace-page.ts#workspaceHomePage]]
+![[../../board/src/client/workspace-legacy.js#setWorkspaceView]]
 
-The chat shows the newest turns of every project's chat, oldest first.
+![[../../board/src/client/workspace-legacy.js#workspaceGridNode]]
 
-![[../../board/src/harness/project-chats.ts#workspaceFeed]]
+On the workspace view, Decisions and Documents list every project's, grouped under its title, and Repo shows the workspace repository.
+
+![[../../board/src/client/workspace-legacy.js#workspaceGroupNodes]]
+
+The picker inside the message box shows Auto or the project chosen by hand.
+
+![[../../board/src/client/workspace-legacy.js#paintWorkspaceTarget]]
 
 A message without a chosen project is routed: a project named in the message wins; otherwise the workspace's model picks one from each project's title, purpose, expectations, newest cards and last reply; if the model fails, the project sharing the most words wins. The message then goes to that project's own chat.
 

@@ -28,7 +28,7 @@ export const DEFAULT_MAX_STEPS = 100;
 export const DEFAULT_MAX_TURN_MINUTES = 90;
 export const MODEL_CALL_TIMEOUT_MS = 10 * 60_000;
 export const DEFAULT_FOLD_PERCENT = 90;
-export const DEFAULT_NO_PROGRESS_STEPS = 15;
+export const DEFAULT_NO_PROGRESS_STEPS = 30;
 export type WorkspaceSettings = { displayName?: string; foldTokens: number; keepTurns: number; maxSteps: number; maxTurnMinutes: number; foldPercent: number; noProgressSteps: number };
 
 export function turnDurationMs(settings: Pick<WorkspaceSettings, "maxTurnMinutes">) {
