@@ -245,6 +245,16 @@ dialog#new-chat-dialog { width:min(560px, calc(100vw - 32px)); padding:0; }
 .trace-tool small { color:var(--mute); margin-left:6px; }
 .trace pre { margin:6px 0 10px; padding:10px; max-height:300px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--rule); border-radius:6px; background:var(--ink); }
 .trace .trace-copy { margin:0 0 12px; }
+.trace.has-chapters { display:grid; grid-template-columns:minmax(180px,260px) minmax(0,1fr); gap:0 20px; align-items:start; }
+.trace .trace-chapters { position:sticky; top:0; max-height:calc(100dvh - 48px); overflow:auto; overscroll-behavior:contain; padding:2px 8px 12px 0; border-right:1px solid var(--rule); font-size:13px; }
+.trace .trace-chapters ol { list-style:none; margin:0; padding:0; } .trace .trace-chapters li { margin:0 0 6px; }
+.trace .trace-chapters button { display:block; width:100%; text-align:left; background:none; border:0; padding:3px 6px; border-radius:4px; color:var(--soft); font:inherit; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.trace .trace-chapters button:hover { background:var(--hover); color:var(--text); }
+.trace .trace-chapters .chap-step { font-weight:600; color:var(--text); } .trace .trace-chapters .chap-say { display:block; font-weight:400; color:var(--mute); overflow:hidden; text-overflow:ellipsis; }
+.trace .trace-chapters .chap-tool { padding-left:16px; font-size:12px; color:var(--mute); } .trace .trace-chapters .chap-tool code { color:var(--soft); margin-right:6px; } .trace .trace-chapters .chap-tool.bad, .trace .trace-chapters .chap-tool.bad code { color:var(--fail, #e5484d); }
+.trace .trace-chapters li[aria-current] > .chap-step { background:var(--hover); box-shadow:inset 2px 0 var(--done); }
+.trace .trace-step, .trace .trace-tool { scroll-margin-top:12px; } .trace .trace-flash { animation:traceflash 1.4s ease-out; } @keyframes traceflash { from { background:var(--hover); } to { background:transparent; } }
+@media (max-width:760px) { .trace.has-chapters { display:block; } .trace .trace-chapters { position:static; max-height:35dvh; border-right:0; border-bottom:1px solid var(--rule); margin-bottom:10px; } }
 .trace details.trace-step > summary, .trace details.trace-tool > summary { display:flex; align-items:baseline; gap:8px; min-width:0; cursor:pointer; list-style:none; color:var(--soft); font-size:14px; }
 .trace details > summary::-webkit-details-marker { display:none; }
 .trace details.trace-step > summary::before, .trace details.trace-tool > summary::before { content:'▸'; color:var(--mute); flex:none; }

@@ -820,7 +820,7 @@ test('a whole-document transclusion starts folded and opens in a scrollable fram
 
 import { readFileSync as readStyleFile } from "node:fs";
 
-test("the turn details window shows every step with its tools, commands and output, nothing folded", async () => {
+test("the turn details window lists every step as a chapter that jumps to it", async () => {
   intercept = async (r: any, u: string) => {
     if (!u.includes("/turns/")) return false;
     await r.respond({ status:200, contentType:"application/json", body:JSON.stringify(((probe: any) => ({ ...probe, turn:probe }))({ at:at(60), ms:42000, model:"probe-model", inputMessage:"PROBE input", reply:"PROBE final reply", steps:[
@@ -840,6 +840,11 @@ test("the turn details window shows every step with its tools, commands and outp
       expect(seen.steps.length).toBe(2);
       for (const word of ["Step 1", "2 tool calls", "PROBE comment before step one", "Probe tool one", "echo probe-secret-output", "Probe tool two"]) expect(seen.steps[0]).toContain(word);
       expect(seen.steps[1]).toContain("PROBE final reply");
+      const nav = await page.evaluate('(() => { const n = document.querySelector("#pbody .trace-chapters"); return n ? [...n.querySelectorAll("[data-trace-jump]")].map(b => b.innerText).join(" | ") : null; })()') as any;
+      for (const word of ["Step 1 · 2 tools", "PROBE comment before step one", "Probe tool one", "Probe tool two", "Step 2"]) expect(nav).toContain(word);
+      await page.evaluate('document.querySelector("#pbody .trace-chapters [data-trace-jump=trace-step-1]").click()');
+      // The step jumped to is flashed and in view (a short turn already fits the window).
+      await page.waitForFunction('(() => { const s = document.getElementById("trace-step-1"), p = document.getElementById("panel").getBoundingClientRect(), r = s.getBoundingClientRect(); return s.classList.contains("trace-flash") && r.top >= p.top - 1 && r.top < p.bottom - 20; })()', { timeout:5000 });
       if (process.env.SHOT_DIR) { await applyTheme(page, "Dark"); await page.screenshot({ path:process.env.SHOT_DIR + "/turn-details.png" }); }
     });
   } finally { intercept = null; }

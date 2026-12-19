@@ -77,6 +77,10 @@ Each reading runs on the subscription it is for, also inside the board's own pro
 
 Every step shows its comment, its tools, each tool's command and output, with nothing folded.
 
+On the left, a chapter list names each step (its number, tool count and the first line of its comment) with one row per tool; a click scrolls the window to that step or tool, and the step being read is marked while scrolling.
+
+![[../../board/src/client/workspace-legacy.js#wireTraceChapters]]
+
 ## Tool arguments that do not parse
 
 A backslash JSON does not escape is read as a plain backslash; arguments that still do not parse (a response cut off mid-call) go back to the model as that tool's error, and the turn goes on.

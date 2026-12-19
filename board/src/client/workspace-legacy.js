@@ -1542,6 +1542,7 @@ function turnTraceNode(t) {
   // line under it, and the tools that ran at the same time in one group.
   let elapsed = 0;
   const all = t.steps || [];
+  const chapters = [];
   const steps = all.map((step, i) => {
     const runs = (step.tools || []).filter(t => !["context_fold", "no_progress"].includes(t.name));
     const notes = (step.tools || []).filter(t => ["context_fold", "no_progress"].includes(t.name));
@@ -1561,7 +1562,7 @@ function turnTraceNode(t) {
       "input " + fmtN(k.fresh), "output " + fmtN(k.output)].join(" · ")) : null;
     const toolNode = (tool, n) => {
       const shell = typeof tool.command === "string";
-      return h("div", { key:"tool:" + n, class:"trace-tool" + (tool.error ? " bad" : "") },
+      return h("div", { key:"tool:" + n, id:"trace-tool-" + i + "-" + runs.indexOf(tool), class:"trace-tool" + (tool.error ? " bad" : "") },
         h("div", { key:"head", class:"trace-tool-head" }, h("code", { key:"name" }, tool.name), tool.title || shell ? h("span", { key:"title", class:"tt" }, String(tool.title || tool.command.split(String.fromCharCode(10))[0].slice(0, 160))) : null,
           h("small", { key:"meta" }, [tool.error ? "Failed" : "", direct && tool.startedMs != null ? "+" + spanMs(tool.startedMs) : "",
             tool.ms != null ? spanMs(tool.ms) : ""].filter(Boolean).join(" · "))),
@@ -1583,8 +1584,13 @@ function turnTraceNode(t) {
     // Owner 7 Dec: each step shows its own text (the last one is the final reply) and Raw replaces the formatted parts.
     const said = step.responseText || (i === all.length - 1 ? t.reply : "");
     const reply = said ? h("div", { key:"reply", class:"trace-said msg", "data-trace-formatted":"1", ref:rawHtml(chatMd(said)) }) : null;
+    // Owner 19 Dec: the steps are listed as chapters on the left; each step and tool jumps to its place.
+    chapters.push({ i, title:(native ? "Turn " : "Step ") + (i + 1),
+      say:said ? said.replace(/[#*_`>]/g, "").trim().split(String.fromCharCode(10))[0].slice(0, 160) : "",
+      tools:ordered.map(tool => ({ id:"trace-tool-" + i + "-" + runs.indexOf(tool), name:tool.name, bad:!!tool.error,
+        title:String(tool.title || (typeof tool.command === "string" ? tool.command.split(String.fromCharCode(10))[0] : "")).slice(0, 160) })) });
     // Owner 19 Dec: no folds inside the window: every step shows its tools, commands and output.
-    return h("section", { key:"step:" + i, class:"trace-step" },
+    return h("section", { key:"step:" + i, id:"trace-step-" + i, class:"trace-step" },
       h("header", { key:"caption", class:"trace-step-head" }, h("span", { key:"title", class:"trace-step-title" }, caption)),
         tokenLine,
       notes.map((note, n) => h("p", { key:"note:" + n, class:"trace-meta", "data-trace-formatted":"1" }, String(note.title || note.out || note.name))),
@@ -1598,7 +1604,14 @@ function turnTraceNode(t) {
           capture?.responseOmitted ? "Capture exceeded the size limit or could not be serialized." : "Output was not captured.")));
   });
   // Owner 6 Dec: Copy reference comes first; the formatted view is the default and the runtime payloads show only in Raw.
-  return h("div", { class:"pcard trace" }, h("h2", { key:"title" }, "Turn details"),
+  const chapterNav = chapters.length > 1 || chapters[0]?.tools.length > 2 ? h("nav", { key:"chapters", class:"trace-chapters", "aria-label":"Steps" },
+    h("ol", { key:"list" }, chapters.map(c => h("li", { key:"c" + c.i, "data-chapter":"trace-step-" + c.i },
+      h("button", { key:"step", type:"button", class:"chap-step", "data-trace-jump":"trace-step-" + c.i, title:c.say || c.title },
+        h("span", { key:"title" }, c.title + (c.tools.length ? " · " + c.tools.length + (c.tools.length === 1 ? " tool" : " tools") : "")),
+        c.say ? h("span", { key:"say", class:"chap-say" }, c.say) : null),
+      c.tools.map(tool => h("button", { key:tool.id, type:"button", class:"chap-tool" + (tool.bad ? " bad" : ""), "data-trace-jump":tool.id, title:tool.title || tool.name },
+        h("code", { key:"name" }, tool.name), tool.title ? h("span", { key:"title" }, tool.title) : null)))))) : null;
+  return h("div", { class:"pcard trace" + (chapterNav ? " has-chapters" : "") }, chapterNav, h("div", { key:"main", class:"trace-main" }, h("h2", { key:"title" }, "Turn details"),
     h("button", { key:"copy", class:"trace-copy", type:"button", id:"copy-ref" }, "Copy reference"),
     t.deletable ? h("button", { key:"delete", class:"trace-copy quiet", type:"button", id:"delete-turn", style:"margin-left:8px" }, "Delete message") : null,
     h("p", { key:"meta", class:"trace-meta" }, [t.model, new Date(t.at).toLocaleTimeString(), spanMs(t.ms), t.estimate ? t.estimate.map(money).join("–") : ""].filter(Boolean).join(" · ")),
@@ -1612,20 +1625,40 @@ function turnTraceNode(t) {
     steps.length ? steps : t.reply ? h("section", { key:"reply", class:"trace-step" }, h("h3", { key:"caption" }, "Reply"), h("div", { key:"said", class:"trace-said msg", ref:rawHtml(chatMd(t.reply)) })) :
       h("p", { key:"none", class:"mute" }, t.busy ? "Turn in progress." : "No tool calls were recorded."),
     t.error ? h("p", { key:"error", class:"bad" }, String(t.errorSummary || t.error)) : null,
-    diagnostics ? h("div", { key:"diagnostics", "data-trace-raw":"1", hidden:true }, tracePayloadNode("payload", "Error diagnostics", t.error)) : null);
+    diagnostics ? h("div", { key:"diagnostics", "data-trace-raw":"1", hidden:true }, tracePayloadNode("payload", "Error diagnostics", t.error)) : null));
+}
+let traceSpy = null;
+// The chapter list jumps to a step or tool and marks the step being read.
+function wireTraceChapters() {
+  if (traceSpy) panel.removeEventListener("scroll", traceSpy);
+  traceSpy = null;
+  const nav = pbody.querySelector(".trace-chapters");
+  panel.classList.toggle("wide", !!nav);
+  if (!nav) return;
+  for (const button of nav.querySelectorAll("[data-trace-jump]")) button.onclick = () => {
+    let target = document.getElementById(button.dataset.traceJump);
+    if (target && !target.getClientRects().length) target = target.closest(".trace-step");
+    if (!target) return;
+    target.scrollIntoView({ block:"start", behavior:"smooth" });
+    target.classList.remove("trace-flash"); void target.offsetWidth; target.classList.add("trace-flash");
+  };
+  const items = [...nav.querySelectorAll("li[data-chapter]")];
+  traceSpy = () => {
+    const top = panel.getBoundingClientRect().top + 60;
+    let current = items[0];
+    for (const li of items) { const step = document.getElementById(li.dataset.chapter); if (step && step.getBoundingClientRect().top <= top) current = li; }
+    for (const li of items) li.toggleAttribute("aria-current", li === current);
+    if (current && (current.offsetTop < nav.scrollTop || current.offsetTop > nav.scrollTop + nav.clientHeight - 40)) nav.scrollTop = current.offsetTop - 20;
+  };
+  panel.addEventListener("scroll", traceSpy, { passive:true });
+  traceSpy();
 }
 function wireCopyReference(ref) {
-  const expand = pbody.querySelector("[data-trace-expand]");
-  if (expand) expand.onclick = () => {
-    const steps = [...pbody.querySelectorAll("details.trace-step")], open = steps.some(step => !step.open);
-    for (const step of steps) step.open = open;
-    expand.textContent = open ? "Close all steps" : "Open all steps";
-  };
+  wireTraceChapters();
   const raw = pbody.querySelector("[data-trace-switch]");
   if (raw) raw.onchange = () => {
     for (const part of pbody.querySelectorAll("[data-trace-raw]")) part.hidden = !raw.checked;
     for (const part of pbody.querySelectorAll("[data-trace-formatted]")) part.hidden = raw.checked;
-    if (raw.checked) for (const step of pbody.querySelectorAll("details.trace-step")) step.open = true;
   };
   pbody.querySelector("#copy-ref").onclick = async (ev) => {
     try { await navigator.clipboard.writeText(ref); ev.target.textContent = "Copied"; } catch { ev.target.textContent = "Copy failed"; }
