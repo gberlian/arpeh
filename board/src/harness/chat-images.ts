@@ -92,6 +92,26 @@ export function chatFileNote(root: string, ray: string, images: readonly ChatIma
     files.map(image => "- " + image.name + ": " + path.join(imageDirectory(root, ray), image.file)).join("\n");
 }
 
+/** Owner 20 Dec: a picture a tool returned (view_image) is kept beside the chat's pictures, so turn details shows it. */
+export function keepToolImages(root: string, ray: string, attachments: readonly MessageAttachment[] = []): { file:string; name:string }[] {
+  const kept: { file:string; name:string }[] = [];
+  for (const attachment of attachments) {
+    const source = (attachment as { path?: string }).path;
+    if (attachment.type !== "image" || !source) continue;
+    const ext = path.extname(source).slice(1).toLowerCase().replace("jpeg", "jpg");
+    if (!(ext in formats)) continue;
+    try {
+      const bytes = readFileSync(source);
+      if (bytes.length > MAX_CHAT_IMAGE_BYTES) continue;
+      const dir = imageDirectory(root, ray), file = randomUUID() + "." + ext;
+      mkdirSync(dir, { recursive:true, mode:0o700 });
+      writeFileSync(path.join(dir, file), bytes, { mode:0o600, flag:"wx" });
+      kept.push({ file, name:path.basename(source) });
+    } catch (error) { console.error("Could not keep a tool's picture:", (error as Error).message); }
+  }
+  return kept;
+}
+
 export function chatImageView(images: readonly ChatImage[] = []) {
   return images.map(({ file, name }) => ({ file, name }));
 }

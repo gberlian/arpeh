@@ -6,7 +6,7 @@ import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { parseRepositoryChoice, provisionRepository } from "../project-repository.ts";
 import { readFileSync } from "node:fs";
-import { extract, runAgent, type CanonicalToolCall } from "jsx-ai";
+import { extract, runAgent, type CanonicalToolCall, type MessageAttachment } from "jsx-ai";
 import { readConfig, usesChatGPTPlan, usesClaudeCode } from "./provider.ts";
 import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
 import { callClaudeCode } from "./claude-code.ts";
@@ -25,6 +25,7 @@ import { askDecision, decisionAnswerRead } from "./board-tools.ts";
 import { readDecision } from "../decisions.ts";
 import { boardStatus } from "./board-status.ts";
 import { historyAcross } from "./history-search.ts";
+import { keepToolImages } from "./chat-images.ts";
 import { addRequirement, boardCardAction, saveTaskCheck, type CardAction } from "../card-actions.ts";
 import { guardedModelFetch, modelErrorMessage } from "./model-fetch.ts";
 import { checkoutFingerprint, LiveOutput, NoProgressGuard } from "./turn-progress.ts";
@@ -165,13 +166,13 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
         if (call.name === "board_status") return { content: boardStatus(root, ray, project.id) };
         const text = String(call.args.text ?? "").trim();
         if (!text) return { content: "Write the request for " + project.title + "'s agent.", isError: true };
-        const target = await enableDeliveryAgent(root, ray, project), message = "[Workspace agent] " + text;
+        const target = await enableDeliveryAgent(root, ray, project), message = "[Workspace agent] " + text, turnId = randomUUID();
         try {
-          queueProjectChat(root, ray, target.id, { id: randomUUID(), text: message, via: "workspace", ownerAccess: deps.ownerAccess === true });
-          return { content: "Sent to " + project.title + "; its agent started a turn." };
+          queueProjectChat(root, ray, target.id, { id: turnId, text: message, via: "workspace", ownerAccess: deps.ownerAccess === true });
+          return { content: "Sent to " + project.title + " (turn " + turnId + "); its agent started a turn." };
         } catch (error) { if (!(error instanceof ChatError) || error.status !== 409) throw error; }
-        sendToChat(root, ray, target.id, message);
-        return { content: project.title + "'s agent is busy; it starts on this request when its current turn ends." };
+        sendToChat(root, ray, target.id, message, undefined, turnId);
+        return { content: project.title + "'s agent is busy; it starts on this request (turn " + turnId + ") when its current turn ends." };
       } catch (error) { return { content: (error as Error).message, isError: true }; }
     }
     if (!projectId || !chat) return executeTool(CHAT_BOARD_TOOLS.has(call.name) ? board : files, call, signal, onOutput);
@@ -337,6 +338,8 @@ if (import.meta.main) {
       record({ kind: "start", id: "nudge-" + step, step, at: new Date().toISOString(), name: "no_progress", title, input: { steps: guard.fired!.steps } });
       record({ kind: "end", id: "nudge-" + step, at: new Date().toISOString(), durationMs: 0, output: line, size: line.length, failed: false });
     };
+    // Owner 20 Dec: a picture a tool returned is kept with its step, so turn details shows it.
+    const imagesOf = (result: unknown) => { const images = keepToolImages(root, ray, (result as { attachments?: MessageAttachment[] } | null)?.attachments); return images.length ? { images } : {}; };
     const toolStarts = new Map<string, number>();
     const runTool = async (call: CanonicalToolCall, step: number) => {
       const description = call.args.description;
@@ -347,7 +350,7 @@ if (import.meta.main) {
       const result = await executeWithContext(call).catch(error => ({ content: (error as Error).message, isError: true }));
       const output = String(result.content);
       record({ kind:"end", id:call.id, at:new Date().toISOString(), durationMs:performance.now()-start,
-        output, size:output.length, failed:!!result.isError });
+        output, size:output.length, failed:!!result.isError, ...imagesOf(result) });
       liveOutput.end(call.id);
       guard.toolEnded(call.name, !!result.isError);
       return result;
@@ -415,7 +418,7 @@ if (import.meta.main) {
             const output = String(content);
             record({ kind:"end", id:event.call.id, at:new Date().toISOString(),
               durationMs:start == null ? undefined : performance.now()-start,
-              output, size:output.length, failed:!!isError });
+              output, size:output.length, failed:!!isError, ...imagesOf(event.result) });
             liveOutput.end(event.call.id);
           } else if (event.type === "model_end") {
             liveOutput.note("model", null);

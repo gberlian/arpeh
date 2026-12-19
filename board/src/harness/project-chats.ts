@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getBoardProject, projectCodeRepository, projectMainBranch, projectMainRef, projectRepository, type DeliveryProject } from "../delivery-projects.ts";
+import { boardProjects, getBoardProject, projectCodeRepository, projectMainBranch, projectMainRef, projectRepository, type DeliveryProject } from "../delivery-projects.ts";
 import { parseRpm } from "../rpm.ts";
 import { applySubscriptionEnv, subscriptionInUse } from "./subscriptions.ts";
 import { readConfig, CLAUDE_CODE_EFFORTS, responsesEfforts, usesClaudeCode, type HarnessConfig, type ThinkingEffort } from "./provider.ts";
@@ -24,6 +24,7 @@ import { nextRequest, type RequestTokens } from "./request-preview.ts";
 import { chatFileNote, chatImageAttachments, chatImageView, discardChatImages, saveChatImages, type ChatImage, type ChatImageUpload } from "./chat-images.ts";
 import { taskToolTitle } from "../board-tasks.ts";
 import { turnErrorSummary } from "./model-fetch.ts";
+import { turnProduced, type Changed } from "./turn-produced.ts";
 
 export const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 type Card = { project: string; result: string; title: string; acceptance?: string };
@@ -49,7 +50,8 @@ export type ChatTrace = Pick<TurnRecord, "provider" | "auth" | "model"> & {
 };
 export type ChatEvent =
   | { kind: "start"; id: string; at?: string; name: string; input: unknown; step?: number; title?: string }
-  | { kind: "end"; id: string; at?: string; durationMs?: number; output: string; failed: boolean; /** full output length */ size?: number }
+  | { kind: "end"; id: string; at?: string; durationMs?: number; output: string; failed: boolean; /** full output length */ size?: number;
+    /** Pictures the tool returned, kept in chat-images (owner 20 Dec). */ images?: { file: string; name: string }[] }
   /** Owner 10 Dec: what the model said with a step that also called tools, shown above that step's tools in the chat. */
   | { kind: "say"; id: string; at?: string; step?: number; text: string };
 
@@ -67,6 +69,56 @@ export const checkoutPath = (root: string, ray: string, id: string) => path.join
 const turnFile = (dir: string, id: string) => path.join(dir, "turns", id + ".json");
 const eventFile = (dir: string, id: string) => path.join(dir, "turns", id + ".jsonl");
 const traceFile = (dir: string, id: string) => path.join(dir, "turns", id + ".trace.json");
+/** Owner 20 Dec: what a turn changed (merged files, Result files), for the links under its reply. */
+const changedFile = (dir: string, id: string) => path.join(dir, "turns", id + ".changed.jsonl");
+function readChanged(dir: string, id: string): Changed[] {
+  try { return readFileSync(changedFile(dir, id), "utf8").split("\n").filter(Boolean).flatMap(line => { try { return [JSON.parse(line) as Changed]; } catch { return []; } }); }
+  catch { return []; }
+}
+/** The turn a workspace agent's request started in a project's chat, found by its text. */
+function forwardedTurn(root: string, ray: string, projectId: string, text: string) {
+  for (const id of entries(chatRoot(root, ray)).filter(id => CHAT_ID.test(id))) {
+    const dir = directory(root, ray, id), chat = read<ProjectChat>(path.join(dir, "chat.json"));
+    if (chat?.projectId !== projectId || chat.workspace) continue;
+    const found = getTurns(dir).find(t => t.text === text);
+    if (found) return found.id;
+  }
+}
+/** Notes files a merge brought to main against the chat's running turn. */
+function noteChanged(dir: string, entry: Changed) {
+  const turn = getTurns(dir).at(-1);
+  if (turn && busy(turn)) appendFileSync(changedFile(dir, turn.id), JSON.stringify(entry) + "\n");
+}
+/** Notes the project's Result files written since the turn began. */
+function noteResultChanges(root: string, ray: string, dir: string, projectId: string, turnId: string, since: number) {
+  const base = path.join(root, ray, ".apetown", "results", projectId), found: string[] = [];
+  const walk = (rel: string, depth: number) => {
+    for (const name of entries(path.join(base, rel))) {
+      if (name.startsWith(".") || name === "node_modules") continue;
+      const r = rel ? rel + "/" + name : name, st = statSync(path.join(base, r), { throwIfNoEntry:false });
+      if (st?.isDirectory()) { if (depth < 3) walk(r, depth + 1); }
+      else if (st && st.mtimeMs >= since) found.push(r);
+    }
+  };
+  walk("", 0);
+  if (found.length) appendFileSync(changedFile(dir, turnId), JSON.stringify({ result: found.slice(0, 20) }) + "\n");
+}
+const IMAGE_MIME: Record<string, string> = { ".png":"image/png", ".jpg":"image/jpeg", ".jpeg":"image/jpeg" };
+/** Owner 20 Dec: the pictures a tool returned, for its step in turn details. Turns before 20 Dec kept only the path,
+ * so their picture shows while the file is still in the workspace. */
+function toolImages(root: string, ray: string, id: string, start: Extract<ChatEvent, { kind: "start" }>, end?: ChatEvent) {
+  if (end?.kind !== "end" || end.failed) return undefined;
+  if (end.images?.length) return end.images.map(image => ({ src:"/api/rays/" + encodeURIComponent(ray) + "/chat-images/" + encodeURIComponent(image.file), name:image.name }));
+  if (start.name !== "view_image") return undefined;
+  const workspace = path.join(root, ray), file = path.resolve(checkoutPath(root, ray, id), String((start.input as { path?: unknown } | null)?.path ?? ""));
+  const mime = IMAGE_MIME[path.extname(file).toLowerCase()], rel = path.relative(workspace, file);
+  if (!mime || !rel || rel.startsWith("..") || path.isAbsolute(rel)) return undefined;
+  try {
+    const st = statSync(file);
+    if (!st.isFile() || st.size > 5 * 1024 * 1024) return undefined;
+    return [{ src:"data:" + mime + ";base64," + readFileSync(file).toString("base64"), name:path.basename(file) }];
+  } catch { return undefined; }
+}
 /** The running commands' last output lines while the turn works (turn-progress.ts LiveOutput; owner 7 Dec). */
 const liveFile = (dir: string, id: string) => path.join(dir, "turns", id + ".live.json");
 /** A request to stop a running turn; the turn's process acknowledges it by adding `ack` (owner 7 Dec). */
@@ -213,6 +265,7 @@ export async function mergeChatProjects(root: string, ray: string, id: string, s
     if (result.status !== "nothing" || readMerges(dir)[project]?.status !== "nothing") saveMerge(dir, project, result);
     // The agent's own commits never show as "commits by others" at the start of its next turn.
     if (result.status === "merged" && result.from && result.to) await recordOwnCommits(dir, repo, result.from, result.to).catch(() => {});
+    if (result.status === "merged" && result.files?.length) noteChanged(dir, { project, files: result.files.slice(0, 200) });
     results.push(result);
   }
   return results;
@@ -505,12 +558,12 @@ export async function projectChatView(root: string, ray: string, id: string) {
     preparing:(() => { const all = preparingProjects(root, ray); return all[chat.projectId ?? ""] ?? all[id]; })(),
     // Owner 6 Dec: each message shows how long it took and its API price estimate.
     turns: turns.slice(-50).map(({ id, at, endedAt, text, answer, error, source, stopped, provider, auth, images, continuedFrom, by }) => {
-      const trace = read<ChatTrace>(traceFile(dir, id));
+      const trace = read<ChatTrace>(traceFile(dir, id)), events = readEvents(dir, id);
       const usd = trace?.usage ? modelUsage({ provider: trace.provider, model: trace.model, usage: trace.usage }).estimate : null;
       return { id, at, endedAt, text, answer, error:error ? turnErrorSummary(error) : undefined, source, stopped, provider:trace?.provider ?? provider, auth:trace?.auth ?? auth,
         ...(images?.length && !continuedFrom ? { images:chatImageView(images) } : {}),
         stopping: busy(turns.at(-1)) && id === turns.at(-1)!.id && existsSync(stopFile(dir, id)) || undefined,
-        by, events: readEvents(dir, id),
+        by, events, produced: turnProduced(events, readChanged(dir, id), ray, chat.projectId, () => { try { return boardProjects(root, ray); } catch { return []; } }, (project, text) => forwardedTurn(root, ray, project, text)),
         commits: read<OutsideCommits>(turnCommitsFile(dir, id)) ?? undefined,
         live: busy(turns.at(-1)) && id === turns.at(-1)!.id ? read<Record<string, { tail: string; at: string }>>(liveFile(dir, id)) ?? undefined : undefined,
         ms: trace?.ms ?? (endedAt ? Date.parse(endedAt) - Date.parse(at) : undefined), usd: usd ?? undefined };
@@ -583,7 +636,7 @@ export function projectChatTurnDetails(root: string, ray: string, id: string, tu
     const end = ends.get(e.id);
     step.tools.push({ name: e.name, title: e.title && e.name !== "task_check" ? e.title : taskToolTitle(root, ray, chat.projectId, e.name, e.input, e.title),
       args: typeof e.input === "string" ? e.input : JSON.stringify(e.input, null, 2),
-      out: end?.output, error: end?.failed,
+      out: end?.output, error: end?.failed, images: toolImages(root, ray, id, e, end),
       startedMs: e.at ? Date.parse(e.at) - Date.parse(turn.at) : undefined,
       ms: end?.durationMs ?? (e.at && end?.at ? Date.parse(end.at) - Date.parse(e.at) : undefined) });
     steps.set(index, step);
@@ -676,11 +729,11 @@ const queuedDir = (dir: string) => path.join(dir, "queued");
 
 /** A message from the board in the owner's name (an answered decision, owner 7 Dec): starts a turn at once, or, while a
  * turn runs, waits as the next one (the running turn starts it when it ends). */
-export function sendToChat(root: string, ray: string, id: string, text: string, start = queueProjectChat): "started" | "queued" {
+export function sendToChat(root: string, ray: string, id: string, text: string, start = queueProjectChat, turnId?: string): "started" | "queued" {
   getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
   mkdirSync(queuedDir(dir), { recursive: true });
-  save(path.join(queuedDir(dir), new Date().toISOString().replace(/[:.]/g, "-") + "-" + randomUUID() + ".json"), { text });
+  save(path.join(queuedDir(dir), new Date().toISOString().replace(/[:.]/g, "-") + "-" + randomUUID() + ".json"), { text, ...(turnId ? { id: turnId } : {}) });
   return startQueuedTurn(root, ray, id, start) ? "started" : "queued";
 }
 
@@ -690,8 +743,8 @@ export function startQueuedTurn(root: string, ray: string, id: string, start = q
   if (getTurns(dir).some(busy)) return false;
   const next = entries(queuedDir(dir)).filter(file => file.endsWith(".json")).sort()[0];
   if (!next) return false;
-  const file = path.join(queuedDir(dir), next), item = read<{ text: string }>(file);
-  try { start(root, ray, id, { id: randomUUID(), text: String(item?.text ?? "") }); }
+  const file = path.join(queuedDir(dir), next), item = read<{ text: string; id?: string }>(file);
+  try { start(root, ray, id, { id: item?.id && CHAT_ID.test(item.id) ? item.id : randomUUID(), text: String(item?.text ?? "") }); }
   catch (error) { if (error instanceof ChatError && error.status === 409) return false; rmSync(file, { force: true }); throw error; }
   rmSync(file, { force: true });
   return true;
@@ -749,6 +802,8 @@ export async function runProjectChatTurn(
       live: map => { if (Object.keys(map).length) save(liveFile(dir, turnId), map); else rmSync(liveFile(dir, turnId), { force: true }); } });
     clearInterval(stopTimer);
     answer = await mergeAtTurnEnd(root, ray, id, dir, turnId, answer);
+    try { const project = getProjectChat(root, ray, id).projectId; if (project) noteResultChanges(root, ray, dir, project, turnId, Date.parse(turn.at)); }
+    catch (error) { console.error("Could not note the Result files this turn changed:", error); }
     turn = { ...turn, answer, endedAt: new Date().toISOString() };
   } catch (error) {
     clearInterval(stopTimer);

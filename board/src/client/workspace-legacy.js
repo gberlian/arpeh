@@ -1585,7 +1585,10 @@ function turnTraceNode(t) {
             tool.ms != null ? spanMs(tool.ms) : ""].filter(Boolean).join(" · "))),
         h("div", { key:"pair", class:"trace-pair" },
           h("div", { key:"in" }, h("h5", { key:"label" }, shell ? "Command" : "Input"), h("pre", { key:"text" }, String(shell ? tool.command : tool.args || "Unavailable"))),
-          h("div", { key:"out" }, h("h5", { key:"label" }, "Output"), h("pre", { key:"text" }, String(tool.out ?? "Unavailable")))));
+          h("div", { key:"out" }, h("h5", { key:"label" }, "Output"), h("pre", { key:"text" }, String(tool.out ?? "Unavailable")))),
+        // Owner 20 Dec: a picture the tool returned shows in its step; a click shows it full size.
+        tool.images?.length ? h("div", { key:"images", class:"trace-images" }, tool.images.map((image, k) => h("button", { key:"image" + k, type:"button", class:"trace-image", "data-trace-image":image.src, title:"Show " + image.name + " full size" },
+          h("img", { key:"img", src:image.src, alt:image.name, loading:"lazy" })))) : null);
     };
     // Tools whose run times overlap ran together: one box per group.
     const groups = [];
@@ -1646,6 +1649,19 @@ function turnTraceNode(t) {
 }
 let traceSpy = null;
 // The chapter list jumps to a step or tool and marks the step being read.
+// Owner 20 Dec: a step's picture shows full size over the page; a click or Esc closes it and turn details stays open.
+document.addEventListener("click", event => {
+  const button = event.target.closest?.("button[data-trace-image]");
+  if (!button) return;
+  const view = document.createElement("dialog"), img = document.createElement("img");
+  view.className = "image-full"; img.src = button.dataset.traceImage; img.alt = button.querySelector("img")?.alt || "";
+  view.append(img);
+  view.addEventListener("click", e => { e.stopPropagation(); view.close(); });
+  view.addEventListener("keydown", e => { if (e.key === "Escape") e.stopPropagation(); });
+  view.addEventListener("close", () => view.remove());
+  (button.closest("#panel") || document.body).append(view);
+  view.showModal();
+});
 function wireTraceChapters() {
   if (traceSpy) panel.removeEventListener("scroll", traceSpy);
   traceSpy = null;
@@ -3278,6 +3294,7 @@ function chatTurnNode(data, turn, isLast) {
       // Owner 7 Dec: a fold in the middle of a turn shows as a line in that turn, in plain words.
       folds.map((e, i) => h("p", { key:"fold:" + i, class:"turn-fold" }, e.title)),
       turn.answer ? message("reply", reply()) : null,
+      turn.answer && !live && turn.produced?.length ? producedNode(turn.produced) : null,
       turn.error ? h("p", canResume ? { key:"error", class:"bad", role:"status" } : { key:"error", class:"mute" }, plainStop(turn.error)) : null,
       turn.error && canResume ? h("button", { key:"continue", type:"button", class:"quiet", "data-continue-turn":turn.id }, starts.length ? "Continue" : "Retry") : null,
       turn.error && canResume ? h("output", { key:"continue-out", class:"mute", "aria-live":"polite" }) : null,
@@ -3331,6 +3348,25 @@ function drawParallelChat(data) {
 }
 // Owner 7 Dec: a decision the agent asked in this turn and names in its reply opens when clicked. The ask_decision
 // result says: Asked "<title>" (<id>).
+// Owner 20 Dec: under a reply, what its turn produced: decisions, changed documents and Result files, requests sent to
+// other projects. Each opens it: the decision, the document, or that project's chat at the turn the request started.
+function producedNode(items) {
+  return h("nav", { key:"produced", class:"turn-produced", "aria-label":"What this turn produced" }, items.map((item, i) => {
+    const kind = item.kind === "decision" ? (item.answered ? "Answer read" : "Decision") : item.kind === "message" ? "Sent to" : item.result ? "Result" : "Document";
+    const attrs = item.kind === "decision" ? { class:"dec", "data-decision":item.id, href:"?decision=" + encodeURIComponent(item.id) }
+      : item.kind === "message" ? { "data-produced-project":item.projectId, "data-produced-turn":item.turn, href:"/board/p/" + encodeURIComponent(RAY) + "?project=" + encodeURIComponent(item.projectId) + "#turn-" + item.turn }
+      : { "data-produced-doc":item.ref, href:"#" };
+    return h("a", { key:"p" + i, ...attrs }, h("small", { key:"kind" }, kind), " " + (item.kind === "decision" ? item.title : item.kind === "message" ? item.project : item.name));
+  }));
+}
+function openProducedTurn(projectId, turnId) {
+  if (TASK_BOARD || access) { location.href = "/board/p/" + encodeURIComponent(RAY) + "?project=" + encodeURIComponent(projectId) + "#turn-" + turnId; return; }
+  linkedTurnShown = "";
+  const here = !workspaceView && selectedProject === projectId;
+  if (!here) setWorkspaceView(false, projectId);
+  history.replaceState(history.state, "", location.pathname + location.search + "#turn-" + turnId);
+  if (here) { chatSignature = ""; void loadParallelChat(); }
+}
 function linkAskedDecisions(html, turn) {
   const ends = new Map((turn.events || []).filter(e => e.kind === "end").map(e => [e.id, e]));
   for (const start of (turn.events || []).filter(e => e.kind === "start" && e.name === "ask_decision")) {
@@ -3350,6 +3386,8 @@ function linkAskedDecisions(html, turn) {
 parallelLog.addEventListener("click", event => {
   const link = event.target.closest("a[href]");
   if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  if (link.dataset.producedDoc) { event.preventDefault(); void openSourceInPanel(link.dataset.producedDoc); return; }
+  if (link.dataset.producedTurn) { event.preventDefault(); openProducedTurn(link.dataset.producedProject, link.dataset.producedTurn); return; }
   if (openChatDocument(event, link) || !link.dataset.decision) return;
   event.preventDefault();
   openDecision(RAY, link.dataset.decision);

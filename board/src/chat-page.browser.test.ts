@@ -932,6 +932,65 @@ test("a picture in a reply shows when its file exists and as its words when it d
   } finally { intercept = null; }
 }, 60000);
 
+// Owner 20 Dec: a picture a tool returned shows in its step of turn details; a click shows it full size.
+test("turn details shows a picture a tool returned and opens it full size", async () => {
+  intercept = (r: any, u: string) => {
+    if (!u.includes("/turns/")) return false;
+    const src = "data:image/png;base64," + PNG.toString("base64");
+    const steps = [{ ms:1000, responseText:"PROBE looked at the screenshot", tools:[{ name:"view_image", title:"Look at shot.png", args:'{"path":"shot.png"}', out:"image shot.png (1 KB) attached", ms:20, startedMs:0, images:[{ src, name:"shot.png" }] }] }];
+    const probe = { at:at(60), ms:2000, model:"probe-model", inputMessage:"PROBE input", reply:"PROBE done", steps };
+    return r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ ...probe, turn:probe }) }).then(() => true);
+  };
+  try {
+    await withPage(false, async (page) => {
+      await page.evaluate('document.querySelector("#parallel-log button[data-chat-turn]").click()');
+      await page.waitForFunction('(() => { const img = document.querySelector("#pbody .trace-image img"); return !!(img && img.complete && img.naturalWidth > 0); })()', { timeout:15000 });
+      if (process.env.SHOT_DIR) await page.screenshot({ path:process.env.SHOT_DIR + "/trace-image.png" });
+      await page.evaluate('document.querySelector("#pbody .trace-image").click()');
+      await sleep(150);
+      const seen = await page.evaluate('(() => { const d = document.querySelector("dialog.image-full"), img = d && d.querySelector("img"); return { open:!!(d && d.open), alt:img ? img.alt : "", width:img ? img.naturalWidth : 0 }; })()') as any;
+      console.log("full size:", JSON.stringify(seen));
+      expect(seen).toEqual({ open:true, alt:"shot.png", width:1 });
+      await page.evaluate('document.querySelector("dialog.image-full").click()');
+      await sleep(150);
+      expect(await page.evaluate('!document.querySelector("dialog.image-full") && !!document.querySelector("#pbody .trace-image")')).toBe(true);
+    });
+  } finally { intercept = null; }
+}, 60000);
+
+// Owner 20 Dec: under a reply, the documents its turn changed and the requests it sent to other projects, each a link.
+test("a reply lists the documents its turn changed and the requests it sent to other projects", async () => {
+  const target = listed.find((p: any) => p.id !== PROJECT) || listed[0];
+  const sent = "11111111-2222-4333-8444-555555555555";
+  intercept = async (r: any, u: string) => {
+    if (r.method() !== "GET" || !/\/chats\/[^/?]+(\?|$)/.test(u)) return false;
+    const res = await fetch(u, { headers:r.headers() });
+    const d: any = await res.json().catch(() => null);
+    if (d?.turns?.length) { const t = d.turns.at(-1); t.answer = "PROBE produced"; t.error = undefined;
+      t.produced = [{ kind:"document", ref:"repo:" + DOC_PROJECT + "/" + DOC, name:DOC }, { kind:"message", project:target?.title, projectId:target?.id, turn:sent }]; }
+    await r.respond({ status:res.status, contentType:"application/json", body:JSON.stringify(d) });
+    return true;
+  };
+  try {
+    await withPage(false, async (page) => {
+      await page.waitForFunction('document.querySelectorAll("#parallel-log .turn-produced a").length === 2', { timeout:15000 });
+      if (process.env.SHOT_DIR) await page.screenshot({ path:process.env.SHOT_DIR + "/turn-produced.png" });
+      const links = await page.evaluate('[...document.querySelectorAll("#parallel-log .turn-produced a")].map(a => ({ text:a.innerText, href:a.getAttribute("href") }))') as any;
+      console.log("produced:", JSON.stringify(links));
+      expect(links[0].text).toContain(DOC);
+      expect(links[1].text).toContain(String(target?.title));
+      expect(links[1].href).toContain("project=" + target?.id + "#turn-" + sent);
+      await page.evaluate('document.querySelector("#parallel-log .turn-produced a[data-produced-doc]").click()');
+      await page.waitForFunction('(() => { const d = document.querySelector("#pbody .board-document"); return !!d && d.textContent.length > 20; })()', { timeout:15000 });
+      await page.evaluate('document.querySelector("#parallel-log .turn-produced a[data-produced-turn]").click()');
+      await sleep(300);
+      const where = await page.evaluate('({ search:location.search, hash:location.hash })') as any;
+      expect(where.search).toContain("project=" + target?.id);
+      expect(where.hash).toBe("#turn-" + sent);
+    });
+  } finally { intercept = null; }
+}, 60000);
+
 test("personal settings change the document font, text size and width", async () => {
   const apetown = readStyleFile(new URL("./apetown-theme.css", import.meta.url), "utf8");
   await withPage(false, async (page) => {

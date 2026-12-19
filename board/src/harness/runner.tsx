@@ -127,7 +127,7 @@ export type TurnRecord = {
   at: string; ms: number; message: string; answer: string; reason: string; provider: string; model: string;
   auth?: HarnessConfig["auth"];
   images?: ChatImage[]; messageIds?: string[];
-  steps: { index: number; ms: number; ctx?: number; responseText?: string; usage?: { input: number; cached: number; output: number }; tools: { name: string; title?: string; args: string; startedMs?: number; ms?: number; error?: boolean; out?: string }[] }[];
+  steps: { index: number; ms: number; ctx?: number; responseText?: string; usage?: { input: number; cached: number; output: number }; tools: { name: string; title?: string; args: string; startedMs?: number; ms?: number; error?: boolean; out?: string; images?: { src: string; name: string }[] }[] }[];
   usage: { inputTokens: number; outputTokens: number; thinkingTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number }; error?: string;
 };
 

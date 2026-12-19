@@ -118,3 +118,14 @@ A Markdown picture in a reply is drawn from the first of its sources that loads:
 ![[../../board/src/session-chat-render.ts#createChatMarkdown]]
 
 ![[../../board/src/client/workspace-legacy.js#chatImageSources]]
+
+## Pictures in turn details and what a turn produced
+A picture a tool returns (view_image) is kept with its step and shows in turn details; a click shows it full size.
+
+![[../../board/src/harness/chat-images.ts#keepToolImages]]
+
+Under a reply, links name what its turn produced: decisions asked or read, documents and Result files changed, requests sent to other projects' agents (a click opens that project's chat at the turn the request started).
+
+![[../../board/src/harness/turn-produced.ts#turnProduced]]
+
+![[../../board/src/client/workspace-legacy.js#producedNode]]
