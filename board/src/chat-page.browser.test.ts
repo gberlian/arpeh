@@ -903,6 +903,35 @@ test("clicking the last step in turn details jumps there at once and marks that 
   } finally { intercept = null; }
 }, 60000);
 
+// Owner 20 Dec: "!Chat tab" in a reply; a picture shows when its file exists, otherwise its words, never a "!" or a dead link.
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+test("a picture in a reply shows when its file exists and as its words when it does not", async () => {
+  intercept = async (r: any, u: string) => {
+    if (u.includes("pic-real.png")) return r.respond(u.includes("/api/decisions/image") ? { status:200, contentType:"image/png", body:PNG } : { status:404, contentType:"text/plain", body:"missing" }).then(() => true);
+    if (u.includes("pic-missing.png")) return r.respond({ status:404, contentType:"text/plain", body:"missing" }).then(() => true);
+    if (r.method() !== "GET" || !/\/chats\/[^/?]+(\?|$)/.test(u)) return false;
+    const res = await fetch(u, { headers:r.headers() });
+    const d: any = await res.json().catch(() => null);
+    if (d?.turns?.length) { const t = d.turns.at(-1); t.answer = "PROBE pictures\n\n![Real pic](.apetown/decision-images/pic-real.png)\n\n![Missing pic](docs/pic-missing.png)"; t.error = undefined; }
+    await r.respond({ status:res.status, contentType:"application/json", body:JSON.stringify(d) });
+    return true;
+  };
+  try {
+    await withPage(false, async (page) => {
+      await page.waitForFunction('(() => { const log = document.getElementById("parallel-log"), img = log.querySelector("img.md-image"); return !!(img && img.complete && img.naturalWidth > 0 && log.querySelector(".md-image-alt")); })()', { timeout:15000 });
+      const seen = await page.evaluate(`(() => { const log = document.getElementById("parallel-log"), img = log.querySelector("img.md-image");
+        return { real:img?.alt, src:img?.getAttribute("src"), words:[...log.querySelectorAll(".md-image-alt")].map(s => s.textContent),
+          bang:/!\s*(Real|Missing) pic/.test(log.innerText), links:[...log.querySelectorAll("a")].filter(a => /(Real|Missing) pic/.test(a.textContent)).length }; })()`) as any;
+      console.log("pictures:", JSON.stringify(seen));
+      expect(seen.real).toBe("Real pic");
+      expect(seen.src).toContain("/api/decisions/image");
+      expect(seen.words).toEqual(["Missing pic"]);
+      expect(seen.bang).toBe(false);
+      expect(seen.links).toBe(0);
+    });
+  } finally { intercept = null; }
+}, 60000);
+
 test("personal settings change the document font, text size and width", async () => {
   const apetown = readStyleFile(new URL("./apetown-theme.css", import.meta.url), "utf8");
   await withPage(false, async (page) => {

@@ -1,6 +1,7 @@
 /** The chat uses the same Markdown parser as the document viewer. */
-export function createChatMarkdown(MarkdownIt: typeof import("markdown-it").default) {
-  const md = new MarkdownIt({ html:false, breaks:true }).disable("image");
+/** imageSources: the addresses a picture's file may be served from, tried in order by the page (data-fallback). */
+export function createChatMarkdown(MarkdownIt: typeof import("markdown-it").default, options: { imageSources?: (src: string, env: any) => string[] } = {}) {
+  const md = new MarkdownIt({ html:false, breaks:true });
   const isBoardPath = (path: string) => /^\/(?:board(?:\/|$)|api\/(?:board|rays)(?:\/|$))/.test(path);
   const loopback = new Set(["localhost", "127.0.0.1", "[::1]"]);
   md.core.ruler.after("inline", "chat_links", state => {
@@ -31,5 +32,14 @@ export function createChatMarkdown(MarkdownIt: typeof import("markdown-it").defa
   });
   md.renderer.rules.table_open = () => '<div class="chat-table" tabindex="0" role="region" aria-label="Table"><table>';
   md.renderer.rules.table_close = () => "</table></div>\n";
-  return (text: unknown) => md.render(String(text ?? ""));
+  // Owner 20 Dec ("!Chat tab" in a reply): a picture shows from the first of its sources that loads, or as its alt text;
+  // never a stray "!" or a link to a missing page.
+  md.renderer.rules.image = (tokens, index, opts, env, self) => {
+    const token = tokens[index]!, esc = md.utils.escapeHtml;
+    const alt = self.renderInlineAsText(token.children || [], opts, env);
+    const sources = options.imageSources?.(String(token.attrGet("src") || ""), env) ?? [];
+    if (!sources.length) return '<span class="md-image-alt">' + esc(alt) + "</span>";
+    return '<img class="md-image" src="' + esc(sources[0]!) + '" data-fallback="' + esc(sources.slice(1).join(" ")) + '" alt="' + esc(alt) + '" loading="lazy">';
+  };
+  return (text: unknown, env: Record<string, unknown> = {}) => md.render(String(text ?? ""), env);
 }

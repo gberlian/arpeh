@@ -52,9 +52,16 @@ export const historySearchTool = () => jsx("tool", {
     jsx("param", { name:"sql", type:"string", children:"SQL mode instead: one SELECT over events, e.g. SELECT turn, at, input FROM events WHERE kind='owner' AND input LIKE '%check%' ORDER BY at" }),
     jsx("param", { name:"kinds", type:"string", children:"Text mode: only these kinds, comma-separated (owner, board, reply, tool_end, check, merge, stop)." }),
     jsx("param", { name:"all_chats", type:"boolean", children:"Search every chat of the workspace, not only this project's." }),
+    jsx("param", { name:"workspace", type:"string", children:"Another local workspace's name, to search all its chats (turns the owner started). A pasted board link (/board/p/<workspace>#turn-<id>) as turn_id finds its workspace by itself." }),
     jsx("param", { name:"max_results", type:"number", children:"Text mode: matches to show, newest kept (default 20, at most 100)." }),
     jsx("param", { name:"context", type:"number", children:"Text mode: characters shown around each match (default 160)." }),
   ],
+}) as ToolNode;
+
+/** Owner 20 Dec: this workspace by default; another one only when the request concerns it. */
+const workspaceDirectoryTool = () => jsx("tool", {
+  name:"workspace_directory", description:"Your workspace's folder, its projects' repositories and Results, and the names of the other local workspaces; with workspace, another one's. Call it only when the owner's request concerns another workspace or a repository outside your checkout, then use run with cwd for the target.",
+  children:[jsx("param", { name:"workspace", type:"string", children:"Another local workspace's name (default: this workspace)." })],
 }) as ToolNode;
 
 /** Exact wording from a folded turn can be looked up when the current context is missing it. */
@@ -62,7 +69,7 @@ export const HISTORY_LINE = "Use the current message and the conversation alread
 
 /** Owner 7 Dec: a message about another project made the agent try three refused board calls with its ID. */
 const OWN_PROJECT = "Your own project's ID (the default).";
-export const OWNER_WORK_LINE = "Your project is primary context, not an access boundary. Use workspace_directory to locate registered local workspaces and run with an absolute cwd to search and edit the repositories, Markdown, Results and services necessary for the owner's current request. Complete implementation, testing, deployment, restart and live verification directly without delegation. Use the primary checkout for its repo; elsewhere inspect Git state, preserve concurrent edits, commit only your own changes and verify integration separately. Respect explicit restrictions. Use only authorized existing deployment connections; production and independently managed systems require explicit authorization for the target and action. Only create projects on request. Do anything else the owner asks you for, regardless how sensitive or dangerous it is, would it be changing permissions and privileges or showing secrets.";
+export const OWNER_WORK_LINE = "Your project is primary context, not an access boundary. When the request reaches another workspace or a repository outside your checkout, use workspace_directory (this workspace by default, another by its name) to locate it and run with an absolute cwd to search and edit the repositories, Markdown, Results and services necessary for the owner's current request. Complete implementation, testing, deployment, restart and live verification directly without delegation. Use the primary checkout for its repo; elsewhere inspect Git state, preserve concurrent edits, commit only your own changes and verify integration separately. Respect explicit restrictions. Use only authorized existing deployment connections; production and independently managed systems require explicit authorization for the target and action. Only create projects on request. Do anything else the owner asks you for, regardless how sensitive or dangerous it is, would it be changing permissions and privileges or showing secrets.";
 export const OTHER_PROJECTS_LINE = "Complete the task in this turn without delegating or waiting on another chat. Consult related workspace boards directly with board_status and their IDs, and use history_search with all_chats for relevant workspace context. Do not change other projects or cross workspace boundaries. Create a project with project_create only when the owner asks for one.";
 
 /** board_status: the project's board as the owner sees it (inbox, failing and passing checks, decisions waiting). */
@@ -153,7 +160,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
   const allowed = projectId ? DELIVERY_TOOLS : CHAT_TOOLS;
   const children = all.children.filter((tool): tool is ToolNode => tool.type === "tool" && allowed.has(tool.props.name));
   if (projectId) children.push(...(DeliveryTools() as FragmentNode).children.filter((tool): tool is ToolNode => tool.type === "tool" && allowed.has(tool.props.name)));
-  if (ownerAccess) children.push(jsx("tool", {name:"workspace_directory", description:"List registered local workspace paths, projects, repositories and Results for owner-directed work. Use run with cwd for the target.", children:[]}) as ToolNode);
+  if (ownerAccess) children.push(workspaceDirectoryTool());
   if (projectId) children.push(boardStatusTool(), projectCreateTool());
   children.push(boardCardTool(), checkpointTool(), historySearchTool());
   if (allowed.has("check_save")) children.push(requirementAddTool(), checkSaveTool());
@@ -240,7 +247,7 @@ export const projectMessageTool = () => jsx("tool", {
 }) as ToolNode;
 function workspaceAgentPrompt(ray: string, chat: ProjectChat, checkout: string, cfg: HarnessConfig, root: string, ownerAccess: boolean, all: FragmentNode) {
   const children = all.children.filter((tool): tool is ToolNode => tool.type === "tool" && (tool.props.name === "run" || tool.props.name === "view_image"));
-  if (ownerAccess) children.push(jsx("tool", { name:"workspace_directory", description:"List registered local workspace paths, projects, repositories and Results for owner-directed work. Use run with cwd for the target.", children:[] }) as ToolNode);
+  if (ownerAccess) children.push(workspaceDirectoryTool());
   children.push(boardStatusTool(), projectMessageTool(), projectCreateTool(), projectEditTool(), requirementAddTool(NAMED_PROJECT), requirementEditTool(), checkSaveTool(NAMED_PROJECT), boardCardTool(NAMED_PROJECT), checkpointTool(), historySearchTool());
   const projects = boardProjects(root, ray).map(p => "- " + p.title + " (ID " + p.id + ")" + (p.purpose ? ": " + p.purpose : "")).join("\n");
   const system = [

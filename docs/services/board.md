@@ -102,3 +102,19 @@ A backslash JSON does not escape is read as a plain backslash; arguments that st
 Settings, General, Delete workspace, enabled once the workspace's name is typed, moves its folder into `.deleted-workspaces` beside the other workspaces (moving it back restores it) and takes it off the list. It refuses while an agent there is replying.
 
 ![[../../board/src/workspace-delete.ts#deleteWorkspace]]
+
+## Agent tools across workspaces
+
+In a turn the owner started, history_search reaches another local workspace: by its name in workspace, or by a pasted board link (/board/p/<workspace>#turn-<id>) given as turn_id or as the pattern, which opens that turn in its own workspace. Other turns stay in their own workspace.
+
+![[../../board/src/harness/history-search.ts#historyAcross]]
+
+workspace_directory answers with the current workspace's folder, projects, repositories and Results plus the other workspaces' names; another workspace's details come only when its name is given.
+
+## Pictures in chat replies
+
+A Markdown picture in a reply is drawn from the first of its sources that loads: the project's repository or Result, then the workspace's files. When none loads, its alt text stays as plain text, never a stray "!" or a link.
+
+![[../../board/src/session-chat-render.ts#createChatMarkdown]]
+
+![[../../board/src/client/workspace-legacy.js#chatImageSources]]

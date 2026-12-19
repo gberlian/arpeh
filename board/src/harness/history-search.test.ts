@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { historySearch, historyIndexPath, updateHistoryIndex } from "./history-search.ts";
+import { historyAcross, historySearch, historyIndexPath, updateHistoryIndex } from "./history-search.ts";
 
 const workspace = mkdtempSync(path.join(tmpdir(), "history-search-"));
 afterAll(() => rmSync(workspace, { recursive: true, force: true }));
@@ -139,4 +139,22 @@ test("older history: the workspace's one-agent conversation and its Claude sessi
     if (prev == null) delete process.env.CLAUDE_PROJECTS_DIR; else process.env.CLAUDE_PROJECTS_DIR = prev;
     rmSync(ws, { recursive: true, force: true }); rmSync(projects, { recursive: true, force: true });
   }
+});
+
+// Owner 20 Dec: a velenia turn link pasted into the arpeh workspace agent found nothing.
+test("a pasted board link opens its turn in its own workspace, and workspace names another one, for owner turns only", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "history-across-"));
+  try {
+    mkdirSync(path.join(root, "home", ".board", "harness", "chats"), { recursive: true });
+    const dir = path.join(root, "velenia", ".board", "harness", "chats", "v1");
+    mkdirSync(path.join(dir, "turns"), { recursive: true });
+    writeFileSync(path.join(dir, "chat.json"), JSON.stringify({ id: "v1", title: "voice", projectId: "p9" }));
+    writeFileSync(path.join(dir, "turns", "turn-9.json"), JSON.stringify({ id: "turn-9", at: "2026-12-19T10:00:00.000Z", text: "why cant it create projects", answer: "VELENIA ANSWER" }));
+    const link = "http://localhost:5197/board/p/velenia?project=p9#turn-turn-9";
+    expect(historyAcross(root, "home", { chatId: "x" }, { turn_id: link }, true)).toContain("VELENIA ANSWER");
+    expect(historyAcross(root, "home", { chatId: "x" }, { pattern: link }, true)).toContain("VELENIA ANSWER");
+    expect(historyAcross(root, "home", { chatId: "x" }, { pattern: "create projects", workspace: "velenia" }, true)).toContain("voice · turn 1");
+    expect(() => historyAcross(root, "home", { chatId: "x" }, { turn_id: link }, false)).toThrow(/owner/);
+    expect(() => historyAcross(root, "home", { chatId: "x" }, { pattern: "x", workspace: "../etc" }, true)).toThrow(/No workspace/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

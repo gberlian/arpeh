@@ -18,6 +18,7 @@ export const CHAT_IMAGE_CSS = `
 .chat-image-draft { position:relative; width:64px; height:64px; }
 .chat-image-draft img { display:block; width:100%; height:100%; object-fit:cover; border-radius:6px; border:1px solid var(--rule); box-sizing:border-box; }
 .chat-image-draft button { position:absolute; inset-block-start:3px; inset-inline-end:3px; border-radius:50%; background:var(--ink); color:var(--text); width:23px; min-height:23px; padding:0; line-height:1; }
+.msg img.md-image { display:block; max-width:min(100%, 720px); height:auto; margin:6px 0; border:1px solid var(--rule); border-radius:6px; }
 .chat-image-message { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0; }
 .chat-image-message a { display:block; border:1px solid var(--rule); border-radius:6px; overflow:hidden; background:var(--ink); }
 .chat-image-message a:hover, .chat-image-message a:focus-visible { border-color:var(--done); }

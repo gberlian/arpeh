@@ -55,7 +55,9 @@ test('owner workspace access permits real edits only with the private turn grant
     expect((await tools(false)(list)).isError).toBe(true);
     expect((await tools(false)(edit)).isError).toBe(true);
     expect(await Bun.file(path.join(root,'second','note.md')).exists()).toBe(false);
-    expect(String((await tools(true)(list)).content)).toContain(project.id);
+    expect(String((await tools(true)(list)).content)).not.toContain(project.id);
+    expect(String((await tools(true)(list)).content)).toContain('"otherWorkspaces":["second"]');
+    expect(String((await tools(true)({...list,args:{workspace:'second'}})).content)).toContain(project.id);
     expect(String((await tools(true)(edit)).content)).toContain('verified');
     expect(await Bun.file(path.join(root,'second','note.md')).text()).toBe('verified\n');
     expect((await tools(true)({...edit,args:{...edit.args,cwd:root}})).isError).toBe(true);

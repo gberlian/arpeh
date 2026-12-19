@@ -1182,7 +1182,24 @@ compose.onsubmit = async (e) => {
 
 
 const markdownItModule = await import("/board/vendor/markdown-it.js").catch(() => null);
-const chatMd = markdownItModule ? createChatMarkdown(markdownItModule.default) : text => "<p>" + esc(text) + "</p>";
+const chatMd = markdownItModule ? createChatMarkdown(markdownItModule.default, { imageSources:chatImageSources }) : text => "<p>" + esc(text) + "</p>";
+// Owner 20 Dec: a picture in a reply shows when its file is in the project (repository or Result) or in the workspace,
+// tried in that order; when none loads its alt text stays as plain text.
+function chatImageSources(src, env) {
+  if (/^(https?:|data:image\/)/i.test(src) || /^\/(board|api)\//.test(src)) return [src];
+  let file; try { file = decodeURI(src).split(/[?#]/, 1)[0].replace(/^\.\//, ""); } catch { return []; }
+  if (!file || file.startsWith("/") || /^[a-z][\w+.-]*:/i.test(file) || file.split("/").includes("..")) return [];
+  const project = env?.project || selectedProject;
+  return [project ? "/api/rays/" + encodeURIComponent(RAY) + "/projects/" + encodeURIComponent(project) + "/preview/" + file.split("/").map(encodeURIComponent).join("/") : "",
+    "/api/decisions/image?" + new URLSearchParams({ ray:RAY, path:file })].filter(Boolean);
+}
+document.addEventListener("error", event => {
+  const img = event.target;
+  if (!(img instanceof HTMLImageElement) || !img.classList.contains("md-image")) return;
+  const [next, ...rest] = (img.dataset.fallback || "").split(" ").filter(Boolean);
+  if (next) { img.dataset.fallback = rest.join(" "); img.src = next; return; }
+  const words = document.createElement("span"); words.className = "md-image-alt"; words.textContent = img.alt; img.replaceWith(words);
+}, true);
 
 // Owner 28 Nov: tool input and output read as code blocks, one per input field, strings as written (real line breaks).
 function toolInputBlocks(input) {
@@ -3244,7 +3261,7 @@ function chatTurnNode(data, turn, isLast) {
   };
   const incoming = () => cachedChatHtml("owner:" + turn.id, (turn.source || "") + "|" + turn.text + "|" + (turn.images?.length || 0),
     () => (turn.source ? agentEventHtml(turn) : chatMd(turn.text)) + chatImagesHtml(turn.images));
-  const reply = () => cachedChatHtml("reply:" + turn.id, turn.answer + "|" + (turn.events?.length || 0), () => linkAskedDecisions(chatMd(turn.answer), turn));
+  const reply = () => cachedChatHtml("reply:" + turn.id, turn.answer + "|" + (turn.events?.length || 0), () => linkAskedDecisions(chatMd(turn.answer, { project:data.projectId }), turn));
   const start = data.projectId && turn.id === data.projectId;
   const folds = (turn.events || []).filter(e => e.kind === "start" && e.name === "context_fold" && e.title);
   return h("div", { key:turn.id, class:"ex", id:"turn-" + turn.id, "data-agent-turn":turn.id },

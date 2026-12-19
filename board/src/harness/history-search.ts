@@ -298,7 +298,7 @@ function indexTranscript(file: string, from: number, turnsBefore: number, chat: 
 
 export type HistorySearchArgs = {
   pattern?: unknown; sql?: unknown; all_chats?: unknown; kinds?: unknown; case_sensitive?: unknown; max_results?: unknown; context?: unknown;
-  turn_id?: unknown; offset?: unknown;
+  turn_id?: unknown; offset?: unknown; workspace?: unknown;
 };
 export type HistoryScope = { workspace: string; chatId?: string; projectId?: string };
 
@@ -419,12 +419,30 @@ export function historySearch(scope: HistoryScope, a: HistorySearchArgs): string
   return a.sql != null && String(a.sql).trim() ? historySql(scope, a) : historyText(scope, a);
 }
 
+/** A pasted board link names its workspace and turn: /board/p/<workspace>?project=…#turn-<id>. */
+export function turnLink(value: unknown): { workspace: string; turn: string } | null {
+  const m = /\/board\/[pw]\/([a-z0-9-]+)[^#\s]*#turn-([A-Za-z0-9-]+)/.exec(typeof value === "string" ? value : "");
+  return m ? { workspace: m[1]!, turn: m[2]! } : null;
+}
+
+/** Owner 20 Dec: history_search reaches another local workspace by its name or by a pasted turn link, in owner-directed turns. */
+export function historyAcross(root: string, ray: string, scope: Omit<HistoryScope, "workspace">, a: HistorySearchArgs, owner: boolean): string {
+  const bare = typeof a.pattern === "string" && /^\S+$/.test(a.pattern.trim()) ? a.pattern.trim() : "";
+  const link = turnLink(a.turn_id) ?? (a.turn_id == null && a.sql == null ? turnLink(bare) : null);
+  const named = typeof a.workspace === "string" && a.workspace.trim() ? a.workspace.trim() : link?.workspace ?? ray;
+  const other = named !== ray;
+  if (other && !owner) throw new Error("Another workspace's history opens only in a turn the owner started.");
+  if (other && (!/^[a-z0-9-]+$/.test(named) || !existsSync(path.join(root, named, ".board")))) throw new Error("No workspace named " + named + " on this board.");
+  const args = link ? { ...a, turn_id: link.turn, all_chats: true } : other ? { ...a, all_chats: true } : a;
+  return historySearch(other ? { workspace: path.join(root, named) } : { ...scope, workspace: path.join(root, ray) }, args);
+}
+
 export const HISTORY_SEARCH_DESCRIPTION = "Find earlier messages or tool results when a needed detail is missing from context. " +
   "Text mode: pattern is a regular expression (smart case), matched against messages, replies and tool inputs and outputs; each match shows the chat, turn number, time, who said it and the text around it. " +
   "Turn mode: use a result's turn_id to read the recorded owner message, reply, and tool inputs and outputs directly. Use offset to read the next page. The record includes the output the tool returned, which may itself be bounded. " +
   "SQL mode: sql is one read-only SELECT over the table events(chat, project, turn, turn_id, step, at, kind, tool, input, output, exit, ms, source); kind is owner, board, reply, tool_start, tool_end, check, merge or stop, and source is chat, workspace or session; " +
   "owner and board text is in input, a reply's text and a tool's result in output (cut to 4,000 characters), exit 0 or 1, ms the duration. " +
-  "It also holds the workspace's older history from before per-project chats (chat 'workspace': the one-agent conversation; chat 'session:<id>': Claude Code sessions), with the original times. By default this project's chats plus that older history; all_chats searches every chat in the workspace. Results are capped at 20,000 characters.";
+  "It also holds the workspace's older history from before per-project chats (chat 'workspace': the one-agent conversation; chat 'session:<id>': Claude Code sessions), with the original times. By default this project's chats plus that older history; all_chats searches every chat in the workspace; workspace searches another local workspace instead (turns the owner started), and a pasted board link /board/p/<workspace>#turn-<id> as turn_id opens that turn in its own workspace. Results are capped at 20,000 characters.";
 
 /** One line in the Earlier section of every context file, so the agent knows its summaries are not the whole record. */
 export const HISTORY_NOTE = "Earlier turns are summarized here. The recorded messages, replies and tool results are available by turn ID through history_search.";

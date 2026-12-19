@@ -28,3 +28,14 @@ test("tables render in a scroll region and loopback board links work across devi
   expect(result).toContain('href="/api/rays/health/projects/abc/preview/plan.html"');
   expect(result).toContain('<code title="/Users/example/plan.md">file</code>');
 });
+
+// Owner 20 Dec: "!Chat tab" in a velenia reply, a "!" and a link to a missing board page.
+test("a picture in a reply is an image from its sources, or its alt text when it has none, never a '!' or a link", () => {
+  const pictured = createChatMarkdown(MarkdownIt, { imageSources: src => src === "shot.png" ? ["/api/a/shot.png", "/api/b/shot.png"] : [] });
+  const out = pictured("See ![Chat tab](shot.png) and ![Path tab](gone.png)");
+  expect(out).toContain('<img class="md-image" src="/api/a/shot.png" data-fallback="/api/b/shot.png" alt="Chat tab" loading="lazy">');
+  expect(out).toContain('<span class="md-image-alt">Path tab</span>');
+  expect(out).not.toContain("!");
+  expect(out).not.toContain("<a ");
+  expect(chatMd("![Only words](x.png)")).toBe('<p><span class="md-image-alt">Only words</span></p>\n');
+});

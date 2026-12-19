@@ -24,7 +24,7 @@ import { applyBoardVerdict, findBoardTask, reviseInboxTask, runBoardValidation, 
 import { askDecision, decisionAnswerRead } from "./board-tools.ts";
 import { readDecision } from "../decisions.ts";
 import { boardStatus } from "./board-status.ts";
-import { historySearch } from "./history-search.ts";
+import { historyAcross } from "./history-search.ts";
 import { addRequirement, boardCardAction, saveTaskCheck, type CardAction } from "../card-actions.ts";
 import { guardedModelFetch, modelErrorMessage } from "./model-fetch.ts";
 import { checkoutFingerprint, LiveOutput, NoProgressGuard } from "./turn-progress.ts";
@@ -94,7 +94,13 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
   };
   return async (call: CanonicalToolCall, onOutput?: (chunk: string) => void) => {
     const allowed = chat?.workspace ? WORKSPACE_TOOLS : projectId ? DELIVERY_TOOLS : CHAT_TOOLS;
-    if (call.name === "workspace_directory" && directory) return {content:JSON.stringify(directory)};
+    if (call.name === "workspace_directory" && directory) {
+      // Owner 20 Dec: this workspace by default, another by its name; the full list was mostly unrelated noise.
+      const asked = call.args.workspace, named = typeof asked === "string" && asked.trim() ? asked.trim() : ray;
+      const found = directory.find(w => w.name === named);
+      if (!found) return { content: "No workspace named " + named + ". Workspaces: " + directory.map(w => w.name).join(", "), isError: true };
+      return { content: JSON.stringify({ ...found, otherWorkspaces: directory.map(w => w.name).filter(name => name !== named) }) };
+    }
     if (!allowed.has(call.name)) return { content: "Tool unavailable in this chat.", isError: true };
     if (call.name === "board_card" || call.name === "board_requirement_add" || call.name === "check_save") {
       // Owner 7 Dec: the owner asks in chat to delete, archive, restore or regenerate a card, add a requirement or write
@@ -119,7 +125,7 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
       } catch (error) { return { content: (error as Error).message, isError: true }; }
     }
     if (call.name === "history_search") {
-      try { return { content: historySearch({ workspace: path.join(root, ray), chatId: chat?.id, projectId }, call.args) }; }
+      try { return { content: historyAcross(root, ray, { chatId: chat?.id, projectId }, call.args, !!directory) }; }
       catch (error) { return { content: (error as Error).message, isError: true }; }
     }
     // The decision remembers the chat that asked it, so the owner's answer starts a turn here (owner 7 Dec).
