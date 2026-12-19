@@ -24,7 +24,7 @@ body.workspace-view .workspace-home-link { display:none; }
 .ws-grid-head h1 { margin:0 !important; }
 .ws-grid-head button { border:1px solid var(--rule); border-radius:6px; padding:5px 12px; background:transparent; color:var(--text); font:inherit; cursor:pointer; }
 .ws-grid-head button:hover { border-color:var(--soft); }
-.ws-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:12px; }
+.ws-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(290px,1fr)); gap:12px; }
 .ws-card { display:flex; flex-direction:column; align-items:stretch; gap:6px; text-align:left; padding:12px 14px; border:1px solid var(--rule); border-radius:10px; background:var(--row); color:var(--text); font:inherit; cursor:pointer; min-height:92px; }
 .ws-card:hover { border-color:var(--soft); }
 .ws-card[data-chat-project] { border-color:var(--mute); }
@@ -33,6 +33,10 @@ body.workspace-view .workspace-home-link { display:none; }
 .ws-card-counts { display:flex; flex-wrap:wrap; gap:10px; color:var(--mute); font-size:.85em; }
 .ws-card-counts .bad { color:var(--bad, #d55); }
 .ws-card-purpose { color:var(--soft); font-size:.88em; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.ws-card-when { margin-left:auto; flex:none; color:var(--mute); font-size:.8em; white-space:nowrap; }
+.ws-card-counts .warn { color:var(--busy); }
+.ws-card-failing { color:var(--bad, #d55); font-size:.85em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ws-card-last { color:var(--mute); font-size:.85em; border-top:1px solid var(--rule); padding-top:6px; margin-top:auto; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .ws-group + .ws-group { margin-top:18px; }
 .ws-group-title { margin:0 0 6px; font-size:.78em; text-transform:uppercase; letter-spacing:.06em; color:var(--mute); }
 #ws-target { font:inherit; font-size:.85em; color:var(--text); background:transparent; border:1px solid var(--rule); border-radius:6px; padding:2px 6px; max-width:220px; }

@@ -967,3 +967,16 @@ test("a sent message is in the chat at once, before the board has answered", asy
     });
   } finally { intercept = null; }
 }, 60000);
+
+test("a workspace project card shows its requirement counts, documents and last activity", async () => {
+  await withPage(false, async page => {
+    await page.evaluate('document.querySelector(".workspace-home-link").click()');
+    await page.waitForSelector(".ws-card .ws-card-counts", { timeout:10000 });
+    const cards = await page.$$eval(".ws-card", (nodes: any[]) => nodes.map(n => n.textContent)) as string[];
+    expect(cards.length).toBe(listed.length);
+    expect(cards.some(text => /\d+ passing/.test(text))).toBe(true);
+    expect(cards.some(text => /\d+ documents?/.test(text))).toBe(true);
+    expect(cards.some(text => / ago|working now|just now/.test(text))).toBe(true);
+    if (process.env.APETOWN_SHOT) { await sleep(1500); await page.screenshot({ path:process.env.APETOWN_SHOT }); }
+  });
+}, 60000);

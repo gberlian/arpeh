@@ -179,7 +179,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       }
       const chat = await enableDeliveryAgent(root, ray!, project);
       if (choice) updateProjectChatModel(root, ray!, chat.id, choice.model, choice.effort);
-      queueProjectChat(root, ray!, chat.id, { id:body.id, text:body.text, uploads, by:memberName(req), ownerAccess:privateOwner });
+      queueProjectChat(root, ray!, chat.id, { id:body.id, text:body.text, uploads, via:body.via, by:memberName(req), ownerAccess:privateOwner });
       return Response.json({ id:chat.id }, { status:202 });
     } else if (!artifact && (action === "skills" || action === "decisions")) {
       getBoardProject(root, ray!, id);

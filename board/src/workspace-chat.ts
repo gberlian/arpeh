@@ -7,7 +7,7 @@ import { callClaudeCode } from './harness/claude-code.ts';
 import { listProjectChats, workspaceFeed } from './harness/project-chats.ts';
 import { callOptions, readConfig, usesChatGPTPlan, usesClaudeCode } from './harness/provider.ts';
 
-/** Owner 18 Dec: the workspace page's one chat. /feed: the newest turns of every project's chat; /route: the project a message is about. */
+/** Owner 18 Dec: the workspace page's one chat. /feed: the messages sent from the workspace view and their replies (owner 19 Dec: separate from the project chats); /route: the project a message is about. */
 export const WORKSPACE_CHAT_ROUTE = /^[/]api[/]rays[/]([a-z0-9-]+)[/](feed|route)$/;
 export type RouteCandidate = { id: string; title: string; purpose: string; expectations: string[]; cards: string[]; last: string };
 

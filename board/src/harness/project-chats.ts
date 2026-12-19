@@ -36,7 +36,7 @@ export type ProjectChat = {
 export type TurnStop = { by: string; at: string; ran: string[]; killed?: boolean };
 type Turn = { id: string; at: string; text: string; pid?: number; answer?: string; error?: string; model?: string; effort?: ThinkingEffort;
   provider?: TurnRecord["provider"]; auth?: TurnRecord["auth"]; endedAt?: string; source?: "restart" | "event"; resumedBy?: string; continuedFrom?: string;
-  originTurn?: string; stopped?: TurnStop; images?: ChatImage[]; /** The person who wrote it, when not the owner. */ by?: string; ownerAccess?: true };
+  originTurn?: string; stopped?: TurnStop; images?: ChatImage[]; /** The person who wrote it, when not the owner. */ by?: string; ownerAccess?: true; /** Sent from the workspace view's own chat. */ via?: "workspace" };
 export type ChatTrace = Pick<TurnRecord, "provider" | "auth" | "model"> & {
   ms?: number; usage?: TurnRecord["usage"]; reason?: import("jsx-ai").AgentStopReason;
   toolExecution?: "inside-codex-turn" | "after-runtime-response";
@@ -628,7 +628,7 @@ export function recordProbe(root: string, ray: string, text: unknown): boolean {
 
 export function queueProjectChat(root: string, ray: string, id: string, input: {
   id?: unknown; text?: unknown; source?: Turn["source"]; uploads?: ChatImageUpload[]; retainedImages?: ChatImage[];
-  resumeTurnId?: unknown; by?: string; ownerAccess?: boolean;
+  resumeTurnId?: unknown; by?: string; ownerAccess?: boolean; via?: unknown;
 }) {
   const requestedImages = input.uploads ?? input.retainedImages ?? [];
   const resume = input.resumeTurnId;
@@ -651,7 +651,7 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
   const images = resume ? last?.images ?? [] : input.retainedImages ?? uploaded;
   const at = new Date().toISOString(), turn: Turn = { id:input.id, text, at, model:cfg.model, effort:cfg.effort, provider:cfg.provider,
     auth:cfg.auth, source:input.source,
-    ...(input.ownerAccess === true && !input.by && (!resume || last?.ownerAccess === true) ? {ownerAccess:true as const} : {}), ...(images.length ? { images } : {}), ...(input.by && !resume ? { by:input.by } : {}),
+    ...(input.ownerAccess === true && !input.by && (!resume || last?.ownerAccess === true) ? {ownerAccess:true as const} : {}), ...(images.length ? { images } : {}), ...(input.by && !resume ? { by:input.by } : {}), ...((resume ? last?.via : input.via) === "workspace" ? { via:"workspace" as const } : {}),
     ...(typeof resume === "string" ? { continuedFrom:resume, originTurn:last?.originTurn ?? resume } : {}) };
   const file = turnFile(dir, turn.id);
   try { save(file, turn); }
@@ -937,13 +937,13 @@ export function resumeInterruptedTurns(root: string, ray: string, { maxAgeMs = 6
   return resumed;
 }
 
-/** Owner 18 Dec: the newest turns of every project's chat, oldest first, for the workspace page's one chat. */
+/** Owner 19 Dec: the workspace chat is separate from the projects' chats: only the turns sent from the workspace view, oldest first. */
 export function workspaceFeed(root: string, ray: string, limit = 60) {
   return entries(chatRoot(root, ray)).filter(id => CHAT_ID.test(id)).flatMap(id => {
     const dir = directory(root, ray, id), chat = read<ProjectChat>(path.join(dir, "chat.json"));
     if (!chat?.projectId) return [];
     const projectId = chat.projectId;
-    return getTurns(dir).slice(-limit).map(t => ({ chat: id, projectId, turn: t.id, at: t.at, endedAt: t.endedAt, text: t.text, by: t.by,
+    return getTurns(dir).filter(t => t.via === "workspace").slice(-limit).map(t => ({ chat: id, projectId, turn: t.id, at: t.at, endedAt: t.endedAt, text: t.text, by: t.by,
       answer: t.answer?.slice(0, 20_000), error: t.error ? turnErrorSummary(t.error) : undefined, busy: busy(t), source: t.source }));
   }).sort((a, b) => a.at.localeCompare(b.at)).slice(-limit);
 }

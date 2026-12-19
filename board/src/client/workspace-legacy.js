@@ -1144,9 +1144,9 @@ compose.onsubmit = async (e) => {
   paintComposer();
   try {
     if (id) {
-      await sendParallelMessage(id, text, state, images);
+      await sendParallelMessage(id, text, state, images, workspaceView && !access ? { via:"workspace" } : undefined);
     } else if (!TASK_BOARD) {
-      await sendFirstProjectMessage(project, text, state, images);
+      await sendFirstProjectMessage(project, text, state, images, workspaceView && !access ? { via:"workspace" } : undefined);
     } else {
       // Preserve the draft if waiting for the planner endpoint times out.
       await Promise.race([modelSave, new Promise((r) => setTimeout(r, 1500))]);
@@ -3216,7 +3216,7 @@ async function loadFeedChat() {
     if (response.ok) lastFeed = feedChat((await response.json()).turns);
   } catch {}
 }
-/** On the workspace view the chat shows every project's newest turns, plus a message just sent. */
+/** On the workspace view the chat is its own conversation: the messages sent from it and their replies, plus one just sent. */
 function feedView(data) {
   if (!workspaceView || access || data.feed || !lastFeed) return data;
   const sent = withSentMessage.sent?.turn, project = deliveryData?.projects.find(item => item.id === selectedProject);
@@ -3238,7 +3238,7 @@ function drawParallelChat(data) {
   drawGuard = performance.now() + 250;
   const last = data.turns.at(-1);
   renderKeepingScroll(parallelLog, data.turns.length ? h(Fragment, null, data.turns.map(turn => chatTurnNode(data, turn, turn === last)))
-    : h("p", { class:"mute" }, data.card ? "Tell the chat how you’d like it to work on this card." : "Send a message to start this chat."));
+    : h("p", { class:"mute" }, data.card ? "Tell the chat how you’d like it to work on this card." : data.feed ? "This is the workspace chat. A message sent here goes to the project it is about, and its reply shows here. Each project keeps its own chat on its page." : "Send a message to start this chat."));
   const linked = location.hash.startsWith("#turn-") && document.getElementById(location.hash.slice(1));
   if (linked && linkedTurnShown !== location.hash) {
     linkedTurnShown = location.hash;
@@ -3604,8 +3604,8 @@ async function sendParallelMessage(id, text, state, images, settings) {
   }
   void loadParallelChats();
 }
-async function sendFirstProjectMessage(project, text, state, images) {
-  const message = await chatMessageFor(state, text, images, pendingChatChoice(state));
+async function sendFirstProjectMessage(project, text, state, images, extra) {
+  const message = await chatMessageFor(state, text, images, { ...pendingChatChoice(state), ...extra });
   const sent = await whilePreparing(project, () => projectAction(deliveryUrl + "/" + project + "/chat", message));
   state.retry = null;
   clearPendingChoice(state, project);
@@ -4228,7 +4228,7 @@ function paintWorkspaceTarget(projects) {
   select.value = workspaceTarget;
 }
 function workspaceGridNode(projects) {
-  return WorkspaceGrid({ projects, selected:selectedProject, canCreate:!!(P?.editEnabled || (window.__arpehMe?.guest && !window.__arpehMe.projectId)) });
+  return WorkspaceGrid({ projects, selected:selectedProject, waiting:Object.fromEntries(projects.map(item => [item.id, projectDecisions(item).filter(decisionOpen).length])), canCreate:!!(P?.editEnabled || (window.__arpehMe?.guest && !window.__arpehMe.projectId)) });
 }
 function workspaceGroupNodes(kind) {
   return workspaceGroups(kind, deliveryData?.projects || [], item => kind === 'decisions' ? projectDecisions(item).length > 0 : projectDocuments(item).length > 0 || !!item.artifacts?.some(file => file.kind !== 'note'),

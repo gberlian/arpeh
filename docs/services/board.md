@@ -12,6 +12,14 @@ On the workspace view, Decisions and Documents list every project's, grouped und
 
 ![[../../board/src/client/workspace-view.tsx#WorkspaceGrid]]
 
+A card shows the working light, title, last activity, purpose, requirement counts (failing, passing, inbox), decisions waiting, documents, up to two failing requirements and the first line of the last reply.
+
+![[../../board/src/client/workspace-view.tsx#cardFacts]]
+
+The workspace chat is separate from the project chats: it holds only the messages sent from the workspace view and their replies. A message sent there is saved in its project's chat marked `via: "workspace"`.
+
+![[../../board/src/harness/project-chats.ts#workspaceFeed]]
+
 ![[../../board/src/client/workspace-view.tsx#workspaceGroups]]
 
 ![[../../board/src/client/workspace-view.tsx#feedChat]]
