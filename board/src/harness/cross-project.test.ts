@@ -3,10 +3,10 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { addBoardTask } from "../board-tasks.ts";
+import { addBoardTask, boardTask, boardTasks } from "../board-tasks.ts";
 import { boardProjects, createDeliveryProject } from "../delivery-projects.ts";
 import { createNewProject } from "../new-project.ts";
-import { enableDeliveryAgent, listProjectChats, prepareProjectCheckout } from "./project-chats.ts";
+import { enableDeliveryAgent, ensureWorkspaceAgent, listProjectChats, prepareProjectCheckout } from "./project-chats.ts";
 import { projectChatTools } from "./project-chat-agent.tsx";
 
 // Owner 10 Dec: "whats about access to other projects within workspace? i still dont see such tools".
@@ -60,4 +60,32 @@ test('owner workspace access permits real edits only with the private turn grant
     expect(await Bun.file(path.join(root,'second','note.md')).text()).toBe('verified\n');
     expect((await tools(true)({...edit,args:{...edit.args,cwd:root}})).isError).toBe(true);
   } finally {rmSync(root,{recursive:true,force:true});}
+});
+
+// Owner 20 Dec: "wtf why workspace agent cant create new projects or edit existing ones".
+test("workspace agent creates a project and edits an existing one and its requirements", async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-workspace-agent-")));
+  try {
+    const ray = "team";
+    await createNewProject(root, { name: ray, mission: "Publish a guide", provider: "codex" }, {
+      testConnection: async () => ({ ok: true, model: "test", detail: "" }),
+    });
+    const site = createDeliveryProject(root, ray, { id: randomUUID(), title: "Site", purpose: "Show the guide" });
+    const card = addBoardTask(root, ray, site.id, { id: randomUUID(), text: "The site shows the guide" });
+    const agent = await ensureWorkspaceAgent(root, ray);
+    const run = projectChatTools(root, ray, path.join(root, ray), undefined, agent, { repoFolder:null });
+    const made = await run({ name:"project_create", id:"1", args:{ title:"Charts", purpose:"Read birth charts" } });
+    expect(made.isError).toBeFalsy();
+    const charts = boardProjects(root, ray).find(project => project.title === "Charts")!;
+    expect(charts.purpose).toBe("Read birth charts");
+    expect(listProjectChats(root, ray).some(chat => chat.projectId === charts.id)).toBe(true);
+    expect((await run({ name:"project_edit", id:"2", args:{ project:"site", title:"Website", purpose:"Show the guide online" } })).isError).toBeFalsy();
+    expect(boardProjects(root, ray).find(project => project.id === site.id)).toMatchObject({ title:"Website", purpose:"Show the guide online" });
+    expect(String((await run({ name:"board_requirement_add", id:"3", args:{ project:"Website", text:"The site loads", script:"true" } })).content)).toContain("PASS");
+    expect(boardTasks(root, ray, site.id).some(task => task.text === "The site loads")).toBe(true);
+    expect((await run({ name:"requirement_edit", id:"4", args:{ project:"Website", card:card.id, text:"The site shows the whole guide" } })).isError).toBeFalsy();
+    expect(boardTask(root, ray, site.id, card.id).text).toBe("The site shows the whole guide");
+    expect((await run({ name:"board_card", id:"5", args:{ project:"Website", card:card.id, action:"delete" } })).isError).toBeFalsy();
+    expect(boardTasks(root, ray, site.id).some(task => task.id === card.id)).toBe(false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

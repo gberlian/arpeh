@@ -77,14 +77,15 @@ export const projectCreateTool = () => jsx("tool", {
     jsx("param", { name:"title", type:"string", required:true, children:"Project name, up to 160 characters." }),
     jsx("param", { name:"purpose", type:"string", children:"Why the project exists, in the owner's words." }),
     jsx("param", { name:"expectations", type:"string", children:"What it must deliver, one expectation per line." }),
+    jsx("param", { name:"requirements", type:"string", children:"Starting requirements the owner gave, one per line; each becomes a card on its board." }),
   ],
 }) as ToolNode;
 
 /** board_card (owner 7 Dec): the owner can ask in chat to delete a card or regenerate its check (no Archive since 8 Dec). */
-export const boardCardTool = () => jsx("tool", {
+export const boardCardTool = (project = OWN_PROJECT) => jsx("tool", {
   name:"board_card", description:"Delete a card with its check and run history, or regenerate its check (the board writes it again from the card's words), as the owner can from the card's menu. Only when the owner asks for it.",
   children:[
-    jsx("param", { name:"project", type:"string", children:OWN_PROJECT }),
+    jsx("param", { name:"project", type:"string", children:project }),
     jsx("param", { name:"card", type:"string", required:true, children:"The card's ID from board_status, or the start of its text." }),
     jsx("param", { name:"action", type:"string", required:true, children:"delete or regenerate" }),
   ],
@@ -96,20 +97,20 @@ export const boardCardTool = () => jsx("tool", {
 export const REAL_CHECK = "A check is one bash command, usually one line, run with bash (Git Bash on Windows) in the project's repository: exit 0 passes, any other exit fails, and its output is shown as is. It must show on its face what it proves, readable on the card: run the real behaviour inline, such as the project's CLI, curl -s <url> piped into an assertion on its output (jq is not installed: pipe into bun -e or grep the response, never the source), or a short bun -e '...' that imports the package's public API and asserts one thing (exit 1 when it does not hold). Use bun test (the whole suite) only for an \"all tests pass\" requirement. Point at a test file only when the behaviour truly needs fakes (recorded streams, a fake server), and then with -t \"<test name>\" so the card names what is checked. No wrapper scripts, no child_process, no keyword grep of the source. It must finish within 40 seconds.";
 
 /** board_requirement_add: the board's New requirement box, for the agent (owner 7 Dec). */
-export const requirementAddTool = () => jsx("tool", {
+export const requirementAddTool = (project = OWN_PROJECT) => jsx("tool", {
   name:"board_requirement_add", description:"Add a new requirement card to a project's board, as the owner can with the board's requirement box: one sentence saying what must be true. With a check script it is saved and run at once (like check_save); without one the board's check writer writes one at once and runs it (it never changes code), so leave the script out unless you know the exact command. " + REAL_CHECK + " Use it when the owner asks for requirements or more checks.",
   children:[
-    jsx("param", { name:"project", type:"string", children:OWN_PROJECT }),
+    jsx("param", { name:"project", type:"string", children:project }),
     jsx("param", { name:"text", type:"string", required:true, children:"The requirement, one plain sentence of up to 4,000 characters." }),
     jsx("param", { name:"script", type:"string", children:"Optional check: one bash command run in the project's repository, e.g. bun -e 'import { add } from \"./src\"; if (add(2, 2) !== 4) process.exit(1)'." }),
   ],
 }) as ToolNode;
 
 /** check_save: the card's Edit check, for the agent (owner 7 Dec): replaces the check, runs it, keeps the run history. */
-export const checkSaveTool = () => jsx("tool", {
+export const checkSaveTool = (project = OWN_PROJECT) => jsx("tool", {
   name:"check_save", description:"Write or replace a card's check, run it at once on the project's repository, and record the result in its run history. " + REAL_CHECK + " Read the card's current script from its task file before replacing it.",
   children:[
-    jsx("param", { name:"project", type:"string", children:OWN_PROJECT }),
+    jsx("param", { name:"project", type:"string", children:project }),
     jsx("param", { name:"card", type:"string", required:true, children:"The card's ID from board_status, or the start of its text." }),
     jsx("param", { name:"description", type:"string", children:"If helpful, briefly explain what this check changes or proves." }),
     jsx("param", { name:"script", type:"string", required:true, children:"The check: one bash command run in the project's repository, e.g. bun test or curl -sf https://example.com/ >/dev/null." }),
@@ -209,7 +210,27 @@ export function projectChatOptions(cfg: HarnessConfig, checkout: string): CallOp
 }
 
 /** Owner 19 Dec: the workspace agent answers on the workspace page and forwards work to the projects' agents. */
-export const WORKSPACE_TOOLS = new Set(["run", "view_image", "board_status", "project_message", "history_search", "checkpoint"]);
+// Owner 20 Dec: "wtf why workspace agent cant create new projects or edit existing ones".
+export const WORKSPACE_TOOLS = new Set(["run", "view_image", "board_status", "project_message", "history_search", "checkpoint",
+  "project_create", "project_edit", "board_requirement_add", "requirement_edit", "board_card", "check_save"]);
+const NAMED_PROJECT = "The project's ID or exact title.";
+export const projectEditTool = () => jsx("tool", {
+  name:"project_edit", description:"Rename a project of this workspace or change its purpose line or expectations, as the owner can on the board. Only the fields given change.",
+  children:[
+    jsx("param", { name:"project", type:"string", required:true, children:NAMED_PROJECT }),
+    jsx("param", { name:"title", type:"string", children:"New project name, up to 160 characters." }),
+    jsx("param", { name:"purpose", type:"string", children:"New purpose line, in the owner's words." }),
+    jsx("param", { name:"expectations", type:"string", children:"New expectations, one per line; replaces all of them." }),
+  ],
+}) as ToolNode;
+export const requirementEditTool = () => jsx("tool", {
+  name:"requirement_edit", description:"Change the words of one requirement card, as the owner can by editing it on the board. Its check and run history stay; regenerate the check with board_card when the meaning changed.",
+  children:[
+    jsx("param", { name:"project", type:"string", required:true, children:NAMED_PROJECT }),
+    jsx("param", { name:"card", type:"string", required:true, children:"The card's ID from board_status, or the start of its text." }),
+    jsx("param", { name:"text", type:"string", required:true, children:"The requirement's new words, one plain sentence." }),
+  ],
+}) as ToolNode;
 export const projectMessageTool = () => jsx("tool", {
   name:"project_message", description:"Send one project's agent a request: it starts a turn there at once, or right after its current turn. Write it so it stands alone for that agent: what to do, the owner's words that matter, and how the owner will see it is done.",
   children:[
@@ -220,11 +241,12 @@ export const projectMessageTool = () => jsx("tool", {
 function workspaceAgentPrompt(ray: string, chat: ProjectChat, checkout: string, cfg: HarnessConfig, root: string, ownerAccess: boolean, all: FragmentNode) {
   const children = all.children.filter((tool): tool is ToolNode => tool.type === "tool" && (tool.props.name === "run" || tool.props.name === "view_image"));
   if (ownerAccess) children.push(jsx("tool", { name:"workspace_directory", description:"List registered local workspace paths, projects, repositories and Results for owner-directed work. Use run with cwd for the target.", children:[] }) as ToolNode);
-  children.push(boardStatusTool(), projectMessageTool(), checkpointTool(), historySearchTool());
+  children.push(boardStatusTool(), projectMessageTool(), projectCreateTool(), projectEditTool(), requirementAddTool(NAMED_PROJECT), requirementEditTool(), checkSaveTool(NAMED_PROJECT), boardCardTool(NAMED_PROJECT), checkpointTool(), historySearchTool());
   const projects = boardProjects(root, ray).map(p => "- " + p.title + " (ID " + p.id + ")" + (p.purpose ? ": " + p.purpose : "")).join("\n");
   const system = [
     "You are the workspace agent of the Apetown workspace " + ray + ". The owner writes to you on the workspace page, above all its projects.",
     "Answer questions about the workspace yourself: read a project's board with board_status (its ID or title; without one it lists the projects) and its repository, documents and Result with run. Do not edit files, commit or start services: the projects' agents do the work.",
+    "The owner's board edits you make yourself, never saying you cannot: create a project with project_create (its name, a one-line purpose, and the starting requirements the owner gives); rename it or change its purpose with project_edit; add a requirement with board_requirement_add, reword one with requirement_edit, and delete one or regenerate its check with board_card. Before deleting a requirement, name it in your reply and ask the owner to confirm; delete it only after they do. No tool deletes a project: tell the owner that is done on the board.",
     "When the owner asks for work, send each project concerned one project_message, rewritten so it stands alone for that agent. Then reply in a few lines: what you answered, or which project got which request. Each project's agent replies in its own chat.",
     BATCH_LINE, PLAIN_REPLY_LINE, CONTEXT_LINE, HISTORY_LINE,
     "Projects of this workspace:\n" + (projects || "None yet."),

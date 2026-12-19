@@ -15,12 +15,12 @@ import { CHAT_BOARD_TOOLS, CHAT_TOOLS, DELIVERY_TOOLS, WORKSPACE_TOOLS, projectC
 import { Confined, executeTool } from "./tool-execution.ts";
 import { capturePayload, modelUsage, type RuntimeCapture } from "./turn-trace.ts";
 import { projectNames } from "../projects.ts";
-import { boardProjects, projectCodeRepository, createDeliveryProject, deliveryProjectFolder, projectBrief, projectPreviewFile, readDeliveryPreviews } from "../delivery-projects.ts";
+import { boardProjects, projectCodeRepository, createDeliveryProject, updateDeliveryProject, deliveryProjectFolder, projectBrief, projectPreviewFile, readDeliveryPreviews } from "../delivery-projects.ts";
 import { ensurePort } from "../project-port.ts";
 import { waitUp } from "./service-tools.ts";
 import { atomicWrite } from "./tasks.ts";
 import { deliverySkills, projectSkillsOn, readDeliverySkill, readInstalledSkill } from "./skills.ts";
-import { applyBoardVerdict, findBoardTask, runBoardValidation, saveBoardTask, taskToolTitle, withTaskCheck } from "../board-tasks.ts";
+import { applyBoardVerdict, findBoardTask, reviseInboxTask, runBoardValidation, saveBoardTask, taskToolTitle, withTaskCheck } from "../board-tasks.ts";
 import { askDecision, decisionAnswerRead } from "./board-tools.ts";
 import { readDecision } from "../decisions.ts";
 import { boardStatus } from "./board-status.ts";
@@ -71,6 +71,27 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
     const project = named == null ? "" : String(named).trim();
     return !!project && project !== projectId;
   };
+  const workspaceProject = (named: string) => {
+    const projects = boardProjects(root, ray);
+    return projects.find(p => p.id === named) ?? projects.find(p => p.title.toLowerCase() === named.toLowerCase());
+  };
+  const noProject = (named: string) => "No project " + JSON.stringify(named) + ". Projects: " + boardProjects(root, ray).map(p => p.title).join(", ");
+  // Owner 10 Dec and 20 Dec: a project's agent and the workspace agent create projects; starting requirements become cards.
+  const createProject = async (args: Record<string, unknown>) => {
+    try {
+      const input = { id: randomUUID(), title: args.title, purpose: args.purpose, expectations: args.expectations };
+      projectBrief(input);
+      const requirements = typeof args.requirements === "string"
+        ? args.requirements.split(/\r?\n/).map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter(Boolean) : [];
+      if (requirements.length > 24) return { content: "Give up to 24 starting requirements.", isError: true };
+      const repository = await provisionRepository(root, ray, input.id, String(args.title ?? ""), parseRepositoryChoice(undefined), { folder: deps.repoFolder });
+      const made = createDeliveryProject(root, ray, input, repository);
+      if (readConfig(root, ray)) await enableDeliveryAgent(root, ray, made);
+      for (const text of requirements) await addRequirement(root, ray, made.id, text);
+      return { content: "Created project " + made.title + " (ID " + made.id + ") with its own repository and its own agent" +
+        (requirements.length ? ", and " + requirements.length + " requirement cards whose checks the board's check writer is writing" : "") + "." };
+    } catch (error) { return { content: (error as Error).message, isError: true }; }
+  };
   return async (call: CanonicalToolCall, onOutput?: (chunk: string) => void) => {
     const allowed = chat?.workspace ? WORKSPACE_TOOLS : projectId ? DELIVERY_TOOLS : CHAT_TOOLS;
     if (call.name === "workspace_directory" && directory) return {content:JSON.stringify(directory)};
@@ -79,8 +100,8 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
       // Owner 7 Dec: the owner asks in chat to delete, archive, restore or regenerate a card, add a requirement or write
       // a check; the same functions as the board's buttons. A project's agent only on its own project.
       const named = call.args.project == null ? "" : String(call.args.project).trim();
-      const project = named || projectId;
-      if (!project) return { content: "Name the project (its ID or result number).", isError: true };
+      const project = chat?.workspace ? workspaceProject(named)?.id : named || projectId;
+      if (!project) return { content: chat?.workspace ? noProject(named) : "Name the project (its ID or result number).", isError: true };
       if (projectId && project !== projectId) return { content: "This agent works only on its own project.", isError: true };
       const script = typeof call.args.script === "string" ? call.args.script : "";
       try {
@@ -105,6 +126,28 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
     if (call.name === "ask_decision" && chat) {
       try { return { content: askDecision(path.join(root, ray), call.args as Parameters<typeof askDecision>[1], projectId, chat.id) }; }
       catch (error) { return { content: (error as Error).message, isError: true }; }
+    }
+    // Owner 20 Dec: the workspace agent creates projects and edits them and their requirements, as the owner does on the board.
+    if (chat?.workspace && call.name === "project_create") return createProject(call.args);
+    if (chat?.workspace && (call.name === "project_edit" || call.name === "requirement_edit")) {
+      const named = String(call.args.project ?? "").trim(), project = workspaceProject(named);
+      if (!project) return { content: noProject(named), isError: true };
+      try {
+        if (call.name === "project_edit") {
+          const input: Record<string, unknown> = {};
+          for (const key of ["title", "purpose", "expectations"]) if (typeof call.args[key] === "string") input[key] = call.args[key];
+          if (!Object.keys(input).length) return { content: "Give a new title, purpose or expectations.", isError: true };
+          const made = updateDeliveryProject(root, ray, project.id, input);
+          return { content: "Saved project " + made.title + (made.title !== project.title ? " (was " + project.title + ")" : "") + ". Purpose: " + (made.purpose || "none") + "." };
+        }
+        const card = findBoardTask(root, ray, project.id, String(call.args.card ?? ""));
+        const revised = await withTaskCheck(root, ray, project.id, card.id, async task => {
+          const next = reviseInboxTask(task, call.args.text);
+          saveBoardTask(root, ray, next);
+          return next;
+        });
+        return { content: "Card " + revised.id + " of " + project.title + " now reads: " + revised.text.slice(0, 300) + (revised.script ? "\nIts check is unchanged; regenerate it with board_card if the meaning changed." : "") };
+      } catch (error) { return { content: (error as Error).message, isError: true }; }
     }
     // Owner 19 Dec: the workspace agent reads every project's board and forwards a rewritten request to a project's agent.
     if (chat?.workspace && (call.name === "board_status" || call.name === "project_message")) {
@@ -139,16 +182,7 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
       if (!result) return { content: "This project has no separate checkout to merge; your edits are already in its folder." };
       return { content: result.line || "Nothing to merge: " + (result.main ?? "main") + " already has your work.", isError: result.status !== "merged" && result.status !== "nothing" };
     }
-    if (call.name === "project_create") {
-      try {
-        const input = { id: randomUUID(), title: call.args.title, purpose: call.args.purpose, expectations: call.args.expectations };
-        projectBrief(input);
-        const repository = await provisionRepository(root, ray, input.id, String(call.args.title ?? ""), parseRepositoryChoice(undefined), { folder: deps.repoFolder });
-        const made = createDeliveryProject(root, ray, input, repository);
-        if (readConfig(root, ray)) await enableDeliveryAgent(root, ray, made);
-        return { content: "Created project " + made.title + " (ID " + made.id + ") with its own repository and its own agent." };
-      } catch (error) { return { content: (error as Error).message, isError: true }; }
-    }
+    if (call.name === "project_create") return createProject(call.args);
     if (call.name === "board_status") {
       // Owner 10 Dec: an agent may read the boards of the other projects of its workspace.
       try { return { content: boardStatus(root, ray, otherProject(call.args.project) ? String(call.args.project).trim() : projectId) }; }

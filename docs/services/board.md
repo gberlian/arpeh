@@ -45,6 +45,14 @@ Sending is instant: the message box empties and the message shows in the chat be
 
 When the workspace agent is unavailable, a message without a chosen project is routed: a project named in the message wins; otherwise the workspace's model picks one from each project's title, purpose, expectations, newest cards and last reply; if the model fails, the project sharing the most words wins. The message then goes to that project's own chat.
 
+The workspace agent also makes the owner's board edits itself: it creates a project (name, purpose line, starting requirements as cards), renames a project or changes its purpose, and adds, rewords or deletes a project's requirements. It asks the owner before deleting a requirement; no tool deletes a project.
+
+![[../../board/src/harness/project-chat-prompt.ts#WORKSPACE_TOOLS]]
+
+![[../../board/src/harness/project-chat-prompt.ts#projectEditTool]]
+
+![[../../board/src/harness/project-chat-prompt.ts#requirementEditTool]]
+
 ![[../../board/src/workspace-chat.ts#handleWorkspaceChat]]
 
 ![[../../board/src/workspace-chat.ts#namedProject]]

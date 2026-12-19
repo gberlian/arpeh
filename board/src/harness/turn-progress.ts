@@ -107,7 +107,7 @@ export const noProgressLine = (steps: number) =>
   `[Board] ${steps} steps without a change to your checkout or the board. Make your next response the reply: what you found, what you changed, and what you would do next. Call another tool only if it finishes what the owner asked.`;
 
 /** Board edits change no file but are real work: a turn was nudged just before its asked-for check_save calls (7 Dec). */
-export const BOARD_EDIT_TOOLS = new Set(["check_save", "board_requirement_add", "board_card", "project_create"]);
+export const BOARD_EDIT_TOOLS = new Set(["check_save", "board_requirement_add", "board_card", "project_create", "project_edit", "requirement_edit"]);
 
 /** Call observe() before every model call after the first; it returns the line to add, once per turn. */
 export class NoProgressGuard {

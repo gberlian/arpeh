@@ -104,6 +104,8 @@ function derivedTitle(name: string, a: any): string {
     case "card_list": return a.result ? "Read the cards of result " + a.result : "Read all cards";
     case "project_message": return "Message another project's agent" + (a.text ? ": " + cut(a.text) : "");
     case "project_create": return "Create project" + (a.title ? ": " + cut(a.title) : "");
+    case "project_edit": return "Edit project" + (a.project ? " " + cut(a.project) : "") + (a.title ? ": " + cut(a.title) : "");
+    case "requirement_edit": return "Reword requirement" + (a.text ? ": " + cut(a.text) : "");
     case "board_card": return (a.action === "delete" ? "Delete card" : a.action === "archive" ? "Archive card" : a.action === "regenerate" ? "Rewrite the check of" : "Restore card") + (a.card ? ": " + cut(a.card) : "");
     case "board_requirement_add": return "Add requirement" + (a.text ? ": " + cut(a.text) : "");
     case "check_save": return "Save and run the check" + (a.card ? " of " + cut(a.card) : "");
