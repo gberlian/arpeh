@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -29,6 +30,8 @@ type Card = { project: string; result: string; title: string; acceptance?: strin
 export type ProjectChat = {
   id: string; title: string; createdAt: string; branch: string; base: string; card?: Card; model?: string; effort?: ThinkingEffort;
   projectId?: string;
+  /** The workspace's own agent (owner 19 Dec): answers on the workspace page and forwards work to projects. */
+  workspace?: true;
   /** Older chats saved a "lean" harness choice; every chat now uses the context file, so it is ignored. */
   harness?: "lean";
 };
@@ -222,7 +225,7 @@ export function samePath(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
-export async function createProjectChat(root: string, ray: string, body: { title?: unknown; result?: unknown; index?: unknown; model?: string; effort?: ThinkingEffort }, project?: DeliveryProject) {
+export async function createProjectChat(root: string, ray: string, body: { title?: unknown; result?: unknown; index?: unknown; model?: string; effort?: ThinkingEffort; workspace?: boolean }, project?: DeliveryProject) {
   if (!readConfig(root, ray)) throw new ChatError("Connect an AI account for this workspace first.", 409);
   const source = project && projectRepository(root, ray, project.id) || path.join(root, ray);
   // The agent's checkout comes from the project's own repository (numbered projects map theirs in project-repos.json).
@@ -244,14 +247,14 @@ export async function createProjectChat(root: string, ray: string, body: { title
   const base = await git(repository, ["rev-parse", "--verify", project ? projectMainRef(root, ray, project.id) : "HEAD"]).catch(() => {
     throw new ChatError("Make the first Git commit in this workspace before starting an agent chat.", 409);
   });
-  const id = project && CHAT_ID.test(project.id) ? project.id : randomUUID(), branch = "apetown-chat/" + id;
+  const id = project && CHAT_ID.test(project.id) ? project.id : body.workspace ? workspaceAgentId(ray) : randomUUID(), branch = "apetown-chat/" + id;
   const dir = directory(root, ray, id), checkout = checkoutPath(root, ray, id);
   mkdirSync(path.join(dir, "turns"), { recursive: true });
   try {
     try { writeFileSync(path.join(chatRoot(root, ray), ".gitignore"), "*\n", { flag: "wx" }); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
     await addWorktree(root, ray, project?.id ?? id, repository, ["-b", branch, checkout, base]);
-    const chat: ProjectChat = { id, title, createdAt:new Date().toISOString(), branch, base, card, model:body.model, effort:body.effort, projectId:project?.id };
+    const chat: ProjectChat = { id, title, createdAt:new Date().toISOString(), branch, base, card, model:body.model, effort:body.effort, projectId:project?.id, ...(body.workspace ? { workspace:true as const } : {}) };
     save(path.join(dir, "chat.json"), chat);
     return chat;
   } catch (error) {
@@ -946,4 +949,23 @@ export function workspaceFeed(root: string, ray: string, limit = 60) {
     return getTurns(dir).filter(t => t.via === "workspace").slice(-limit).map(t => ({ chat: id, projectId, turn: t.id, at: t.at, endedAt: t.endedAt, text: t.text, by: t.by,
       answer: t.answer?.slice(0, 20_000), error: t.error ? turnErrorSummary(t.error) : undefined, busy: busy(t), source: t.source }));
   }).sort((a, b) => a.at.localeCompare(b.at)).slice(-limit);
+}
+
+/** Owner 19 Dec: the workspace page's own agent has one fixed chat per workspace. */
+export function workspaceAgentId(ray: string) {
+  const h = createHash("sha256").update("workspace-agent:" + ray).digest("hex");
+  return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20, 32);
+}
+const workspaceAgents = new Map<string, Promise<ProjectChat>>();
+export function ensureWorkspaceAgent(root: string, ray: string): Promise<ProjectChat> {
+  const saved = read<ProjectChat>(path.join(directory(root, ray, workspaceAgentId(ray)), "chat.json"));
+  if (saved) return Promise.resolve(saved);
+  const key = root + "\0" + ray;
+  let pending = workspaceAgents.get(key);
+  if (!pending) {
+    pending = createProjectChat(root, ray, { title: "Workspace agent", workspace: true });
+    workspaceAgents.set(key, pending);
+    void pending.finally(() => workspaceAgents.delete(key)).catch(() => {});
+  }
+  return pending;
 }

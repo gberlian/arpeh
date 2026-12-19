@@ -1,3 +1,4 @@
+import { boardProjects } from "../delivery-projects.ts";
 import path from "node:path";
 import { projectAgentRepository, type ProjectChat } from "./project-chats.ts";
 import { contextPrompt, type CallOptions, type ExtractedMessage, type FragmentNode, type MessageAttachment, type ToolNode } from "jsx-ai";
@@ -146,6 +147,7 @@ export function chatSetup(ray: string, chat: ProjectChat, checkout: string, wher
 
 export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: string, cfg: HarnessConfig, root: string, ownerAccess = false) {
   const all = HarnessTools() as FragmentNode;
+  if (chat.workspace) return workspaceAgentPrompt(ray, chat, checkout, cfg, root, ownerAccess, all);
   const projectId = chat.projectId;
   const allowed = projectId ? DELIVERY_TOOLS : CHAT_TOOLS;
   const children = all.children.filter((tool): tool is ToolNode => tool.type === "tool" && allowed.has(tool.props.name));
@@ -204,4 +206,30 @@ export function projectChatOptions(cfg: HarnessConfig, checkout: string): CallOp
     timeoutMs: MODEL_CALL_TIMEOUT_MS,
     codex: { ...options.codex, workingDirectory:checkout, sandboxMode:"read-only" },
   };
+}
+
+/** Owner 19 Dec: the workspace agent answers on the workspace page and forwards work to the projects' agents. */
+export const WORKSPACE_TOOLS = new Set(["run", "view_image", "board_status", "project_message", "history_search", "checkpoint"]);
+export const projectMessageTool = () => jsx("tool", {
+  name:"project_message", description:"Send one project's agent a request: it starts a turn there at once, or right after its current turn. Write it so it stands alone for that agent: what to do, the owner's words that matter, and how the owner will see it is done.",
+  children:[
+    jsx("param", { name:"project", type:"string", required:true, children:"The project's ID or exact title." }),
+    jsx("param", { name:"text", type:"string", required:true, children:"The request for that project's agent." }),
+  ],
+}) as ToolNode;
+function workspaceAgentPrompt(ray: string, chat: ProjectChat, checkout: string, cfg: HarnessConfig, root: string, ownerAccess: boolean, all: FragmentNode) {
+  const children = all.children.filter((tool): tool is ToolNode => tool.type === "tool" && (tool.props.name === "run" || tool.props.name === "view_image"));
+  if (ownerAccess) children.push(jsx("tool", { name:"workspace_directory", description:"List registered local workspace paths, projects, repositories and Results for owner-directed work. Use run with cwd for the target.", children:[] }) as ToolNode);
+  children.push(boardStatusTool(), projectMessageTool(), checkpointTool(), historySearchTool());
+  const projects = boardProjects(root, ray).map(p => "- " + p.title + " (ID " + p.id + ")" + (p.purpose ? ": " + p.purpose : "")).join("\n");
+  const system = [
+    "You are the workspace agent of the Apetown workspace " + ray + ". The owner writes to you on the workspace page, above all its projects.",
+    "Answer questions about the workspace yourself: read a project's board with board_status (its ID or title; without one it lists the projects) and its repository, documents and Result with run. Do not edit files, commit or start services: the projects' agents do the work.",
+    "When the owner asks for work, send each project concerned one project_message, rewritten so it stands alone for that agent. Then reply in a few lines: what you answered, or which project got which request. Each project's agent replies in its own chat.",
+    BATCH_LINE, PLAIN_REPLY_LINE, CONTEXT_LINE, HISTORY_LINE,
+    "Projects of this workspace:\n" + (projects || "None yet."),
+    chatSetup(ray, chat, checkout),
+    replyInstruction(cfg.replyLanguage),
+  ].filter(Boolean).join("\n\n");
+  return { system, tools: { ...all, children }, toolList: children.map(({ props }) => ({ name: props.name, description: props.description })) };
 }

@@ -361,7 +361,7 @@ test("settings has tabs, and the Subscriptions tab lists each subscription with 
   try {
     await withPage(false, async (page) => {
       await openWorkspaceSettings(page);
-      expect(await page.evaluate(`Array.from(document.querySelectorAll("#workspace-settings-dialog [data-settings-tab]"), b => b.textContent)`)).toEqual(["General", "Subscriptions", "Chat", "Sharing", "Services", "People"]);
+      expect(await page.evaluate(`Array.from(document.querySelectorAll("#workspace-settings-dialog [data-settings-tab]"), b => b.textContent)`)).toEqual(["General", "Subscriptions", "Chat", "Sharing", "People"]);
       expect(await page.evaluate(`["settings-general", "settings-subscriptions", "settings-chat"].map(id => document.getElementById(id).hidden)`)).toEqual([false, true, true]);
       expect(await page.evaluate(`document.getElementById("workspace-name-input").tagName + document.querySelectorAll("#settings-general #workspace-reply-language, #settings-general #workspace-interface-language").length`)).toBe("INPUT1");
       await page.evaluate(`document.querySelector("[data-settings-tab=subscriptions]").click()`);
@@ -463,7 +463,7 @@ test("switches subscription in place and keeps the draft and explicit thinking c
       await page.waitForFunction('document.querySelector("#parallel-effort").value === "low"');
       await page.focus("#chat-text"); await page.keyboard.type("keep this draft");
       await page.evaluate('window.switchProbe = true');
-      await page.click("#open-workspace-settings");
+      await openWorkspaceSettings(page);
       await page.click('[data-settings-tab="subscriptions"]');
       await page.waitForSelector('#workspace-subscriptions input[value="claude:own"]');
       await page.click('#workspace-subscriptions input[value="claude:own"]');
@@ -483,7 +483,7 @@ test("switches subscription in place and keeps the draft and explicit thinking c
   } finally { intercept = null; }
 }, 35000);
 
-test("the folder path opens the project repository and Settings holds Services and People", async () => {
+test("the Repo and Services tabs are in the sidebar and Settings opens only on the workspace view", async () => {
   intercept = async (r, u) => {
     if (!/\/api\/rays\/[^/]+\/repo(\?|$)/.test(u)) return false;
     r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ repo:{ name:"ws", path:"/home/ws", branch:"main", dirty:2, remote:"", commits:[{ hash:"abc1234", at:"2026-12-10T00:00:00Z", subject:"Add the plan" }], more:false } }) });
@@ -491,35 +491,27 @@ test("the folder path opens the project repository and Settings holds Services a
   };
   try {
     await withPage(false, async (page) => {
-      expect(await page.evaluate('Array.from(document.querySelector("nav.project-top").children, e => e.id || e.className)')).toEqual(["pick", "workspace-home-link", "workspace-location", "open-workspace-settings"]);
-      expect(await page.evaluate('!!document.querySelector("[data-project-detail=code]")')).toBe(false);
-      await page.waitForFunction('document.getElementById("workspace-location").textContent.length > 0', { timeout:15000 });
-      const folder = await page.evaluate('document.getElementById("workspace-location").textContent');
-      await page.evaluate('document.getElementById("workspace-location").click()');
-      await waitOpen(page, "workspace-repo-dialog");
-      expect(await page.evaluate('document.querySelectorAll("#workspace-repo-dialog [role=tab]").length')).toBe(0);
-      expect(await page.evaluate('document.getElementById("workspace-repo-heading").textContent')).toContain(" repository");
-      await page.waitForFunction('!!document.querySelector("#workspace-repo-body .repo-facts")', { timeout:15000 });
-      expect(await page.evaluate('document.querySelector("#workspace-repo-body .repo-facts").textContent')).toContain(folder);
-      await page.evaluate('document.querySelector("#workspace-repo-dialog [data-close]").click()');
-      await page.evaluate('document.getElementById("open-workspace-settings").click()');
-      await waitOpen(page, "workspace-settings-dialog");
-      expect(await page.evaluate('Array.from(document.querySelectorAll("#workspace-settings-dialog [role=tab]"), e => e.textContent)')).toEqual(["General", "Subscriptions", "Chat", "Sharing", "Services", "People"]);
-      await page.evaluate('document.getElementById("settings-services-tab").click()');
-      expect(await page.evaluate('document.getElementById("workspace-services-body").hidden')).toBe(false);
-      await page.evaluate('document.getElementById("settings-people-tab").click()');
-      expect(await page.evaluate('document.getElementById("workspace-people-body").hidden')).toBe(false);
-      await page.evaluate('document.querySelector("#workspace-settings-dialog [data-close]").click()');
+      expect(await page.evaluate('document.getElementById("workspace-location").tagName')).toBe("SPAN");
+      expect(await page.evaluate('getComputedStyle(document.getElementById("open-workspace-settings")).display')).toBe("none");
+      expect(await page.evaluate('Array.from(document.querySelectorAll("#project-detail-tabs button"), e => e.dataset.projectDetail)')).toEqual(["chat", "decisions", "documents", "code", "services", "skills"]);
+      await page.evaluate('document.querySelector("[data-project-detail=code]").click()');
+      await page.waitForFunction('!!document.querySelector("#project-details .repo-facts")', { timeout:15000 });
+      await page.evaluate('document.querySelector("[data-project-detail=services]").click()');
+      await page.waitForFunction('!document.getElementById("project-details").textContent.includes("Loading services")', { timeout:15000 });
       await page.evaluate('document.querySelector(".workspace-home-link").click()');
       await page.waitForFunction('document.body.classList.contains("workspace-view")', { timeout:10000 });
-      await page.waitForFunction('document.getElementById("workspace-location").textContent !== ' + JSON.stringify(folder), { timeout:10000 });
-      expect(await page.evaluate('document.getElementById("sidebar-project-title").textContent')).toBe("All projects");
-      await page.evaluate('document.getElementById("workspace-location").click()');
-      await page.waitForFunction('document.querySelectorAll("#workspace-repo-body .detail-row").length === 1', { timeout:15000 });
-      expect(await page.evaluate('document.querySelector("#workspace-repo-body .detail-row a").textContent')).toBe("Add the plan");
-      await page.evaluate('document.querySelector("#workspace-repo-dialog [data-close]").click()');
-      await page.click('#pick-btn');
-      expect(await page.evaluate('Array.from(document.querySelector("#pick-menu").children).slice(-2).map(e => e.textContent.replace(/^. /,""))')).toEqual(["", "New workspace"]);
+      expect(await page.evaluate('getComputedStyle(document.getElementById("open-workspace-settings")).display')).not.toBe("none");
+      await page.evaluate('document.querySelector("[data-project-detail=code]").click()');
+      await page.waitForFunction('document.querySelector("#project-details a[data-project-commit]")?.textContent === "Add the plan"', { timeout:15000 });
+      expect(await page.evaluate('document.querySelectorAll("#project-details [data-open-project-repo]").length')).toBeGreaterThan(0);
+      await page.evaluate('document.querySelector("#project-details a[data-project-commit]").click()');
+      await page.waitForFunction('!document.getElementById("panel").hidden && !!document.querySelector("#panel iframe.commit-diff-frame")', { timeout:10000 });
+      expect(await page.evaluate('document.querySelectorAll("dialog[open]").length')).toBe(0);
+      await page.evaluate('document.getElementById("pclose").click()');
+      await page.evaluate('document.getElementById("open-workspace-settings").click()');
+      await waitOpen(page, "workspace-settings-dialog");
+      expect(await page.evaluate('Array.from(document.querySelectorAll("#workspace-settings-dialog [role=tab]"), e => e.textContent)')).toEqual(["General", "Subscriptions", "Chat", "Sharing", "People"]);
+      await page.evaluate('document.querySelector("#workspace-settings-dialog [data-close]").click()');
     });
   } finally { intercept = null; }
 }, 120000);
@@ -828,7 +820,7 @@ test('a whole-document transclusion starts folded and opens in a scrollable fram
 
 import { readFileSync as readStyleFile } from "node:fs";
 
-test("the turn details window shows each step as a titled spoiler", async () => {
+test("the turn details window shows every step with its tools, commands and output, nothing folded", async () => {
   intercept = async (r: any, u: string) => {
     if (!u.includes("/turns/")) return false;
     await r.respond({ status:200, contentType:"application/json", body:JSON.stringify(((probe: any) => ({ ...probe, turn:probe }))({ at:at(60), ms:42000, model:"probe-model", inputMessage:"PROBE input", reply:"PROBE final reply", steps:[
@@ -841,19 +833,14 @@ test("the turn details window shows each step as a titled spoiler", async () => 
   try {
     await withPage(false, async (page) => {
       await page.evaluate('document.querySelector("#parallel-log button[data-chat-turn]").click()');
-      await page.waitForFunction('!!document.querySelector("#pbody .pcard.trace details.trace-step")', { timeout:15000 });
-      const seen = await page.evaluate('(() => { const b = document.getElementById("pbody"); const steps = [...b.querySelectorAll("details.trace-step")]; const was = steps.map(s => s.open); steps[0].querySelector("summary").click(); const tools = [...steps[0].querySelectorAll("details.trace-tool")]; const before = tools[0].open; tools[0].querySelector("summary").click(); return { was, opened:steps[0].open, titles:steps.map(s => s.querySelector("summary").textContent), tools:tools.map(x => x.querySelector("summary").textContent), before, after:tools[0].open, shown:tools[0].querySelector("pre").textContent }; })()') as any;
-      expect(seen.was).toEqual([false, true]);
-      expect(seen.opened).toBe(true);
-      for (const word of ["Step 1", "2 tool calls", "PROBE comment before step one"]) expect(seen.titles[0]).toContain(word);
-      expect(seen.titles[1]).toContain("PROBE final reply");
-      expect(seen.tools.length).toBe(2);
-      expect(seen.tools[0]).toContain("Probe tool one");
-      expect([seen.before, seen.after]).toEqual([false, true]);
-      expect(seen.shown).toContain("probe-secret-output");
+      await page.waitForFunction('!!document.querySelector("#pbody .pcard.trace .trace-step")', { timeout:15000 });
+      const seen = await page.evaluate('(() => { const b = document.getElementById("pbody"); return { folds:b.querySelectorAll(".trace-step details, details.trace-step").length, expand:!!b.querySelector("[data-trace-expand]"), steps:[...b.querySelectorAll(".trace-step")].map(s => s.innerText) }; })()') as any;
+      expect(seen.folds).toBe(0);
+      expect(seen.expand).toBe(false);
+      expect(seen.steps.length).toBe(2);
+      for (const word of ["Step 1", "2 tool calls", "PROBE comment before step one", "Probe tool one", "echo probe-secret-output", "Probe tool two"]) expect(seen.steps[0]).toContain(word);
+      expect(seen.steps[1]).toContain("PROBE final reply");
       if (process.env.SHOT_DIR) { await applyTheme(page, "Dark"); await page.screenshot({ path:process.env.SHOT_DIR + "/turn-details.png" }); }
-      const all = await page.evaluate('(() => { const b = document.getElementById("pbody"), e = b.querySelector("[data-trace-expand]"); const read = () => [...b.querySelectorAll("details.trace-step")].map(s => s.open); e.click(); const closed = read(); e.click(); return { closed, open:read(), text:e.textContent }; })()') as any;
-      expect(all).toEqual({ closed:[false, false], open:[true, true], text:"Close all steps" });
     });
   } finally { intercept = null; }
 }, 60000);

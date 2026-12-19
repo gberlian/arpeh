@@ -31,7 +31,17 @@ The picker inside the message box shows Auto or the project chosen by hand.
 
 ![[../../board/src/client/workspace-legacy.js#paintWorkspaceTarget]]
 
-A message without a chosen project is routed: a project named in the message wins; otherwise the workspace's model picks one from each project's title, purpose, expectations, newest cards and last reply; if the model fails, the project sharing the most words wins. The message then goes to that project's own chat.
+On the workspace view the chat is the workspace's own agent: one fixed chat per workspace, checked out from the workspace repository. It answers from every project's board and files, and sends each project concerned a rewritten request with project_message; that project's agent replies in its own chat. Inside a project the chat is that project's agent.
+
+![[../../board/src/harness/project-chats.ts#ensureWorkspaceAgent]]
+
+![[../../board/src/harness/project-chat-prompt.ts#workspaceAgentPrompt]]
+
+![[../../board/src/harness/project-chat-prompt.ts#projectMessageTool]]
+
+Sending is instant: the message box empties and the message shows in the chat before the board answers; a failed send puts the text back.
+
+When the workspace agent is unavailable, a message without a chosen project is routed: a project named in the message wins; otherwise the workspace's model picks one from each project's title, purpose, expectations, newest cards and last reply; if the model fails, the project sharing the most words wins. The message then goes to that project's own chat.
 
 ![[../../board/src/workspace-chat.ts#handleWorkspaceChat]]
 
@@ -62,3 +72,19 @@ The Subscriptions tab lists every subscription with its own 5-hour and weekly us
 Each reading runs on the subscription it is for, also inside the board's own process, which is pinned to one sign-in:
 
 ![[../../board/src/harness/claude-code.ts#probeClaudeCodeQuotaOf]]
+
+## Turn details
+
+Every step shows its comment, its tools, each tool's command and output, with nothing folded.
+
+## Tool arguments that do not parse
+
+A backslash JSON does not escape is read as a plain backslash; arguments that still do not parse (a response cut off mid-call) go back to the model as that tool's error, and the turn goes on.
+
+![[../../board/src/harness/claude-code.ts#parseToolArgs]]
+
+## Delete workspace
+
+Settings, General, Delete workspace, enabled once the workspace's name is typed, moves its folder into `.deleted-workspaces` beside the other workspaces (moving it back restores it) and takes it off the list. It refuses while an agent there is replying.
+
+![[../../board/src/workspace-delete.ts#deleteWorkspace]]

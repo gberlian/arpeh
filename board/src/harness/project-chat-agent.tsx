@@ -10,8 +10,8 @@ import { extract, runAgent, type CanonicalToolCall } from "jsx-ai";
 import { readConfig, usesChatGPTPlan, usesClaudeCode } from "./provider.ts";
 import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
 import { callClaudeCode } from "./claude-code.ts";
-import { checkoutPath, checkpointChatContext, enableDeliveryAgent, getProjectChat, mergeChatProjects, prepareProjectCheckout, runProjectChatTurn, type ChatEvent, type ChatTrace, type ProjectChat } from "./project-chats.ts";
-import { CHAT_BOARD_TOOLS, CHAT_TOOLS, DELIVERY_TOOLS, projectChatOptions, projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
+import { ChatError, queueProjectChat, sendToChat, checkoutPath, checkpointChatContext, enableDeliveryAgent, getProjectChat, mergeChatProjects, prepareProjectCheckout, runProjectChatTurn, type ChatEvent, type ChatTrace, type ProjectChat } from "./project-chats.ts";
+import { CHAT_BOARD_TOOLS, CHAT_TOOLS, DELIVERY_TOOLS, WORKSPACE_TOOLS, projectChatOptions, projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
 import { Confined, executeTool } from "./tool-execution.ts";
 import { capturePayload, modelUsage, type RuntimeCapture } from "./turn-trace.ts";
 import { projectNames } from "../projects.ts";
@@ -72,7 +72,7 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
     return !!project && project !== projectId;
   };
   return async (call: CanonicalToolCall, onOutput?: (chunk: string) => void) => {
-    const allowed = projectId ? DELIVERY_TOOLS : CHAT_TOOLS;
+    const allowed = chat?.workspace ? WORKSPACE_TOOLS : projectId ? DELIVERY_TOOLS : CHAT_TOOLS;
     if (call.name === "workspace_directory" && directory) return {content:JSON.stringify(directory)};
     if (!allowed.has(call.name)) return { content: "Tool unavailable in this chat.", isError: true };
     if (call.name === "board_card" || call.name === "board_requirement_add" || call.name === "check_save") {
@@ -105,6 +105,25 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
     if (call.name === "ask_decision" && chat) {
       try { return { content: askDecision(path.join(root, ray), call.args as Parameters<typeof askDecision>[1], projectId, chat.id) }; }
       catch (error) { return { content: (error as Error).message, isError: true }; }
+    }
+    // Owner 19 Dec: the workspace agent reads every project's board and forwards a rewritten request to a project's agent.
+    if (chat?.workspace && (call.name === "board_status" || call.name === "project_message")) {
+      const projects = boardProjects(root, ray), named = String(call.args.project ?? "").trim();
+      const project = projects.find(p => p.id === named || p.title.toLowerCase() === named.toLowerCase());
+      if (call.name === "board_status" && !named) return { content: projects.map(p => "- " + p.title + " (ID " + p.id + ")").join("\n") || "This workspace has no projects yet." };
+      if (!project) return { content: "No project " + JSON.stringify(named) + ". Projects: " + projects.map(p => p.title).join(", "), isError: true };
+      try {
+        if (call.name === "board_status") return { content: boardStatus(root, ray, project.id) };
+        const text = String(call.args.text ?? "").trim();
+        if (!text) return { content: "Write the request for " + project.title + "'s agent.", isError: true };
+        const target = await enableDeliveryAgent(root, ray, project), message = "[Workspace agent] " + text;
+        try {
+          queueProjectChat(root, ray, target.id, { id: randomUUID(), text: message, via: "workspace", ownerAccess: deps.ownerAccess === true });
+          return { content: "Sent to " + project.title + "; its agent started a turn." };
+        } catch (error) { if (!(error instanceof ChatError) || error.status !== 409) throw error; }
+        sendToChat(root, ray, target.id, message);
+        return { content: project.title + "'s agent is busy; it starts on this request when its current turn ends." };
+      } catch (error) { return { content: (error as Error).message, isError: true }; }
     }
     if (!projectId || !chat) return executeTool(CHAT_BOARD_TOOLS.has(call.name) ? board : files, call, signal, onOutput);
     if (call.name === "ask_decision" || call.name === "decision_answer_read") {
@@ -241,6 +260,7 @@ if (import.meta.main) {
     // Owner 7 Dec: a running command shows its last output lines in the turn while it runs.
     const liveOutput = new LiveOutput(live);
     const executeWithContext = async (call: CanonicalToolCall) => {
+      if (typeof call.args.invalid_arguments === "string") return { content:call.args.invalid_arguments, isError:true };
       if (call.name === "run") return execute(call, liveOutput.sink(call.id));
       if (call.name !== "checkpoint") return execute(call);
       try {

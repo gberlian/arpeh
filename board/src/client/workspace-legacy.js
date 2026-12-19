@@ -10,7 +10,7 @@ import { CHAT_IMAGE_TYPES, MAX_CHAT_IMAGES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_FILE_
 import { createChatMarkdown } from "../session-chat-render.ts";
 import { bashTokens } from "../bash-highlight.ts";
 import { mountDocumentTabs } from "./document-tabs";
-import { WorkspaceGrid, workspaceGroups, feedChat } from "./workspace-view";
+import { WorkspaceGrid, workspaceGroups, feedChat, WorkspaceRepo, serviceGroups } from "./workspace-view";
 import { WorkspaceSubscriptionList, readUsage, loadingSubscriptions } from "./subscription-usage";
 export async function mountWorkspaceLegacy({ ray: RAY, token, view, taskBoard, access }) {
 const TASK_BOARD = !access && (taskBoard || location.hash.startsWith("#card"));
@@ -1112,7 +1112,7 @@ let chatLoading = false;
 const compose = document.getElementById("chat-compose"), chatText = document.getElementById("chat-text"), sendBtn = document.getElementById("chat-send"), chatStatus = document.getElementById("chat-status");
 compose.onsubmit = async (e) => {
   e.preventDefault();
-  if (workspaceView && !TASK_BOARD && !workspaceTarget && chatText.value.trim() && !compose.dataset.routing) {
+  if (workspaceView && !TASK_BOARD && !workspaceAgentChat && !workspaceTarget && chatText.value.trim() && !compose.dataset.routing) {
     const text = chatText.value;
     compose.dataset.routing = "1"; sendBtn.disabled = true;
     chatStatus.classList.remove("err"); chatStatus.textContent = "Choosing the project\u2026";
@@ -1141,6 +1141,8 @@ compose.onsubmit = async (e) => {
   const id = activeChat, project = selectedProject, text = chatText.value, state = composerState(), images = state.images;
   if (sendBtn.disabled || !text.trim() && !images?.length) return;
   state.sending = true; state.error = false; state.status = "Sending…"; state.text = text;
+  // Owner 19 Dec: sending is instant: the box empties at once and gets the text back if the send fails.
+  if (id && chatText.value === text) chatText.value = "";
   paintComposer();
   try {
     if (id) {
@@ -1168,6 +1170,7 @@ compose.onsubmit = async (e) => {
     keepDraft(state.id, state.text);
     if (activeChat === id && chatText.value === text) chatText.value = "";
   } catch (err) {
+    if (id && activeChat === id && !chatText.value.trim()) chatText.value = text;
     state.status = err.message;
     state.error = true;
   } finally {
@@ -1558,8 +1561,8 @@ function turnTraceNode(t) {
       "input " + fmtN(k.fresh), "output " + fmtN(k.output)].join(" · ")) : null;
     const toolNode = (tool, n) => {
       const shell = typeof tool.command === "string";
-      return h("details", { key:"tool:" + n, class:"trace-tool" + (tool.error ? " bad" : "") },
-        h("summary", { key:"head" }, h("code", { key:"name" }, tool.name), tool.title || shell ? h("span", { key:"title", class:"tt" }, String(tool.title || tool.command.split(String.fromCharCode(10))[0].slice(0, 160))) : null,
+      return h("div", { key:"tool:" + n, class:"trace-tool" + (tool.error ? " bad" : "") },
+        h("div", { key:"head", class:"trace-tool-head" }, h("code", { key:"name" }, tool.name), tool.title || shell ? h("span", { key:"title", class:"tt" }, String(tool.title || tool.command.split(String.fromCharCode(10))[0].slice(0, 160))) : null,
           h("small", { key:"meta" }, [tool.error ? "Failed" : "", direct && tool.startedMs != null ? "+" + spanMs(tool.startedMs) : "",
             tool.ms != null ? spanMs(tool.ms) : ""].filter(Boolean).join(" · "))),
         h("div", { key:"pair", class:"trace-pair" },
@@ -1580,10 +1583,10 @@ function turnTraceNode(t) {
     // Owner 7 Dec: each step shows its own text (the last one is the final reply) and Raw replaces the formatted parts.
     const said = step.responseText || (i === all.length - 1 ? t.reply : "");
     const reply = said ? h("div", { key:"reply", class:"trace-said msg", "data-trace-formatted":"1", ref:rawHtml(chatMd(said)) }) : null;
-    const sayLine = String(said || "").split(String.fromCharCode(96)).join("").split("*").join("").split(String.fromCharCode(10)).map(line => line.replace(/^[#> -]+/, "").trim()).find(Boolean) || "";
-    return h("details", { key:"step:" + i, class:"trace-step", open:i === all.length - 1 ? true : undefined },
-      h("summary", { key:"caption" }, h("span", { key:"title", class:"trace-step-title" }, caption),
-        sayLine ? h("span", { key:"say", class:"trace-step-say" }, sayLine.slice(0, 200)) : null), tokenLine,
+    // Owner 19 Dec: no folds inside the window: every step shows its tools, commands and output.
+    return h("section", { key:"step:" + i, class:"trace-step" },
+      h("header", { key:"caption", class:"trace-step-head" }, h("span", { key:"title", class:"trace-step-title" }, caption)),
+        tokenLine,
       notes.map((note, n) => h("p", { key:"note:" + n, class:"trace-meta", "data-trace-formatted":"1" }, String(note.title || note.out || note.name))),
       count && !native ? reply : null,
       tools.length ? h("div", { key:"groups", class:"trace-groups", "data-trace-formatted":"1" }, tools) : null,
@@ -1601,7 +1604,7 @@ function turnTraceNode(t) {
     h("p", { key:"meta", class:"trace-meta" }, [t.model, new Date(t.at).toLocaleTimeString(), spanMs(t.ms), t.estimate ? t.estimate.map(money).join("–") : ""].filter(Boolean).join(" · ")),
     steps.length || diagnostics ? h("label", { key:"switch", class:"sk trace-switch" }, "Raw ",
       h("input", { key:"input", type:"checkbox", role:"switch", "data-trace-switch":"1", "aria-label":"Show raw turn details" })) : null,
-    steps.length > 1 ? h("button", { key:"expand", class:"trace-copy quiet", type:"button", "data-trace-expand":"1", style:"margin-left:8px" }, "Open all steps") : null,
+    null,
     native && steps.length ? h("p", { key:"native", class:"trace-meta" }, "Codex reports aggregate usage for each turn. Its internal model request count is unavailable. Tool times measure local execution.") : null,
     stats.length ? h("dl", { key:"stats" }, stats.map(([label, value]) => h("div", { key:label }, h("dt", { key:"label" }, label), h("dd", { key:"value" }, String(value))))) : null,
     billing && estimate ? h("p", { key:"prices", class:"mute" }, "The estimate uses API list prices.") : null,
@@ -2683,6 +2686,7 @@ let parallelChats = [], activeChat = "", activeChatData = null, chatSignature = 
 let cardForNewChat = null, chatPickerSignature = "", parallelRequest = 0;
 let focusedAgentTurn = "";
 let scopedChatProject = "";
+var workspaceAgentChat = "";
 let workspaceModels, workspaceCatalog, inheritedModel = "";
 const chatModelValue = model => model && model !== "default" ? model : inheritedModel;
 const modelPlaceholder = () => new Option("Model…", "");
@@ -2736,6 +2740,13 @@ function projectChatOptionsForBoard() {
 }
 function syncProjectChat() {
   if (TASK_BOARD) return;
+  // Owner 19 Dec: on the workspace view the chat is the workspace's own agent.
+  if (workspaceView && workspaceAgentChat) {
+    scopedChatProject = "";
+    chatTitle.textContent = "Workspace agent";
+    if (activeChat !== workspaceAgentChat) selectWorkspaceChat(workspaceAgentChat); else { paintComposer(); renderAgentTabs(); }
+    return;
+  }
   const project = deliveryData?.projects.find(item => item.id === selectedProject);
   const choices = projectChatOptionsForBoard();
   const primary = choices.find(chat => chat.projectId === selectedProject);
@@ -2876,7 +2887,7 @@ function paintComposer() {
   paintChatImages(state);
   paintChatDictation(state);
   sendBtn.disabled = (!chatText.value.trim() && !state.images?.length) || state.sending || state.resetting || (!TASK_BOARD && !activeChat && !(selectedProject && deliveryData?.connected)) ||
-    (!!activeChat && (state.modelSaving || !activeChatData || activeChatData.busy));
+    (!!activeChat && (state.modelSaving || !!activeChatData?.busy));
 }
 async function loadParallelChats() {
   if (access) return;
@@ -3005,7 +3016,7 @@ async function loadParallelChat() {
     }
     paintComposer();
     drawAgentState(data);
-    if (workspaceView && !access) { await loadFeedChat(); if (request !== parallelRequest) return; }
+    if (workspaceView && !access && !workspaceAgentChat) { await loadFeedChat(); if (request !== parallelRequest) return; }
     const signature = JSON.stringify(feedView(data));
     if (signature !== chatSignature) {
       chatSignature = signature;
@@ -3218,7 +3229,7 @@ async function loadFeedChat() {
 }
 /** On the workspace view the chat is its own conversation: the messages sent from it and their replies, plus one just sent. */
 function feedView(data) {
-  if (!workspaceView || access || data.feed || !lastFeed) return data;
+  if (!workspaceView || access || workspaceAgentChat || data.feed || !lastFeed) return data;
   const sent = withSentMessage.sent?.turn, project = deliveryData?.projects.find(item => item.id === selectedProject);
   return sent && !lastFeed.turns.some(turn => turn.id === sent.id) ? { ...lastFeed, busy:true, turns:[...lastFeed.turns, { ...sent, by:(project?.title || "") + (sent.by ? " · " + sent.by : "") }] } : lastFeed;
 }
@@ -3230,7 +3241,7 @@ function drawParallelChat(data) {
   const brief = !data.card ? null : card ? h("button", { key:"card", type:"button", "data-open-chat-card":"", onClick:() => openCard(data.card.result, card.index) }, data.card.title)
     : h("span", { key:"card" }, data.card.title);
   // Owner 7 Dec: no Review changes link; the agent merges its own work and the Repo tab lists the commits.
-  const where = data.projectId ? null : h("div", { key:"checkout", class:"checkout-location", tabindex:"0", "aria-label":"Checkout path", "data-scroll-key":"checkout:" + data.id },
+  const where = data.projectId || data.workspace ? null : h("div", { key:"checkout", class:"checkout-location", tabindex:"0", "aria-label":"Checkout path", "data-scroll-key":"checkout:" + data.id },
     "Checkout ", h("code", null, data.checkout));
   tradRender(brief || where ? h(Fragment, null, brief, where) : null, parallelMeta);
   parallelMeta.hidden = !(brief || where);
@@ -3660,6 +3671,12 @@ if (askedProject) { selectedProject = askedProject; try { sessionStorage.setItem
 // stays the project chat; in the workspace view each message first goes to the project it is about.
 let workspaceView = !TASK_BOARD && !access && !askedProject, workspaceTarget = "", lastRouted = "";
 document.body.classList.toggle("workspace-view", workspaceView);
+document.body.classList.toggle("in-project", !TASK_BOARD && !access && !workspaceView);
+if (!TASK_BOARD && !access) fetch("/api/rays/" + encodeURIComponent(RAY) + "/agent", { cache:"no-store" }).then(r => r.ok ? r.json() : null).then(d => {
+  if (!d?.id) return;
+  workspaceAgentChat = d.id;
+  if (workspaceView) { syncProjectChat(); paintWorkspaceTarget(deliveryData?.projects || []); }
+}).catch(() => {});
 const taskDrafts = new Map();
 const taskErrors = new Map();
 function selectBoardProject(id) {
@@ -3999,25 +4016,6 @@ async function cardAction(button) {
     note.classList.add("bad");
   }
 }
-function loadBoardServices(list, beforeOpen = () => {}) {
-  tradRender(h("p", { class:"mute" }, "Loading services…"), list);
-  void fetch("/api/board/shared/services" + (RAY ? "?project=" + encodeURIComponent(RAY) : ""), { cache:"no-store", signal:AbortSignal.timeout(8000) }).then(async response => {
-    const data = await response.json();
-    if (!response.ok) throw Error(data.error || "Services unavailable.");
-    // Services the board runs, plus others while they run; stopped leftovers are left out, and so is an empty project.
-    data.projects = data.projects.map(group => ({ ...group, services:group.services.filter(item => item.managed || item.status !== "stopped") }))
-      .filter(group => group.services.length);
-    list.replaceChildren(...tradNodes(...(data.projects.length ? data.projects.map(group => h("section", { key:"g:" + group.ray, class:"board-service-group" },
-      h("h3", { key:"title" }, String(group.ray)), serviceRowNodes({ projects:[group] }))) : [h("p", { class:"mute" }, "No services.")])));
-    list.onclick = e => {
-      const row = e.target.closest("[data-svc]");
-      if (!row) return;
-      const scope = data.projects.find(group => group.ray === row.dataset.ray);
-      const service = scope?.services.find(item => item.name === row.dataset.svc);
-      if (service) { beforeOpen(); openService(scope.ray, service.name, service); }
-    };
-  }).catch(error => { list.textContent = error.message; });
-}
 function projectTasksNodes(project) {
   const tasks = project.tasks || [];
   // Lanes come from taskLane (card-lane.ts), the server's own rule: Passing only when the card's check ran and passed.
@@ -4184,6 +4182,7 @@ function setWorkspaceView(on, id, push = true) {
   const change = () => {
     workspaceView = on;
     document.body.classList.toggle("workspace-view", on);
+    document.body.classList.toggle("in-project", !on);
     if (on && projectDetail === "skills") projectDetail = "chat";
     if (!on && id) changeDeliveryProject(id);
     else {
@@ -4192,7 +4191,9 @@ function setWorkspaceView(on, id, push = true) {
       renderDeliveryBoard();
       rpm.parentElement.scrollTop = 0;
     }
+    if (on) syncProjectChat();
     chatSignature = ""; void loadParallelChat();
+    if (on && (projectDetail === "code" || projectDetail === "services")) void loadProjectDetail(true);
   };
   if (push) history.pushState({ ...history.state, wsView:on }, "", "/board/p/" + encodeURIComponent(RAY) + (on ? "" : "?project=" + encodeURIComponent(id)));
   document.documentElement.dataset.slide = on ? "back" : "in";
@@ -4222,7 +4223,7 @@ document.getElementById("ws-target")?.addEventListener("change", e => {
 function paintWorkspaceTarget(projects) {
   const select = document.getElementById("ws-target");
   if (!select) return;
-  select.hidden = !workspaceView;
+  select.hidden = !workspaceView || !!workspaceAgentChat;
   const options = [["", "Auto: the project it is about"], ...projects.map(item => [item.id, "To " + item.title])];
   const key = JSON.stringify(options);
   if (select.dataset.options !== key) { select.replaceChildren(...options.map(([value, label]) => new Option(label, value))); select.dataset.options = key; }
@@ -5027,10 +5028,9 @@ function renderProjectDetails() {
   projectDetails.hidden = !show;
   projectDetails.closest(".chat").classList.toggle("has-project-details", show);
   paintFolderButtons();
-  drawProjectRepo();
   if (!show) return;
   const data = detailCache.get(project.id + ":" + projectDetail);
-  const nodes = tradNodes(...(workspaceView && projectDetail !== 'chat' ? workspaceGroupNodes(projectDetail) : projectDetail === 'decisions' ? projectDecisionsNodes(project)
+  const nodes = tradNodes(...(projectDetail === 'services' ? servicesNodes(project) : workspaceView && projectDetail === 'code' ? workspaceRepoNodes() : workspaceView && projectDetail !== 'chat' ? workspaceGroupNodes(projectDetail) : projectDetail === 'decisions' ? projectDecisionsNodes(project)
     : projectDetail === 'documents' ? projectDocumentsNodes(project)
     : !data ? [h('p', { class:'mute' }, 'Loading…')]
     : data.error ? [h('p', { class:'bad', role:'status' }, String(data.error))]
@@ -5048,8 +5048,10 @@ function renderProjectDetails() {
     else loadSidebarDocuments(project);
   }
 }
-async function loadProjectDetail(force = false, kind = projectDetail) {
-  const project = selectedProject;
+async function loadProjectDetail(force = false, kind = projectDetail, project = selectedProject, one = false) {
+  if (kind === "services") { void loadServices(); return; }
+  // Owner 19 Dec: the workspace view's Repo tab is the workspace repository plus one line per project.
+  if (kind === "code" && workspaceView && !one) { void loadWorkspaceRepo(); for (const item of deliveryData?.projects || []) void loadProjectDetail(force, "code", item.id, true); return; }
   if (!project) return;
   if (kind !== "code" && kind !== "skills") return;
   const key = project + ":" + kind;
@@ -5067,7 +5069,7 @@ async function loadProjectDetail(force = false, kind = projectDetail) {
     }
     detailCache.set(key, { ...data, at:Date.now() });
   } catch (error) { detailCache.set(key, { error:error.message, at:Date.now() }); }
-  finally { detailRequests.delete(key); renderProjectDetails(); drawProjectRepo(); }
+  finally { detailRequests.delete(key); renderProjectDetails(); }
 }
 function showProjectDetails(kind) {
   if (kind !== "chat") cancelChatDictation();
@@ -5098,6 +5100,14 @@ async function openProjectText(title, url, read) {
 }
 projectDetails.onclick = e => {
   if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  // Owner 19 Dec: a commit opens its change in the side panel, never a new tab or a window over a window.
+  const commit = e.target.closest("a[data-project-commit]");
+  if (commit) { e.preventDefault(); openCommitDiff(commit); return; }
+  const service = e.target.closest("[data-svc]");
+  if (service && !e.target.closest("a")) { const item = boardServices?.find(x => x.name === service.dataset.svc); if (item) openService(item.ray, item.name, item); return; }
+  const projectRepo = e.target.closest("[data-open-project-repo]");
+  if (projectRepo) { setWorkspaceView(false, projectRepo.dataset.openProjectRepo); return; }
+  if (e.target.closest("[data-more-workspace-commits]")) { void loadWorkspaceRepo(workspaceRepo?.commits.length || 0); return; }
   const target = e.target.closest("button,a");
   const project = deliveryData?.projects.find(item => item.id === (target?.closest("[data-group-project]")?.dataset.groupProject || selectedProject));
   if (!target || !project) return;
@@ -5148,15 +5158,8 @@ function updateSkillCache(project, change) {
   if (projectDetail === "skills" && selectedProject === project) projectDetails.rendered = projectSkillsHtml(data.skills);
 }
 /** The Repository window shows the project's repository with the same controls. */
-function repoListen(fn) { projectDetails.addEventListener("click", fn); document.getElementById("workspace-repo-body").addEventListener("click", fn); }
-function repoShown() { return projectDetail === "code" || (document.getElementById("workspace-repo-dialog").open && !workspaceView); }
-function drawProjectRepo() {
-  const dialog = document.getElementById("workspace-repo-dialog");
-  if (!dialog?.open || dialog.dataset.scope !== "project") return;
-  const project = deliveryData?.projects.find(item => item.id === selectedProject), data = project && detailCache.get(project.id + ":code");
-  tradRender(h("div", { class:"project-repo" }, ...(!project ? [] : !data ? [h("p", { class:"mute" }, "Loading the repository…")] : data.error ? [h("p", { class:"bad", role:"status" }, String(data.error))] : projectCodeNodes(project, data.repo))), document.getElementById("workspace-repo-body"));
-}
-document.getElementById("workspace-repo-body").addEventListener("click", e => { if (!workspaceView) projectDetails.onclick?.(e); });
+function repoListen(fn) { projectDetails.addEventListener("click", fn); }
+function repoShown() { return projectDetail === "code" && !workspaceView; }
 repoListen(e => {
   const button = e.target.closest?.("[data-project-branch-switch]");
   const id = button?.dataset.projectBranchSwitch, repo = id && detailCache.get(id + ":code")?.repo;
@@ -5350,6 +5353,21 @@ const workspaceNameInput = document.getElementById("workspace-name-input");
 const workspaceReplyLanguage = document.getElementById("workspace-reply-language");
 
 const workspaceGeneralStatus = document.getElementById("workspace-general-status");
+// Owner 19 Dec: Delete workspace in General: typing the workspace's name enables the button.
+const deleteWorkspaceInput = document.getElementById("delete-workspace-confirm"), deleteWorkspaceButton = document.getElementById("delete-workspace");
+if (deleteWorkspaceInput && deleteWorkspaceButton) {
+  deleteWorkspaceInput.placeholder = RAY;
+  deleteWorkspaceInput.oninput = () => { deleteWorkspaceButton.disabled = deleteWorkspaceInput.value.trim() !== RAY; };
+  deleteWorkspaceButton.onclick = async () => {
+    deleteWorkspaceButton.disabled = true; workspaceGeneralStatus.textContent = "Deleting\u2026";
+    try {
+      const r = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/settings", { method:"DELETE", headers:{ "content-type":"application/json" }, body:JSON.stringify({ confirm:RAY }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw Error(d.error || "Could not delete the workspace.");
+      location.href = "/board";
+    } catch (error) { workspaceGeneralStatus.textContent = error.message; deleteWorkspaceButton.disabled = false; }
+  };
+}
 function workspaceGeneralNote(text, error = false) {
   workspaceGeneralStatus.textContent = text;
   workspaceGeneralStatus.classList.toggle("bad", error);
@@ -5507,7 +5525,6 @@ function openSettingsTab(name, focus = false) {
     if (on && focus) tab.focus();
   }
   // Owner 19 Dec: Services and People are workspace settings.
-  if (name === "services") loadBoardServices(document.getElementById("workspace-services-body"), () => workspaceSettingsDialog.close());
   if (name === "people") void loadTeamPeople();
 }
 settingsTabs.forEach((button, i) => {
@@ -5594,25 +5611,8 @@ function refreshWorkspaceConnectionControls() {
   void refreshSubscriptionQuota();
 }
 const loadTeamPeople = mountTeamPeople(document.getElementById("people-list"), workspaceApi + "/people", withPageToken);
-// Owner 10 Dec: the workspace's own repository (private: documents, decisions, plans) has its own window.
-const repoDialog = document.getElementById("workspace-repo-dialog");
-const repoBody = document.getElementById("workspace-repo-body");
+// Owner 19 Dec: the workspace repository and every service are tabs of the sidebar, not windows.
 let workspaceRepo = null, workspaceRepoError = "";
-function drawWorkspaceRepo() {
-  if (repoDialog.dataset.scope === "project") return;
-  const r = workspaceRepo;
-  if (!r) { tradRender(h("p", { class: workspaceRepoError ? "bad" : "mute" }, workspaceRepoError || "Loading the repository…"), repoBody); return; }
-  const fact = (label, value) => h("div", { key:"fact:" + label, class:"repo-fact" }, h("span", null, label), h("code", { title:String(value), "data-no-translate":"" }, String(value)));
-  tradRender(h("div", { class:"workspace-repo" },
-    h("div", { key:"facts", class:"repo-facts" }, r.path ? fact("Folder", r.path) : null, r.branch ? fact("Current branch", r.branch) : null, fact("Remote", r.remote || "No remote configured"),
-      fact("Changes", r.dirty ? r.dirty + " uncommitted file" + (r.dirty === 1 ? "" : "s") : "None uncommitted")),
-    r.error ? h("p", { key:"error", class:"bad" }, String(r.error)) : null,
-    h("h3", { key:"history" }, "Commit history"),
-    r.commits.length ? h("ul", { key:"commits", class:"detail-list" }, r.commits.map(c => h("li", { key:"commit:" + c.hash, class:"detail-row" }, h("code", { key:"hash", "data-no-translate":"" }, String(c.hash).slice(0, 7)),
-      h("a", { key:"subject", href:"/board/diff?" + new URLSearchParams({ ray:RAY, hash:c.hash }).toString(), target:"_blank", rel:"noopener", title:c.hash }, String(c.subject)),
-      h("small", { key:"date" }, new Date(c.at).toLocaleDateString([], { month:"short", day:"numeric" }))))) : h("p", { key:"none", class:"mute" }, "No commits yet."),
-    r.more ? h("button", { key:"more", type:"button", class:"quiet", onClick:() => loadWorkspaceRepo(r.commits.length) }, "Load more") : null), repoBody);
-}
 async function loadWorkspaceRepo(skip = 0) {
   try {
     const r = await fetch(workspaceApi + "/repo?skip=" + skip, { cache:"no-store" });
@@ -5621,19 +5621,43 @@ async function loadWorkspaceRepo(skip = 0) {
     workspaceRepo = skip && workspaceRepo ? { ...workspaceRepo, commits:workspaceRepo.commits.concat(d.commits), more:d.more } : d;
     workspaceRepoError = "";
   } catch (error) { workspaceRepo = null; workspaceRepoError = error.message; }
-  drawWorkspaceRepo();
+  renderProjectDetails();
 }
-repoDialog.querySelector("[data-close]").onclick = () => repoDialog.close();
-document.getElementById("workspace-location").onclick = e => {
-  const project = !workspaceView && deliveryData?.projects.find(item => item.id === selectedProject);
-  document.getElementById("workspace-folder-path").textContent = e.currentTarget.textContent;
-  document.getElementById("workspace-repo-heading").textContent = project ? project.title + " repository" : "Workspace repository";
-  repoDialog.dataset.scope = project ? "project" : "workspace";
-  tradRender(null, repoBody);
-  if (!repoDialog.open) repoDialog.showModal();
-  if (project) { drawProjectRepo(); void loadProjectDetail(true, "code"); }
-  else { workspaceRepo = null; workspaceRepoError = ""; drawWorkspaceRepo(); void loadWorkspaceRepo(); }
-};
+function workspaceRepoNodes() {
+  const projects = (deliveryData?.projects || []).map(p => { const d = detailCache.get(p.id + ":code"); return { id:p.id, title:p.title, repo:d?.repo, error:d?.error }; });
+  return [WorkspaceRepo({ repo:workspaceRepo, error:workspaceRepoError, ray:RAY, projects })];
+}
+let boardServices = null, boardServicesError = "", servicesLoading = false;
+async function loadServices() {
+  if (servicesLoading) return;
+  servicesLoading = true;
+  try {
+    const r = await fetch("/api/board/shared/services?project=" + encodeURIComponent(RAY), { cache:"no-store", signal:AbortSignal.timeout(8000) });
+    const d = await r.json();
+    if (!r.ok) throw Error(d.error || "Services unavailable.");
+    // Services the board runs, plus others while they run; stopped leftovers are left out.
+    boardServices = (d.projects || []).flatMap(g => g.services.filter(x => x.managed || x.status !== "stopped").map(x => ({ ...x, ray:g.ray })));
+    boardServicesError = "";
+  } catch (error) { boardServicesError = error.message; }
+  finally { servicesLoading = false; renderProjectDetails(); }
+}
+/** The project a service belongs to: started from its agent's checkout or from its repository. */
+function serviceProject(service) {
+  const dir = (service.directory || "").split(String.fromCharCode(92)).join("/");
+  return deliveryData?.projects.find(p => dir.includes("/chats/" + p.id + "/") || (p.repository && (dir === p.repository || dir.startsWith(p.repository + "/"))));
+}
+function servicesNodes(project) {
+  if (!boardServices) return [h("p", { class:boardServicesError ? "bad" : "mute" }, boardServicesError || "Loading services…")];
+  const groups = new Map();
+  for (const service of boardServices) {
+    const owner = serviceProject(service);
+    if (!workspaceView && owner?.id !== project.id) continue;
+    const key = owner?.id || "workspace";
+    if (!groups.has(key)) groups.set(key, { key, title:workspaceView ? owner?.title || "Workspace" : "", services:[] });
+    groups.get(key).services.push(service);
+  }
+  return serviceGroups([...groups.values()], list => serviceRowNodes({ projects:[{ ray:list[0].ray, services:list }] }));
+}
 workspaceSettingsButton.onclick = () => openWorkspaceSettings();
 // Owner 10 Dec: subscriptions have their own window, opened from the app settings and from a workspace's settings.
 const subscriptionsDialog = document.getElementById("subscriptions-dialog");

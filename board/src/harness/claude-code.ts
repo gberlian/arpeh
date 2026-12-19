@@ -144,7 +144,10 @@ export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {
   for (const call of answer.calls) {
     if (!call || !tools.some(tool => tool.name === call.name) || typeof call.args !== "string")
       throw Error("Claude Code requested an unavailable tool.");
-    const input = parseToolArgs(call.args) as JsonObject;
+    // Owner 19 Dec: arguments that do not parse (usually a response cut off mid-call) go back to the model as that tool's error instead of ending the turn.
+    let input: JsonObject;
+    try { input = parseToolArgs(call.args) as JsonObject; }
+    catch (error) { input = { invalid_arguments:(error as Error).message + ". The arguments (" + call.args.length + " characters) were probably cut off: send this call again in smaller parts." }; }
     if (!input || typeof input !== "object" || Array.isArray(input)) throw Error("Claude Code returned invalid tool arguments.");
     toolCalls.push({ name:call.name, args:input });
   }

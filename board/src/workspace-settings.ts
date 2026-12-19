@@ -19,6 +19,7 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { atomicWrite } from "./harness/tasks.ts";
+import { memberName } from "./people.ts";
 import { isReplyLanguage } from "./harness/reply-language.ts";
 
 export const CHARS_PER_TOKEN = 4;
@@ -139,6 +140,12 @@ export async function handleWorkspaceSettings(req: Request, root: string, names:
   if (!names.includes(m[1]!)) return json({ error: "Workspace not found." }, 404);
   const dir = path.join(root, m[1]!);
   if (req.method === "GET") return json({ ...readWorkspaceSettings(dir), replyLanguage: replyLanguageOf(dir) });
+  if (req.method === "DELETE") {
+    if (!owner() || memberName(req)) return json({ error: "Only the owner deletes a workspace." }, 403);
+    const asked = await req.json().catch(() => null) as { confirm?: unknown } | null;
+    if (asked?.confirm !== m[1]) return json({ error: "Type the workspace's name to delete it." }, 400);
+    try { const { deleteWorkspace } = await import("./workspace-delete.ts"); return json(deleteWorkspace(root, m[1]!)); } catch (e) { return json({ error: (e as Error).message }, 409); }
+  }
   if (req.method !== "PUT" && req.method !== "POST") return json({ error: "method not allowed" }, 405);
   if (!owner()) return json({ error: "owner only" }, 403);
   const body = await req.json().catch(() => null);

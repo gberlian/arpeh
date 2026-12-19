@@ -67,3 +67,45 @@ export function feedChat(turns: FeedTurn[]) {
     ms: t.endedAt ? Date.parse(t.endedAt) - Date.parse(t.at) : undefined, by: t.title + (t.by ? " · " + t.by : ""),
   })) };
 }
+
+type RepoCommit = { hash: string; at: string; subject: string };
+type RepoInfo = { path?: string; branch?: string; remote?: string; dirty?: number; error?: string; commits?: RepoCommit[]; more?: boolean };
+const shortDay = (iso: string) => new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" });
+
+/** Owner 19 Dec: the workspace view's Repo tab: the workspace repository, one line per project (its last commit) and the workspace's commits. */
+export function WorkspaceRepo({ repo, error, ray, projects }: { repo: RepoInfo | null; error: string; ray: string; projects: { id: string; title: string; repo?: RepoInfo | null; error?: string }[] }) {
+  if (!repo) return <p class={error ? "bad" : "mute"}>{error || "Loading the repository\u2026"}</p>;
+  const commits = repo.commits ?? [];
+  const fact = (label: string, value: string) => <div key={"fact:" + label} class="repo-fact"><span>{label}</span><code title={value} data-no-translate="">{value}</code></div>;
+  return <div class="workspace-repo">
+    <div class="repo-facts">
+      {repo.path ? fact("Folder", repo.path) : null}
+      {repo.branch ? fact("Branch", repo.branch) : null}
+      {fact("Remote", repo.remote || "No remote configured")}
+      {fact("Changes", repo.dirty ? plural(repo.dirty, "uncommitted file") : "None uncommitted")}
+    </div>
+    {repo.error ? <p class="bad">{repo.error}</p> : null}
+    <h3>Projects</h3>
+    <ul class="detail-list">{projects.map(p => {
+      const last = p.repo?.commits?.[0];
+      return <li key={"p:" + p.id} class="detail-row project-repo-row">
+        <button type="button" class="quiet" data-open-project-repo={p.id} title={"Open " + p.title + "'s repository"}>{p.title}</button>
+        <span class="mute">{p.error ? p.error : !p.repo ? "\u2026" : last ? last.subject : "No commits yet"}{p.repo?.dirty ? " \u00b7 " + plural(p.repo.dirty, "uncommitted file") : ""}</span>
+        <small>{last ? ago(last.at) : ""}</small>
+      </li>;
+    })}</ul>
+    <h3>Commit history</h3>
+    {commits.length ? <ul class="detail-list">{commits.map(c => <li key={"c:" + c.hash} class="detail-row">
+      <code data-no-translate="">{c.hash.slice(0, 7)}</code>
+      <a data-project-commit="1" title={c.hash} href={"/board/diff?" + new URLSearchParams({ ray, hash: c.hash }).toString()}>{c.subject}</a>
+      <small>{shortDay(c.at)}</small>
+    </li>)}</ul> : <p class="mute">No commits yet.</p>}
+    {repo.more ? <button type="button" class="quiet" data-more-workspace-commits="1">Load more</button> : null}
+  </div>;
+}
+
+/** Owner 19 Dec: the Services tab: a project's own services, or on the workspace view every project's, under its title. */
+export function serviceGroups<S>(groups: { key: string; title: string; services: S[] }[], rows: (services: S[]) => JSX.Element[]) {
+  if (!groups.length) return [<p class="mute">No services running.</p>];
+  return groups.map(g => <section key={"g:" + g.key} class="board-service-group">{g.title ? <h3>{g.title}</h3> : null}{rows(g.services)}</section>);
+}

@@ -14,7 +14,6 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 <button id="settings-subscriptions-tab" type="button" role="tab" data-settings-tab="subscriptions" aria-controls="settings-subscriptions" aria-selected="false" tabindex="-1">Subscriptions</button>
 <button id="settings-chat-tab" type="button" role="tab" data-settings-tab="chat" aria-controls="settings-chat" aria-selected="false" tabindex="-1">Chat</button>
 <button id="settings-sharing-tab" type="button" role="tab" data-settings-tab="sharing" aria-controls="settings-sharing" aria-selected="false" tabindex="-1">Sharing</button>
-<button id="settings-services-tab" type="button" role="tab" data-settings-tab="services" aria-controls="workspace-services-body" aria-selected="false" tabindex="-1">Services</button>
 <button id="settings-people-tab" type="button" role="tab" data-settings-tab="people" aria-controls="workspace-people-body" aria-selected="false" tabindex="-1">People</button>
 </div>
 <section id="settings-general" role="tabpanel" aria-labelledby="settings-general-tab">
@@ -25,6 +24,7 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
   <!-- DICTATION -->
   </div>
   <output id="workspace-general-status" role="status"></output>
+  <div class="settings-danger"><label class="settings-field"><span>Delete workspace<small>Its folder moves to .deleted-workspaces in the workspaces folder; moving it back restores it. Type its name to confirm.</small></span><input id="delete-workspace-confirm" autocomplete="off" data-no-translate></label><button type="button" id="delete-workspace" class="danger" disabled>Delete workspace</button></div>
 </section>
 <section id="settings-subscriptions" role="tabpanel" aria-labelledby="settings-subscriptions-tab" hidden>
   <p class="mute">Pick the subscription this workspace's agents use. It applies from their next reply.</p>
@@ -53,7 +53,6 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
   <p class="mute settings-footnote">Fixed limits: a model response that sends nothing for ${MODEL_CALL_TIMEOUT_MS / 60_000} min is stopped · a shell command ${RUN_DEFAULT_S} s by default, up to ${RUN_MAX_S / 60} min · a requirement check ${CHECK_TIMEOUT_MS / 1000} s.</p>
 </form>
 </section>
-<section id="workspace-services-body" role="tabpanel" aria-labelledby="settings-services-tab" hidden></section>
 <section id="workspace-people-body" role="tabpanel" aria-labelledby="settings-people-tab" hidden>
 <p class="mute">Teammates can sign in on any device to this workspace. Agent commands still run with the board’s system permissions.</p>
 <div class="people-permissions"><div><strong>Teammates can</strong><span>Read the board, chats, message logs, documents and services</span><span>Write to the agents and switch the chat model</span><span>Answer decisions</span></div><div><strong>Only you can</strong><span>Change settings, subscriptions and people</span><span>Edit requirements, documents and the Result</span><span>Stop, reset or delete chat messages</span></div></div>
@@ -64,10 +63,6 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 <header class="workspace-settings-header"><div><h2 id="subscriptions-heading">Subscriptions</h2><p>Every workspace uses the one marked Board default, unless it picked its own in its settings.</p></div><button type="button" data-close aria-label="Close subscriptions">\u00D7</button></header>
 <div id="board-subscriptions"></div>
 <output id="board-subscriptions-status" role="status"></output>
-</dialog>
-<dialog id="workspace-repo-dialog" aria-labelledby="workspace-repo-heading">
-<header class="workspace-settings-header"><div><h2 id="workspace-repo-heading">Repository</h2><code id="workspace-folder-path" data-no-translate></code></div><button type="button" data-close aria-label="Close the repository">×</button></header>
-<section id="workspace-repo-body" role="tabpanel" aria-label="Repository"></section>
 </dialog>`;
 
 export const SUBSCRIPTIONS_CSS = `.subscription-group { display:grid; gap:5px; margin:0 0 12px; }
@@ -89,16 +84,14 @@ export const SUBSCRIPTIONS_CSS = `.subscription-group { display:grid; gap:5px; m
 `;
 
 export const WORKSPACE_SETTINGS_CSS = `
-#workspace-repo-dialog { width:min(640px,calc(100vw - 24px)); max-height:calc(100dvh - 30px); box-sizing:border-box; padding:22px; overflow:auto; }
-#workspace-repo-dialog { min-height:min(400px,75dvh); width:min(680px,calc(100vw - 24px)); }
-#workspace-folder-path { display:block; color:var(--mute); overflow-wrap:anywhere; }
+.settings-danger { display:grid; gap:8px; margin-top:18px; padding-top:14px; border-top:1px solid var(--rule); }
+.settings-danger button.danger { justify-self:start; color:var(--fail, #e5484d); border-color:currentColor; }
 .workspace-folder-tabs { display:flex; gap:16px; border-bottom:1px solid var(--rule); margin-bottom:16px; }
 .workspace-folder-tabs button { padding:8px 3px; color:var(--mute); background:transparent; border:0; border-radius:0; border-bottom:2px solid transparent; }
 .workspace-folder-tabs button[aria-selected=true] { color:var(--text); border-bottom-color:var(--done); }
 .workspace-repo .detail-row { min-height:32px; }
 .workspace-repo h3 { margin:16px 0 4px; }
 #workspace-settings-name :is(.inline-input,.inline-value) { font:inherit; color:inherit; }
-#workspace-repo-body { margin-top:16px; }
 .people-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; align-items:center; padding:8px 0; border-top:1px solid var(--line, rgba(128,128,128,.3)); }
 .people-row code { overflow-wrap:anywhere; font-size:calc(12px * var(--font-scale)); color:var(--mute); }
 #workspace-people-body output { display:block; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
@@ -113,6 +106,8 @@ export const WORKSPACE_SETTINGS_CSS = `
 nav.top .workspace-toolbar .notify-bell { margin:0; }
 nav.top #open-workspace-settings { display:grid; place-items:center; flex:none; width:30px; height:30px; padding:0; line-height:1; font-size:19px; }
 nav.top #open-workspace-settings:hover { color:var(--text); }
+/* Owner 19 Dec: settings belong to the workspace view. */
+body.in-project nav.top #open-workspace-settings { display:none; }
 #workspace-settings-dialog { width:min(510px,calc(100vw - 24px)); max-height:calc(100dvh - 30px); box-sizing:border-box; padding:22px; overflow:auto; }
 .workspace-settings-header { display:flex; justify-content:space-between; align-items:start; gap:12px; }
 .workspace-settings-header h2 { margin:0; }
@@ -147,7 +142,7 @@ ${SUBSCRIPTIONS_CSS}.workspace-subscription-list { display:grid; gap:8px; margin
 #workspace-settings-dialog { width:min(560px,calc(100vw - 24px)); min-height:min(420px,75dvh); }
 #workspace-settings-dialog .workspace-folder-tabs { margin-top:14px; }
 #settings-subscriptions > button, #workspace-model-tools { margin-top:12px; }
-:is(#workspace-settings-dialog,#workspace-repo-dialog,#subscriptions-dialog) button:not([role=tab]):not([data-close]) { padding:5px 11px; border-radius:6px; }
+:is(#workspace-settings-dialog,#subscriptions-dialog) button:not([role=tab]):not([data-close]) { padding:5px 11px; border-radius:6px; }
 .primary-action { background:var(--done); border-color:var(--done); color:var(--ink); font-weight:600; }
 .settings-manage { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; margin-top:16px; padding-top:14px; border-top:1px solid var(--rule); }
 .settings-manage span { flex:1; min-width:180px; font-size:calc(12px * var(--font-scale)); }
@@ -162,17 +157,17 @@ ${SUBSCRIPTIONS_CSS}.workspace-subscription-list { display:grid; gap:8px; margin
 #workspace-chat-settings .setting-value input, #workspace-chat-settings input[name=foldTokens] { width:74px; flex:none; box-sizing:border-box; text-align:right; padding:5px 7px; border-radius:6px; }
 #workspace-chat-settings .setting-value i { font-style:normal; color:var(--mute); }
 #workspace-chat-settings .settings-footnote { margin:12px 0 0; font-size:calc(12px * var(--font-scale)); }
-#workspace-repo-dialog .repo-facts { display:grid; margin:0 0 6px; border:1px solid var(--rule); border-radius:8px; background:var(--ink); }
-#workspace-repo-dialog .repo-fact { display:grid; grid-template-columns:130px minmax(0,1fr); gap:12px; padding:9px 12px; align-items:baseline; }
-#workspace-repo-dialog .repo-fact + .repo-fact { border-top:1px solid var(--rule); }
-#workspace-repo-dialog .repo-fact span { color:var(--mute); }
-#workspace-repo-dialog .repo-fact code { overflow-wrap:anywhere; }
-#workspace-repo-dialog .detail-list { list-style:none; margin:0; padding:0; }
-#workspace-repo-dialog .detail-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:baseline; gap:12px; padding:8px 0; border-bottom:1px solid var(--rule); }
-#workspace-repo-dialog .detail-row code { color:var(--mute); font-size:calc(12px * var(--font-scale)); }
-#workspace-repo-dialog .detail-row a { color:var(--text); text-decoration:none; overflow-wrap:anywhere; }
-#workspace-repo-dialog .detail-row a:hover { text-decoration:underline; }
-#workspace-repo-dialog .detail-row small { color:var(--mute); white-space:nowrap; }
+#project-details .repo-facts { display:grid; margin:0 0 6px; border:1px solid var(--rule); border-radius:8px; background:var(--ink); }
+#project-details .repo-fact { display:grid; grid-template-columns:130px minmax(0,1fr); gap:12px; padding:9px 12px; align-items:baseline; }
+#project-details .repo-fact + .repo-fact { border-top:1px solid var(--rule); }
+#project-details .repo-fact span { color:var(--mute); }
+#project-details .repo-fact code { overflow-wrap:anywhere; }
+#project-details .detail-list { list-style:none; margin:0; padding:0; }
+#project-details .detail-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:baseline; gap:12px; padding:8px 0; border-bottom:1px solid var(--rule); }
+#project-details .detail-row code { color:var(--mute); font-size:calc(12px * var(--font-scale)); }
+#project-details .detail-row a { color:var(--text); text-decoration:none; overflow-wrap:anywhere; }
+#project-details .detail-row a:hover { text-decoration:underline; }
+#project-details .detail-row small { color:var(--mute); white-space:nowrap; }
 #workspace-services-body .board-service-group h3 { margin:0 0 4px; font-size:calc(12px * var(--font-scale)); text-transform:uppercase; letter-spacing:.05em; color:var(--mute); }
 #workspace-services-body .srow { align-items:center; gap:12px; padding:9px 0; }
 #workspace-services-body .srow .hs { order:-1; flex:none; min-width:70px; font-size:calc(12px * var(--font-scale)); color:var(--mute); }
