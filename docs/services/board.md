@@ -131,3 +131,17 @@ Under a reply, links name what its turn produced: decisions asked or read, docum
 ![[../../board/src/harness/turn-produced.ts#turnProduced]]
 
 ![[../../board/src/client/workspace-legacy.js#producedNode]]
+
+## File explorer
+
+The folder path in the top bar is a button: inside a project it names the project's repository, on the workspace view the workspace folder, and a click opens a read-only explorer of that folder. The left side is a folder tree (folders first, `.git` and `node_modules` left out); a file opens on the right with line numbers and highlight.js colouring, Markdown rendered with a Source toggle, images as images, binary files and files over 1 MB as a one-line notice. highlight.js is built at server start and loaded by the browser only when the explorer first shows a file.
+
+![[../../board/src/client/file-explorer.tsx#openFileExplorer]]
+
+The server answers only the owner, and only inside that folder: a path with `..`, a symlink leading out, or a part named `.git` or `node_modules` is "Not found".
+
+![[../../board/src/repo-files.ts#insideRepo]]
+
+![[../../board/src/repo-files.ts#readView]]
+
+![[../../board/src/repo-files.ts#repoFilesResponse]]

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Companies, ownerRequest, tailnetOwner } from './companies.ts';
 import { WORKSPACE_REPO_ROUTE, workspaceRepoResponse } from './repos-tab.ts';
+import { REPO_FILES_ROUTE, repoFilesResponse } from './repo-files.ts';
 import { MEMBER_HEADER, PEOPLE_ROUTE, memberMay, teamAddress, setTeamAddress } from './people.ts';
 import { TeamAccounts, sessionToken } from './team-accounts.ts';
 import { handleTeamPeople, teamAccess } from './team-routes.ts';
@@ -232,6 +233,10 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
       r=await decisionSharing.owner(await request(req),req.headers.origin===selfOrigin && decisions.hasToken(String(req.headers['x-decision-token']||'')));
     } else if(p.startsWith('/api/decisions') && p!=='/api/decisions/answer') {
       r=(await handleDecisionsApi(await request(req),u,decisions,loopback,req.socket.remoteAddress))??new Response('not found',{status:404});
+    } else if(REPO_FILES_ROUTE.test(p)&&req.method==='GET') {
+      // The read-only file explorer of a project's repository or the workspace folder: the owner's only.
+      const m=REPO_FILES_ROUTE.exec(p)!, ws=m[1]!;
+      r=member||!projectNames(s.root).includes(ws)?Response.json({error:'Not found.'},{status:404}):await repoFilesResponse(s.root,ws,u,!!m[2]);
     } else if(WORKSPACE_REPO_ROUTE.test(p)&&req.method==='GET') {
       // The workspace's own (private) repository: the owner's only, never answered to a person the workspace is shared with.
       const ws=WORKSPACE_REPO_ROUTE.exec(p)![1]!;

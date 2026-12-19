@@ -23,5 +23,9 @@ export async function buildBoardClients(): Promise<ReadonlyMap<string, Blob>> {
   if (!result.success) throw Error("Could not build board browser modules:\n" + result.logs.join("\n"));
   const bundles = new Map(result.outputs.map(file => [clientPrefix + file.path.split(/[\\/]/).pop()!.replace(/\.client\.js$/, ".js"), file]));
   for (const entry of entries) if (!bundles.has(clientPrefix + entry + ".js")) throw Error(`Missing browser bundle: ${entry}`);
+  // highlight.js for the file explorer, loaded by the browser only when the explorer shows a file.
+  const highlight = await Bun.build({ entrypoints: [Bun.resolveSync("highlight.js/lib/common", import.meta.dir)], target: "browser", format: "esm", minify: true });
+  if (!highlight.success || !highlight.outputs[0]) throw Error("Could not build highlight.js:\n" + highlight.logs.join("\n"));
+  bundles.set("/board/vendor/highlight.js", highlight.outputs[0]);
   return bundles;
 }

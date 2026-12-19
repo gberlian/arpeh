@@ -7,6 +7,7 @@
     "check:client": "tsc -p tsconfig.client.json"
   },
   "dependencies": {
+    "highlight.js": "11.11.1",
     "jsx-ai": "^0.23.1",
     "markdown-it": "^15.0.3",
     "md-aio": "0.2.0",

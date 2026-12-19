@@ -491,7 +491,7 @@ test("the Repo and Services tabs are in the sidebar and Settings opens only on t
   };
   try {
     await withPage(false, async (page) => {
-      expect(await page.evaluate('document.getElementById("workspace-location").tagName')).toBe("SPAN");
+      expect(await page.evaluate('document.getElementById("workspace-location").tagName')).toBe("BUTTON");
       expect(await page.evaluate('getComputedStyle(document.getElementById("open-workspace-settings")).display')).toBe("none");
       expect(await page.evaluate('Array.from(document.querySelectorAll("#project-detail-tabs button"), e => e.dataset.projectDetail)')).toEqual(["chat", "decisions", "documents", "code", "services", "skills"]);
       await page.evaluate('document.querySelector("[data-project-detail=code]").click()');
@@ -1142,3 +1142,42 @@ test("a message sent while the agent works shows as waiting and the box stays us
     });
   } finally { intercept = null; }
 }, 60000);
+
+test("the folder path opens a file explorer of that repository", async () => {
+  await withPage(false, async page => {
+    const folder = await page.evaluate('document.getElementById("workspace-location").textContent');
+    await page.evaluate('document.getElementById("workspace-location").click()');
+    await page.waitForFunction('!!document.getElementById("file-explorer-dialog")?.open', { timeout:10000 });
+    expect(await page.evaluate('document.querySelector("#file-explorer-dialog .fx-title").textContent')).toBe(folder);
+    await page.waitForSelector("#file-explorer-dialog [data-fx-dir], #file-explorer-dialog [data-fx-file]", { timeout:15000 });
+    const top: string[] = await page.evaluate('Array.from(document.querySelectorAll("#file-explorer-dialog .fx-name"), e => e.textContent)');
+    expect(top.filter(n => n === ".git" || n === "node_modules")).toEqual([]);
+    const rank = (d: string) => { const i = ["board", "src", "lib"].indexOf(d); return i < 0 ? 9 : i; };
+    const dirs: string[] = (await page.evaluate('Array.from(document.querySelectorAll("#file-explorer-dialog [data-fx-dir]"), e => e.dataset.fxDir)') as string[]).sort((a, b) => rank(a) - rank(b));
+    const row = (d: string) => 'Array.from(document.querySelectorAll("#file-explorer-dialog [data-fx-dir]")).find(e => e.dataset.fxDir === ' + JSON.stringify(d) + ')';
+    let file = "";
+    for (const dir of dirs.slice(0, 8)) {
+      await page.evaluate(row(dir) + '.click()');
+      await page.waitForFunction('(() => { const r = ' + row(dir) + '; return r?.getAttribute("aria-expanded") === "true" && !r.parentElement.querySelector(".fx-loading"); })()', { timeout:15000 });
+      file = await page.evaluate('Array.from(document.querySelectorAll("#file-explorer-dialog [data-fx-file]"), e => e.dataset.fxFile).find(f => f.startsWith(' + JSON.stringify(dir + "/") + ') && /\\.(tsx?|js|json)$/.test(f)) || ""');
+      if (file) break;
+    }
+    expect(file).not.toBe("");
+    await page.evaluate('Array.from(document.querySelectorAll("#file-explorer-dialog [data-fx-file]")).find(e => e.dataset.fxFile === ' + JSON.stringify(file) + ').click()');
+    await page.waitForFunction('!!document.querySelector("#file-explorer-dialog .fx-code .fx-line [class^=hljs-]")', { timeout:15000 });
+    expect(await page.evaluate('document.querySelector("#file-explorer-dialog .fx-file-path").textContent')).toBe(file);
+    expect(await page.evaluate('document.querySelector("#file-explorer-dialog .fx-line").dataset.n')).toBe("1");
+    if (process.env.SHOT_DIR) await page.screenshot({ path:process.env.SHOT_DIR + "/file-explorer.png" });
+    await page.mouse.click(8, 8);
+    await page.waitForFunction('!document.getElementById("file-explorer-dialog").open', { timeout:5000 });
+    // On the workspace view the path is the workspace folder, and it opens that folder's explorer.
+    await page.evaluate('document.querySelector(".workspace-home-link").click()');
+    await page.waitForFunction('document.body.classList.contains("workspace-view")', { timeout:10000 });
+    await page.waitForFunction('document.getElementById("workspace-location").textContent !== ' + JSON.stringify(folder), { timeout:10000 });
+    const wsFolder = await page.evaluate('document.getElementById("workspace-location").textContent');
+    await page.evaluate('document.getElementById("workspace-location").click()');
+    await page.waitForFunction('!!document.getElementById("file-explorer-dialog")?.open && document.querySelector("#file-explorer-dialog .fx-title").textContent === ' + JSON.stringify(wsFolder), { timeout:10000 });
+    await page.waitForSelector("#file-explorer-dialog [data-fx-dir], #file-explorer-dialog [data-fx-file]", { timeout:15000 });
+    expect(await page.evaluate('Array.from(document.querySelectorAll("#file-explorer-dialog .fx-name"), e => e.textContent).includes(".git")')).toBe(false);
+  });
+}, 120000);

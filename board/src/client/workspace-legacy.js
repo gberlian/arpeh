@@ -12,6 +12,7 @@ import { bashTokens } from "../bash-highlight.ts";
 import { mountDocumentTabs } from "./document-tabs";
 import { WorkspaceGrid, workspaceGroups, feedChat, WorkspaceRepo, serviceGroups } from "./workspace-view";
 import { WorkspaceSubscriptionList, readUsage, loadingSubscriptions } from "./subscription-usage";
+import { openFileExplorer } from "./file-explorer";
 export async function mountWorkspaceLegacy({ ray: RAY, token, view, taskBoard, access }) {
 const TASK_BOARD = !access && (taskBoard || location.hash.startsWith("#card"));
 let VIEW = view, DECISION_TOKEN = token;
@@ -254,6 +255,12 @@ function paintFolderButtons() {
     location.hidden = !folder;
   }
 }
+// Owner 20 Dec: the folder path opens a read-only file explorer of the repository it names.
+document.getElementById("workspace-location")?.addEventListener("click", () => {
+  const project = !workspaceView && deliveryData?.projects.find(item => item.id === selectedProject);
+  const folder = document.getElementById("workspace-location")?.textContent || "";
+  if (folder) openFileExplorer({ ray:RAY, project:project?.repository ? project.id : "", folder });
+});
 let chatDrawnEdit = false;
 function render() {
   paintFolderButtons();
