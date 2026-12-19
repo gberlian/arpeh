@@ -8,7 +8,14 @@
 
 ![[../../board/src/client/workspace-legacy.js#workspaceGridNode]]
 
-On the workspace view, Decisions and Documents list every project's, grouped under its title, and Repo shows the workspace repository.
+On the workspace view, Decisions and Documents list every project's, grouped under its title. The folder path in the top bar is the open project's repository folder (the workspace folder on the workspace view) and opens its Repository window: remote, Pull, Push, branch and commits. Services and People are tabs of workspace Settings. The workspace view's cards and groups are TSX:
+
+![[../../board/src/client/workspace-view.tsx#WorkspaceGrid]]
+
+![[../../board/src/client/workspace-view.tsx#workspaceGroups]]
+
+![[../../board/src/client/workspace-view.tsx#feedChat]]
+
 
 ![[../../board/src/client/workspace-legacy.js#workspaceGroupNodes]]
 

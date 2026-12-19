@@ -14,6 +14,8 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 <button id="settings-subscriptions-tab" type="button" role="tab" data-settings-tab="subscriptions" aria-controls="settings-subscriptions" aria-selected="false" tabindex="-1">Subscriptions</button>
 <button id="settings-chat-tab" type="button" role="tab" data-settings-tab="chat" aria-controls="settings-chat" aria-selected="false" tabindex="-1">Chat</button>
 <button id="settings-sharing-tab" type="button" role="tab" data-settings-tab="sharing" aria-controls="settings-sharing" aria-selected="false" tabindex="-1">Sharing</button>
+<button id="settings-services-tab" type="button" role="tab" data-settings-tab="services" aria-controls="workspace-services-body" aria-selected="false" tabindex="-1">Services</button>
+<button id="settings-people-tab" type="button" role="tab" data-settings-tab="people" aria-controls="workspace-people-body" aria-selected="false" tabindex="-1">People</button>
 </div>
 <section id="settings-general" role="tabpanel" aria-labelledby="settings-general-tab">
   <div class="settings-fields">
@@ -52,6 +54,12 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
   <p class="mute settings-footnote">Fixed limits: a model response that sends nothing for ${MODEL_CALL_TIMEOUT_MS / 60_000} min is stopped · a shell command ${RUN_DEFAULT_S} s by default, up to ${RUN_MAX_S / 60} min · a requirement check ${CHECK_TIMEOUT_MS / 1000} s.</p>
 </form>
 </section>
+<section id="workspace-services-body" role="tabpanel" aria-labelledby="settings-services-tab" hidden></section>
+<section id="workspace-people-body" role="tabpanel" aria-labelledby="settings-people-tab" hidden>
+<p class="mute">Teammates can sign in on any device to this workspace. Agent commands still run with the board’s system permissions.</p>
+<div class="people-permissions"><div><strong>Teammates can</strong><span>Read the board, chats, message logs, documents and services</span><span>Write to the agents and switch the chat model</span><span>Answer decisions</span></div><div><strong>Only you can</strong><span>Change settings, subscriptions and people</span><span>Edit requirements, documents and the Result</span><span>Stop, reset or delete chat messages</span></div></div>
+<div id="people-list"></div>
+</section>
 </dialog>
 <dialog id="subscriptions-dialog" aria-labelledby="subscriptions-heading">
 <header class="workspace-settings-header"><div><h2 id="subscriptions-heading">Subscriptions</h2><p>Every workspace uses the one marked Board default, unless it picked its own in its settings.</p></div><button type="button" data-close aria-label="Close subscriptions">\u00D7</button></header>
@@ -59,19 +67,8 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 <output id="board-subscriptions-status" role="status"></output>
 </dialog>
 <dialog id="workspace-repo-dialog" aria-labelledby="workspace-repo-heading">
-<header class="workspace-settings-header"><div><h2 id="workspace-repo-heading">Workspace folder</h2><code id="workspace-folder-path" data-no-translate></code></div><button type="button" data-close aria-label="Close workspace folder">×</button></header>
-<div class="workspace-folder-tabs" role="tablist" aria-label="Workspace folder">
-<button id="folder-repo-tab" type="button" role="tab" data-folder-tab="repo" aria-controls="workspace-repo-body" aria-selected="true">Repository</button>
-<button id="folder-services-tab" type="button" role="tab" data-folder-tab="services" aria-controls="workspace-services-body" aria-selected="false" tabindex="-1">Services</button>
-<button id="folder-people-tab" type="button" role="tab" data-folder-tab="people" aria-controls="workspace-people-body" aria-selected="false" tabindex="-1">People</button>
-</div>
-<section id="workspace-repo-body" role="tabpanel" aria-labelledby="folder-repo-tab"></section>
-<section id="workspace-services-body" role="tabpanel" aria-labelledby="folder-services-tab" hidden></section>
-<section id="workspace-people-body" role="tabpanel" aria-labelledby="folder-people-tab" hidden>
-<p class="mute">Teammates can sign in on any device to this workspace. Agent commands still run with the board’s system permissions.</p>
-<div class="people-permissions"><div><strong>Teammates can</strong><span>Read the board, chats, message logs, documents and services</span><span>Write to the agents and switch the chat model</span><span>Answer decisions</span></div><div><strong>Only you can</strong><span>Change settings, subscriptions and people</span><span>Edit requirements, documents and the Result</span><span>Stop, reset or delete chat messages</span></div></div>
-<div id="people-list"></div>
-</section>
+<header class="workspace-settings-header"><div><h2 id="workspace-repo-heading">Repository</h2><code id="workspace-folder-path" data-no-translate></code></div><button type="button" data-close aria-label="Close the repository">×</button></header>
+<section id="workspace-repo-body" role="tabpanel" aria-label="Repository"></section>
 </dialog>`;
 
 export const SUBSCRIPTIONS_CSS = `.subscription-group { display:grid; gap:5px; margin:0 0 12px; }

@@ -355,7 +355,7 @@ test("settings has tabs, a plain name field with both languages, and one shared 
   try {
     await withPage(false, async (page) => {
       await openWorkspaceSettings(page);
-      expect(await page.evaluate(`Array.from(document.querySelectorAll("#workspace-settings-dialog [data-settings-tab]"), b => b.textContent)`)).toEqual(["General", "Subscriptions", "Chat", "Sharing"]);
+      expect(await page.evaluate(`Array.from(document.querySelectorAll("#workspace-settings-dialog [data-settings-tab]"), b => b.textContent)`)).toEqual(["General", "Subscriptions", "Chat", "Sharing", "Services", "People"]);
       expect(await page.evaluate(`["settings-general", "settings-subscriptions", "settings-chat"].map(id => document.getElementById(id).hidden)`)).toEqual([false, true, true]);
       expect(await page.evaluate(`document.getElementById("workspace-name-input").tagName + document.querySelectorAll("#settings-general #workspace-reply-language, #settings-general #workspace-interface-language").length`)).toBe("INPUT1");
       await page.evaluate(`document.querySelector("[data-settings-tab=subscriptions]").click()`);
@@ -388,7 +388,7 @@ test("the People window creates a teammate login without an invite link", async 
   };
   try {
     await withPage(false, async page => {
-      await page.evaluate('document.getElementById("workspace-location").click(); document.getElementById("folder-people-tab").click()');
+      await page.evaluate('document.getElementById("open-workspace-settings").click(); document.getElementById("settings-people-tab").click()');
       await page.waitForFunction('document.querySelectorAll("#people-list .people-row").length === 1', { timeout: 10000 });
       expect(await page.evaluate('document.querySelector("#people-list .people-row code").textContent')).toBe("anna");
       await page.click(".team-account-header button");
@@ -416,7 +416,7 @@ test("the People window opens this workspace to an existing login", async () => 
   };
   try {
     await withPage(false, async page => {
-      await page.evaluate('document.getElementById("workspace-location").click(); document.getElementById("folder-people-tab").click()');
+      await page.evaluate('document.getElementById("open-workspace-settings").click(); document.getElementById("settings-people-tab").click()');
       await page.waitForFunction('document.querySelectorAll(".team-account-header button").length === 2', { timeout: 10000 });
       await page.evaluate('document.querySelectorAll(".team-account-header button")[1].click()');
       await page.type('.team-account-dialog input[name="username"]', "igor");
@@ -475,7 +475,7 @@ test("switches subscription in place and keeps the draft and explicit thinking c
   } finally { intercept = null; }
 }, 35000);
 
-test("workspace header opens the three workspace tabs", async () => {
+test("the folder path opens the project repository and Settings holds Services and People", async () => {
   intercept = async (r, u) => {
     if (!/\/api\/rays\/[^/]+\/repo(\?|$)/.test(u)) return false;
     r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ repo:{ name:"ws", path:"/home/ws", branch:"main", dirty:2, remote:"", commits:[{ hash:"abc1234", at:"2026-12-10T00:00:00Z", subject:"Add the plan" }], more:false } }) });
@@ -483,17 +483,32 @@ test("workspace header opens the three workspace tabs", async () => {
   };
   try {
     await withPage(false, async (page) => {
+      expect(await page.evaluate('Array.from(document.querySelector("nav.project-top").children, e => e.id || e.className)')).toEqual(["pick", "workspace-home-link", "workspace-location", "open-workspace-settings"]);
+      expect(await page.evaluate('!!document.querySelector("[data-project-detail=code]")')).toBe(false);
+      await page.waitForFunction('document.getElementById("workspace-location").textContent.length > 0', { timeout:15000 });
+      const folder = await page.evaluate('document.getElementById("workspace-location").textContent');
       await page.evaluate('document.getElementById("workspace-location").click()');
       await waitOpen(page, "workspace-repo-dialog");
-      expect(await page.evaluate('Array.from(document.querySelector("nav.project-top").children, e => e.id || e.className)')).toEqual(["pick", "workspace-home-link", "workspace-location", "open-workspace-settings"]);
-      expect(await page.evaluate('Array.from(document.querySelectorAll("#workspace-repo-dialog [role=tab]"), e => e.textContent)')).toEqual(["Repository", "Services", "People"]);
+      expect(await page.evaluate('document.querySelectorAll("#workspace-repo-dialog [role=tab]").length')).toBe(0);
+      expect(await page.evaluate('document.getElementById("workspace-repo-heading").textContent')).toContain(" repository");
+      await page.waitForFunction('!!document.querySelector("#workspace-repo-body .repo-facts")', { timeout:15000 });
+      expect(await page.evaluate('document.querySelector("#workspace-repo-body .repo-facts").textContent')).toContain(folder);
+      await page.evaluate('document.querySelector("#workspace-repo-dialog [data-close]").click()');
+      await page.evaluate('document.getElementById("open-workspace-settings").click()');
+      await waitOpen(page, "workspace-settings-dialog");
+      expect(await page.evaluate('Array.from(document.querySelectorAll("#workspace-settings-dialog [role=tab]"), e => e.textContent)')).toEqual(["General", "Subscriptions", "Chat", "Sharing", "Services", "People"]);
+      await page.evaluate('document.getElementById("settings-services-tab").click()');
+      expect(await page.evaluate('document.getElementById("workspace-services-body").hidden')).toBe(false);
+      await page.evaluate('document.getElementById("settings-people-tab").click()');
+      expect(await page.evaluate('document.getElementById("workspace-people-body").hidden')).toBe(false);
+      await page.evaluate('document.querySelector("#workspace-settings-dialog [data-close]").click()');
+      await page.evaluate('document.querySelector(".workspace-home-link").click()');
+      await page.waitForFunction('document.body.classList.contains("workspace-view")', { timeout:10000 });
+      await page.waitForFunction('document.getElementById("workspace-location").textContent !== ' + JSON.stringify(folder), { timeout:10000 });
+      expect(await page.evaluate('document.getElementById("sidebar-project-title").textContent')).toBe("All projects");
+      await page.evaluate('document.getElementById("workspace-location").click()');
       await page.waitForFunction('document.querySelectorAll("#workspace-repo-body .detail-row").length === 1', { timeout:15000 });
       expect(await page.evaluate('document.querySelector("#workspace-repo-body .detail-row a").textContent')).toBe("Add the plan");
-      expect(await page.evaluate('document.querySelector("#workspace-repo-body .repo-facts").textContent')).toContain("2 uncommitted files");
-      await page.click('#folder-services-tab');
-      expect(await page.evaluate('document.getElementById("workspace-services-body").hidden')).toBe(false);
-      await page.evaluate('document.getElementById("folder-people-tab").click()');
-      expect(await page.evaluate('document.getElementById("workspace-people-body").hidden')).toBe(false);
       await page.evaluate('document.querySelector("#workspace-repo-dialog [data-close]").click()');
       await page.click('#pick-btn');
       expect(await page.evaluate('Array.from(document.querySelector("#pick-menu").children).slice(-2).map(e => e.textContent.replace(/^. /,""))')).toEqual(["", "New workspace"]);
