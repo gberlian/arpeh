@@ -1113,3 +1113,32 @@ test("a workspace project card shows its requirement counts, documents and last 
     if (process.env.APETOWN_SHOT) { await sleep(1500); await page.screenshot({ path:process.env.APETOWN_SHOT }); }
   });
 }, 60000);
+
+// Owner 20 Dec: the owner can send while the agent works; the message shows as waiting and the reply goes on.
+test("a message sent while the agent works shows as waiting and the box stays usable", async () => {
+  let posted: any = null;
+  intercept = async (r: any, u: string) => {
+    if (r.method() !== "POST" || !/\/chats\/[^/?]+(\?|$)/.test(u)) return false;
+    posted = JSON.parse(r.postData() || "{}");
+    await r.respond({ status:202, contentType:"application/json", body:JSON.stringify({ id:posted.id, queued:true }) });
+    return true;
+  };
+  try {
+    await withPage(true, async (page) => {
+      await page.waitForSelector("#parallel-log .ex:last-child .tstep", { timeout:15000 });
+      await page.evaluate('(t => { t.value = "queued while working"; t.dispatchEvent(new Event("input", { bubbles:true })); })(document.getElementById("chat-text"))');
+      await sleep(300);
+      expect(await page.evaluate('document.getElementById("chat-send").disabled')).toBe(false);
+      await page.evaluate('document.getElementById("chat-send").click()');
+      await page.waitForSelector("#parallel-log [data-waiting-turn]", { timeout:8000 });
+      await sleep(2500);
+      const seen = await page.evaluate('(() => { const w = document.querySelector("#parallel-log [data-waiting-turn]"); return { text:w?.textContent || "", box:document.getElementById("chat-text").value, working:!!document.querySelector("#parallel-log .ex:not([data-waiting-turn]) .tstep") }; })()') as any;
+      console.log("waiting:", JSON.stringify(seen));
+      expect(seen.text).toContain("queued while working");
+      expect(seen.text).toContain("Waiting");
+      expect(seen.box).toBe("");
+      expect(seen.working).toBe(true);
+      expect(posted?.text).toBe("queued while working");
+    });
+  } finally { intercept = null; }
+}, 60000);

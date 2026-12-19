@@ -2966,7 +2966,7 @@ function paintComposer() {
   paintChatImages(state);
   paintChatDictation(state);
   sendBtn.disabled = (!chatText.value.trim() && !state.images?.length) || state.sending || state.resetting || (!TASK_BOARD && !activeChat && !(selectedProject && deliveryData?.connected)) ||
-    (!!activeChat && (state.modelSaving || !!activeChatData?.busy));
+    (!!activeChat && (state.modelSaving || !!access && !!activeChatData?.busy));
 }
 async function loadParallelChats() {
   if (access) return;
@@ -3313,6 +3313,14 @@ function feedView(data) {
   const sent = withSentMessage.sent?.turn, project = deliveryData?.projects.find(item => item.id === selectedProject);
   return sent && !lastFeed.turns.some(turn => turn.id === sent.id) ? { ...lastFeed, busy:true, turns:[...lastFeed.turns, { ...sent, by:(project?.title || "") + (sent.by ? " · " + sent.by : "") }] } : lastFeed;
 }
+// Owner 20 Dec: a message sent while the agent works shows below the running reply as waiting; it joins the next turn.
+function waitingTurnNode(item) {
+  const html = cachedChatHtml("waiting:" + item.id, (item.text || "") + "|" + (item.images?.length || 0), () => chatMd(item.text || "") + (item.images?.length ? chatImagesHtml(item.images) : ""));
+  return h("div", { key:"waiting:" + item.id, class:"ex waiting", id:"turn-" + item.id, "data-waiting-turn":item.id },
+    h("div", { key:"asked", class:"turn owner" }, item.by ? h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, item.by) : null,
+      h("div", { key:"msg", class:"msg", ref:rawHtml(html) })),
+    h("p", { key:"note", class:"turn-waiting mute" }, "Waiting · answered after the current reply"));
+}
 function drawParallelChat(data) {
   chatDrawnEdit = !!P?.editEnabled;
   data = feedView(data);
@@ -3328,7 +3336,7 @@ function drawParallelChat(data) {
   const keptTop = parallelLog.scrollTop, keptFollow = followLog;
   drawGuard = performance.now() + 250;
   const last = data.turns.at(-1);
-  renderKeepingScroll(parallelLog, data.turns.length ? h(Fragment, null, data.turns.map(turn => chatTurnNode(data, turn, turn === last)))
+  renderKeepingScroll(parallelLog, data.turns.length || data.waiting?.length ? h(Fragment, null, [...data.turns.map(turn => chatTurnNode(data, turn, turn === last)), ...(data.waiting || []).map(waitingTurnNode)])
     : h("p", { class:"mute" }, data.card ? "Tell the chat how you’d like it to work on this card." : data.feed ? "This is the workspace chat. A message sent here goes to the project it is about, and its reply shows here. Each project keeps its own chat on its page." : "Send a message to start this chat."));
   const linked = location.hash.startsWith("#turn-") && document.getElementById(location.hash.slice(1));
   if (linked && linkedTurnShown !== location.hash) {
@@ -3676,7 +3684,11 @@ newChatForm.onsubmit = async e => {
 function withSentMessage(data, id) {
   const sent = withSentMessage.sent;
   if (!sent || sent.chat !== id || !Array.isArray(data?.turns)) return data;
-  if (data.turns.some(turn => turn.id === sent.turn.id) || Date.now() - sent.at > 30000) { withSentMessage.sent = null; return data; }
+  if (data.turns.includes(sent.turn) || data.waiting?.includes(sent.turn)) return data;
+  const has = list => (list || []).some(item => item.id === sent.turn.id);
+  if (has(data.turns) || has(data.waiting) || Date.now() - sent.at > 30000) { withSentMessage.sent = null; return data; }
+  // Owner 20 Dec: sent while the agent works, it waits below the running reply.
+  if (data.busy) return { ...data, waiting:[...(data.waiting || []), sent.turn] };
   return { ...data, busy:true, turns:[...data.turns, sent.turn] };
 }
 function showSentMessage(id, turn) {

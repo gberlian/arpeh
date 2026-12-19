@@ -41,7 +41,9 @@ On the workspace view the chat is the workspace's own agent: one fixed chat per 
 
 ![[../../board/src/harness/project-chat-prompt.ts#projectMessageTool]]
 
-Sending is instant: the message box empties and the message shows in the chat before the board answers; a failed send puts the text back.
+Sending is instant: the message box empties and the message shows in the chat before the board answers; a failed send puts the text back. While the agent is replying the owner can still send: the message shows as waiting below the reply, never interrupts it, and when the reply ends every waiting message joins one next turn, in the order sent.
+
+![[../../board/src/harness/project-chats.ts#startQueuedTurn]]
 
 When the workspace agent is unavailable, a message without a chosen project is routed: a project named in the message wins; otherwise the workspace's model picks one from each project's title, purpose, expectations, newest cards and last reply; if the model fails, the project sharing the most words wins. The message then goes to that project's own chat.
 

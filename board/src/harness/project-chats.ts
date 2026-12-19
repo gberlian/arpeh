@@ -537,6 +537,7 @@ export function projectChatRevision(root: string, ray: string, id: string): stri
     headFromFiles(checkoutPath(root, ray, id)) ?? "t" + Math.floor(Date.now() / 15_000)];
   for (const file of entries(turns).sort()) parts.push(file + "@" + stampOf(path.join(turns, file)));
   for (const file of entries(preparingDir(root, ray)).sort()) parts.push("prep:" + file + "@" + stampOf(path.join(preparingDir(root, ray), file)));
+  for (const file of entries(queuedDir(dir)).sort()) parts.push("queued:" + file);
   for (const turn of getTurns(dir)) if (turn.answer === undefined) parts.push(turn.id + (busy(turn) ? ":busy" : ":ended"));
   return parts.join("|");
 }
@@ -550,7 +551,7 @@ export async function projectChatView(root: string, ray: string, id: string) {
   const connection = saved && chatConfig(root, ray, chat, saved);
   return {
     ...chat, ...(connection ? { model:connection.model, effort:connection.effort, provider:connection.provider, auth:connection.auth } : {}),
-    checkout, head, busy:busy(turns.at(-1)), turnCount:turns.length,
+    checkout, head, busy:busy(turns.at(-1)), turnCount:turns.length, waiting:waitingMessages(dir),
     // The whole next request in estimated tokens (context file, instructions, tools), shown on the Context button
     // (owner 7 Dec); requestTokens has the split.
     ...await viewRequestTokens(root, ray, id, chat, dir),
@@ -685,6 +686,8 @@ export function recordProbe(root: string, ray: string, text: unknown): boolean {
 export function queueProjectChat(root: string, ray: string, id: string, input: {
   id?: unknown; text?: unknown; source?: Turn["source"]; uploads?: ChatImageUpload[]; retainedImages?: ChatImage[];
   resumeTurnId?: unknown; by?: string; ownerAccess?: boolean; via?: unknown;
+  /** Owner 20 Dec: wait in the chat's queue while a turn runs instead of refusing. */ queue?: boolean;
+  /** Several waiting messages joined into one turn. */ merged?: boolean;
 }) {
   const requestedImages = input.uploads ?? input.retainedImages ?? [];
   const resume = input.resumeTurnId;
@@ -694,14 +697,19 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
   const cfg = chatConfig(root, ray, chat);
   if (typeof input.id !== "string" || !CHAT_ID.test(input.id)) throw new ChatError("Invalid message ID.");
   const text = resume ? "Continue" : typeof input.text === "string" ? input.text.trim() : "";
-  if ((!text && !requestedImages.length) || text.length > 16_000 || text.includes("\0")) throw new ChatError("Enter a message of up to 16,000 characters or attach a file.");
+  if ((!text && !requestedImages.length) || text.length > (input.merged ? 64_000 : 16_000) || text.includes("\0")) throw new ChatError("Enter a message of up to 16,000 characters or attach a file.");
   const dir = directory(root, ray, id);
   const existing = read<Turn>(turnFile(dir, input.id));
   if (existing?.text === text && existing.continuedFrom === resume && (resume || (existing.images?.length ?? 0) === requestedImages.length &&
       requestedImages.every((image, i) => existing.images?.[i]?.hash === image.hash && existing.images[i]?.name === image.name))) return { id: existing.id };
   if (existing) throw new ChatError("This message ID belongs to another message.", 409);
   const turns = getTurns(dir), last = turns.at(-1);
-  if (turns.some(busy)) throw new ChatError("This chat is still working. You can send a message in another chat.", 409);
+  if (turns.some(busy)) {
+    // Owner 20 Dec: a message sent while the agent works waits and joins the chat's next turn; the running turn goes on.
+    if (!input.queue || resume || input.source) throw new ChatError("This chat is still working. You can send a message in another chat.", 409);
+    return waitForTurnEnd(root, ray, id, dir, { id:input.id, text, ...(input.by ? { by:input.by } : input.ownerAccess === true ? { ownerAccess:true as const } : {}),
+      ...(input.via === "workspace" ? { via:"workspace" as const } : {}) }, input.uploads ?? []);
+  }
   if (resume && (last?.id !== resume || !last.error)) throw new ChatError("Only the last interrupted turn can be continued.", 409);
   const uploaded = saveChatImages(root, ray, input.uploads ?? []);
   const images = resume ? last?.images ?? [] : input.retainedImages ?? uploaded;
@@ -724,29 +732,62 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
   return { id: turn.id };
 }
 
-/** Messages waiting for a running turn to end; each becomes the chat's next turn, oldest first. */
+/** Messages waiting for a running turn to end; when it ends they all become the chat's next turn, in the order sent. */
 const queuedDir = (dir: string) => path.join(dir, "queued");
+type Waiting = { id?: string; text: string; at?: string; by?: string; ownerAccess?: true; via?: "workspace"; images?: ChatImage[] };
+const queueName = (id: string) => new Date().toISOString().replace(/[:.]/g, "-") + "-" + id + ".json";
 
 /** A message from the board in the owner's name (an answered decision, owner 7 Dec): starts a turn at once, or, while a
- * turn runs, waits as the next one (the running turn starts it when it ends). */
+ * turn runs, waits for the next one (the running turn starts it when it ends). */
 export function sendToChat(root: string, ray: string, id: string, text: string, start = queueProjectChat, turnId?: string): "started" | "queued" {
   getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
   mkdirSync(queuedDir(dir), { recursive: true });
-  save(path.join(queuedDir(dir), new Date().toISOString().replace(/[:.]/g, "-") + "-" + randomUUID() + ".json"), { text, ...(turnId ? { id: turnId } : {}) });
+  save(path.join(queuedDir(dir), queueName(randomUUID())), { text, at:new Date().toISOString(), ...(turnId ? { id: turnId } : {}) } satisfies Waiting);
   return startQueuedTurn(root, ray, id, start) ? "started" : "queued";
 }
 
-/** Starts the oldest waiting message when the chat is idle; false when a turn still runs or nothing waits. */
+/** Owner 20 Dec: a message sent from the chat box while the agent works. Saved once (a resend of the same message ID
+ * is not queued again), shown in the chat as waiting, and started at once if the turn ended meanwhile. */
+function waitForTurnEnd(root: string, ray: string, id: string, dir: string, item: Waiting & { id: string }, uploads: ChatImageUpload[]) {
+  if (entries(queuedDir(dir)).some(file => file.endsWith("-" + item.id + ".json"))) return { id:item.id, queued:true as const };
+  const images = saveChatImages(root, ray, uploads);
+  mkdirSync(queuedDir(dir), { recursive: true });
+  try { save(path.join(queuedDir(dir), queueName(item.id)), { ...item, at:new Date().toISOString(), ...(images.length ? { images } : {}) } satisfies Waiting); }
+  catch (error) { discardChatImages(root, ray, images); throw error; }
+  try { startQueuedTurn(root, ray, id); } catch (error) { console.error("Could not start the waiting message:", error); }
+  return { id:item.id, queued:true as const };
+}
+
+/** The messages waiting in a chat, oldest first, as the chat view shows them. */
+function waitingMessages(dir: string) {
+  return entries(queuedDir(dir)).filter(file => file.endsWith(".json")).sort().flatMap(file => {
+    const item = read<Waiting>(path.join(queuedDir(dir), file));
+    return item ? [{ id:item.id ?? file.slice(0, -5), at:item.at, text:String(item.text ?? ""), by:item.by, ...(item.images?.length ? { images:chatImageView(item.images) } : {}) }] : [];
+  });
+}
+
+/** Starts the waiting messages as one turn when the chat is idle: their texts in the order sent (each marked with its
+ * writer when people differ), all their files, and the first message's ID; false when a turn still runs or nothing waits. */
 export function startQueuedTurn(root: string, ray: string, id: string, start = queueProjectChat): boolean {
   const dir = directory(root, ray, id);
   if (getTurns(dir).some(busy)) return false;
-  const next = entries(queuedDir(dir)).filter(file => file.endsWith(".json")).sort()[0];
-  if (!next) return false;
-  const file = path.join(queuedDir(dir), next), item = read<{ text: string; id?: string }>(file);
-  try { start(root, ray, id, { id: item?.id && CHAT_ID.test(item.id) ? item.id : randomUUID(), text: String(item?.text ?? "") }); }
-  catch (error) { if (error instanceof ChatError && error.status === 409) return false; rmSync(file, { force: true }); throw error; }
-  rmSync(file, { force: true });
+  const files = entries(queuedDir(dir)).filter(file => file.endsWith(".json")).sort();
+  if (!files.length) return false;
+  const items = files.map(file => read<Waiting>(path.join(queuedDir(dir), file)) ?? { text:"" });
+  const first = items[0]!, sameWriter = items.every(item => item.by === first.by);
+  const text = items.map(item => (!sameWriter && item.by ? "[" + item.by + "] " : "") + String(item.text ?? "").trim()).filter(Boolean).join("\n\n");
+  const images = items.flatMap(item => item.images ?? []);
+  const input = { id:first.id && CHAT_ID.test(first.id) ? first.id : randomUUID(), text, merged:items.length > 1,
+    ...(images.length ? { retainedImages:images } : {}), ...(sameWriter && first.by ? { by:first.by } : {}),
+    ...(items.some(item => item.ownerAccess) && items.every(item => !item.by) ? { ownerAccess:true } : {}), ...(first.via ? { via:first.via } : {}) };
+  try { start(root, ray, id, input); }
+  catch (error) {
+    if (error instanceof ChatError && error.status === 409) return false;
+    for (const file of files) rmSync(path.join(queuedDir(dir), file), { force: true });
+    throw error;
+  }
+  for (const file of files) rmSync(path.join(queuedDir(dir), file), { force: true });
   return true;
 }
 
@@ -902,6 +943,7 @@ export async function stopProjectChatTurn(root: string, ray: string, id: string,
   try { foldChatTurn(dir, record, readEvents(dir, turn.id), read<ChatTrace>(traceFile(dir, turn.id))); }
   catch (error) { console.error("Could not fold the stopped turn into the context file:", error); }
   save(turnFile(dir, turn.id), record);
+  try { startQueuedTurn(root, ray, id); } catch (error) { console.error("Could not start the waiting message:", error); }
   return done(record, true);
 }
 

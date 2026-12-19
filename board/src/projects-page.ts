@@ -543,6 +543,8 @@ aside.panel[hidden], #pveil[hidden] { display:none; }
 .worker-tool[data-failed] small { color:var(--hot); }
 .chat #log .msg { font-family:system-ui, sans-serif; font-size:14px; line-height:1.58; overflow-wrap:anywhere; }
 .chat #log .turn.owner .msg p { background:var(--card); padding:7px 10px; border-radius:8px; }
+.ex.waiting .turn.owner .msg { opacity:.7; }
+.turn-waiting { margin:2px 0 10px; font-size:calc(12px * var(--font-scale)); }
 .chat #log .turn.session .msg p + p { margin-top:8px; }
 .chat #log .tool-activity { margin:0 0 6px; }
 .chat-changes { margin-top:7px; color:var(--mute); font-size:12px; }
