@@ -3179,7 +3179,7 @@ function chatTurnNode(data, turn, isLast) {
   const usd = turn.usd?.length ? "$" + turn.usd.map(v => v.toFixed(v < .01 ? 4 : 2)).join("–") : "";
   // Owner 11 Dec: the row shows the price (an API list-price estimate on a subscription); the tool count only when no price is known.
   // Owner 11 Dec: the row links to the commit this message merged; it opens in the commit window.
-  const mergedTo = data.projectId ? [...turn.events].reverse().map(e => e.kind === "end" && typeof e.output === "string" ? /^Merged .*[.]{2}([0-9a-f]{7,40})[)]/.exec(e.output) : null).find(Boolean)?.[1] : "";
+  const mergedTo = data.projectId && !data.feed ? [...turn.events].reverse().map(e => e.kind === "end" && typeof e.output === "string" ? /^Merged .*[.]{2}([0-9a-f]{7,40})[)]/.exec(e.output) : null).find(Boolean)?.[1] : "";
   const facts = live ? ["Working…"] : [usd || toolLabel, spanMs(turn.ms)].filter(Boolean);
   const message = (who, html) => {
     const key = "message:" + who + ":" + turn.id;
@@ -3193,7 +3193,7 @@ function chatTurnNode(data, turn, isLast) {
   return h("div", { key:turn.id, class:"ex", id:"turn-" + turn.id, "data-agent-turn":turn.id },
     start ? null : h("div", { key:"asked", class:"turn " + (turn.source ? "board-event" : "owner") }, turn.by ? h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, turn.by) : null, message("owner", incoming())),
     h("div", { key:"session", class:"turn session" },
-      h("div", { key:"meta", class:"agent-turn-activity" }, access || data.feed ? h("small", null, [...facts,stamp].filter(Boolean).join(" · ")) : h("button", { key:"open", type:"button", "data-chat-turn":turn.id },
+      h("div", { key:"meta", class:"agent-turn-activity" }, access ? h("small", null, [...facts,stamp].filter(Boolean).join(" · ")) : h("button", { key:"open", type:"button", "data-chat-turn":turn.id, "data-turn-chat":turn.chat, title:"Open what happened in this turn" },
         facts.join(" · ") + (facts.length ? " · " : ""), h("time", { datetime:at }, stamp)),
         mergedTo ? h("a", { key:"commit", "data-turn-commit":mergedTo, title:"Open the commit this message made", href:"/board/diff?" + new URLSearchParams({ ray:RAY, project:data.projectId, hash:mergedTo }).toString(),
           onClick:e => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); openCommitDiff(e.currentTarget); } }, "commit " + mergedTo.slice(0, 7)) : null,
@@ -3339,7 +3339,8 @@ async function openChatInspection(title, url, draw) {
 parallelLog.onclick = e => {
   const button = e.target.closest("button[data-chat-turn]");
   if (!button) return;
-  const id = activeChat, turn = button.dataset.chatTurn;
+  // Owner 19 Dec: a workspace chat row opens the turn in the project chat that answered it.
+  const id = button.dataset.turnChat || activeChat, turn = button.dataset.chatTurn;
   openChatInspection("Turn details", thisChatUrl(id) + "/turns/" + encodeURIComponent(turn), data => {
     panelRender(turnTraceNode(data));
     wireCopyReference(location.origin + location.pathname + location.search + "#turn-" + turn);

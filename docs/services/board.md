@@ -16,7 +16,7 @@ A card shows the working light, title, last activity, purpose, requirement count
 
 ![[../../board/src/client/workspace-view.tsx#cardFacts]]
 
-The workspace chat is separate from the project chats: it holds only the messages sent from the workspace view and their replies. A message sent there is saved in its project's chat marked `via: "workspace"`.
+The workspace chat is separate from the project chats: it holds only the messages sent from the workspace view and their replies. A message sent there is saved in its project's chat marked `via: "workspace"`. The time under each reply opens that turn's details (its steps and tools) from the project chat that answered it.
 
 ![[../../board/src/harness/project-chats.ts#workspaceFeed]]
 

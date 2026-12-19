@@ -63,7 +63,7 @@ export function workspaceGroups(kind: "decisions" | "documents", projects: Works
 /** Owner 19 Dec: the workspace chat is its own conversation: the messages sent from the workspace view and their replies, each labelled with the project that answered. */
 export function feedChat(turns: FeedTurn[]) {
   return { feed: true, projectId: "workspace", busy: turns.some(t => t.busy), turns: turns.map(t => ({
-    id: t.turn, at: t.at, endedAt: t.endedAt, text: t.text, answer: t.answer, error: t.error, source: t.source, events: [] as unknown[],
+    id: t.turn, chat: t.chat, projectId: t.projectId, at: t.at, endedAt: t.endedAt, text: t.text, answer: t.answer, error: t.error, source: t.source, events: [] as unknown[],
     ms: t.endedAt ? Date.parse(t.endedAt) - Date.parse(t.at) : undefined, by: t.title + (t.by ? " · " + t.by : ""),
   })) };
 }
