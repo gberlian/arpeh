@@ -45,3 +45,11 @@ test("a picture a tool returned is kept and served for turn details", async () =
     expect(Buffer.from(await served.arrayBuffer()).equals(png)).toBe(true);
   } finally { rmSync(root, { recursive:true, force:true }); }
 });
+
+test("a turn whose changes include node_modules never links into them", () => {
+  const files = ["node_modules/react/README.md", "node_modules/a/node_modules/b/LICENSE.txt", "web/node_modules/x/CHANGELOG.md", ".github/ISSUE.md",
+    "dist/notes.md", "android/app/build/out.txt", "README.md", "docs/a.md", "docs/b.md", "docs/c.md", "docs/d.md", "docs/e.md", "docs/f.md", "src/app.ts"];
+  const produced = turnProduced([], [{ project:"p1", files }], "ws", "p1", () => []);
+  expect(produced.map(p => p.kind === "document" ? p.name : p)).toEqual(["README.md", "docs/a.md", "docs/b.md", "docs/c.md", "docs/d.md", { kind:"more", count:2 }]);
+  expect(JSON.stringify(turnProduced([], [{ project:"p1", files:files.slice(0, 6) }], "ws", "p1", () => []))).toBe("[]");
+});

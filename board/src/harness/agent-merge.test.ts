@@ -82,3 +82,24 @@ test("a commit message is the reply's first line, then the reply", () => {
   assert.equal(commitMessage("## Done"), "Done");
   assert.equal(commitMessage(""), "Agent turn");
 });
+
+test("a branch that adds node_modules is not merged until it is removed and ignored", async () => {
+  const { base, repo, checkout } = fixture();
+  try {
+    mkdirSync(path.join(checkout, "node_modules", "lib"), { recursive: true });
+    writeFileSync(path.join(checkout, "node_modules", "lib", "README.md"), "lib\n");
+    writeFileSync(path.join(checkout, "app.md"), "app\n");
+    const r = await mergeAgentBranch({ repo, checkout, summary: "Add the app" });
+    assert.equal(r.status, "blocked", r.line);
+    assert.match(r.line, /adds 1 files .* under node_modules\. Remove them from git \(git rm -r --cached node_modules\), add node_modules\/ to \.gitignore/);
+    assert.match(conflictNote({ x: r }), /^Before anything else: your branch was not merged into master of repo because it adds/);
+    assert.equal(existsSync(path.join(repo, "app.md")), false, "main is untouched");
+    git(checkout, "rm", "-r", "--cached", "--quiet", "node_modules");
+    writeFileSync(path.join(checkout, ".gitignore"), "node_modules/\n");
+    const ok = await mergeAgentBranch({ repo, checkout, summary: "Ignore node_modules" });
+    assert.equal(ok.status, "merged", ok.line);
+    assert.equal(existsSync(path.join(repo, "app.md")), true);
+    assert.equal(existsSync(path.join(repo, "node_modules")), false);
+    assert.equal(conflictNote({ x: ok }), "");
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});

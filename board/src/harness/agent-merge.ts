@@ -12,12 +12,15 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawnAsync } from "./tasks.ts";
 import { buildRepoDocs, type BuildOptions } from "../doc-build.ts";
+import { generatedDir, isBuildOutput } from "./generated-paths.ts";
 
 export type MergeResult = {
   status: "merged" | "nothing" | "blocked" | "conflict" | "failed";
   /** One plain line for the chat. */
   line: string;
   project?: string; repo?: string; main?: string; from?: string; to?: string; commits?: number; files?: string[]; at?: string;
+  /** Dependency or build folders the branch would add to main: it waits until they are removed and ignored. */
+  generated?: string[];
 };
 
 async function git(dir: string, args: string[], timeout = 60_000) {
@@ -45,6 +48,23 @@ export function commitMessage(summary: string) {
 /** Paths in `git status --porcelain` (both sides of a rename). */
 function dirtyPaths(status: string) {
   return status.split(/\r?\n/).filter(l => l.length > 3).flatMap(l => l.slice(3).split(" -> ")).map(p => p.replace(/^"|"$/g, "").replace(/\/$/, ""));
+}
+
+/** Owner 20 Dec: dependency or build folders the branch adds that main does not track yet (an agent committed
+ * node_modules for lack of a .gitignore). A build folder the project keeps on purpose is allowed by a line !<folder>/
+ * in the root .gitignore. */
+async function addedGeneratedDirs(checkout: string, mainHead: string, head: string) {
+  const added = lines(await out(checkout, ["diff", "--name-only", "--no-renames", "--diff-filter=A", mainHead, head]));
+  let ignore = "";
+  try { ignore = readFileSync(path.join(checkout, ".gitignore"), "utf8"); } catch {}
+  const kept = new Set(lines(ignore).filter(l => l.startsWith("!")).map(l => l.slice(1).replace(/^\/|\/$/g, "")));
+  const dirs: string[] = [];
+  for (const dir of new Set(added.map(generatedDir).filter((d): d is string => !!d))) {
+    if (isBuildOutput(dir) && (kept.has(dir) || kept.has(path.posix.basename(dir)))) continue;
+    if (await out(checkout, ["ls-tree", "--name-only", mainHead, dir])) continue;
+    dirs.push(dir);
+  }
+  return { dirs, files: added.filter(f => dirs.some(d => f.startsWith(d + "/"))) };
 }
 
 /** Whether the checkout is in the middle of a rebase the agent is resolving. */
@@ -98,6 +118,14 @@ export async function mergeAgentBranch(input: {
     }
     const head = await out(checkout, ["rev-parse", "HEAD"]);
     const changed = lines(await out(checkout, ["diff", "--name-only", mainHead, head]));
+    const generated = await addedGeneratedDirs(checkout, mainHead, head);
+    if (generated.dirs.length) {
+      const names = [...new Set(generated.dirs.map(d => path.posix.basename(d) + "/"))];
+      return { ...base, main, status:"blocked", generated: generated.dirs, files: generated.files.slice(0, 20),
+        line: "Not merged: your branch adds " + generated.files.length + " files of installed dependencies or build output under " + generated.dirs.slice(0, 5).join(", ") +
+          (generated.dirs.length > 5 ? " and " + (generated.dirs.length - 5) + " more folders" : "") + ". Remove them from git (git rm -r --cached " + generated.dirs.join(" ") +
+          "), add " + names.join(" and ") + " to .gitignore, commit, then merge. A build folder the project keeps on purpose is allowed by a line !<folder>/ in .gitignore." };
+    }
     // The selected branch can be different from the owner's working branch. Git updates only the selected ref,
     // atomically requiring its old tip and refusing to update another checked-out worktree.
     let ff;
@@ -136,9 +164,11 @@ export function saveMerge(chatDir: string, key: string, result: MergeResult) {
 
 /** The line that starts a turn after a merge conflict: the agent resolves it in its checkout first. */
 export function conflictNote(merges: Record<string, MergeResult>) {
+  const generated = Object.values(merges).filter(m => m.status === "blocked" && m.generated?.length).map(m => "Before anything else: " +
+    m.line.replace(/^Not merged: your branch/, "your branch was not merged into " + (m.main ?? "the main branch") + " of " + (m.repo ? path.basename(m.repo) : "the project") + " because it") + "\n").join("");
   const open = Object.values(merges).filter(m => m.status === "conflict");
-  if (!open.length) return "";
-  return open.map(m => "Before anything else: your branch conflicts with " + (m.main ?? "the main branch") + " of " + (m.repo ? path.basename(m.repo) : "the project") +
+  if (!open.length) return generated ? generated + "\n" : "";
+  return generated + open.map(m => "Before anything else: your branch conflicts with " + (m.main ?? "the main branch") + " of " + (m.repo ? path.basename(m.repo) : "the project") +
     (m.files?.length ? " in " + m.files.join(", ") : "") + ". In your checkout, run git rebase " + (m.main ?? "main") +
     ", resolve each conflict keeping both sides' intent, git add the files, git rebase --continue, run the tests, then call merge and say in your reply what you resolved.").join("\n") + "\n\n";
 }

@@ -1,13 +1,17 @@
 import type { ChatEvent } from "./project-chats.ts";
+import { outsideOwnFiles } from "./generated-paths.ts";
 
 /** One line of turns/<id>.changed.jsonl: files a merge brought to main, or Result files the turn wrote. */
 export type Changed = { project?: string; files?: string[]; result?: string[] };
 export type Produced =
   | { kind: "decision"; id: string; title: string; answered?: true }
   | { kind: "document"; ref: string; name: string; result?: true }
-  | { kind: "message"; project: string; projectId: string; turn: string };
+  | { kind: "message"; project: string; projectId: string; turn: string }
+  | { kind: "more"; count: number };
 
 const DOCUMENT = /\.(md|markdown|txt|csv)$/i;
+/** Owner 20 Dec: a turn that changed many documents shows the first few and how many more. */
+const SHOWN_DOCUMENTS = 5;
 
 /** Owner 20 Dec: what a turn produced, shown as links under its reply: decisions it asked or read the answer of,
  * documents and Result files it changed, and requests it sent to other projects' agents. */
@@ -35,9 +39,13 @@ export function turnProduced(events: readonly ChatEvent[], changed: readonly Cha
       if (turn && project) add("m:" + turn, { kind: "message", project: project.title, projectId: project.id, turn });
     }
   }
+  const docs: Produced[] = [];
+  const addDoc = (key: string, item: Produced) => { if (!seen.has(key)) { seen.add(key); docs.push(item); } };
   for (const c of changed) {
-    for (const file of c.files ?? []) if (c.project && DOCUMENT.test(file)) add("f:" + c.project + "/" + file, { kind: "document", ref: "repo:" + c.project + "/" + file, name: file });
-    for (const file of c.result ?? []) if (projectId) add("r:" + file, { kind: "document", ref: "rays:" + ray + "/.apetown/results/" + projectId + "/" + file, name: file, result: true });
+    for (const file of c.files ?? []) if (c.project && DOCUMENT.test(file) && !outsideOwnFiles(file)) addDoc("f:" + c.project + "/" + file, { kind: "document", ref: "repo:" + c.project + "/" + file, name: file });
+    for (const file of c.result ?? []) if (projectId && !outsideOwnFiles(file)) addDoc("r:" + file, { kind: "document", ref: "rays:" + ray + "/.apetown/results/" + projectId + "/" + file, name: file, result: true });
   }
+  out.push(...docs.slice(0, SHOWN_DOCUMENTS));
+  if (docs.length > SHOWN_DOCUMENTS) out.push({ kind: "more", count: docs.length - SHOWN_DOCUMENTS });
   return out;
 }

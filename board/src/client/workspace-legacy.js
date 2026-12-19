@@ -3367,6 +3367,7 @@ function drawParallelChat(data) {
 // other projects. Each opens it: the decision, the document, or that project's chat at the turn the request started.
 function producedNode(items) {
   return h("nav", { key:"produced", class:"turn-produced", "aria-label":"What this turn produced" }, items.map((item, i) => {
+    if (item.kind === "more") return h("span", { key:"more", class:"turn-produced-more" }, item.count + " more");
     const kind = item.kind === "decision" ? (item.answered ? "Answer read" : "Decision") : item.kind === "message" ? "Sent to" : item.result ? "Result" : "Document";
     const attrs = item.kind === "decision" ? { class:"dec", "data-decision":item.id, href:"?decision=" + encodeURIComponent(item.id) }
       : item.kind === "message" ? { "data-produced-project":item.projectId, "data-produced-turn":item.turn, href:"/board/p/" + encodeURIComponent(RAY) + "?project=" + encodeURIComponent(item.projectId) + "#turn-" + item.turn }
