@@ -993,6 +993,42 @@ test("a reply lists the documents its turn changed and the requests it sent to o
   } finally { intercept = null; }
 }, 60000);
 
+// Owner 21 Dec: a Result file link under a reply (rays:<ws>/.apetown/results/<project>/<file>) opens the file in the
+// document window with code colouring, never "outside what the board may open".
+test("a Result file link under a reply opens that file with its code coloured", async () => {
+  const api = "http://127.0.0.1:" + PORT + "/api/rays/" + RAY;
+  const refOf = (id: string) => "rays:" + RAY + "/.apetown/results/" + id + "/index.tsx";
+  let ref = "";
+  for (const p of listed) if ((await fetch(api + "/download?ref=" + encodeURIComponent(refOf(p.id)))).status !== 404) { ref = refOf(p.id); break; }
+  expect(ref).not.toBe("");
+  const direct = await fetch(api + "/source?ref=" + encodeURIComponent(ref));
+  const body: any = await direct.json();
+  console.log("result source:", direct.status, ref);
+  expect(direct.status).toBe(200);
+  expect(String(body.text).length).toBeGreaterThan(20);
+  intercept = async (r: any, u: string) => {
+    if (r.method() !== "GET" || !/\/chats\/[^/?]+(\?|$)/.test(u)) return false;
+    const res = await fetch(u, { headers:r.headers() });
+    const d: any = await res.json().catch(() => null);
+    if (d?.turns?.length) { const t = d.turns.at(-1); d.busy = false; d.waiting = []; t.answer = "PROBE result"; t.error = undefined;
+      t.produced = [{ kind:"document", ref, name:"index.tsx", result:true }]; }
+    await r.respond({ status:res.status, contentType:"application/json", body:JSON.stringify(d) });
+    return true;
+  };
+  try {
+    await withPage(false, async (page) => {
+      await page.waitForFunction('document.querySelectorAll("#parallel-log .ex:last-child .turn-produced a[data-produced-doc]").length === 1', { timeout:15000 });
+      expect(await page.evaluate('document.querySelector("#parallel-log .ex:last-child .turn-produced a").innerText')).toContain("Result");
+      await page.evaluate('document.querySelector("#parallel-log .ex:last-child .turn-produced a[data-produced-doc]").click()');
+      await page.waitForFunction('!!document.querySelector("#pbody .board-document pre.source-lines [class^=hljs-]")', { timeout:15000 });
+      const shown = await page.evaluate('document.querySelector("#pbody .board-document").innerText') as string;
+      if (process.env.SHOT_DIR) await page.screenshot({ path:process.env.SHOT_DIR + "/result-link.png" });
+      expect(shown).not.toContain("outside what the board may open");
+      expect(shown).toContain(String(body.text).split("\n").find((l: string) => l.trim().length > 8)!.trim());
+    });
+  } finally { intercept = null; }
+}, 60000);
+
 test("personal settings change the document font, text size and width", async () => {
   const apetown = readStyleFile(new URL("./apetown-theme.css", import.meta.url), "utf8");
   await withPage(false, async (page) => {

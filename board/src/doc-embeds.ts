@@ -37,6 +37,13 @@ const within = (base: string, abs: string) => {
   return !!rel && !rel.startsWith("..") && !path.isAbsolute(rel) && !rel.split(/[\\/]/).some(part => part.startsWith("."));
 };
 
+/** abs lies under base with no dot-folder on the way, or under open (a folder inside base) with no dot-folder after it. */
+const withinOr = (base: string, abs: string, open?: string) => within(base, abs)
+  || (!!open && within(open, abs) && !path.relative(base, open).startsWith("..") && !path.isAbsolute(path.relative(base, open)));
+/** The one dot-folder a workspace's sources may open: its own Results (<workspace>/.apetown/results), which reply links
+ * and the Result page point at. Every other dot-folder (.git, .board, .env) stays closed. */
+const resultsOf = (roots: Roots, ray: string) => { const dir = path.resolve(roots.rays, ray, ".apetown", "results"); return existsSync(dir) ? realpathSync.native(dir) : dir; };
+
 /** The folders a workspace's documents may read besides the workspaces root: its project repositories and the folders
  * its .md-aio.json files grant (doc-build.ts workspaceSourceRoots). */
 const allowed = (roots: Roots, ray: string) => workspaceSourceRoots(path.join(roots.rays, ray), { codeRoot: roots.code }).filter(r => r.kind !== "workspace");
@@ -57,17 +64,18 @@ export function sourceFile(roots: Roots, ray: string, ref: string): string {
   }
   if (!base || /\0/.test(rel) || /^[a-z]:|^[\\/]/i.test(rel)) throw new SourceError("Unknown source.");
   const abs = path.resolve(base, ...rel.split("/"));
-  if (!within(path.resolve(base), abs)) throw new SourceError("That file is outside what the board may open.", 403);
-  if (roots.team && m[1] === "rays" && !within(path.resolve(roots.rays, ray), abs)) throw new SourceError("That file is outside this workspace.", 403);
+  const open = m[1] === "rays" ? path.resolve(roots.rays, ray, ".apetown", "results") : undefined;
+  if (!withinOr(path.resolve(base), abs, open)) throw new SourceError("That file is outside what the board may open.", 403);
+  if (roots.team && m[1] === "rays" && !withinOr(path.resolve(roots.rays, ray), abs, open)) throw new SourceError("That file is outside this workspace.", 403);
   if (roots.team && m[1] === "code" && !rootOf(allowed(roots, ray).filter(r => r.kind === "repo"), abs)) throw new SourceError("That file is outside this workspace’s repositories.", 403);
   if (m[1] === "code" && !rootOf(allowed(roots, ray), abs)) throw new SourceError("That file is outside this workspace's repositories.", 403);
   if (!existsSync(abs)) throw new SourceError("File not found.", 404);
   const real = realpathSync.native(abs), realBase = realpathSync.native(base);
   if (roots.team) {
     const scoped = m[1] === "rays" ? path.resolve(roots.rays, ray) : m[1] === "repo" ? base : rootOf(allowed(roots, ray).filter(r => r.kind === "repo"), abs)?.dir;
-    if (!scoped || !within(realpathSync.native(scoped), real)) throw new SourceError("That file is outside this workspace.", 403);
+    if (!scoped || !withinOr(realpathSync.native(scoped), real, open && resultsOf(roots, ray))) throw new SourceError("That file is outside this workspace.", 403);
   }
-  if (!within(realBase, real) && !same(real, abs)) throw new SourceError("That file is outside what the board may open.", 403);
+  if (!withinOr(realBase, real, open && resultsOf(roots, ray)) && !same(real, abs)) throw new SourceError("That file is outside what the board may open.", 403);
   return abs;
 }
 
@@ -263,6 +271,11 @@ export function documentDownload(roots: Roots, ray: string, ref: string): { name
   return { name: path.basename(file), bytes: readFileSync(file) };
 }
 
+const PICTURE_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", avif: "image/avif", bmp: "image/bmp", ico: "image/x-icon" };
+/** The type a downloaded file is sent as: Markdown, a picture (so the document window can show it), else plain text. */
+const downloadType = (name: string) => /[.](md|markdown)$/i.test(name) ? "text/markdown; charset=utf-8"
+  : PICTURE_TYPES[name.split(".").pop()!.toLowerCase()] ?? "text/plain; charset=utf-8";
+
 /** Built PDFs, kept while their documents' text is unchanged (owner 11 Dec: do not rebuild an unchanged document). */
 const pdfCache = new Map<string, Uint8Array>();
 
@@ -312,7 +325,7 @@ export async function handleDocSources(req: Request, roots: Roots, names: string
     if (req.method === "GET" && kind === "download") {
       const { name, bytes } = documentDownload(roots, ray!, url.searchParams.get("ref") ?? "");
       return new Response(new Uint8Array(bytes), { headers: { "cache-control": "no-store",
-        "content-type": /\.(md|markdown)$/i.test(name) ? "text/markdown; charset=utf-8" : "text/plain; charset=utf-8",
+        "content-type": downloadType(name), "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
         "content-disposition": 'attachment; filename="' + name.replace(/[^\w.-]+/g, "_") + "\"; filename*=UTF-8''" + encodeURIComponent(name) } });
     }
     if (req.method === "GET" && kind === "history") {

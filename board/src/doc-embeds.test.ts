@@ -118,3 +118,32 @@ test("a code reference by name shows that declaration with its comment and follo
     assert.match((resolveEmbed(roots, "ws", from, ref + "missing") as any).error, /not declared/);
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
+
+// Owner 21 Dec: a Result file link under a reply (rays:<ws>/.apetown/results/<project>/<file>) opens that file; the
+// workspace's other dot-folders, another workspace's Results and dot-folders inside a Result stay closed.
+test("a Result file under the workspace's .apetown/results opens, other hidden folders stay closed", async () => {
+  const { base, roots } = fixture();
+  try {
+    const dir = path.join(roots.rays, "ws", ".apetown", "results", "p1");
+    mkdirSync(path.join(dir, ".hidden"), { recursive: true });
+    mkdirSync(path.join(roots.rays, "other", ".apetown", "results", "p2"), { recursive: true });
+    writeFileSync(path.join(dir, "index.tsx"), "export const page = 1;\n");
+    writeFileSync(path.join(dir, ".hidden", "x.md"), "no");
+    writeFileSync(path.join(roots.rays, "ws", ".apetown", "secret.md"), "no");
+    writeFileSync(path.join(roots.rays, "other", ".apetown", "results", "p2", "index.tsx"), "no");
+    assert.match(readSource(roots, "ws", "rays:ws/.apetown/results/p1/index.tsx").text, /export const page/);
+    assert.match(readSource({ ...roots, team: true }, "ws", "rays:ws/.apetown/results/p1/index.tsx").text, /export const page/);
+    const res = await handleDocSources(new Request("http://localhost/api/rays/ws/source?ref=" + encodeURIComponent("rays:ws/.apetown/results/p1/index.tsx")), roots, ["ws"], false);
+    assert.equal(res!.status, 200);
+    assert.match((await res!.json()).text, /export const page/);
+    assert.throws(() => readSource(roots, "ws", "rays:ws/.apetown/secret.md"), /outside/);
+    assert.throws(() => readSource(roots, "ws", "rays:ws/.apetown/results/p1/.hidden/x.md"), /outside/);
+    assert.throws(() => readSource(roots, "ws", "rays:ws/.board/secret.md"), /outside/);
+    assert.throws(() => readSource({ ...roots, team: true }, "ws", "rays:other/.apetown/results/p2/index.tsx"), /outside/);
+    writeFileSync(path.join(dir, "shot.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2]));
+    const picture = await handleDocSources(new Request("http://localhost/api/rays/ws/download?ref=" + encodeURIComponent("rays:ws/.apetown/results/p1/shot.png")), roots, ["ws"], false);
+    assert.equal(picture!.status, 200);
+    assert.equal(picture!.headers.get("content-type"), "image/png");
+    assert.equal(Buffer.from(await picture!.arrayBuffer()).length, 11);
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});

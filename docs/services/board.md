@@ -160,4 +160,10 @@ The server answers only the owner, and only inside that folder: a path with `..`
 
 The document window's action row, beside Copy reference, holds Download .md and Download PDF on every tab. Download .md saves the stored file byte for byte under its own file name; a chat attachment that is Markdown is saved under its .md name and its path is given to the agent like any other file.
 
+A source reference never opens a dot-folder (.git, .board, .env), with one exception: the workspace's own Results folder, `.apetown/results/<project id>/`, so a Result link under a reply opens its file. Teammates stay inside their workspace. Code opens with the file explorer's colouring and a picture opens as the picture.
+
+![[../../board/src/doc-embeds.ts#withinOr]]
+
+![[../../board/src/doc-embeds.ts#resultsOf]]
+
 ![[../../board/src/doc-embeds.ts#documentDownload]]

@@ -44,6 +44,14 @@ export function htmlLines(html: string): string[] {
   return lines;
 }
 
+/** A file's text as highlighted HTML lines, coloured by its name's language; escaped plain lines when there is none. */
+export async function highlightLines(name: string, text: string): Promise<string[]> {
+  const hljs = await loadHljs(), language = hljs ? languageOf(name, hljs) : "";
+  let html = escapeHtml(text);
+  try { if (hljs && language) html = hljs.highlight(text, { language, ignoreIllegals: true }).value; } catch { /* plain text */ }
+  return htmlLines(html);
+}
+
 export const sizeText = (n: number) => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB";
 
 const STYLE = `
@@ -128,11 +136,7 @@ async function openFile(rel: string) {
   if (state !== s || s.selected !== rel) return;
   if (!("error" in view) && view.kind === "text") {
     const text = (view.text ?? "").replace(/\r?\n$/, "");
-    const hljs = await loadHljs();
-    const language = hljs ? languageOf(rel, hljs) : "";
-    let html = escapeHtml(text);
-    try { if (hljs && language) html = hljs.highlight(text, { language, ignoreIllegals: true }).value; } catch { /* plain text */ }
-    const lines = htmlLines(html);
+    const lines = await highlightLines(rel, text);
     s.code = lines.map((line, i) => '<div class="fx-line" data-n="' + (i + 1) + '"><span class="fx-lc">' + (line || " ") + "</span></div>").join("");
     s.lines = lines.length;
     if (/\.(md|markdown)$/i.test(rel)) s.markdown = (await documentMarkdown()).render(text);

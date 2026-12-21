@@ -9,6 +9,7 @@ import { taskLane, taskWord, checkLine, taskResult, cardLane, cardLaneWord } fro
 import { CHAT_IMAGE_TYPES, MAX_CHAT_IMAGES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_FILE_BYTES } from "../chat-image-limits.ts";
 import { createChatMarkdown } from "../session-chat-render.ts";
 import { bashTokens } from "../bash-highlight.ts";
+import { highlightLines } from "./file-explorer";
 import { mountDocumentTabs } from "./document-tabs";
 import { WorkspaceGrid, workspaceGroups, feedChat, WorkspaceRepo, serviceGroups } from "./workspace-view";
 import { WorkspaceSubscriptionList, readUsage, loadingSubscriptions } from "./subscription-usage";
@@ -5067,6 +5068,16 @@ async function openSourceInPanel(source, start, edit = false) {
   showPanel();
   const area = pbody.querySelector(".board-document");
   try {
+    if (!access && /[.](png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i.test(source)) {
+      // Owner 21 Dec: a picture (a Result image under a reply) opens as the picture.
+      const img = document.createElement("img");
+      img.className = "document-picture";
+      img.alt = source.split("/").at(-1);
+      img.style.maxWidth = "100%";
+      img.src = "/api/rays/" + encodeURIComponent(RAY) + "/download?" + new URLSearchParams({ ref:source });
+      area.replaceChildren(img);
+      return;
+    }
     if (access) {
       const doc = await access.document(source);
       if (panelCard === session) await renderProjectMarkdown(area, doc.text);
@@ -5081,12 +5092,14 @@ async function openSourceInPanel(source, start, edit = false) {
     else {
       const pre = document.createElement("pre");
       pre.className = "source-lines";
-      doc.text.split(String.fromCharCode(10)).forEach((line, i) => {
+      // Owner 21 Dec: code opens with the file explorer's colouring.
+      (await highlightLines(source, doc.text)).forEach((line, i) => {
         const row = document.createElement("span");
         row.dataset.line = i + 1;
-        row.textContent = line + String.fromCharCode(10);
+        row.innerHTML = line + String.fromCharCode(10);
         pre.append(row);
       });
+      if (panelCard !== session) return;
       area.replaceChildren(pre);
     }
     const line = Number(start);
