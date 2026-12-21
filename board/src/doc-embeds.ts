@@ -147,6 +147,31 @@ export function saveSource(roots: Roots, ray: string, ref: string, text: unknown
 }
 
 /** One embed of the document `from`, resolved against the live source. */
+/** Owner 22 Dec: an embed's frame is titled with its document's heading, so the body leaves that same heading out
+ * instead of showing the title twice. */
+export function withoutTitle(text: string, names: string[]): string {
+  const m = /^\s*#{1,6}[ \t]+(.+?)[ \t#]*(?:\n|$)/.exec(text);
+  const same = (a: string) => a.replace(/[*_`]/g, "").trim().toLowerCase();
+  if (!m || !names.some(name => name && same(name) === same(m[1]!))) return text;
+  return text.slice(m[0].length).replace(/^\s*\n/, "");
+}
+
+const PAGE = /\.html?$/i;
+const PAGE_TYPES: Record<string, string> = { html: "text/html; charset=utf-8", htm: "text/html; charset=utf-8", css: "text/css; charset=utf-8",
+  js: "text/javascript; charset=utf-8", mjs: "text/javascript; charset=utf-8", json: "application/json", svg: "image/svg+xml", png: "image/png",
+  jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif", ico: "image/x-icon", woff: "font/woff",
+  woff2: "font/woff2", ttf: "font/ttf", otf: "font/otf", txt: "text/plain; charset=utf-8", mp4: "video/mp4", webm: "video/webm", mp3: "audio/mpeg" };
+/** The address a document's embedded page opens at: a path, so the page's relative addresses (1.jpg, app.js) resolve. */
+export const pageAddress = (ray: string, ref: string) => "/api/rays/" + encodeURIComponent(ray) + "/page/" + ref.split("/").map(encodeURIComponent).join("/");
+/** Owner 22 Dec: GET /api/rays/<ray>/page/<ref> serves a page a document embeds and the files it loads, under the same
+ * rules as any source. It runs sandboxed, without the board's origin, so it cannot act as the person viewing it. */
+export function servePage(roots: Roots, ray: string, rest: string): Response {
+  const file = sourceFile(roots, ray, rest.split("/").map(decodeURIComponent).join("/")), st = statSync(file);
+  if (!st.isFile() || st.size > 50_000_000) throw new SourceError("Not a file.", 404);
+  return new Response(new Uint8Array(readFileSync(file)), { headers: { "content-type": PAGE_TYPES[path.extname(file).slice(1).toLowerCase()] ?? "application/octet-stream",
+    "content-security-policy": "sandbox allow-scripts", "x-content-type-options": "nosniff", "cache-control": "no-store" } });
+}
+
 export function resolveEmbed(roots: Roots, ray: string, from: string, ref: string, include = false) {
   const parsed = parseRef(String(ref ?? ""));
   if ("error" in parsed) return { error: parsed.error };
@@ -207,8 +232,12 @@ export function resolveEmbed(roots: Roots, ray: string, from: string, ref: strin
   }
   const span = !md && parsed.kind === "heading" ? codeSymbol(text, parsed.heading) : extract(text, parsed, md);
   if ("error" in span) return { error: span.error };
-  return { source: target, title: parsed.alias || (md ? firstSourceHeading(text) : "") || path.basename(file), label: span.label || "",
-    start: span.start, end: span.end, text: span.text, kind: md && parsed.kind !== "lines" ? "md" : "code", lang: languageOf(file) };
+  const title = parsed.alias || (md ? firstSourceHeading(text) : "") || path.basename(file);
+  const kind = md && parsed.kind !== "lines" ? "md" : "code";
+  // Owner 22 Dec: ![[page.html]] (a whole web page, no name or lines) shows the page itself; ![[page.html#show]] its code.
+  const page = PAGE.test(file) && parsed.kind === "file" ? pageAddress(ray, target) : "";
+  return { source: target, title, label: span.label || "", start: span.start, end: span.end,
+    text: kind === "md" ? withoutTitle(span.text, [title, span.label || ""]) : span.text, kind: page ? "page" : kind, lang: languageOf(file), ...(page ? { page } : {}) };
 }
 
 /** `![[src/a.ts#sendToChat]]`: a declaration in a code file by its name, from the comment above it to the end of its
@@ -306,6 +335,12 @@ function commitTurns(rays: string, ray: string) {
 
 export async function handleDocSources(req: Request, roots: Roots, names: string[], trusted: boolean, port = 0): Promise<Response | null> {
   const url = new URL(req.url), m = /^\/api\/rays\/([\w.-]+)\/(embed|source|book|pdf|history|download)$/.exec(url.pathname);
+  const pageRef = /^\/api\/rays\/([\w.-]+)\/page\/(.+)$/.exec(url.pathname);
+  if (pageRef && req.method === "GET") {
+    if (!names.includes(pageRef[1]!)) return Response.json({ error: "Workspace not found." }, { status: 404 });
+    try { return servePage(roots, pageRef[1]!, pageRef[2]!); }
+    catch (error) { return Response.json({ error: error instanceof SourceError ? error.message : "Bad address." }, { status: error instanceof SourceError ? error.status : 400 }); }
+  }
   if (!m) return null;
   const json = (d: unknown, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
   const [, ray, kind] = m;

@@ -91,6 +91,11 @@ async function renderEmbeds(container, from, ray, md, depth = 0) {
         wireDocumentLinks(body, e.source, ray);
         if (depth < 2) await renderEmbeds(body, e.source, ray, md, depth + 1);
         else for (const nested of body.querySelectorAll("[data-doc-embed]")) nested.textContent = "![[" + nested.dataset.docEmbed + "]]";
+      } else if (e.kind === "page") {
+        const frame = Object.assign(document.createElement("iframe"), { src:e.page, title:e.title });
+        frame.setAttribute("sandbox", "allow-scripts");
+        frame.style.cssText = "display:block;width:100%;aspect-ratio:16/9;border:0";
+        body.replaceChildren(frame);
       } else {
         const pre = document.createElement("pre"), code = document.createElement("code");
         code.textContent = e.text;

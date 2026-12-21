@@ -220,6 +220,17 @@ A merge records which files it added and deleted and its commits; a document lin
 
 A document opens in Book; transclusion lines show their part framed and titled, in Book and in the PDF.
 
+| Line in a document | Book and PDF show |
+|---|---|
+| `![[part.md]]` | the document in a frame titled with its first heading, which the body then leaves out |
+| `![[x.jpg]]`, `![](x.png)` | the picture, relative to the document that names it, inside embedded documents too |
+| `![[site/page.html]]` | the page itself in a sandboxed frame (the PDF prints it as shown) and a link that opens it |
+| `![[site/page.html#show]]`, `![[site/page.html#L10-L20]]` | that code |
+
+![[../../board/src/doc-embeds.ts#withoutTitle]]
+
+![[../../board/src/doc-embeds.ts#servePage]]
+
 ![[../../board/src/doc-book.ts#expandEmbeds]]
 
 ## Workspace theme
