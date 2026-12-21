@@ -24,8 +24,10 @@ export type BoardTask = {
 export type TaskRun = { at: string; exit: number; ms?: number; output: string };
 /** Runs kept per task. */
 export const TASK_RUNS = 15;
+/** Owner 21 Dec: a check that printed nothing still tells the owner something. */
+const silentLine = (exit: number) => exit ? "The check failed (exit " + exit + ") without printing what it found." : "The check passed without printing what it found.";
 const withRun = (task: BoardTask, verdict: TaskVerdict): TaskRun[] =>
-  [...(task.runs ?? []), { at: verdict.at, exit: verdict.exit, ...(verdict.ms == null ? {} : { ms: verdict.ms }), output: verdict.output }].slice(-TASK_RUNS);
+  [...(task.runs ?? []), { at: verdict.at, exit: verdict.exit, ...(verdict.ms == null ? {} : { ms: verdict.ms }), output: verdict.output.trim() ? verdict.output : silentLine(verdict.exit) }].slice(-TASK_RUNS);
 
 const dirFor = (root: string, ray: string, project: string) => path.join(deliveryProjectFolder(root, ray, project), "tasks");
 const fileFor = (root: string, ray: string, project: string, id: string) => path.join(dirFor(root, ray, project), id + ".json");

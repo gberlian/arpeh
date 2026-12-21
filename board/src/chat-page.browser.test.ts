@@ -970,6 +970,56 @@ test("a reply lists the documents its turn changed and the requests it sent to o
   } finally { intercept = null; }
 }, 60000);
 
+// Owner 10 Dec: the workspace switcher's light pulses while an agent in that workspace is responding.
+test("the workspace switcher light pulses for a workspace whose agent is responding and stays still for an idle one", async () => {
+  intercept = async (r: any, u: string) => {
+    if (r.method() !== "GET" || new URL(u).pathname !== "/api/board/projects") return false;
+    const res = await fetch(u, { headers:r.headers() });
+    const d: any = await res.json();
+    const busy = d.projects.find((p: any) => p.ray !== RAY)?.ray;
+    d.projects = d.projects.map((p: any) => ({ ...p, turns: p.ray === busy ? 1 : 0 }));
+    await r.respond({ status:200, contentType:"application/json", body:JSON.stringify(d) });
+    return true;
+  };
+  try {
+    await withPage(false, async (page) => {
+      await page.waitForFunction('document.querySelectorAll("#pick-menu a .dot").length > 1', { timeout:15000 });
+      const lights = await page.evaluate('[...document.querySelectorAll("#pick-menu a")].filter(a => a.querySelector(".dot")).map(a => { const d = a.querySelector(".dot"), cs = getComputedStyle(d); return { name:a.innerText.trim(), running:d.classList.contains("running"), animation:cs.animationName, seconds:cs.animationDuration }; })') as any[];
+      const busy = lights.find(l => l.running), idle = lights.find(l => !l.running);
+      expect(busy?.animation).toBe("beat");
+      expect(idle?.animation).toBe("none");
+      console.log(busy.name + ": light pulses (" + busy.seconds + ") while its agent responds; " + idle.name + ": steady while idle");
+    });
+  } finally { intercept = null; }
+}, 60000);
+
+// Owner 21 Dec: hovering "Sent to" under a reply shows the request that was sent, like a card's preview.
+test("hovering a Sent to link under a reply shows the request that was sent", async () => {
+  const target = listed.find((p: any) => p.id !== PROJECT) || listed[0];
+  const request = "PROBE request: deploy the new theme to the server board and confirm the velenie page loads with it.";
+  intercept = async (r: any, u: string) => {
+    if (r.method() !== "GET" || !/\/chats\/[^/?]+(\?|$)/.test(u)) return false;
+    const res = await fetch(u, { headers:r.headers() });
+    const d: any = await res.json().catch(() => null);
+    if (d?.turns?.length) { const t = d.turns.at(-1); d.busy = false; d.waiting = []; t.answer = "PROBE sent"; t.error = undefined;
+      t.produced = [{ kind:"message", project:target?.title, projectId:target?.id, turn:"11111111-2222-4333-8444-555555555556", text:request }]; }
+    await r.respond({ status:res.status, contentType:"application/json", body:JSON.stringify(d) });
+    return true;
+  };
+  try {
+    await withPage(false, async (page) => {
+      const link = "#parallel-log .ex:last-child .turn-produced a[data-produced-text]";
+      await page.waitForSelector(link, { timeout:15000 });
+      await page.hover(link);
+      await page.waitForSelector("[data-sent-preview]", { timeout:5000 });
+      const shown = await page.evaluate('document.querySelector("[data-sent-preview]").innerText') as string;
+      console.log("preview:", shown.slice(0, 120));
+      expect(shown).toContain(request);
+      await page.screenshot({ path:path.join(import.meta.dir, "../../.board/scratch/shots/sent-hover.png") });
+    });
+  } finally { intercept = null; }
+}, 60000);
+
 // Owner 21 Dec: a Result file link under a reply (rays:<ws>/.apetown/results/<project>/<file>) opens the file in the
 // document window with code colouring, never "outside what the board may open".
 test("a Result file link under a reply opens that file with its code coloured", async () => {

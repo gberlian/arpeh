@@ -17,7 +17,7 @@ export function parseChatGPTUsage(body: any, at = Date.now()): ChatGPTUsage | nu
     if (!w || typeof w.used_percent !== "number") return null;
     const seconds = Number(w.limit_window_seconds) || 0, weekly = seconds >= 6 * 86_400;
     return { key: weekly ? "seven_day" : "five_hour", label: weekly ? "Weekly" : seconds ? Math.round(seconds / 3600) + "-hour" : "Limit",
-      percent: w.used_percent, resetsAt: typeof w.reset_at === "number" ? w.reset_at * 1000 : null, status: limit.limit_reached ? "limit_reached" : "allowed" };
+      percent: Math.min(100, w.used_percent), resetsAt: typeof w.reset_at === "number" ? w.reset_at * 1000 : null, status: limit.limit_reached ? "limit_reached" : "allowed" };
   };
   const windows = [window(limit?.primary_window), window(limit?.secondary_window)].filter((w): w is QuotaWindow => !!w);
   if (!windows.length) return null;

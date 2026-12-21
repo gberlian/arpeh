@@ -39,6 +39,9 @@ async function remoteWrite(board: RemoteBoard, workspace: string, route: string,
   return remoteJson(board.url, route, { method: "POST", headers: { "content-type": "application/json", origin: new URL(board.url).origin, "x-decision-token": token }, body: JSON.stringify(body) });
 }
 
+/** Owner 21 Dec ("[Workspace agent] [Workspace agent]"): a sender label the model already wrote is not repeated. */
+export const withoutSenderLabels = (text: string) => text.replace(/^(?:\s*\[[^\]\n]{0,80}agent\]\s*)+/i, "").trim();
+
 type Where = { kind: "local" } | { kind: "remote"; board: RemoteBoard };
 /** A workspace on this Mac, else on a reachable remote board; an unknown name lists the valid ones. */
 async function locate(root: string, workspace: string, remotes: RemoteBoard[]): Promise<Where> {
@@ -58,7 +61,7 @@ export async function sendToWorkspace(root: string, ray: string, args: Record<st
   if (!workspace) throw new Error("Name the workspace to send to.");
   if (!text) throw new Error("Write the request.");
   if (workspace === ray) throw new Error("That is this workspace: use project_message for its projects.");
-  const message = "[from " + ray + " " + sender + "] " + text, turnId = randomUUID();
+  const message = "[from " + ray + " " + sender + "] " + withoutSenderLabels(text), turnId = randomUUID();
   const where = await locate(root, workspace, deps.remotes ?? remoteBoards());
   if (where.kind === "local") {
     let chatId: string, target: string, href: string;

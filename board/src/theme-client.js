@@ -11,6 +11,19 @@
   }
   apply();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply);
+  // Owner 21 Dec: a theme change someone else makes in this workspace reaches every open page of it without a reload.
+  if (boot.ray && !boot.embedded) {
+    const follow = () => {
+      if (document.hidden || editing) return;
+      fetch('/api/rays/' + encodeURIComponent(boot.ray) + '/theme', { cache:'no-store' }).then(r => r.ok ? r.json() : null).then(next => {
+        if (!next || typeof next.active !== 'string' || next.active === state.active || editing) return;
+        state = next; apply(); if (panel) render();
+      }).catch(() => {});
+    };
+    setInterval(follow, 4000);
+    addEventListener('focus', follow);
+    document.addEventListener('visibilitychange', follow);
+  }
   window.addEventListener('storage', e => {
     if (e.key !== key || !e.newValue) return;
     try { state = JSON.parse(e.newValue); apply(); if (panel) render(); } catch (_) {}

@@ -91,3 +91,31 @@ test("workspace agent creates a project and edits an existing one and its requir
     expect(boardTasks(root, ray, site.id).some(task => task.id === card.id)).toBe(false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+// Owner 21 Dec: a project agent said it could not send Infra messages and handed the owner a list to pass on.
+test("in a turn the owner started a project's agent sends another project a request labelled with its own name, once", async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-cross-project-")));
+  try {
+    const ray = "team";
+    await createNewProject(root, { name: ray, mission: "Publish a guide and a site", provider: "codex" }, { testConnection: async () => ({ ok: true, model: "test", detail: "" }) });
+    const guide = createDeliveryProject(root, ray, { id: randomUUID(), title: "Guide" });
+    createDeliveryProject(root, ray, { id: randomUUID(), title: "Site" });
+    const agent = await enableDeliveryAgent(root, ray, guide);
+    const checkout = await prepareProjectCheckout(root, ray, agent);
+    const sent: any[] = [];
+    const start = ((_r: string, _w: string, chat: string, input: any) => { sent.push({ chat, ...input }); return { id: String(input.id) }; }) as any;
+    const owner = projectChatTools(root, ray, checkout, undefined, agent, { repoFolder:null, ownerAccess:true, start });
+    const result = await owner({ name:"project_message", id:"1", args:{ project:"Site", text:"[Workspace agent] [Workspace agent] Deploy the guide page" } });
+    expect(result.isError).toBeFalsy();
+    expect(String(result.content)).toContain("Sent to Site");
+    expect(sent).toHaveLength(1);
+    expect(sent[0].text).toBe("[Guide project's agent] Deploy the guide page");
+    expect(sent[0].ownerAccess).toBe(true);
+    // Never to itself, and never from a turn the owner did not start.
+    expect((await owner({ name:"project_message", id:"2", args:{ project:"Guide", text:"x" } })).isError).toBe(true);
+    const teammate = projectChatTools(root, ray, checkout, undefined, agent, { repoFolder:null, start });
+    expect((await teammate({ name:"project_message", id:"3", args:{ project:"Site", text:"x" } })).isError).toBe(true);
+    expect(sent).toHaveLength(1);
+    console.log("Site received:", sent[0].text);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

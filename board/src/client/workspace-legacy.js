@@ -3326,12 +3326,14 @@ function feedView(data) {
   return sent && !lastFeed.turns.some(turn => turn.id === sent.id) ? { ...lastFeed, busy:true, turns:[...lastFeed.turns, { ...sent, by:(project?.title || "") + (sent.by ? " · " + sent.by : "") }] } : lastFeed;
 }
 // Owner 20 Dec: a message sent while the agent works shows below the running reply as waiting; it joins the next turn.
-function waitingTurnNode(item) {
+function waitingTurnNode(item, data) {
   const html = cachedChatHtml("waiting:" + item.id, (item.text || "") + "|" + (item.images?.length || 0), () => chatMd(item.text || "") + (item.images?.length ? chatImagesHtml(item.images) : ""));
   return h("div", { key:"waiting:" + item.id, class:"ex waiting", id:"turn-" + item.id, "data-waiting-turn":item.id },
     h("div", { key:"asked", class:"turn owner" }, item.by ? h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, item.by) : null,
       h("div", { key:"msg", class:"msg", ref:rawHtml(html) })),
-    h("p", { key:"note", class:"turn-waiting mute" }, "Waiting · answered after the current reply"));
+    h("p", { key:"note", class:"turn-waiting mute" }, data?.quotaWait
+      ? "Waiting for quota · starts by itself when the subscription is switched in Settings or its quota resets" + (data.quotaWait.resetsAt ? " (" + new Date(data.quotaWait.resetsAt).toLocaleString([], { weekday:"short", hour:"2-digit", minute:"2-digit" }) + ")" : "")
+      : "Waiting · answered after the current reply"));
 }
 function drawParallelChat(data) {
   chatDrawnEdit = !!P?.editEnabled;
@@ -3348,7 +3350,7 @@ function drawParallelChat(data) {
   const keptTop = parallelLog.scrollTop, keptFollow = followLog;
   drawGuard = performance.now() + 250;
   const last = data.turns.at(-1);
-  renderKeepingScroll(parallelLog, data.turns.length || data.waiting?.length ? h(Fragment, null, [...data.turns.map(turn => chatTurnNode(data, turn, turn === last)), ...(data.waiting || []).map(waitingTurnNode)])
+  renderKeepingScroll(parallelLog, data.turns.length || data.waiting?.length ? h(Fragment, null, [...data.turns.map(turn => chatTurnNode(data, turn, turn === last)), ...(data.waiting || []).map(item => waitingTurnNode(item, data))])
     : h("p", { class:"mute" }, data.card ? "Tell the chat how you’d like it to work on this card." : data.feed ? "This is the workspace chat. A message sent here goes to the project it is about, and its reply shows here. Each project keeps its own chat on its page." : "Send a message to start this chat."));
   const linked = location.hash.startsWith("#turn-") && document.getElementById(location.hash.slice(1));
   if (linked && linkedTurnShown !== location.hash) {
@@ -4119,7 +4121,7 @@ document.addEventListener("mouseover", e => {
   sentHoverTimer = setTimeout(() => {
     if (!link.isConnected) return;
     const box = document.createElement("div"), pre = document.createElement("pre");
-    box.className = "card-hover"; box.setAttribute("role", "tooltip"); box.dataset.sentPreview = "1";
+    box.className = "card-hover"; box.setAttribute("role", "tooltip"); box.dataset.sentPreview = "1"; box.style.zIndex = "10000";
     pre.className = "check-log"; pre.style.whiteSpace = "pre-wrap"; pre.textContent = link.dataset.producedText;
     box.append(pre); document.body.append(box); sentHover = box;
     const r = link.getBoundingClientRect(), below = innerHeight - r.bottom - 12, above = r.top - 12, under = below >= box.offsetHeight || below >= above;
@@ -4334,7 +4336,7 @@ function setWorkspaceView(on, id, push = true) {
     document.body.classList.toggle("workspace-view", on);
     document.body.classList.toggle("in-project", !on);
     if (on && projectDetail === "skills") projectDetail = "chat";
-    if (!on && id) changeDeliveryProject(id);
+    if (!on && id) changeDeliveryProject(id, true);
     else {
       if (VIEW !== "project") showView("project", false);
       deliverySignature = "";
@@ -4342,13 +4344,16 @@ function setWorkspaceView(on, id, push = true) {
       rpm.parentElement.scrollTop = 0;
     }
     if (on) syncProjectChat();
+  };
+  // Owner 21 Dec: the switch itself only swaps the main pane; the chat and the heavy panels load once the crossfade ends.
+  const after = () => {
     chatSignature = ""; void loadParallelChat();
-    if (on && (projectDetail === "code" || projectDetail === "services")) void loadProjectDetail(true);
+    if (!on || projectDetail === "code" || projectDetail === "services") void loadProjectDetail(true);
   };
   if (push) history.pushState({ ...history.state, wsView:on }, "", "/board/p/" + encodeURIComponent(RAY) + (on ? "" : "?project=" + encodeURIComponent(id)));
   document.documentElement.dataset.slide = on ? "back" : "in";
-  if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(change);
-  else change();
+  if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(change).finished.then(after, after);
+  else { change(); after(); }
 }
 window.addEventListener("popstate", () => {
   if (TASK_BOARD || access) return;
@@ -4386,12 +4391,12 @@ function workspaceGroupNodes(kind) {
   return workspaceGroups(kind, deliveryData?.projects || [], item => kind === 'decisions' ? projectDecisions(item).length > 0 : projectDocuments(item).length > 0 || !!item.artifacts?.some(file => file.kind !== 'note'),
     item => (kind === 'decisions' ? projectDecisionsNodes(item).slice(1) : projectDocumentsNodes(item).slice(2)).filter(Boolean));
 }
-function changeDeliveryProject(id) {
+function changeDeliveryProject(id, deferDetail = false) {
   selectBoardProject(id);
   if (VIEW !== "project") showView("project", true);
   renderDeliveryBoard();
   rpm.parentElement.scrollTop = 0;
-  void loadProjectDetail(true);
+  if (!deferDetail) void loadProjectDetail(true);
 }
 deliveryNav.onchange = e => {
   if (e.target.id !== "delivery-project-select") return;

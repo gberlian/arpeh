@@ -39,7 +39,7 @@ import { CHAT_IMAGE_ROUTE, CHAT_IMAGE_SEND_ROUTE, MAX_CHAT_IMAGE_JSON, serveChat
 import { handleProjectChats, PROJECT_CHAT_ROUTE } from './project-chat-routes.ts';
 import { handleDeliveryProjects, DELIVERY_ROUTE } from './delivery-project-routes.ts';
 import { syncAllPlanCards } from './plan-cards.ts';
-import { resumeInterruptedTurns, runningTurns } from './harness/project-chats.ts';
+import { resumeInterruptedTurns, resumeQuotaWaits, runningTurns } from './harness/project-chats.ts';
 import { forgetQuota, subscriptionUsage } from './harness/subscription-usage.ts';
 import { subscriptionHome, subscriptionKnown } from './harness/subscriptions.ts';
 import { cancelSubscriptionSignIn, listSubscriptions, removeSubscription, startSubscriptionSignIn, submitSubscriptionCode, subscriptionInUse, subscriptionSignInState, useSubscription } from './harness/subscriptions.ts';
@@ -86,6 +86,8 @@ startServiceManager(s.root,config.features);
 setTimeout(() => { for (const ray of projectNames(s.root)) { try { const resumed = resumeInterruptedTurns(s.root, ray); if (resumed.length) console.log('Resumed after a board restart: ' + ray + ' ' + resumed.join(', ')); } catch (error) { console.error('Resuming turns in ' + ray + ':', error); } } }, 4000).unref?.();
 // Owner 6 Dec: every project's checks run after each agent turn; a failure starts the next turn.
 startTurnChecks(s.root,checks);
+// Owner 21 Dec: a chat that waits for its subscription's quota starts again once the quota resets or the subscription changes.
+const quotaScan=setInterval(()=>{for(const ray of projectNames(s.root)){try{const resumed=resumeQuotaWaits(s.root,ray);if(resumed.length)console.log('Resumed after the quota wait: '+ray+' '+resumed.join(', '));}catch(e){console.error('Quota wait in '+ray+':',e);}}},60_000);quotaScan.unref();
 }
 const routeCache=new RouteCache({dir:path.join(installDir(),'route-cache'),build:async(q,remote)=>(await handleProjects(q,config,[],remote,decisions,checks))??new Response('not found',{status:404})});
 if(process.env.NODE_ENV!=='test'){routeCache.preload();if(config.integrations.handoffQueues.enabled)startJobScanStore(installDir());setInterval(()=>void routeCache.warm(2*60_000),20_000).unref?.();}
@@ -285,10 +287,12 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
         if(b.action==='signin') r=Response.json(await startSubscriptionSignIn(b.provider,b.account,!tailnet));
         else if(b.action==='code') { submitSubscriptionCode(b.attempt,b.code); r=Response.json({ok:true}); }
         else if(b.action==='cancel') { cancelSubscriptionSignIn(b.attempt); r=Response.json({ok:true}); }
-        else if(b.action==='use') { const ws=wsOf(b.workspace); if(b.workspace!=null&&!ws)throw Error('Workspace not found.'); useSubscription(b.provider,b.account,ws); if(b.provider==='claude')void subscriptionUsage(()=>probeClaudeCodeQuota(ws),true,Date.now(),subscriptionInUse('claude',ws)).catch(()=>{}); r=Response.json(await listSubscriptions(ws)); }
+        else if(b.action==='use') { const ws=wsOf(b.workspace); if(b.workspace!=null&&!ws)throw Error('Workspace not found.'); useSubscription(b.provider,b.account,ws); if(process.env.APETOWN_AGENTS!=='off')for(const w of ws?[ws]:projectNames(s.root)){try{resumeQuotaWaits(s.root,w);}catch(e){console.error('Quota wait in '+w+':',e);}} if(b.provider==='claude')void subscriptionUsage(()=>probeClaudeCodeQuota(ws),true,Date.now(),subscriptionInUse('claude',ws)).catch(()=>{}); r=Response.json(await listSubscriptions(ws)); }
         else if(b.action==='remove') { removeSubscription(b.provider,b.account); forgetQuota(); r=Response.json(await listSubscriptions(wsOf(b.workspace))); }
         else r=Response.json({error:'Unknown action.'},{status:400});
       } catch(e) { r=Response.json({error:e instanceof Error?e.message:String(e)},{status:400}); }
+    } else if(/^\/api\/rays\/[a-z0-9-]+\/theme$/.test(p)&&req.method==='GET') {
+      r=Response.json(themeFor(config.dataDir,s.root,p.split('/')[3]!));
     } else if(/^\/api\/rays\/[a-z0-9-]+\/theme$/.test(p)&&req.method==='POST') {
       // Owner 21 Dec: anyone signed in to a workspace sets its shared theme (a teammate only their own, by memberMay).
       const ray=p.split('/')[3]!;
@@ -371,7 +375,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     // A person sees their own workspace in the workspace list, nothing else.
     if(member&&p==='/api/board/projects'&&req.method==='GET'&&r.status===200){try{const d=await r.json() as {projects?:{ray?:string}[]};r=Response.json({...d,projects:(d.projects||[]).filter(x=>mine.includes(x.ray||'')),editEnabled:false});}catch{r=Response.json({projects:[],editEnabled:false});}}
     // Every board page carries the board's theme (colours, fonts, size, the Apetown layout) and the English/Russian switch.
-    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');r=new Response(injectSidebar(injectLocale(injectTheme(await r.text(),themeFor(config.dataDir,s.root,boundWorkspace||member?.workspace||/^\/board\/[pw]\/([a-z0-9-]+)/.exec(p)?.[1]||undefined),true,p==='/board/diff'&&u.searchParams.get('embed')==='1'),config.features?.settingsLanguage),member?{guest:true,name:member.name,username:member.username,workspace:member.workspace,workspaces:mine}:{guest:false,name:ownerName(),workspace:null}),{status:r.status,headers});}
+    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');const themeRay=boundWorkspace||member?.workspace||/^\/board\/[pw]\/([a-z0-9-]+)/.exec(p)?.[1]||undefined;r=new Response(injectSidebar(injectLocale(injectTheme(await r.text(),themeFor(config.dataDir,s.root,themeRay),true,p==='/board/diff'&&u.searchParams.get('embed')==='1',themeRay),config.features?.settingsLanguage),member?{guest:true,name:member.name,username:member.username,workspace:member.workspace,workspaces:mine}:{guest:false,name:ownerName(),workspace:null}),{status:r.status,headers});}
     res.writeHead(r.status,{...Object.fromEntries(r.headers),'cache-control':'no-store','x-content-type-options':'nosniff'});const out=Buffer.from(await r.arrayBuffer());sent=out.length;res.end(out);
   } catch(e){console.error(e);const big=(e as {status?:number})?.status===413;if(!res.headersSent)res.writeHead(big?413:500,big?{'content-type':'application/json; charset=utf-8'}:{});res.end(big?JSON.stringify({error:'These files are too large to send. Attachments can total up to 32 MB.'}):'board error');}
 }

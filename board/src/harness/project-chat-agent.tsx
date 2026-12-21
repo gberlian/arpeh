@@ -12,7 +12,7 @@ import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
 import { callClaudeCode } from "./claude-code.ts";
 import { ChatError, queueProjectChat, sendToChat, checkoutPath, checkpointChatContext, enableDeliveryAgent, getProjectChat, mergeChatProjects, prepareProjectCheckout, runProjectChatTurn, type ChatEvent, type ChatTrace, type ProjectChat } from "./project-chats.ts";
 import { CHAT_BOARD_TOOLS, CHAT_TOOLS, DELIVERY_TOOLS, WORKSPACE_TOOLS, projectChatOptions, projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
-import { readWorkspace, sendToWorkspace } from "./workspace-messages.ts";
+import { withoutSenderLabels, readWorkspace, sendToWorkspace } from "./workspace-messages.ts";
 import { Confined, executeTool } from "./tool-execution.ts";
 import { capturePayload, modelUsage, type RuntimeCapture } from "./turn-trace.ts";
 import { projectNames } from "../projects.ts";
@@ -57,7 +57,7 @@ export function scheduleTools<T>(execute: (call: CanonicalToolCall, step: number
 }
 
 export function projectChatTools(root: string, ray: string, checkout: string, signal?: AbortSignal, chat?: ProjectChat,
-  deps: { ownerAccess?:boolean; repoFolder?: string | null } = {}) {
+  deps: { ownerAccess?:boolean; repoFolder?: string | null; /** Tests: how a turn is started. */ start?: typeof queueProjectChat } = {}) {
   // Authority comes from the persisted turn, never model arguments or chat history.
   const directory = deps.ownerAccess === true ? projectNames(root).map(name => {
     const folder = path.join(root,name);
@@ -180,7 +180,8 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
       catch (error) { return { content: (error as Error).message, isError: true }; }
     }
     // Owner 19 Dec: the workspace agent reads every project's board and forwards a rewritten request to a project's agent.
-    if (chat?.workspace && (call.name === "board_status" || call.name === "project_message")) {
+    // Owner 21 Dec: a project's agent in a turn the owner started sends other projects requests too, never a list for the owner to pass on.
+    if (chat?.workspace && call.name === "board_status" || call.name === "project_message" && (chat?.workspace || projectId && deps.ownerAccess === true)) {
       const projects = boardProjects(root, ray), named = String(call.args.project ?? "").trim();
       const project = projects.find(p => p.id === named || p.title.toLowerCase() === named.toLowerCase());
       if (call.name === "board_status" && !named) return { content: projects.map(p => "- " + p.title + " (ID " + p.id + ")").join("\n") || "This workspace has no projects yet." };
@@ -189,15 +190,18 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
         if (call.name === "board_status") return { content: boardStatus(root, ray, project.id) };
         const text = String(call.args.text ?? "").trim();
         if (!text) return { content: "Write the request for " + project.title + "'s agent.", isError: true };
-        const target = await enableDeliveryAgent(root, ray, project), message = "[Workspace agent] " + text, turnId = randomUUID();
+        if (project.id === projectId) return { content: "That is this project.", isError: true };
+        const sender = chat?.workspace ? "Workspace agent" : (projects.find(p => p.id === projectId)?.title ?? chat?.title ?? "project") + " project's agent";
+        const target = await enableDeliveryAgent(root, ray, project), message = "[" + sender + "] " + withoutSenderLabels(text), turnId = randomUUID();
         try {
-          queueProjectChat(root, ray, target.id, { id: turnId, text: message, via: "workspace", ownerAccess: deps.ownerAccess === true });
+          (deps.start ?? queueProjectChat)(root, ray, target.id, { id: turnId, text: message, ...(chat?.workspace ? { via: "workspace" } : {}), ownerAccess: deps.ownerAccess === true });
           return { content: "Sent to " + project.title + " (turn " + turnId + "); its agent started a turn." };
         } catch (error) { if (!(error instanceof ChatError) || error.status !== 409) throw error; }
-        sendToChat(root, ray, target.id, message, undefined, turnId);
+        sendToChat(root, ray, target.id, message, deps.start, turnId);
         return { content: project.title + "'s agent is busy; it starts on this request (turn " + turnId + ") when its current turn ends." };
       } catch (error) { return { content: (error as Error).message, isError: true }; }
     }
+    if (call.name === "project_message") return { content: "Requests to other projects are sent only in a turn the owner started.", isError: true };
     if (!projectId || !chat) return executeTool(CHAT_BOARD_TOOLS.has(call.name) ? board : files, call, signal, onOutput);
     if (call.name === "ask_decision" || call.name === "decision_answer_read") {
       const workspace = path.join(root, ray);

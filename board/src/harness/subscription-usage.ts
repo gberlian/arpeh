@@ -28,10 +28,15 @@ function writeShared(all: Record<string, SubscriptionUsage>) {
     renameSync(tmp, file);
   } catch { /* the reading stays in memory */ }
 }
-function newest(account: string) {
+// Owner 21 Dec ("102% used"): Claude counts the request that crossed the limit in full, so a used-up window read over 100%.
+const capWindow = (w: QuotaWindow | null) => w && w.percent > 100 ? { ...w, percent: 100 } : w;
+function newest(account: string): SubscriptionUsage | undefined {
   const mine = latest.get(account), shared = readShared()[account];
-  return shared && (!mine || shared.at > mine.at) ? shared : mine;
+  const found = shared && (!mine || shared.at > mine.at) ? shared : mine;
+  return found && { ...found, windows: found.windows.map(w => capWindow(w)!), fiveHour: capWindow(found.fiveHour), weekly: capWindow(found.weekly) };
 }
+/** The newest quota reading of one subscription, or null. */
+export const quotaReading = (account: string) => newest(account) ?? null;
 const pending = new Map<string, Promise<unknown>>();
 
 /** The newest quota report in a Claude Code stream-json output, or null when it has none. */
@@ -45,7 +50,7 @@ export function parseQuota(output: string, at = Date.now()): SubscriptionUsage |
       const windows: QuotaWindow[] = [];
       for (const [key, raw] of Object.entries((info.unifiedWindows ?? {}) as Record<string, any>)) {
         if (!raw || !Number.isFinite(raw.utilization)) continue;
-        windows.push({ key, label: LABELS[key] ?? key.replace(/_/g, " "), percent: Math.round(raw.utilization * 1000) / 10,
+        windows.push({ key, label: LABELS[key] ?? key.replace(/_/g, " "), percent: Math.min(100, Math.round(raw.utilization * 1000) / 10),
           resetsAt: Number.isFinite(raw.resetsAt) ? raw.resetsAt * 1000 : null, status: String(raw.status ?? "") });
       }
       if (!windows.length) continue;

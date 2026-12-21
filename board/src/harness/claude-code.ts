@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { noteQuota } from "./subscription-usage.ts";
+import { noteQuota, parseQuota } from "./subscription-usage.ts";
 import { applySubscriptionEnv, subscriptionEnv, subscriptionInUse, workspaceOfFolder } from "./subscriptions.ts";
 import { extract, type CallOptions, type JsonObject, type JsxAiNode, type LLMResponse, type ToolCall } from "jsx-ai";
 
@@ -136,7 +136,13 @@ export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {
   const result = output.split("\n").reverse().find(line => line.includes('"type":"result"'));
   if (!result) throw Error("Claude Code exited before returning a reply. Check its local sign-in.");
   const raw = JSON.parse(result);
-  if (status || raw.is_error) throw Error("Claude Code could not reply. Check its local login, model access, or remaining usage.");
+  if (status || raw.is_error) {
+    // Owner 21 Dec: a subscription out of quota is told apart, so the chat waits for it instead of dropping its messages.
+    const quota = parseQuota(output);
+    if (quota && (quota.status === "rejected" || quota.windows.some(w => w.status === "rejected")) || /usage limit|limit reached|out of (usage|credits)/i.test(String(raw.result ?? "")))
+      throw Error("The Claude subscription reached its usage limit.");
+    throw Error("Claude Code could not reply. Check its local login, model access, or remaining usage.");
+  }
 
   const toolCalls: ToolCall[] = [];
   const answer = tools.length ? raw.structured_output : { text:raw.result, calls:[] };

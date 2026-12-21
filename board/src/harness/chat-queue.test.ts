@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createProjectChat, projectChatView, queueProjectChat, runProjectChatTurn } from "./project-chats.ts";
+import { createProjectChat, projectChatView, queueProjectChat, resumeQuotaWaits, runProjectChatTurn } from "./project-chats.ts";
 
 function workspace() {
   const root = mkdtempSync(path.join(tmpdir(), "apetown-queue-"));
@@ -44,4 +44,36 @@ test("a message sent while the agent works waits and several merge into one next
     expect(readdirSync(path.join(chatDir, "queued"))).toEqual([]);
     if (turn.pid) { try { process.kill(turn.pid); } catch {} }
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// Owner 21 Dec: turn 153 stopped on a used-up subscription and turn 154 took the next message onto it, so both were lost.
+test("a turn that stops for quota keeps its request and every waiting message, starts nothing more, and resumes when the quota resets", async () => {
+  delete process.env.APETOWN_CLAUDE_SUBSCRIPTION;
+  const quotaDir = mkdtempSync(path.join(tmpdir(), "apetown-quota-"));
+  process.env.APETOWN_QUOTA_FILE = path.join(quotaDir, "usage.json");
+  const { root } = workspace();
+  try {
+    const chat = await createProjectChat(root, "museum", { title: "Release" });
+    const turns = path.join(root, "museum", ".board", "harness", "chats", chat.id, "turns");
+    const running = crypto.randomUUID(), waiting = crypto.randomUUID();
+    writeFileSync(path.join(turns, running + ".json"), JSON.stringify({ id: running, at: new Date().toISOString(), text: "Publish the release", pid: process.pid, provider: "claude", ownerAccess: true }));
+    queueProjectChat(root, "museum", chat.id, { id: waiting, text: "Then update the changelog", queue: true, ownerAccess: true });
+    await runProjectChatTurn(root, "museum", chat.id, running, async () => { throw Error("The Claude subscription reached its usage limit."); });
+    expect(JSON.parse(readFileSync(path.join(turns, running + ".json"), "utf8")).error).toContain("ran out of quota");
+    // Nothing started on the used-up subscription: both requests wait, in order, and the chat says it waits for quota.
+    expect(readdirSync(turns).filter(f => /^[0-9a-f-]{36}\.json$/.test(f))).toEqual([running + ".json"]);
+    const view: any = await projectChatView(root, "museum", chat.id);
+    expect(view.quotaWait).toBeTruthy();
+    expect(view.waiting.map((item: any) => item.text)).toEqual([expect.stringContaining("Publish the release"), "Then update the changelog"]);
+    // A message sent now waits too, and nothing starts while the quota is used up.
+    expect(queueProjectChat(root, "museum", chat.id, { id: crypto.randomUUID(), text: "And tag it", queue: true, ownerAccess: true })).toMatchObject({ queued: true });
+    expect(resumeQuotaWaits(root, "museum", { start: (() => { throw Error("started too early"); }) as any })).toEqual([]);
+    // When the quota resets (no reading: half an hour later) the waiting messages start as one turn, in the order sent.
+    const started: string[] = [];
+    expect(resumeQuotaWaits(root, "museum", { now: Date.now() + 31 * 60_000, start: ((_r: string, _w: string, _c: string, input: any) => { started.push(String(input.text)); return { id: String(input.id) }; }) as any })).toEqual([chat.id]);
+    expect(started).toHaveLength(1);
+    expect(started[0]).toContain("Publish the release");
+    expect(started[0]).toContain("Then update the changelog\n\nAnd tag it");
+    console.log("waiting while out of quota:", view.waiting.length, "| resumed as one turn:", started.length);
+  } finally { rmSync(root, { recursive: true, force: true }); rmSync(quotaDir, { recursive: true, force: true }); delete process.env.APETOWN_QUOTA_FILE; }
 });

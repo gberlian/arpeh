@@ -88,7 +88,16 @@
   function start() {
     apply();
     let scheduled=false, stopped=false;
-    const observer=new MutationObserver(() => {if(scheduled||stopped)return;scheduled=true;queueMicrotask(()=>{scheduled=false;if(!stopped)apply();});});
+    // Owner 21 Dec (page switches dropped frames): only what changed is translated, and nothing while the page is in English.
+    const changed=new Set();
+    const observer=new MutationObserver(records => {
+      if(stopped)return;
+      for(const r of records){const t=r.target;const el=r.type==='attributes'?(t.parentElement||t):t.nodeType===1?t:t.parentElement;if(el)changed.add(el);}
+      if(scheduled)return;scheduled=true;
+      queueMicrotask(()=>{scheduled=false;if(stopped)return;const roots=[...changed];changed.clear();mount();if(language!=='ru')return;
+        if(roots.length>200){translate(document.body);return;}
+        for(const el of roots)if(el.isConnected&&!roots.some(o=>o!==el&&o.contains(el)))translate(el);});
+    });
     observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['title','placeholder','aria-label']});
     window.__stopBoardLocale=()=>{stopped=true;observer.disconnect();};
     addEventListener('pagehide',window.__stopBoardLocale,{once:true});
