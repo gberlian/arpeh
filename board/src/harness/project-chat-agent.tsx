@@ -12,6 +12,7 @@ import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
 import { callClaudeCode } from "./claude-code.ts";
 import { ChatError, queueProjectChat, sendToChat, checkoutPath, checkpointChatContext, enableDeliveryAgent, getProjectChat, mergeChatProjects, prepareProjectCheckout, runProjectChatTurn, type ChatEvent, type ChatTrace, type ProjectChat } from "./project-chats.ts";
 import { CHAT_BOARD_TOOLS, CHAT_TOOLS, DELIVERY_TOOLS, WORKSPACE_TOOLS, projectChatOptions, projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
+import { readWorkspace, sendToWorkspace } from "./workspace-messages.ts";
 import { Confined, executeTool } from "./tool-execution.ts";
 import { capturePayload, modelUsage, type RuntimeCapture } from "./turn-trace.ts";
 import { projectNames } from "../projects.ts";
@@ -170,6 +171,13 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
         });
         return { content: "Card " + revised.id + " of " + project.title + " now reads: " + revised.text.slice(0, 300) + (revised.script ? "\nIts check is unchanged; regenerate it with board_card if the meaning changed." : "") };
       } catch (error) { return { content: (error as Error).message, isError: true }; }
+    }
+    // Owner 21 Dec: the workspace agent (or an owner turn) reaches other workspaces, here and on the server board.
+    if (call.name === "workspace_message" || call.name === "workspace_read") {
+      if (!chat?.workspace && deps.ownerAccess !== true) return { content: "Another workspace opens only from the workspace agent or a turn the owner started.", isError: true };
+      const sender = chat?.workspace ? "workspace agent" : (chat?.title ?? "project") + " project's agent";
+      try { return { content: call.name === "workspace_message" ? await sendToWorkspace(root, ray, call.args, sender) : await readWorkspace(root, ray, call.args) }; }
+      catch (error) { return { content: (error as Error).message, isError: true }; }
     }
     // Owner 19 Dec: the workspace agent reads every project's board and forwards a rewritten request to a project's agent.
     if (chat?.workspace && (call.name === "board_status" || call.name === "project_message")) {

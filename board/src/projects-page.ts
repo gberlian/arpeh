@@ -47,15 +47,7 @@ body.workspace-view .workspace-home-link { display:none; }
 #project-details .detail-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:baseline; gap:12px; padding:8px 0; border-bottom:1px solid var(--rule); }
 #project-details .detail-row code, #project-details .detail-row small { color:var(--mute); }
 .main-pane { view-transition-name:ws-main; }
-::view-transition-old(ws-main), ::view-transition-new(ws-main) { animation-duration:.24s; animation-timing-function:ease; }
-html[data-slide="in"]::view-transition-old(ws-main) { animation-name:ws-out-left; }
-html[data-slide="in"]::view-transition-new(ws-main) { animation-name:ws-in-right; }
-html[data-slide="back"]::view-transition-old(ws-main) { animation-name:ws-out-right; }
-html[data-slide="back"]::view-transition-new(ws-main) { animation-name:ws-in-left; }
-@keyframes ws-out-left { to { opacity:0; transform:translateX(-48px); } }
-@keyframes ws-in-right { from { opacity:0; transform:translateX(48px); } }
-@keyframes ws-out-right { to { opacity:0; transform:translateX(48px); } }
-@keyframes ws-in-left { from { opacity:0; transform:translateX(-48px); } }
+::view-transition-old(ws-main), ::view-transition-new(ws-main) { animation-duration:.15s; animation-timing-function:linear; }
 body[data-project-account] :is(.project-nav-row,#workspace-location,#open-workspace-settings, #parallel-model-label, #parallel-effort-label, #parallel-context, #agent-menu-trigger, [data-project-detail="decisions"], [data-project-detail="services"], [data-project-detail="code"], [data-project-detail="skills"]) { display:none!important; }
 body[data-project-account] #pick-btn:disabled { cursor:default;opacity:1; }
 

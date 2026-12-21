@@ -61,7 +61,7 @@ test("a text match links to the recorded turn with its full input and output", (
   expect(turn).toContain('{"command":"bun test"}');
   expect(turn).toContain("Ran 217 tests across 38 files.");
   expect(turn).toContain("Understood.");
-  expect(historySearch(scope, { turn_id:"u1" })).toBe("No recorded turn with that ID in scope.");
+  expect(historySearch(scope, { turn_id:"u1" })).toContain("In its repository.");
   expect(historySearch(scope, { turn_id:"u1", all_chats:true })).toContain("In its repository.");
 });
 
@@ -157,4 +157,12 @@ test("a pasted board link opens its turn in its own workspace, and workspace nam
     expect(() => historyAcross(root, "home", { chatId: "x" }, { turn_id: link }, false)).toThrow(/owner/);
     expect(() => historyAcross(root, "home", { chatId: "x" }, { pattern: "x", workspace: "../etc" }, true)).toThrow(/No workspace/);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("a turn ID opens from any chat of its workspace, not only this project's", () => {
+  // u1 is a turn of another project's chat (c2); asked from project 2's chat without all_chats.
+  const out = historySearch(scope, { turn_id: "u1" });
+  expect(out).toContain("where do checks live for project three?");
+  expect(out).not.toContain("No recorded turn");
+  console.log("another project's turn opened from this project's chat");
 });

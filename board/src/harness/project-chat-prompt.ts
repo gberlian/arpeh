@@ -18,7 +18,7 @@ export const CHAT_BOARD_TOOLS = new Set(["card_list", "result_add", "card_add", 
 export const CHAT_TOOLS = new Set(["run", "skill_read", "view_image", "checkpoint", "board_card", "history_search", ...CHAT_BOARD_TOOLS]);
 
 /** A project's agent (one per project, owner 7 Dec): its own project's board, checks, merge and the workspace documents. */
-export const DELIVERY_TOOLS = new Set(["run", "skill_read", "view_image", "merge", "serve_preview", "ask_decision", "decision_answer_read", "board_status", "board_card", "board_requirement_add", "check_save", "checkpoint", "task_check", "history_search", "project_create"]);
+export const DELIVERY_TOOLS = new Set(["workspace_message", "workspace_read", "run", "skill_read", "view_image", "merge", "serve_preview", "ask_decision", "decision_answer_read", "board_status", "board_card", "board_requirement_add", "check_save", "checkpoint", "task_check", "history_search", "project_create"]);
 
 /** Owner 6 Dec: every chat sends the system text, the native tools and ONE user message: the chat's context file and
  * the new message. The current turn's own tool calls and results follow as ordinary provider messages. */
@@ -163,6 +163,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
   if (projectId) children.push(...(DeliveryTools() as FragmentNode).children.filter((tool): tool is ToolNode => tool.type === "tool" && allowed.has(tool.props.name)));
   if (ownerAccess) children.push(workspaceDirectoryTool());
   if (projectId) children.push(boardStatusTool(), projectCreateTool());
+  if (projectId && ownerAccess) children.push(workspaceMessageTool(), workspaceReadTool());
   children.push(boardCardTool(), checkpointTool(), historySearchTool());
   if (allowed.has("check_save")) children.push(requirementAddTool(), checkSaveTool());
   if (projectId) {
@@ -175,7 +176,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
       PLAIN_REPLY_LINE,
       NO_FILLER_LINE,
       HOW_IT_WORKS_LINE,
-      ownerAccess ? OWNER_WORK_LINE : OTHER_PROJECTS_LINE,
+      ownerAccess ? OWNER_WORK_LINE : OTHER_PROJECTS_LINE, OBSERVE_LINE,
       "The live project requirements below are authoritative. Use run with cat to read the task JSON by its ID in the task folder listed below. Its script field is the saved check. Use task_check to run it on your checkout when you need a recorded verdict before integration. The board runs saved checks after the turn.",
       "Change requirements and checks yourself with board_requirement_add, check_save and board_card; a check runs the real code, tests or URL, never a grep of the source. A requirement is an outcome the project delivers to users or the owner, as its result says (published version matches, the site shows X, a user can do Y), never one commit or function, never a check that is a subset of another (the all-tests card covers unit behaviour). When the owner asks for a new capability a user would see, add its requirement with a check before you build it (the check fails until the work is live), then work until it passes. Unsure whether it is such an outcome? Don't add it; say so in your reply.",
       "At the end of every turn the board commits what is uncommitted in your checkout (your reply's first line is the message: write it as a plain sentence telling the owner what changed, not as a headline), rebases your branch onto the project's main branch and fast-forwards main; merge does that sooner. After a conflict the next turn starts by asking you to resolve it. A public document with its source in the workspace (docs/projects/<repository>/<path>) is rebuilt into your checkout before each merge, so edits to the built file are overwritten. Use serve_preview for an app that needs a server, and skill_read with a listed name to open a project skill.",
@@ -219,7 +220,7 @@ export function projectChatOptions(cfg: HarnessConfig, checkout: string): CallOp
 
 /** Owner 19 Dec: the workspace agent answers on the workspace page and forwards work to the projects' agents. */
 // Owner 20 Dec: "wtf why workspace agent cant create new projects or edit existing ones".
-export const WORKSPACE_TOOLS = new Set(["run", "view_image", "board_status", "project_message", "history_search", "checkpoint",
+export const WORKSPACE_TOOLS = new Set(["workspace_message", "workspace_read", "run", "view_image", "board_status", "project_message", "history_search", "checkpoint",
   "project_create", "project_edit", "board_requirement_add", "requirement_edit", "board_card", "check_save", "skill_read", "workspace_rename", "project_delete", "project_move"]);
 const NAMED_PROJECT = "The project's ID or exact title.";
 export const projectEditTool = () => jsx("tool", {
@@ -246,10 +247,28 @@ export const projectMessageTool = () => jsx("tool", {
     jsx("param", { name:"text", type:"string", required:true, children:"The request for that project's agent." }),
   ],
 }) as ToolNode;
+export const workspaceMessageTool = () => jsx("tool", {
+  name:"workspace_message", description:"Send a request to another workspace, on this Mac or on the server board: its workspace agent, or one of its projects by ID or exact title. It starts a turn there at once or after its current turn, and the receiving chat shows which workspace sent it. Write it so it stands alone. Never ask the owner to paste text into another workspace.",
+  children:[
+    jsx("param", { name:"workspace", type:"string", required:true, children:"The other workspace's name (e.g. velenia on this Mac, velenie on the server board)." }),
+    jsx("param", { name:"project", type:"string", children:"One of its projects, by ID or exact title; leave out to reach its workspace agent." }),
+    jsx("param", { name:"text", type:"string", required:true, children:"The request." }),
+  ],
+}) as ToolNode;
+export const workspaceReadTool = () => jsx("tool", {
+  name:"workspace_read", description:"Read another workspace on this Mac or the server board: without project, its projects; with project, that project's board; with turn, that turn's request and reply (such as the turn a workspace_message started).",
+  children:[
+    jsx("param", { name:"workspace", type:"string", required:true, children:"The other workspace's name." }),
+    jsx("param", { name:"project", type:"string", children:"A project's ID or exact title." }),
+    jsx("param", { name:"turn", type:"string", children:"A turn ID." }),
+  ],
+}) as ToolNode;
+/** Owner 21 Dec: a project that observes a project on another board works through messages, never a local copy. */
+const OBSERVE_LINE = "When this project's purpose says it observes or follows a project on another board (such as the server board), work only through workspace_message, workspace_read and the server connection (the server-ops skill), never by building or editing a local copy.";
 function workspaceAgentPrompt(ray: string, chat: ProjectChat, checkout: string, cfg: HarnessConfig, root: string, ownerAccess: boolean, all: FragmentNode) {
   const children = all.children.filter((tool): tool is ToolNode => tool.type === "tool" && (tool.props.name === "run" || tool.props.name === "view_image" || tool.props.name === "skill_read"));
   if (ownerAccess) children.push(workspaceDirectoryTool());
-  children.push(boardStatusTool(), projectMessageTool(), projectCreateTool(), projectEditTool(), workspaceRenameTool(), projectDeleteTool(), projectMoveTool(), requirementAddTool(NAMED_PROJECT), requirementEditTool(), checkSaveTool(NAMED_PROJECT), boardCardTool(NAMED_PROJECT), checkpointTool(), historySearchTool());
+  children.push(boardStatusTool(), projectMessageTool(), workspaceMessageTool(), workspaceReadTool(), projectCreateTool(), projectEditTool(), workspaceRenameTool(), projectDeleteTool(), projectMoveTool(), requirementAddTool(NAMED_PROJECT), requirementEditTool(), checkSaveTool(NAMED_PROJECT), boardCardTool(NAMED_PROJECT), checkpointTool(), historySearchTool());
   const projects = boardProjects(root, ray).map(p => "- " + p.title + " (ID " + p.id + ")" + (p.purpose ? ": " + p.purpose : "")).join("\n");
   const system = [
     "You are the workspace agent of the Apetown workspace " + ray + ". The owner writes to you on the workspace page, above all its projects.",
@@ -257,6 +276,7 @@ function workspaceAgentPrompt(ray: string, chat: ProjectChat, checkout: string, 
     "The owner's board edits you make yourself, never saying you cannot: create a project with project_create (its name, a one-line purpose, and the starting requirements the owner gives); rename it or change its purpose with project_edit; add a requirement with board_requirement_add, reword one with requirement_edit, and delete one or regenerate its check with board_card. Before deleting a requirement, name it in your reply and ask the owner to confirm; delete it only after they do. Rename this workspace with workspace_rename when the owner asks. Delete a project with project_delete only after naming it in your reply and the owner confirming it. Move a project to another workspace of this board with project_move; moving one to another board, such as the server board, is not built yet: say so.",
     "When the owner asks for work, send each project concerned one project_message, rewritten so it stands alone for that agent. Then reply in a few lines: what you answered, or which project got which request. Each project's agent replies in its own chat.",
     BATCH_LINE, PLAIN_REPLY_LINE, CONTEXT_LINE, HISTORY_LINE,
+    "To reach another workspace, on this Mac or the server board, send workspace_message yourself (its workspace agent, or a named project) and read its board and the replies with workspace_read; never ask the owner to paste text into another workspace.",
     "Projects of this workspace:\n" + (projects || "None yet."),
     installedSkillsLine(),
     chatSetup(ray, chat, checkout),

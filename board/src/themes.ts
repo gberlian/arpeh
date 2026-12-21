@@ -200,3 +200,22 @@ export function injectTheme(html: string, state: ThemeState, writable: boolean, 
   // Some legacy renderers omit the explicit head. Insert only in full HTML documents, not fragments.
   return withTail.replace(/<html(?:\s[^>]*)?>/i, m=>m+tag);
 }
+
+/** Owner 21 Dec: one shared theme per workspace (<workspace>/.board/theme.json): whoever changes it, everyone opening the
+ * workspace sees it, on any device and at its own address; a workspace that never chose one keeps the board default. */
+export function themeFor(dataDir: string, root: string, ray?: string): ThemeState {
+  const state = readThemes(dataDir);
+  if (!ray || !/^[a-z0-9-]+$/.test(ray)) return state;
+  let active: unknown;
+  try { active = JSON.parse(readFileSync(path.join(root, ray, ".board", "theme.json"), "utf8")).active; } catch { return state; }
+  return typeof active === "string" && [...builtins, ...state.themes].some(t => t.name === active) ? { ...state, active } : state;
+}
+export function setWorkspaceTheme(dataDir: string, root: string, ray: string, active: unknown): ThemeState {
+  const state = readThemes(dataDir);
+  if (typeof active !== "string" || ![...builtins, ...state.themes].some(t => t.name === active)) throw Error("Unknown theme");
+  const dir = path.join(root, ray, ".board"), file = path.join(dir, "theme.json");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file + ".tmp", JSON.stringify({ active }) + "\n");
+  renameSync(file + ".tmp", file);
+  return themeFor(dataDir, root, ray);
+}

@@ -12,6 +12,7 @@ const BOOK_CSS = [
   '.pager button{width:30px;height:26px;border:1px solid rgba(128,128,128,.4);border-radius:4px;background:none;color:inherit;font:16px system-ui,sans-serif;cursor:pointer}.pager button:disabled{opacity:.3;cursor:default}',
   '@media(max-width:900px){.md-aio-article.book{columns:1;padding:16px 20px 52px}}',
 ].join('');
+const SHARED_CSS = '.book-embed{border:1px solid rgba(128,128,128,.35);border-radius:6px;padding:2px 14px 6px;margin:14px 0}.book-embed>header{font:600 12px system-ui,sans-serif;opacity:.7;margin:8px 0;overflow-wrap:anywhere}.md-aio-article :is(p,li,td,th,a,code){overflow-wrap:anywhere}.md-aio-article pre{white-space:pre-wrap;overflow-wrap:anywhere}.md-aio-article table{display:block;max-width:100%;overflow-x:auto}.md-aio-article img{max-width:100%;height:auto}';
 const PRINT_CSS = 'html,body{margin:0;background:#fff;color:#111}.md-aio-article{max-width:none;margin:0;padding:0}img{max-width:100%}:is(h1,h2,h3){break-after:avoid}:is(pre,figure,img,tr){break-inside:avoid}.book-part + .book-part{break-before:page}';
 /** Owner 11 Dec: two pages side by side and no scrolling; the arrows, the keys or the wheel turn both pages at once. */
 function reader() {
@@ -42,7 +43,21 @@ function reader() {
 }
 /** `input`: Markdown text, or the parts of a document ({ ref, text, title }); `ray` resolves their relative images;
  * `picture(ref, src)` returns a document's own picture as a data: address, or null. */
-export function bookHtml(input, ray = '', print = false, picture: ((ref: string, src: string) => string | null) | null = null) {
+/** Owner 21 Dec: a transclusion line (![[file]] or ![[file#part]]) shows the part it names in a framed block titled with
+ * its source, in Book and in the PDF, instead of the raw line. */
+function expandEmbeds(html, from, embed, depth) {
+  return html.replace(/<p\b[^>]*>!\[\[([^\]<]+)\]\]<\/p>/g, (all, raw) => {
+    const target = raw.split('&amp;').join('&').split('&quot;').join('"');
+    let e = null;
+    try { e = embed(from, target); } catch (_) {}
+    if (!e || e.error || typeof e.text !== 'string') return all;
+    const title = esc(e.title || target) + (e.label ? ' · ' + esc(e.label) : '');
+    const md = e.kind === 'md' ? renderMarkdown(e.text).html : '';
+    const inner = e.kind === 'md' ? (depth < 2 ? expandEmbeds(md, e.source || from, embed, depth + 1) : md) : '<pre><code>' + esc(e.text) + '</code></pre>';
+    return '<section class="book-embed"><header>' + title + '</header>' + inner + '</section>';
+  });
+}
+export function bookHtml(input, ray = '', print = false, picture: ((ref: string, src: string) => string | null) | null = null, embed: ((from: string, target: string) => any) | null = null) {
   const parts = typeof input === 'string' ? [{ ref: '', text: input }] : input;
   const body = parts.map((part) => {
     const rel = String(part.ref || '').startsWith('rays:') ? String(part.ref).slice(5) : '';
@@ -58,7 +73,8 @@ export function bookHtml(input, ray = '', print = false, picture: ((ref: string,
       const data = picture(part.ref, u);
       return data ? head + data + '"' : rel ? head + esc(asset(u)) + '"' : all;
     });
+    if (embed) html = expandEmbeds(html, part.ref, embed, 0);
     return '<section class=book-part>' + html + '</section>';
   }).join('');
-  return '<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><base target=_blank><title>' + esc(parts[0]?.title || 'Book') + '</title><style>' + articleCss + (print ? PRINT_CSS : BOOK_CSS) + '</style></head><body><article class="md-aio-article' + (print ? '' : ' book') + '" id=book>' + body + '</article>' + (print ? '' : '<div class=pager><button type=button id=prev aria-label="Previous pages">‹</button><span id=pages></span><button type=button id=next aria-label="Next pages">›</button></div><script>(' + reader.toString() + ')();</script>') + '</body></html>';
+  return '<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><base target=_blank><title>' + esc(parts[0]?.title || 'Book') + '</title><style>' + articleCss + SHARED_CSS + (print ? PRINT_CSS : BOOK_CSS) + '</style></head><body><article class="md-aio-article' + (print ? '' : ' book') + '" id=book>' + body + '</article>' + (print ? '' : '<div class=pager><button type=button id=prev aria-label="Previous pages">‹</button><span id=pages></span><button type=button id=next aria-label="Next pages">›</button></div><script>(' + reader.toString() + ')();</script>') + '</body></html>';
 }

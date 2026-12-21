@@ -310,6 +310,8 @@ export async function handleDocSources(req: Request, roots: Roots, names: string
   const json = (d: unknown, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
   const [, ray, kind] = m;
   if (!names.includes(ray!)) return json({ error: "Workspace not found." }, 404);
+  // Transclusions in Book and the PDF open in place (owner 21 Dec).
+  const embeds = (from: string, target: string) => { const r = resolveEmbed(roots, ray!, from, target); return "source" in r && r.source ? r : null; };
   // The pictures inlined into one Book or PDF page: at most 24 MB together.
   const pictures = () => { let left = 24_000_000; return (from: string, src: string) => { const data = documentImage(roots, ray!, from, src); if (!data || data.length > left) return null; left -= data.length; return data; }; };
   try {
@@ -338,7 +340,7 @@ export async function handleDocSources(req: Request, roots: Roots, names: string
       if (!pdf) try {
         const { documentPdf } = await import("./doc-pdf.ts");
         pdf = roots.team
-          ? await documentPdf({ html: (await import("./doc-book.ts")).bookHtml(parts, ray!, true, pictures()) })
+          ? await documentPdf({ html: (await import("./doc-book.ts")).bookHtml(parts, ray!, true, pictures(), embeds) })
           : await documentPdf("http://127.0.0.1:" + port + "/api/rays/" + encodeURIComponent(ray!) + "/book?" + query);
       }
       catch (error) { return json({ error: "Could not build the PDF: " + (error instanceof Error ? error.message : String(error)) }, 503); }
@@ -372,7 +374,7 @@ export async function handleDocSources(req: Request, roots: Roots, names: string
       const refs = url.searchParams.getAll("ref").slice(0, 80);
       if (!refs.length) return json({ error: "No document." }, 400);
       const { bookHtml } = await import("./doc-book.ts");
-      return new Response(bookHtml(refs.map(ref => readSource(roots, ray!, ref)), ray!, url.searchParams.get("print") === "1", pictures()), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+      return new Response(bookHtml(refs.map(ref => readSource(roots, ray!, ref)), ray!, url.searchParams.get("print") === "1", pictures(), embeds), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
     if (req.method === "GET") return json(readSource(roots, ray!, url.searchParams.get("ref") ?? ""));
     if (req.method !== "POST" || kind !== "source") return json({ error: "method not allowed" }, 405);

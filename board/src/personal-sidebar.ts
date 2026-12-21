@@ -35,7 +35,7 @@ function client() {
     var mine = function (name, value) { if (value) root.style.setProperty(name, value); else root.style.removeProperty(name); };
     var scale = Number(get(SIZE));
     mine('--my-document-font', DOC_FONTS[get(FONT)]); mine('--my-document-scale', scale >= 0.8 && scale <= 1.6 ? String(scale) : ''); mine('--my-document-width', DOC_WIDTHS[get(WIDTH)]);
-    var name = get(THEME), t = themes().find(function (x) { return x.name === name; });
+    var t = null;
     if (!t) return;
     for (var k in t.tokens) root.style.setProperty('--' + k, t.tokens[k]);
     root.dataset.boardTheme = t.name;
@@ -57,8 +57,12 @@ function client() {
   side.appendChild(who);
   side.appendChild(mk('h3', {}, 'Your settings on this device'));
   var boardTheme = (window.__boardTheme && window.__boardTheme.state && window.__boardTheme.state.active) || root.dataset.boardTheme || '';
-  var theme = field('Theme', 'theme', themes().map(function (t) { return [t.name, t.name]; }), get(THEME) || boardTheme);
-  theme[1].onchange = function () { var own = theme[1].value !== boardTheme; set(THEME, own ? theme[1].value : ''); if (own) applyMine(); else location.reload(); };
+  var parts = location.pathname.split('/'), wsName = me.workspace || (parts[1] === 'board' && (parts[2] === 'p' || parts[2] === 'w') ? parts[3] || '' : '');
+  set(THEME, '');
+  var theme = field('Theme', 'theme', themes().map(function (t) { return [t.name, t.name]; }), boardTheme);
+  if (!wsName) theme[0].hidden = true; else theme[0].title = 'The theme of this workspace: everyone who opens it sees the change.';
+  // Owner 21 Dec: the theme is the workspace's shared one; a change applies to everyone who opens this workspace.
+  theme[1].onchange = function () { fetch('/api/rays/' + encodeURIComponent(wsName) + '/theme', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ active: theme[1].value }) }).then(function (r) { if (r.ok) location.reload(); else r.json().then(function (d) { alert(d.error || 'Could not change the theme.'); }, function () { alert('Could not change the theme.'); }); }); };
   var lang = field('Interface language', 'language', [['en', 'English'], ['ru', 'Русский']], get(LANG) === 'ru' ? 'ru' : 'en');
   lang[1].onchange = function () { set(LANG, lang[1].value); location.reload(); };
   var line = field('Document line spacing', 'line', [['1.45', 'Compact'], ['', 'Normal'], ['1.9', 'Relaxed'], ['2.1', 'Wide']], get(LINE));

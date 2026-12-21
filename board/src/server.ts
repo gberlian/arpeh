@@ -48,7 +48,7 @@ import { handleWorkspaceChat, WORKSPACE_CHAT_ROUTE } from './workspace-chat.ts';
 import { workspaceAlias } from './workspace-admin.ts';
 import { startTurnChecks } from './turn-checks.ts';
 import { handleTasksApi, handleTaskRecheck } from './harness/tasks-api.ts';
-import { handleThemes, readThemes, injectTheme } from './themes.ts';
+import { handleThemes, readThemes, injectTheme, setWorkspaceTheme, themeFor } from './themes.ts';
 import { injectLocale } from './locale.ts';
 import { RouteCache } from './route-cache.ts';
 import { handleSharedApi } from './shared-api.ts';
@@ -289,6 +289,11 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
         else if(b.action==='remove') { removeSubscription(b.provider,b.account); forgetQuota(); r=Response.json(await listSubscriptions(wsOf(b.workspace))); }
         else r=Response.json({error:'Unknown action.'},{status:400});
       } catch(e) { r=Response.json({error:e instanceof Error?e.message:String(e)},{status:400}); }
+    } else if(/^\/api\/rays\/[a-z0-9-]+\/theme$/.test(p)&&req.method==='POST') {
+      // Owner 21 Dec: anyone signed in to a workspace sets its shared theme (a teammate only their own, by memberMay).
+      const ray=p.split('/')[3]!;
+      if(req.headers.origin!==selfOrigin||!projectNames(s.root).includes(ray)) r=Response.json({error:'Forbidden'},{status:403});
+      else { try { const b=await (await request(req)).json() as {active?:unknown}; r=Response.json(setWorkspaceTheme(config.dataDir,s.root,ray,b?.active)); } catch(e) { r=Response.json({error:(e as Error).message},{status:400}); } }
     } else if(p==='/api/board/themes') {
       r=req.method==='GET'||req.headers.origin===selfOrigin?await handleThemes(await request(req),config):Response.json({error:'Forbidden'},{status:403});
     } else if(/^[/]board[/]w[/][^/]+$/.test(p)&&req.method==='GET') {
@@ -366,7 +371,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     // A person sees their own workspace in the workspace list, nothing else.
     if(member&&p==='/api/board/projects'&&req.method==='GET'&&r.status===200){try{const d=await r.json() as {projects?:{ray?:string}[]};r=Response.json({...d,projects:(d.projects||[]).filter(x=>mine.includes(x.ray||'')),editEnabled:false});}catch{r=Response.json({projects:[],editEnabled:false});}}
     // Every board page carries the board's theme (colours, fonts, size, the Apetown layout) and the English/Russian switch.
-    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');r=new Response(injectSidebar(injectLocale(injectTheme(await r.text(),readThemes(config.dataDir),true,p==='/board/diff'&&u.searchParams.get('embed')==='1'),config.features?.settingsLanguage),member?{guest:true,name:member.name,username:member.username,workspace:member.workspace,workspaces:mine}:{guest:false,name:ownerName(),workspace:null}),{status:r.status,headers});}
+    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');r=new Response(injectSidebar(injectLocale(injectTheme(await r.text(),themeFor(config.dataDir,s.root,boundWorkspace||member?.workspace||/^\/board\/[pw]\/([a-z0-9-]+)/.exec(p)?.[1]||undefined),true,p==='/board/diff'&&u.searchParams.get('embed')==='1'),config.features?.settingsLanguage),member?{guest:true,name:member.name,username:member.username,workspace:member.workspace,workspaces:mine}:{guest:false,name:ownerName(),workspace:null}),{status:r.status,headers});}
     res.writeHead(r.status,{...Object.fromEntries(r.headers),'cache-control':'no-store','x-content-type-options':'nosniff'});const out=Buffer.from(await r.arrayBuffer());sent=out.length;res.end(out);
   } catch(e){console.error(e);const big=(e as {status?:number})?.status===413;if(!res.headersSent)res.writeHead(big?413:500,big?{'content-type':'application/json; charset=utf-8'}:{});res.end(big?JSON.stringify({error:'These files are too large to send. Attachments can total up to 32 MB.'}):'board error');}
 }

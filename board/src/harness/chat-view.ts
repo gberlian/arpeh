@@ -103,6 +103,8 @@ function derivedTitle(name: string, a: any): string {
     case "card_mark": return (mark === "done" || mark === "x" ? "Mark done" : mark === "running" || mark === "~" ? "Start" : "Reopen") + (a.card ? ": " + cut(a.card) : " a card");
     case "card_list": return a.result ? "Read the cards of result " + a.result : "Read all cards";
     case "project_message": return "Message another project's agent" + (a.text ? ": " + cut(a.text) : "");
+    case "workspace_message": return "Message the " + String(a.workspace ?? "") + " workspace" + (a.project ? " · " + String(a.project) : "") + (a.text ? ": " + cut(a.text) : "");
+    case "workspace_read": return "Read the " + String(a.workspace ?? "") + " workspace" + (a.project ? " · " + String(a.project) : "") + (a.turn ? " turn " + String(a.turn).slice(0, 8) : "");
     case "project_create": return "Create project" + (a.title ? ": " + cut(a.title) : "");
     case "project_edit": return "Edit project" + (a.project ? " " + cut(a.project) : "") + (a.title ? ": " + cut(a.title) : "");
     case "requirement_edit": return "Reword requirement" + (a.text ? ": " + cut(a.text) : "");
