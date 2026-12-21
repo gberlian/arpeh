@@ -254,6 +254,8 @@ export const DOC_STYLE = `.board-document { max-width: var(--my-document-width, 
 @media (prefers-reduced-motion:reduce) { .document-source-switch input::after { transition:none; } }
 .document-actions input[readonly] { flex:1 1 100%; min-width:0; }
 .document-actions [data-copy-document] { margin-left:auto; }
+.document-actions a.document-download { font-size:13px; padding:4px 8px; border:1px solid var(--rule); border-radius:6px; text-decoration:none; color:var(--text); }
+.document-actions a.document-download:hover, .document-actions a.document-download:focus-visible { border-color:var(--done); }
 .task-edit.document-edit textarea.check-editor { min-height:50vh; white-space:pre-wrap; overflow-wrap:anywhere; }`;
 
 export function serveDocAsset(root: string, rel: string): Response {

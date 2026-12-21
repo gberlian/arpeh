@@ -14,6 +14,7 @@
  *
  *   GET  /api/rays/<ray>/embed?from=<ref>&ref=<embed>   one embed, resolved: {title, label, source, text, kind, lang} or {error}
  *   GET  /api/rays/<ray>/source?ref=<ref>               a document or source as text: {ref, title, text}
+ *   GET  /api/rays/<ray>/download?ref=<ref>             the stored file, byte for byte, as an attachment under its own name
  *   POST /api/rays/<ray>/source {ref, text}             saves a Markdown document (owner only) */
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -250,11 +251,23 @@ export function documentImage(roots: Roots, ray: string, from: string, src: stri
   } catch { return null; }
 }
 
+/** Owner 21 Dec: the document window's Download .md, the stored file byte for byte under its own file name. */
+export function documentDownload(roots: Roots, ray: string, ref: string): { name: string; bytes: Buffer } {
+  if (ref.startsWith("artifact:")) {
+    const doc = documentArtifact(roots, ray, ref);
+    return { name: path.basename(doc.name), bytes: doc.note ? Buffer.from(doc.text) : readFileSync(doc.file) };
+  }
+  const file = sourceFile(roots, ray, ref), st = statSync(file);
+  if (!st.isFile()) throw new SourceError("Not a file.");
+  if (st.size > MAX_BYTES) throw new SourceError("The file is over 2 MB.");
+  return { name: path.basename(file), bytes: readFileSync(file) };
+}
+
 /** Built PDFs, kept while their documents' text is unchanged (owner 11 Dec: do not rebuild an unchanged document). */
 const pdfCache = new Map<string, Uint8Array>();
 
 export async function handleDocSources(req: Request, roots: Roots, names: string[], trusted: boolean, port = 0): Promise<Response | null> {
-  const url = new URL(req.url), m = /^\/api\/rays\/([\w.-]+)\/(embed|source|book|pdf|history)$/.exec(url.pathname);
+  const url = new URL(req.url), m = /^\/api\/rays\/([\w.-]+)\/(embed|source|book|pdf|history|download)$/.exec(url.pathname);
   if (!m) return null;
   const json = (d: unknown, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
   const [, ray, kind] = m;
@@ -295,6 +308,12 @@ export async function handleDocSources(req: Request, roots: Roots, names: string
       if (pdfCache.size > 12) pdfCache.delete(pdfCache.keys().next().value!);
       return new Response(pdf as Uint8Array<ArrayBuffer>, { headers: { "content-type": "application/pdf", "cache-control": "no-store",
         "content-disposition": (url.searchParams.get("download") === "1" ? "attachment" : "inline") + '; filename="' + name + '.pdf"' } });
+    }
+    if (req.method === "GET" && kind === "download") {
+      const { name, bytes } = documentDownload(roots, ray!, url.searchParams.get("ref") ?? "");
+      return new Response(new Uint8Array(bytes), { headers: { "cache-control": "no-store",
+        "content-type": /\.(md|markdown)$/i.test(name) ? "text/markdown; charset=utf-8" : "text/plain; charset=utf-8",
+        "content-disposition": 'attachment; filename="' + name.replace(/[^\w.-]+/g, "_") + "\"; filename*=UTF-8''" + encodeURIComponent(name) } });
     }
     if (req.method === "GET" && kind === "history") {
       // Owner 11 Dec: the History tab, every change of the document from its repository.

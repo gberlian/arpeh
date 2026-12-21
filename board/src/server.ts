@@ -315,7 +315,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
       r=Response.json(config.integrations.usageProxy.enabled?await sessionUsage({...s,usageProxyDb:config.integrations.usageProxy.path},p.split('/')[3]!):null);
     } else if(p.startsWith('/api/board/shared/')) {
       r=(await handleSharedApi(await request(req),config))??new Response('not found',{status:404});
-    } else if(/^\/api\/rays\/[\w.-]+\/(?:embed|source|book|pdf|history)$/.test(p)) {
+    } else if(/^\/api\/rays\/[\w.-]+\/(?:embed|source|book|pdf|history|download)$/.test(p)) {
       r=(await handleDocSources(await request(req),{rays:s.root,code:configuredRepoRoot()??DEFAULTS.codeRoot,team:!!member},projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')),s.port))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/settings$/.test(p)) {
       r=(await handleWorkspaceSettings(await request(req),s.root,projectNames(s.root),owner))??new Response('not found',{status:404});

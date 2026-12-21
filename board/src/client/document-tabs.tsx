@@ -128,14 +128,15 @@ export function mountDocumentTabs(options: Options) {
       {parts.length > 0 && <div className="document-tabs" role="tablist">{tabs.filter(([id]) => id !== "source" || editable)
         .map(([id, title]) => <button key={id} type="button" role="tab" data-doc-tab={id} aria-selected={String(id === tab) as "true" | "false"} onClick={() => select(id)}>{title}</button>)}</div>}
       <button type="button" className="quiet" data-copy-document="1" onClick={(event: MouseEvent) => options.copyReference(event.currentTarget as HTMLButtonElement)}>Copy reference</button>
+      {parts.length === 1 && <a className="document-download" data-download="md" href={`${base}/download?${new URLSearchParams({ ref: parts[0]!.ref })}`} download="">Download .md</a>}
+      {parts.length > 0 && <a className="document-download" data-download="pdf" href={`${base}/pdf?${partQuery}&download=1`} download="">Download PDF</a>}
     </>, actions);
     if (tab === "book" && !panels.book.hasChildNodes()) {
       render(<iframe title="Book" className="document-book-frame" src={`${base}/book?${partQuery}`} />, panels.book);
     } else if (tab === "pdf" && !panels.pdf.hasChildNodes()) {
       // Do not assign a PDF URL until the tab is selected: the initial request may start Chrome.
       const src = `${base}/pdf?${partQuery}`;
-      render(<><p className="document-pdf-get"><a href={`${src}&download=1`} download="">Download PDF</a></p>
-        <iframe title="PDF" className="document-book-frame" src={src} /></>, panels.pdf);
+      render(<iframe title="PDF" className="document-book-frame" src={src} />, panels.pdf);
     } else if (tab === "history" && !panels.history.hasChildNodes()) {
       void loadHistory();
     } else if (tab === "source") {

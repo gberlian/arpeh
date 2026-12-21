@@ -155,3 +155,9 @@ The server answers only the owner, and only inside that folder: a path with `..`
 ![[../../board/src/repo-files.ts#readView]]
 
 ![[../../board/src/repo-files.ts#repoFilesResponse]]
+
+## Document downloads
+
+The document window's action row, beside Copy reference, holds Download .md and Download PDF on every tab. Download .md saves the stored file byte for byte under its own file name; a chat attachment that is Markdown is saved under its .md name and its path is given to the agent like any other file.
+
+![[../../board/src/doc-embeds.ts#documentDownload]]

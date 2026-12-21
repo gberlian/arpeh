@@ -2,7 +2,9 @@ import { injectSidebar } from "./personal-sidebar.ts";
 /** Owner 10 Dec: the chat behaviours the owner sees, checked in a real browser. The page is this checkout's, its data
  * comes from the running board (skipped when no board or no Chrome is on this machine). Nothing is sent or saved. */
 import { expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { chatFileNote, parseChatImages, saveChatImages } from "./harness/chat-images.ts";
 import { projectPage, projectsPage } from "./projects-page.ts";
 
 import { buildBoardClients } from "./client-entry.ts";
@@ -688,7 +690,7 @@ test("opening a document or its Book tab does not request a PDF; selecting PDF l
       await page.click("[data-doc-tab=read]");
       await page.click("[data-doc-tab=pdf]");
       expect(pdfRequests).toBe(1);
-      expect(await page.$eval(".document-pdf-get a", (link: HTMLAnchorElement) => new URL(link.href).searchParams.get("download"))).toBe("1");
+      expect(await page.$eval("[data-download=pdf]", (link: HTMLAnchorElement) => new URL(link.href).searchParams.get("download"))).toBe("1");
     } finally { intercept = null; }
   });
 }, 60_000);
@@ -1141,6 +1143,72 @@ test("a message sent while the agent works shows as waiting and the box stays us
       expect(posted?.text).toBe("queued while working");
     });
   } finally { intercept = null; }
+}, 60000);
+
+test("the document window's Download .md saves the document's Markdown file exactly as stored, under its own name", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "apetown-md-download-"));
+  try {
+    await withPage(false, async (page, browser) => {
+      if (DOC_PROJECT !== PROJECT) { await page.goto(base + "?project=" + encodeURIComponent(DOC_PROJECT), { waitUntil:"domcontentloaded" }); await page.waitForSelector("#parallel-log .ex, #parallel-log p", { timeout:20000 }); await sleep(1500); }
+      const repo = listed.find(item => item.id === DOC_PROJECT)?.repository, name = DOC.split("/").at(-1)!;
+      await page.evaluate('(() => { const a = document.createElement("a"); a.setAttribute("href", ' + JSON.stringify(DOC) + '); document.getElementById("parallel-log").prepend(a); a.click(); })()');
+      await page.waitForSelector("[data-download=md]", { timeout:15000 });
+      // Reachable from every tab: it sits in the window's action row, beside Download PDF.
+      await page.click("[data-doc-tab=history]");
+      const link = await page.$eval("[data-download=md]", (a: HTMLAnchorElement) => ({ text:a.textContent, visible:a.offsetParent !== null, pdfBeside:a.nextElementSibling?.getAttribute("data-download") }));
+      expect(link).toEqual({ text:"Download .md", visible:true, pdfBeside:"pdf" });
+      const cdp = await browser.target().createCDPSession();
+      await cdp.send("Browser.setDownloadBehavior", { behavior:"allow", downloadPath:dir });
+      await page.click("[data-download=md]");
+      for (let i = 0; i < 50 && !readdirSync(dir).includes(name); i++) await sleep(200);
+      console.log("downloaded:", readdirSync(dir).join(", "));
+      expect(readdirSync(dir)).toContain(name);
+      expect(readFileSync(path.join(dir, name)).equals(readFileSync(repo + "/" + DOC))).toBe(true);
+    });
+  } finally { rmSync(dir, { recursive:true, force:true }); }
+}, 60000);
+
+test("a Markdown file chosen or dropped in the chat box reaches the agent by its saved path with its contents intact", async () => {
+  const text = "# Notes — ü ✓\n\n- one\n- **two**\n\n```ts\nconst a = 1;\n```\n";
+  const dir = mkdtempSync(path.join(tmpdir(), "apetown-md-attach-")), chosen = path.join(dir, "notes.md");
+  writeFileSync(chosen, text);
+  let posted: any = null;
+  intercept = async (r: any, u: string) => {
+    if (r.method() !== "POST" || !/\/chats\/[^/?]+(\?|$)/.test(u)) return false;
+    posted = JSON.parse(r.postData() || "{}");
+    await r.respond({ status:202, contentType:"application/json", body:JSON.stringify({ id:posted.id, queued:true }) });
+    return true;
+  };
+  try {
+    await withPage(false, async (page) => {
+      await (await page.$("#chat-image-file")).uploadFile(chosen);
+      await page.evaluate((body: string) => {
+        const data = new DataTransfer();
+        data.items.add(new File([body], "dropped.md", { type:"text/markdown" }));
+        const box = document.getElementById("chat-compose")!;
+        box.dispatchEvent(new DragEvent("dragover", { bubbles:true, cancelable:true, dataTransfer:data }));
+        box.dispatchEvent(new DragEvent("drop", { bubbles:true, cancelable:true, dataTransfer:data }));
+      }, text);
+      await page.waitForFunction('document.querySelectorAll("#chat-image-drafts .chat-image-draft.file").length === 2', { timeout:5000 });
+      expect(await page.evaluate('[...document.querySelectorAll("#chat-image-drafts .chat-image-draft.file span")].map(e => e.textContent)')).toEqual(["notes.md", "dropped.md"]);
+      await page.evaluate('(t => { t.value = "two notes"; t.dispatchEvent(new Event("input", { bubbles:true })); })(document.getElementById("chat-text"))');
+      await page.evaluate('document.getElementById("chat-send").click()');
+      for (let i = 0; i < 40 && !posted; i++) await sleep(200);
+    });
+    if (!posted) return;
+    expect(posted.images.map((file: any) => file.name)).toEqual(["notes.md", "dropped.md"]);
+    // What the board does with the message it received: save each file and name its path to the agent.
+    const root = mkdtempSync(path.join(tmpdir(), "apetown-md-saved-"));
+    try {
+      const saved = saveChatImages(root, "gallery", parseChatImages(posted.images)), note = chatFileNote(root, "gallery", saved);
+      console.log("sent as:", posted.images.map((file: any) => file.mimeType).join(", "), "| agent sees:", note.trim().split("\n").slice(1).join(" | ").replaceAll(root, "<root>"));
+      for (const name of ["notes.md", "dropped.md"]) {
+        const file = new RegExp("- " + name.replace(".", "\\.") + ": (\\S+\\.md)$", "m").exec(note)?.[1];
+        expect(file).toBeTruthy();
+        expect(readFileSync(file!, "utf8")).toBe(text);
+      }
+    } finally { rmSync(root, { recursive:true, force:true }); }
+  } finally { intercept = null; rmSync(dir, { recursive:true, force:true }); }
 }, 60000);
 
 test("the folder path opens a file explorer of that repository", async () => {
