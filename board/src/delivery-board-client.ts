@@ -143,7 +143,7 @@ export const DELIVERY_BOARD_CSS = `
 .board-task-card > .card-menu summary { border-color:transparent; }
 .board-task-card:hover > .card-menu summary, .board-task-card > .card-menu[open] summary { border-color:var(--rule); }
 .task-card-title { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; white-space:pre-wrap; }
-.card-hover { position:fixed; z-index:80; width:min(640px,calc(100vw - 16px)); overflow:hidden; padding:10px 12px 2px; background:var(--card); border:1px solid var(--mute); border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.3); pointer-events:none; }
+.card-hover { position:fixed; z-index:80; width:min(640px,calc(100vw - 16px)); overflow:hidden; padding:10px 12px 2px; background:var(--card, Canvas); border:1px solid var(--mute); border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.3); pointer-events:none; }
 .card-hover pre.check-log { max-height:none; overflow:hidden; margin:0 0 8px; }
 .card-hover-meta { margin:0 0 4px; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
 .card-hover-meta.pass { color:var(--pass); } .card-hover-meta.fail { color:var(--fail); }
