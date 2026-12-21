@@ -1015,7 +1015,7 @@ test("hovering a Sent to link under a reply shows the request that was sent", as
       const shown = await page.evaluate('document.querySelector("[data-sent-preview]").innerText') as string;
       console.log("preview:", shown.slice(0, 120));
       expect(shown).toContain(request);
-      await page.screenshot({ path:path.join(import.meta.dir, "../../.board/scratch/shots/sent-hover.png") });
+      if (process.env.SHOT_DIR) await page.screenshot({ path:process.env.SHOT_DIR + "/sent-hover.png" });
     });
   } finally { intercept = null; }
 }, 60000);

@@ -4124,7 +4124,7 @@ document.addEventListener("mouseover", e => {
     box.className = "card-hover"; box.setAttribute("role", "tooltip"); box.dataset.sentPreview = "1"; box.style.zIndex = "10000";
     pre.className = "check-log"; pre.style.whiteSpace = "pre-wrap"; pre.textContent = link.dataset.producedText;
     box.append(pre); document.body.append(box); sentHover = box;
-    const r = link.getBoundingClientRect(), below = innerHeight - r.bottom - 12, above = r.top - 12, under = below >= box.offsetHeight || below >= above;
+    const r = link.getBoundingClientRect(), below = innerHeight - r.bottom - 12, above = r.top - 12, under = above < box.offsetHeight && below >= above; // above the link first: the message box sits below the last reply
     box.style.maxHeight = Math.max(120, under ? below : above) + "px";
     box.style.top = (under ? r.bottom + 4 : Math.max(8, r.top - 4 - box.offsetHeight)) + "px";
     box.style.left = Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + "px";

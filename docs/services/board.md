@@ -235,3 +235,37 @@ It always returns a check; something not built yet is looked for where the proje
 ## New project folders
 
 ![[../../board/src/project-repository.ts#workspaceFolderName]]
+
+## Page switches
+
+Opening a project from the workspace page, or going back, only swaps the main area inside a 150 ms crossfade; the chat and the Repo and Services panels load once it ends. The language switch translates only what changed, and nothing while the page is in English.
+
+![[../../board/src/client/workspace-legacy.js#setWorkspaceView]]
+
+## A workspace theme reaches open pages
+
+Every open page of a workspace reads its shared theme every 4 s, and when it comes back into view, and takes up a change someone else made without a reload.
+
+![[../../board/src/theme-client.js#L13-L30]]
+
+## Waiting for quota
+
+A turn that stops because its subscription is used up or its sign-in fails puts its request back at the head of the chat's queue, keeps every message waiting after it, and starts nothing on that subscription. The chat shows "Waiting for quota". The waiting messages start as one turn when the subscription is switched in Settings, when its quota resets, or after 30 minutes without a newer reading.
+
+![[../../board/src/harness/project-chats.ts#parkForQuota]]
+![[../../board/src/harness/project-chats.ts#quotaWaitOver]]
+![[../../board/src/harness/project-chats.ts#resumeQuotaWaits]]
+
+A quota reading never shows more than 100%: Claude counts the request that crossed the limit in full.
+
+## Requests between projects
+
+In a turn the owner started, a project's agent sends another project of the workspace a request with project_message, labelled "[<project> project's agent]". A sender label already in the text is not repeated.
+
+![[../../board/src/harness/workspace-messages.ts#withoutSenderLabels]]
+![[../../board/src/harness/project-chat-prompt.ts#PASS_ON_LINE]]
+![[../../board/src/harness/project-chat-prompt.ts#DECIDED_LINE]]
+
+## A check always says what it found
+
+The check writer ends every check with a readable line, on a pass and on a failure; a run that printed nothing is recorded with a line saying so and its exit code.
