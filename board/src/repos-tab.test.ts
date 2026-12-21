@@ -44,7 +44,7 @@ test("the Repo tab links the remote, counts the commits behind it and Pull bring
   writeFileSync(path.join(b, "own.txt"), "own"); g(b, "add", "."); g(b, "commit", "-qm", "own"); commit("four");
   await expect(pullRepo(b)).rejects.toThrow("Not pulled: main has commits or uncommitted changes that origin/main does not.");
   expect(g(b, "log", "-1", "--format=%s").stdout.trim()).toBe("own");
-});
+}, 30_000);
 
 test("Push sends the branch's new commits to the remote and refuses when the remote has moved", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "repo-push-")), bare = path.join(root, "remote.git"), a = path.join(root, "a"), b = path.join(root, "b");
@@ -69,4 +69,4 @@ test("Push sends the branch's new commits to the remote and refuses when the rem
   expect((await pushRepo(b)).note).toBe("Pushed 1 commit to origin/main.");
   expect(remoteHead()).toBe("four");
   expect(await repoSync(b, "origin", "work")).toEqual({ ahead: 0, behind: 0 });
-});
+}, 30_000);

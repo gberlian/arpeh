@@ -10,6 +10,9 @@ export type Produced =
   | { kind: "more"; count: number };
 
 const DOCUMENT = /\.(md|markdown|txt|csv)$/i;
+/** Owner 21 Dec: code saved as text (server.ts.txt) is code, never a document. */
+const CODE_AS_TEXT = /\.(ts|tsx|js|jsx|mjs|cjs|py|rb|go|rs|java|kt|swift|c|h|cpp|cs|php|sh|bash|zsh|json|ya?ml|toml|css|scss|html|sql|vue|svelte|lock|log|env)\.txt$/i;
+export const isDocument = (file: string) => DOCUMENT.test(file) && !CODE_AS_TEXT.test(file);
 /** Owner 20 Dec: a turn that changed many documents shows the first few and how many more. */
 const SHOWN_DOCUMENTS = 5;
 
@@ -42,7 +45,7 @@ export function turnProduced(events: readonly ChatEvent[], changed: readonly Cha
   const docs: Produced[] = [];
   const addDoc = (key: string, item: Produced) => { if (!seen.has(key)) { seen.add(key); docs.push(item); } };
   for (const c of changed) {
-    for (const file of c.files ?? []) if (c.project && DOCUMENT.test(file) && !outsideOwnFiles(file)) addDoc("f:" + c.project + "/" + file, { kind: "document", ref: "repo:" + c.project + "/" + file, name: file });
+    for (const file of c.files ?? []) if (c.project && isDocument(file) && !outsideOwnFiles(file)) addDoc("f:" + c.project + "/" + file, { kind: "document", ref: "repo:" + c.project + "/" + file, name: file });
     for (const file of c.result ?? []) if (projectId && !outsideOwnFiles(file)) addDoc("r:" + file, { kind: "document", ref: "rays:" + ray + "/.apetown/results/" + projectId + "/" + file, name: file, result: true });
   }
   out.push(...docs.slice(0, SHOWN_DOCUMENTS));

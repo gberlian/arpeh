@@ -106,6 +106,11 @@ function initRepository(dir: string) {
 function slug(title: string) {
   return title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "project";
 }
+/** Owner 21 Dec: a new project's folder starts with its workspace's name (eps-cnc-build-in-nusa-dua), once. */
+export function workspaceFolderName(ray: string, name: string) {
+  const ws = slug(ray);
+  return name === ws || name.startsWith(ws + "-") ? name : (ws + "-" + name).slice(0, 64).replace(/-+$/, "");
+}
 function freeFolder(parent: string, name: string) {
   for (let i = 1; i < 100; i++) {
     const dir = path.join(parent, i === 1 ? name : name + "-" + i);
@@ -144,7 +149,7 @@ export async function provisionRepository(root: string, ray: string, id: string,
   if (choice.kind === "new") {
     if (!folder) return undefined;
     mkdirSync(folder, { recursive: true });
-    const dir = freeFolder(folder, slug(title));
+    const dir = freeFolder(folder, workspaceFolderName(ray, slug(title)));
     mkdirSync(dir);
     initRepository(dir);
     return dir;
@@ -162,7 +167,7 @@ export async function provisionRepository(root: string, ray: string, id: string,
   for (const [dir, reason] of used) {
     if (existsSync(dir) && remoteOf(dir) === choice.url) throw new DeliveryError(reason, 409);
   }
-  const dir = folder ? freeFolder(folder, name) : path.join(deliveryProjectFolder(root, ray, id), "repo");
+  const dir = folder ? freeFolder(folder, workspaceFolderName(ray, name)) : path.join(deliveryProjectFolder(root, ray, id), "repo");
   if (existsSync(dir)) throw new DeliveryError("This project already has a repository.", 409);
   mkdirSync(path.dirname(dir), { recursive: true });
   await cloneRepo(choice.url, dir);

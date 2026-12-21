@@ -401,7 +401,8 @@ export function historySearch(scope: HistoryScope, a: HistorySearchArgs): string
   if (typeof a.turn_id === "string" && a.turn_id.trim()) {
     const id = a.turn_id.trim();
     let events: HistoryEvent[] = [];
-    for (const chat of scopeChats(scope, truthy(a.all_chats))) {
+    // Owner 21 Dec: a turn ID or pasted link opens from any chat of its workspace, this project first.
+    for (const chat of [...scopeChats(scope, truthy(a.all_chats)), ...listChats(scope.workspace)]) {
       const match = chatTurns(chat.dir).find(turn => turn.id === id);
       if (match) { events = turnEvents(chat, match.n, match.turn); break; }
     }
