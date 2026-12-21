@@ -1,3 +1,4 @@
+import { writeWorkspaceSettings } from "./workspace-settings.ts";
 /** Owner 21 Dec: the workspace agent renames its workspace, deletes a project once the owner confirmed its name, and
  * moves a project with its code, cards, decisions, documents and Result to another workspace of this board. */
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -85,6 +86,8 @@ export function renameWorkspace(root: string, ray: string, value: unknown) {
   if (!existsSync(from)) throw Error("No workspace " + ray + ".");
   if (runningTurns(root, ray).length) throw Error("An agent in this workspace is still replying.");
   renameSync(from, dest);
+  // The shown name follows the rename: neither an older display name nor the README title may hide it (owner 22 Dec).
+  writeWorkspaceSettings(dest, { displayName: to });
   repairCheckouts(chatsOf(dest), from, dest);
   rewritePaths(path.join(dest, ".board"), from, dest);
   const registry = path.join(root, "rays.txt");

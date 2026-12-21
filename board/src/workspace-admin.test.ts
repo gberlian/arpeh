@@ -10,8 +10,8 @@ import { createNewProject } from "./new-project.ts";
 import { askDecision } from "./harness/board-tools.ts";
 import { enableDeliveryAgent, ensureWorkspaceAgent, listProjectChats, checkoutPath } from "./harness/project-chats.ts";
 import { projectChatTools } from "./harness/project-chat-agent.tsx";
-import { finishPendingRename, workspaceAlias } from "./workspace-admin.ts";
-import { projectNames } from "./projects.ts";
+import { finishPendingRename, renameWorkspace, workspaceAlias } from "./workspace-admin.ts";
+import { listProjects, projectNames } from "./projects.ts";
 
 const ok = async () => ({ ok: true, model: "test", detail: "" });
 const clean = (dir: string) => spawnSync("git", ["status", "--porcelain"], { cwd: dir }).status === 0;
@@ -37,12 +37,16 @@ test("the workspace agent renames its workspace, moves a project and deletes one
     // Rename: asked during the turn, done when it ends; logins, chats and the old address follow.
     mkdirSync(home, { recursive: true });
     writeFileSync(path.join(home, "team-accounts.json"), JSON.stringify([{ id: "x", name: "Igor", username: "igor", workspace: "velenia", passwordHash: "h", mustChange: false, sessions: [] }]));
+    writeFileSync(path.join(root, "velenia", ".board", "settings.json"), JSON.stringify({ displayName: "velenie" }));
     const asked = await run({ name: "workspace_rename", id: "3", args: { name: "voice-agents" } });
     expect(asked.isError).toBeFalsy();
     expect(finishPendingRename(root, "velenia")).toBe("voice-agents");
     expect(projectNames(root)).toContain("voice-agents");
     expect(projectNames(root)).not.toContain("velenia");
     expect(workspaceAlias(root, "velenia")).toBe("voice-agents");
+    const shown = listProjects(root, []).map(w => w.name);
+    expect(shown).toContain("voice-agents");
+    expect(shown).not.toContain("velenie");
     expect(JSON.parse(readFileSync(path.join(home, "team-accounts.json"), "utf8"))[0].workspace).toBe("voice-agents");
     expect((await ensureWorkspaceAgent(root, "voice-agents")).id).toBe(agent.id);
     expect(clean(checkoutPath(root, "voice-agents", agent.id))).toBe(true);
@@ -61,6 +65,22 @@ test("the workspace agent renames its workspace, moves a project and deletes one
     expect(clean(checkoutPath(root, "other", siteChat.id))).toBe(true);
     expect(existsSync(path.join(root, "other", "decisions", "pending"))).toBe(true);
     expect((await run2({ name: "project_move", id: "5", args: { project: "Site", workspace: "server" } })).isError).toBe(true);
+  } finally {
+    if (before === undefined) delete process.env.APETOWN_HOME; else process.env.APETOWN_HOME = before;
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 60000);
+
+test("a renamed workspace shows its new name in the board's workspace list, not its old display name", async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-ws-rename-"))), home = path.join(root, ".home");
+  const before = process.env.APETOWN_HOME; process.env.APETOWN_HOME = home;
+  try {
+    await createNewProject(root, { name: "velenia", mission: "Voice agents", provider: "codex" }, { testConnection: ok });
+    writeFileSync(path.join(root, "velenia", ".board", "settings.json"), JSON.stringify({ displayName: "velenie" }));
+    renameWorkspace(root, "velenia", "voice-agents");
+    const shown = listProjects(root, []).map(w => w.ray + " shows as " + w.name);
+    console.log(shown.join("; "));
+    expect(shown).toEqual(["voice-agents shows as voice-agents"]);
   } finally {
     if (before === undefined) delete process.env.APETOWN_HOME; else process.env.APETOWN_HOME = before;
     rmSync(root, { recursive: true, force: true });

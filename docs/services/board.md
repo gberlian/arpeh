@@ -186,7 +186,7 @@ A refused file says why under the message box (wrong picture type, too many file
 
 ## Workspace agent: rename, move, delete
 
-The workspace agent renames its workspace once its own turn has ended, deletes a project only with the project's confirmed name, and moves a project with its repository, cards, chat, decisions and Result to another workspace of this board. The old workspace address forwards to the new name.
+The workspace agent renames its workspace once its own turn has ended, deletes a project only with the project's confirmed name, and moves a project with its repository, cards, chat, decisions and Result to another workspace of this board. The old workspace address forwards to the new name, and the new name becomes the workspace's display name, so the side panel, switcher, header, teammate sign-in and message labels all show it.
 
 ![[../../board/src/workspace-admin.ts#renameWorkspace]]
 
