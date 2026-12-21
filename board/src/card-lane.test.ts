@@ -101,7 +101,7 @@ test("an Inbox card says where its check stands in plain words, never Queued", (
   assert.equal(taskWord(task({ script: "x", verdict: verdict(0) })), "");
   assert.equal(taskWord(task({ error: "model down" })), "Check failed to write");
   assert.equal(taskWord(task({ script: "x", error: "no verdict" })), "Check could not run");
-  assert.equal(taskWord(task({ question: "Which page?", error: "Which page?" })), "Needs detail");
+  assert.equal(taskWord(task({ question: "Which page?", error: "Which page?" })), "Check failed to write");
   const page = new Function(CARD_LANE_JS + "\nreturn { taskWord };")();
   assert.equal(page.taskWord(task({})), "");
 });

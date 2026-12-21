@@ -4,7 +4,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { addBoardTask, boardTask, runBoardValidation, taskColumn, type BoardTask } from "./board-tasks.ts";
-import { NeedsDetail, WRITERS, checkWriterModel, isCheckBeingWritten, oneLineQuestion, prepareBoardTask, writeBoardCheck, writeMissingBoardChecks } from "./board-validator.ts";
+import { NeedsDetail, WRITERS, checkFromAnswer, checkWriterModel, isCheckBeingWritten, oneLineQuestion, prepareBoardTask, writeBoardCheck, writeMissingBoardChecks } from "./board-validator.ts";
 import { createDeliveryProject } from "./delivery-projects.ts";
 import { handleDeliveryProjects } from "./delivery-project-routes.ts";
 import { createNewProject } from "./new-project.ts";
@@ -60,21 +60,21 @@ test("Write check starts a task's check at once; a new card has no check until o
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 60_000);
 
-test("a refusal becomes one short question; an added detail is kept and the check is written again", async () => {
+test("a requirement for something not built yet gets a failing check, not a question", async () => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-validator-")));
   try {
-    const ray = "detail-test", project = await workspace(root, ray);
-    const task = addBoardTask(root, ray, project.id, { id: randomUUID(), text: "Docs updated after each kit change" });
-    const long = "The task is too vague to check. It does not say which kit or which docs are meant. What is the kit and where do its docs live? Without that a check would be a guess.";
-    const refused = await prepareBoardTask(root, ray, project.id, task.id, async () => { throw new NeedsDetail(oneLineQuestion(long)); });
-    expect(refused.question).toBe("What is the kit and where do its docs live?");
-    expect(taskColumn(refused)).toBe("Inbox");
-    const url = "http://localhost/api/rays/" + ray + "/projects/" + project.id + "/tasks/" + task.id;
-    const answered = await handleDeliveryProjects(new Request(url, { method: "POST", body: JSON.stringify({ detail: "The kit is the board; its docs are docs/*.md." }) }), root, [ray], true);
-    expect(answered.status).toBe(202);
-    const saved = boardTask(root, ray, project.id, task.id);
-    expect([saved.details, saved.question, saved.error]).toEqual(["The kit is the board; its docs are docs/*.md.", undefined, undefined]);
-    expect(saved.text).toBe("Docs updated after each kit change");
+    const ray = "missing-test", project = await workspace(root, ray);
+    const task = addBoardTask(root, ray, project.id, { id: randomUUID(), text: "A schedule runs from the deposit to the first cut" });
+    const script = `test -f docs/schedule.md || { echo "missing: docs/schedule.md"; exit 1; }`;
+    const done = await prepareBoardTask(root, ray, project.id, task.id, async () => ({ script: checkFromAnswer(JSON.stringify({ script })) }));
+    expect([taskColumn(done), done.question]).toEqual(["Failing", undefined]);
+    expect(JSON.stringify(done)).toContain("missing: docs/schedule.md");
+    // An answer that asks instead of checking is an error to retry, never a question in the card.
+    expect(() => checkFromAnswer(JSON.stringify({ question: "Which file holds the schedule?" }))).toThrow("returned no check");
+    const other = addBoardTask(root, ray, project.id, { id: randomUUID(), text: "Another" });
+    const refused = await prepareBoardTask(root, ray, project.id, other.id, async () => { throw new NeedsDetail("Which file?"); });
+    expect([refused.question, boardTask(root, ray, project.id, other.id).question]).toEqual([undefined, undefined]);
+    console.log("not built yet:", taskColumn(done), "with no question");
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

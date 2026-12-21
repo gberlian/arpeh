@@ -23,7 +23,6 @@ export function taskLane(task: { verdict?: { exit: number } | null; script?: str
 /** Where an Inbox card's check stands, in plain words, only when it says more than the lane does (owner 8 Dec: "its
  * clear if card is in the box it doesnt have a check"): a card without a check shows nothing. */
 export function taskWord(task: { script?: string | null; verdict?: { exit: number } | null; error?: string | null; question?: string | null }): string {
-  if (task.question) return "Needs detail";
   if (task.error) return task.script ? "Check could not run" : "Check failed to write";
   if (!task.script) return "";
   return task.verdict ? "" : "Check not run yet";

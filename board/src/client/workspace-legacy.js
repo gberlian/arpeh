@@ -4598,12 +4598,11 @@ function inspectBoardTask(task, reopen = false) {
   const rerun = P?.editEnabled && (task.script || task.error && !task.question) ? h("button", { type:"button", "data-rerun-board-task":"1", disabled:task.checking ? true : undefined },
     task.checking ? "Checking…" : task.script ? "Run check" : "Retry") : null;
   // The check writer could not guess what to measure: its one question and a box for the answer, never a wall of text.
-  const needsDetail = task.question && !task.checking ? h("section", { key:"detail", class:"task-needs-detail" }, h("p", { key:"q" }, String(task.question)),
-    P?.editEnabled ? h("form", { key:"form", "data-task-detail":"1" }, h("textarea", { key:"box", name:"detail", rows:"2", maxlength:"2000", required:true, "aria-label":"Add detail", placeholder:"Add detail" }),
-      h("div", { key:"actions", class:"task-detail-actions" }, h("button", { type:"submit" }, "Add detail"))) : null) : null;
-  const scriptActions = P?.editEnabled && !task.checking && (task.script || !task.question) ? h("span", { key:"actions", class:"task-detail-actions" },
+  // Owner 21 Dec: a card never asks the owner a question; a requirement whose meaning is unclear goes to Decisions.
+  const needsDetail = null;
+  const scriptActions = P?.editEnabled && !task.checking ? h("span", { key:"actions", class:"task-detail-actions" },
     task.script ? h("button", { key:"edit", type:"button", class:"quiet", "data-edit-check":"1" }, "Edit") : null,
-    task.question ? null : h("button", { key:"regen", type:"button", class:"quiet", "data-regenerate-check":"1" }, task.script ? "Regenerate" : "Write check")) : null;
+    h("button", { key:"regen", type:"button", class:"quiet", "data-regenerate-check":"1" }, task.script ? "Regenerate" : "Write check")) : null;
   const run = runs[session.run];
   // Owner 8 Dec: while a check is written the Check column stays in place and says so, so the output column never moves.
   const writingCheck = task.checking && !task.script;
@@ -4617,7 +4616,7 @@ function inspectBoardTask(task, reopen = false) {
     h("h2", { key:"title" }, inlineBriefNode("Edit task", "title", task.text, task.text, P?.editEnabled && !task.checking, { "data-brief-task":task.id, "data-brief-project":task.project })),
     task.details ? h("p", { key:"details", class:"task-details" }, String(task.details)) : null,
     result, h("div", { key:"rerun", class:"task-detail-actions" }, rerun, h("button", { type:"button", class:"quiet", "data-copy-task-ref":"1" }, "Copy reference")),
-    h("output", { key:"error", class:"delivery-error task-error-line", role:"status" }, task.question ? "" : errorLine(task.error)), needsDetail,
+    h("output", { key:"error", class:"delivery-error task-error-line", role:"status" }, errorLine(task.error)), needsDetail,
     scriptColumn || outputColumn ? h("div", { key:"grid", class:"check-grid" }, scriptColumn, outputColumn) : null,
     runs.length > 1 ? h("h3", { key:"runs-title" }, "Runs") : null,
     runs.length > 1 ? h("div", { key:"runs", class:"check-runs" }, runRowNodes(runs, session.run)) : null));
