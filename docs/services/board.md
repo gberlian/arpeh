@@ -167,3 +167,19 @@ A source reference never opens a dot-folder (.git, .board, .env), with one excep
 ![[../../board/src/doc-embeds.ts#resultsOf]]
 
 ![[../../board/src/doc-embeds.ts#documentDownload]]
+
+## Files attached in a chat
+
+Every chat accepts up to four files (32 MB together, 8 MB for one picture): the owner's chat, a whole-workspace teammate's chat and a project-only teammate's chat. Each file is checked and saved under its own extension; a picture's bytes must match its type.
+
+![[../../board/src/harness/chat-images.ts#parseChatImages]]
+
+An agent with a shell gets each saved file's path:
+
+![[../../board/src/harness/chat-images.ts#chatFileNote]]
+
+A project-only teammate's agent has no shell, so it gets a text file's contents in the message, and any other file by name:
+
+![[../../board/src/harness/chat-images.ts#chatFileContents]]
+
+A refused file says why under the message box (wrong picture type, too many files, too large: the board answers 413 with the reason), never failing silently.

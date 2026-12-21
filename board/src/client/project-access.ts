@@ -2,21 +2,23 @@ export type ProjectAccess = { api: string; account: string; projectId: string; t
 
 type Requirement = { id:string; text:string; detail?:string; status:string };
 type Snapshot = { id:string; title:string; purpose?:string; expectations:string[]; requirements:Requirement[]; files:string[] };
-type Turn = { id:string; text:string; by?:string; reply?:string; error?:string; at?:string; endedAt?:string; release?:{ revision:string } };
+type Turn = { id:string; text:string; by?:string; reply?:string; error?:string; at?:string; endedAt?:string; release?:{ revision:string }; images?:{ file:string; name:string }[] };
+type Upload = { name:string; mimeType:string; data:string };
+const TOO_LARGE = "These files are too large to send. Attachments can total up to 32 MB.";
 type Chat = { busy:boolean; turns:Turn[] };
 
 /** Data adapter only. Project accounts use the workspace's board, cards, Result, chat and document renderer. */
 export function projectAccess(grant: ProjectAccess) {
   const { account, api, projectId } = grant;
   const prefix = `repo:${projectId}/`;
-  async function request<T>(route: string, message?: string): Promise<T> {
+  async function request<T>(route: string, message?: { text:string; images?:Upload[] }): Promise<T> {
     const headers = new Headers({ "x-expected-account":account });
     if (message !== undefined) headers.set("content-type", "application/json");
-    const response = await fetch(api + route, { cache:"no-store", headers, signal:AbortSignal.timeout(12000),
-      ...(message !== undefined ? { method:"POST", body:JSON.stringify({ text:message }) } : {}) });
+    const response = await fetch(api + route, { cache:"no-store", headers, signal:AbortSignal.timeout(message?.images?.length ? 180000 : 12000),
+      ...(message !== undefined ? { method:"POST", body:JSON.stringify(message) } : {}) });
     if (response.status === 403) { location.replace("/sign-in"); throw Error("Sign in again."); }
-    const data = await response.json();
-    if (!response.ok) throw Error(data.error || "Could not load this project.");
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw Error(data.error || (response.status === 413 ? TOO_LARGE : message ? "Could not send this message (" + response.status + ")." : "Could not load this project."));
     return data;
   }
   return {
@@ -29,10 +31,10 @@ export function projectAccess(grant: ProjectAccess) {
     },
     async chat() {
       const { busy, turns } = await request<Chat>("");
-      return { id:account, projectId, busy, turns:turns.map(turn => ({ ...turn, answer:turn.reply, by:turn.by, events:[],
+      return { id:account, projectId, busy, turns:turns.map(turn => ({ ...turn, images:turn.images?.map(image => ({ ...image, url:api + "/files/" + encodeURIComponent(image.file) })), answer:turn.reply, by:turn.by, events:[],
         ms:turn.endedAt && turn.at ? Date.parse(turn.endedAt) - Date.parse(turn.at) : undefined })) };
     },
-    send: (message:string) => request("", message),
+    send: (message:string, images?:Upload[]) => request("", images?.length ? { text:message, images } : { text:message }),
     async document(source:string) {
       if (!source.startsWith(prefix)) throw Error("Document not found.");
       const path = source.slice(prefix.length);

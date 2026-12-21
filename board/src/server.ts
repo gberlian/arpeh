@@ -364,7 +364,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     // Every board page carries the board's theme (colours, fonts, size, the Apetown layout) and the English/Russian switch.
     if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');r=new Response(injectSidebar(injectLocale(injectTheme(await r.text(),readThemes(config.dataDir),true,p==='/board/diff'&&u.searchParams.get('embed')==='1'),config.features?.settingsLanguage),member?{guest:true,name:member.name,username:member.username,workspace:member.workspace,workspaces:mine}:{guest:false,name:ownerName(),workspace:null}),{status:r.status,headers});}
     res.writeHead(r.status,{...Object.fromEntries(r.headers),'cache-control':'no-store','x-content-type-options':'nosniff'});const out=Buffer.from(await r.arrayBuffer());sent=out.length;res.end(out);
-  } catch(e){console.error(e);if(!res.headersSent)res.writeHead((e as {status?:number})?.status===413?413:500);res.end((e as {status?:number})?.status===413?'Request too large':'board error');}
+  } catch(e){console.error(e);const big=(e as {status?:number})?.status===413;if(!res.headersSent)res.writeHead(big?413:500,big?{'content-type':'application/json; charset=utf-8'}:{});res.end(big?JSON.stringify({error:'These files are too large to send. Attachments can total up to 32 MB.'}):'board error');}
 }
 const server=createServer((req,res)=>void serveBoard(req,res));
 server.on('error',e=>{console.error(e);process.exitCode=1;});

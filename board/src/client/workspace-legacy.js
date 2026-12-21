@@ -2365,7 +2365,7 @@ const imageCountLimit = MAX_CHAT_IMAGES, imageBytesLimit = MAX_CHAT_IMAGE_BYTES,
 const imageExtensions = { png:"image/png", jpg:"image/jpeg", jpeg:"image/jpeg", gif:"image/gif", webp:"image/webp" };
 const chatFileType = file => file.type || imageExtensions[file.name.split(".").at(-1).toLowerCase()] || "application/octet-stream";
 const isChatPicture = file => imageFormats.includes(chatFileType(file));
-const canAttachImages = () => !access && (!TASK_BOARD || !!activeChat || legacyChatAttachments);
+const canAttachImages = () => !!access || !TASK_BOARD || !!activeChat || legacyChatAttachments;
 function paintChatImages(state) {
   chatAttachButton.hidden = !canAttachImages();
   chatAttachButton.disabled = state.sending;
@@ -2401,7 +2401,7 @@ function addChatImages(files) {
   if (!selected.length || state.sending) return;
   const previous = state.images || [];
   let error = "";
-  if (!canAttachImages()) error = "Open an agent chat to send images.";
+  if (!canAttachImages()) error = "Open an agent chat to attach files.";
   else if (selected.some(file => !file.size)) error = "An empty file cannot be attached.";
   else if (selected.some(file => isChatPicture(file) && file.size > imageBytesLimit)) error = "An image can be up to 8 MB.";
   else if (previous.length + selected.length > imageCountLimit) error = "Attach up to four files.";
@@ -2462,7 +2462,7 @@ chatText.addEventListener("paste", event => {
 function chatImagesHtml(images) {
   if (!images?.length) return "";
   return '<div class="chat-image-message">' + images.map(image => {
-    const href = "/api/rays/" + encodeURIComponent(RAY) + "/chat-images/" + encodeURIComponent(image.file);
+    const href = image.url || "/api/rays/" + encodeURIComponent(RAY) + "/chat-images/" + encodeURIComponent(image.file);
     if (!/\.(png|jpg|gif|webp)$/.test(image.file)) return '<a class="chat-file" href="' + esc(href) + '" download="' + esc(image.name) + '">' + esc(image.name) + '</a>';
     return '<a href="' + esc(href) + '" data-chat-image="' + esc(image.name) + '" target="_blank" rel="noopener">' +
       '<img src="' + esc(href) + '" alt="' + esc(image.name) + '" loading="lazy"></a>';
@@ -3716,8 +3716,9 @@ function forgetSentMessage(id) {
 }
 async function sendParallelMessage(id, text, state, images, settings) {
   if (access) {
-    showSentMessage(id, { id:"sending-" + Date.now(), text });
-    try { await access.send(text); } finally { forgetSentMessage(id); }
+    const message = images?.length ? await chatMessageFor(state, text, images) : null;
+    showSentMessage(id, { id:"sending-" + Date.now(), text:text.trim() || (images || []).map(image => image.file?.name).filter(Boolean).join(", ") });
+    try { await access.send(text, message?.images); } finally { forgetSentMessage(id); }
     state.status = "";
     activeChatData = { ...activeChatData, busy:true };
     await loadParallelChat();
@@ -3727,11 +3728,11 @@ async function sendParallelMessage(id, text, state, images, settings) {
   showSentMessage(id, { id:message.id, text:settings?.resumeTurnId ? "Continue" : text.trim() || (images || []).map(image => image.file?.name).filter(Boolean).join(", ") });
   let response, data;
   try {
-    response = await withPageToken(thisChatUrl(id), JSON.stringify(message), AbortSignal.timeout(15000));
+    response = await withPageToken(thisChatUrl(id), JSON.stringify(message), AbortSignal.timeout(images?.length ? 180000 : 15000));
     data = await response.json().catch(() => ({}));
-  } catch (error) { forgetSentMessage(id); void loadParallelChat(); throw error; }
+  } catch (error) { forgetSentMessage(id); void loadParallelChat(); throw error?.name === "TimeoutError" ? Error("Sending took too long and stopped. Your draft is still here.") : error; }
   if (!response.ok || data.probe) forgetSentMessage(id);
-  if (!response.ok) { void loadParallelChat(); throw Error(data.error || "Could not send this message."); }
+  if (!response.ok) { void loadParallelChat(); throw Error(data.error || (response.status === 413 ? "These files are too large to send. Attachments can total up to 32 MB." : "Could not send this message (" + response.status + ").")); }
   state.retry = null;
   state.status = data.probe ? "Sent · probe recorded" : "";
   if (activeChat === id) {

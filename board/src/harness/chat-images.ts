@@ -17,7 +17,7 @@ type Format = keyof typeof formats;
 const extensions = Object.keys(formats) as Format[];
 export const MAX_CHAT_IMAGE_JSON = Math.ceil(MAX_CHAT_FILE_BYTES / 3) * 4 + 128 * 1024;
 export const CHAT_IMAGE_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/chat-images\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.[a-z0-9]{1,8})$/;
-export const CHAT_IMAGE_SEND_ROUTE = /^\/api\/(?:rays\/[a-z0-9-]+\/(?:chat|chats\/[a-z0-9-]+|projects\/[a-z0-9-]+\/chat)|board\/project\/[a-z0-9-]+\/chat)$/;
+export const CHAT_IMAGE_SEND_ROUTE = /^\/api\/(?:rays\/[a-z0-9-]+\/(?:chat|chats\/[a-z0-9-]+|projects\/[a-z0-9-]+\/chat)|board\/project\/[a-z0-9-]+\/chat|team\/project)$/;
 export class ChatImageError extends Error { readonly status = 400; }
 
 export type ChatImage = { file:string; name:string; hash:string };
@@ -90,6 +90,17 @@ export function chatFileNote(root: string, ray: string, images: readonly ChatIma
   if (!files.length) return "";
   return "\n\nAttached files, saved on this machine (open them with shell commands; unpack an archive into a new empty folder):\n" +
     files.map(image => "- " + image.name + ": " + path.join(imageDirectory(root, ray), image.file)).join("\n");
+}
+
+/** For an agent without a shell (a project-only teammate's): each attached text file's contents in the message, any other file by name. */
+export function chatFileContents(root: string, ray: string, images: readonly ChatImage[] = [], limit = 200_000) {
+  return images.filter(image => !(path.extname(image.file).slice(1) in formats)).map(image => {
+    const bytes = readFileSync(path.join(imageDirectory(root, ray), image.file));
+    let text: string | null = null;
+    if (bytes.length <= limit && !bytes.includes(0)) { try { text = new TextDecoder("utf-8", { fatal:true }).decode(bytes); } catch {} }
+    return text === null ? `\n\nAttached file ${image.name} (${Math.ceil(bytes.length / 1024)} KB) is not text, so it cannot be read here.`
+      : `\n\nAttached file ${image.name}:\n~~~~\n${text}\n~~~~`;
+  }).join("");
 }
 
 /** Owner 20 Dec: a picture a tool returned (view_image) is kept beside the chat's pictures, so turn details shows it. */

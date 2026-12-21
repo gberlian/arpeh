@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createDeliveryProject } from "./delivery-projects.ts";
 import { SCOPED_API, ScopedProject } from "./scoped-project.tsx";
+import { extract } from "jsx-ai";
 
 test("teammates of one project share one conversation", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "shared-chat-")), state = path.join(root, "state"), ray = "team";
@@ -39,5 +40,35 @@ test("teammates of one project share one conversation", async () => {
     await idle();
     expect((await read(ann)).turns.map(turn => (turn.by ?? "") + "|" + turn.text)).toEqual(["|Earlier question", "Ann|Is staging up?", "Bob|Which release is live?"]);
     console.log("shared conversation: both teammates see every message with its sender, a second message waits for the reply in progress");
+  } finally { rmSync(root, { recursive: true, force: true }); }
+}, 35000);
+
+test("a project-only teammate attaches a Markdown file: the agent reads its contents and the chat lists it with a download", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "scoped-file-")), state = path.join(root, "state"), ray = "team";
+  try {
+    mkdirSync(path.join(root, ray, ".board"), { recursive: true });
+    writeFileSync(path.join(root, ray, ".board", "harness.json"), JSON.stringify({ provider:"codex", auth:"chatgpt-plan", model:"gpt-6.2-sol", workflow:"delivery" }));
+    const project = createDeliveryProject(root, ray, { id: randomUUID(), title: "Staging" });
+    let seen = "";
+    const chat = new ScopedProject(root, state, undefined, (() => async (prompt: never) => {
+      seen = extract(prompt).messages.map(m => m.content).join("\n"); throw Error("no provider in this test");
+    }) as never);
+    const ann = { id: randomUUID().replaceAll("-", ""), name: "Ann", username: "ann", workspace: ray, projectId: project.id, mustChange: false };
+    const url = "https://team.test" + SCOPED_API, text = "# Plan — ü ✓\n\n- one\n";
+    const call = (body?: object, at = url) => chat.handle({ member: ann, url: new URL(at), method: body ? "POST" : "GET", sameOrigin: true, active: () => true,
+      request: async () => new Request(url, { method:"POST", headers:{ "content-type":"application/json" }, body: JSON.stringify(body) }) });
+    const sent = await call({ text:"", images:[{ name:"plan.md", mimeType:"text/markdown", data:Buffer.from(text).toString("base64") }] });
+    expect(sent.status).toBe(202);
+    let view: { busy:boolean; turns:{ images?:{ file:string; name:string }[] }[] };
+    for (let i = 0; ; i++) { view = await (await call()).json(); if (!view.busy || i > 500) break; await Bun.sleep(10); }
+    expect(seen).toContain("Attached file plan.md:\n~~~~\n" + text);
+    const file = view.turns.at(-1)!.images![0]!;
+    expect(file.name).toBe("plan.md");
+    expect(await (await call(undefined, url + "/files/" + file.file)).text()).toBe(text);
+    expect((await call(undefined, url + "/files/" + randomUUID() + ".md")).status).toBe(404);
+    const refused = await call({ text:"x", images:[{ name:"fake.png", mimeType:"image/png", data:Buffer.from("not a picture").toString("base64") }] });
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error).toBe("Attach a valid PNG, JPEG, GIF or WebP image.");
+    console.log("project-only teammate: plan.md reached the agent with its contents and downloads from the chat; a refused file says why");
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 35000);
