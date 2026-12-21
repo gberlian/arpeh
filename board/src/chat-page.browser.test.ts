@@ -622,7 +622,7 @@ test("the History tab lists a document's changes with their added and removed li
       expect(await page.evaluate('[...document.querySelectorAll("#pbody [data-doc-tab]")].map(b => b.textContent).join("|")')).toContain("PDF|History");
       await page.evaluate('document.querySelector("#pbody [data-doc-tab=history]").click()');
       await page.waitForFunction('!!document.querySelector("#pbody .doc-history .doc-change pre")', { timeout:10000 });
-      const seen = await page.evaluate('(() => { const c = document.querySelector("#pbody .doc-history .doc-change"); return { subject:c.querySelector("b").textContent, add:c.querySelector("pre .add").textContent, del:c.querySelector("pre .del").textContent, facts:c.querySelector("header span").textContent }; })()') as any;
+      const seen = await page.evaluate('(() => { const c = document.querySelector("#pbody .doc-history .doc-change"); return { subject:c.querySelector("b").textContent, add:c.querySelector("pre .add").textContent, del:c.querySelector("pre .del").textContent, facts:c.querySelector(".doc-change-facts").textContent }; })()') as any;
       expect(seen.subject).toBe("PROBE change");
       expect(seen.add).toBe("+new line");
       expect(seen.del).toBe("-old line");
@@ -664,7 +664,7 @@ test("opening a document or its Book tab does not request a PDF; selecting PDF l
       await page.click("[data-doc-tab=pdf]");
       await preview;
       expect(pdfRequests).toBe(1);
-      await page.click("[data-doc-tab=read]");
+      await page.click("[data-doc-tab=book]");
       await page.click("[data-doc-tab=pdf]");
       expect(pdfRequests).toBe(1);
       expect(await page.$eval("[data-download=pdf]", (link: HTMLAnchorElement) => new URL(link.href).searchParams.get("download"))).toBe("1");

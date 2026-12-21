@@ -199,3 +199,39 @@ The workspace agent renames its workspace once its own turn has ended, deletes a
 A teammate login belongs to one workspace. A host name under publicBoard.hosts is tied to one workspace: only that workspace's logins sign in there, and a teammate sees no workspace switcher.
 
 ![[../../board/src/team-routes.ts#teamAccess]]
+
+## Messages to other workspaces
+
+A workspace agent (or a project agent in a turn the owner started) sends a request to another workspace's agent or one of its projects, on this Mac or on a board listed in the data folder's remote-boards.json (the server board through the SSH bridge, http://127.0.0.1:5195). The receiving chat shows `[from <workspace> workspace agent]`; the sender's reply links to the turn it started.
+
+![[../../board/src/harness/workspace-messages.ts#sendToWorkspace]]
+
+![[../../board/src/harness/workspace-messages.ts#readWorkspace]]
+
+## Document changes under a reply and History
+
+A merge records which files it added and deleted and its commits; a document link says Added, Edited or Deleted and opens History with that turn's commits selected. Code saved as text (`*.ts.txt`) is never a document.
+
+![[../../board/src/harness/project-chats.ts#changeKinds]]
+
+![[../../board/src/doc-history.ts#documentHistory]]
+
+## Book, PDF and transclusions
+
+A document opens in Book; transclusion lines show their part framed and titled, in Book and in the PDF.
+
+![[../../board/src/doc-book.ts#expandEmbeds]]
+
+## Workspace theme
+
+![[../../board/src/themes.ts#themeFor]]
+
+## Check writer
+
+It always returns a check; something not built yet is looked for where the project will produce it. An unclear meaning becomes a decision.
+
+![[../../board/src/board-validator.ts#checkFromAnswer]]
+
+## New project folders
+
+![[../../board/src/project-repository.ts#workspaceFolderName]]
