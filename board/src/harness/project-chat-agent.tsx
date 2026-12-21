@@ -134,6 +134,21 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
       try { return { content: askDecision(path.join(root, ray), call.args as Parameters<typeof askDecision>[1], projectId, chat.id) }; }
       catch (error) { return { content: (error as Error).message, isError: true }; }
     }
+    // Owner 21 Dec: rename the workspace, delete or move a project, and open any installed skill.
+    if (chat?.workspace && call.name === "skill_read") {
+      try { return { content: readInstalledSkill(String(call.args.name ?? ""), call.args.file ? String(call.args.file) : undefined) }; }
+      catch (error) { return { content: (error as Error).message, isError: true }; }
+    }
+    if (chat?.workspace && (call.name === "workspace_rename" || call.name === "project_delete" || call.name === "project_move")) {
+      try {
+        const admin = await import("../workspace-admin.ts");
+        if (call.name === "workspace_rename") return { content: admin.requestWorkspaceRename(root, ray, call.args.name, chat.id) };
+        const named = String(call.args.project ?? "").trim(), project = workspaceProject(named);
+        if (!project) return { content: noProject(named), isError: true };
+        if (call.name === "project_delete") return { content: admin.deleteProject(root, ray, project.id, call.args.confirm) };
+        return { content: admin.moveProject(root, ray, project.id, call.args.workspace) };
+      } catch (error) { return { content: (error as Error).message, isError: true }; }
+    }
     // Owner 20 Dec: the workspace agent creates projects and edits them and their requirements, as the owner does on the board.
     if (chat?.workspace && call.name === "project_create") return createProject(call.args);
     if (chat?.workspace && (call.name === "project_edit" || call.name === "requirement_edit")) {
@@ -198,10 +213,7 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
     if (call.name === "skill_read") {
       const skill = String(call.args.name ?? "");
       if (deliverySkills(root, ray, projectId).some(item => item.name === skill)) return { content: readDeliverySkill(root, ray, projectId, skill) };
-      // Only skills switched on for the agent's project (Skills tab, owner 6 Dec).
-      if (!projectSkillsOn(root, ray, projectId).includes(skill)) {
-        return { content: "Skill " + skill + " is switched off for this project (Skills tab).", isError: true };
-      }
+      // Owner 21 Dec: any installed skill opens, switched on or not; the context lists both.
       return { content: readInstalledSkill(skill, call.args.file ? String(call.args.file) : undefined) };
     }
     if (call.name === "task_check") {

@@ -183,3 +183,19 @@ A project-only teammate's agent has no shell, so it gets a text file's contents 
 ![[../../board/src/harness/chat-images.ts#chatFileContents]]
 
 A refused file says why under the message box (wrong picture type, too many files, too large: the board answers 413 with the reason), never failing silently.
+
+## Workspace agent: rename, move, delete
+
+The workspace agent renames its workspace once its own turn has ended, deletes a project only with the project's confirmed name, and moves a project with its repository, cards, chat, decisions and Result to another workspace of this board. The old workspace address forwards to the new name.
+
+![[../../board/src/workspace-admin.ts#renameWorkspace]]
+
+![[../../board/src/workspace-admin.ts#moveProject]]
+
+![[../../board/src/workspace-admin.ts#deleteProject]]
+
+## One login, one workspace
+
+A teammate login belongs to one workspace. A host name under publicBoard.hosts is tied to one workspace: only that workspace's logins sign in there, and a teammate sees no workspace switcher.
+
+![[../../board/src/team-routes.ts#teamAccess]]

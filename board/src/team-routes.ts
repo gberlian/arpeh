@@ -9,8 +9,10 @@ const form = async (request: () => Promise<Request>) => {
 };
 const errorResponse = (error: unknown) => error instanceof AccountError ? { error: error.message, status: error.status } : null;
 
-export async function teamAccess(options: { path: string; method?: string; enabled: boolean; sameOrigin: boolean; request: () => Promise<Request>; accounts: TeamAccounts; token: string; requireProject?: boolean; workspaceExists: (name: string) => boolean }): Promise<{ member: TeamMember | null; response?: Response }> {
-  const { path, method, sameOrigin, enabled, request, accounts, token, workspaceExists, requireProject } = options;
+export async function teamAccess(options: { path: string; method?: string; enabled: boolean; sameOrigin: boolean; request: () => Promise<Request>; accounts: TeamAccounts; token: string; requireProject?: boolean; workspace?: string; workspaceExists: (name: string) => boolean }): Promise<{ member: TeamMember | null; response?: Response }> {
+  const { path, method, sameOrigin, enabled, request, accounts, token, requireProject } = options;
+  // Owner 21 Dec: on a host tied to one workspace only that workspace's logins sign in and stay signed in.
+  const workspaceExists = (name: string) => options.workspaceExists(name) && (!options.workspace || name === options.workspace);
   const answer = (response: Response) => ({ member: null, response });
   const safe = method === "GET" || method === "HEAD";
   const denied = (status = 403) => answer(Response.json({ error: status === 403 ? "Forbidden" : "Not found" }, { status }));
@@ -59,7 +61,7 @@ export async function teamAccess(options: { path: string; method?: string; enabl
     if (safe && (path === "/board" || path.startsWith("/board/p/"))) return answer(redirect(active ? CHANGE_PASSWORD : SIGN_IN));
     return denied();
   }
-  if (path === "/api/board/me" && safe) return answer(Response.json({ guest: true, name: active.name, username: active.username, workspace: active.workspace, workspaces: [active.workspace, ...(active.also ?? [])], projectId: active.projectId }));
+  if (path === "/api/board/me" && safe) return answer(Response.json({ guest: true, name: active.name, username: active.username, workspace: active.workspace, workspaces: [active.workspace], projectId: active.projectId }));
   return { member: active };
 }
 
@@ -79,7 +81,7 @@ export async function handleTeamPeople(req: Request, accounts: TeamAccounts, wor
       if (requireProject && projectId == null) throw new AccountError("Choose a project in this workspace.");
       await accounts.add(workspace, { ...body, projectId: projectId ?? undefined });
     }
-    else if (body?.action === "share") accounts.share(workspace, body.username);
+    else if (body?.action === "share") throw new AccountError("Each login belongs to one workspace: add a teammate here instead.", 409);
     else if (body?.action === "access") {
       const projectId = body.projectId;
       if (projectId != null && (typeof projectId !== "string" || !projects().some(project => project.id === projectId)))

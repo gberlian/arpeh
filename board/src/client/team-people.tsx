@@ -19,7 +19,7 @@ export function mountTeamPeople(root: HTMLElement, url: string, post: (url: stri
   function draw() {
     render(<div class="people-rows">
       {data ? <div class="team-account-header">
-        {data.signIn ? <><label>Sign-in address<input aria-label="Sign-in address" value={data.signIn} readOnly onFocus={(e: FocusEvent) => (e.currentTarget as HTMLInputElement).select()} /></label><button type="button" class="primary-action" onClick={() => open("add")}>Add teammate</button><button type="button" onClick={() => open("share")}>Add existing login</button></> : <p class="mute">Teammates cannot sign in to this board: teammate logins are switched off. To switch them on, give the board a public HTTPS address and set teamAccounts to true under publicBoard in its settings file, then restart the board.</p>}
+        {data.signIn ? <><label>Sign-in address<input aria-label="Sign-in address" value={data.signIn} readOnly onFocus={(e: FocusEvent) => (e.currentTarget as HTMLInputElement).select()} /></label><button type="button" class="primary-action" onClick={() => open("add")}>Add teammate</button></> : <p class="mute">Teammates cannot sign in to this board: teammate logins are switched off. To switch them on, give the board a public HTTPS address and set teamAccounts to true under publicBoard in its settings file, then restart the board.</p>}
       </div> : null}
       {data?.signIn && !data.people.length ? <p class="mute">No teammates yet.</p> : null}
       {data?.people.map(person => <div key={person.id} class="people-row">

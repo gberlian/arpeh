@@ -45,6 +45,7 @@ import { subscriptionHome, subscriptionKnown } from './harness/subscriptions.ts'
 import { cancelSubscriptionSignIn, listSubscriptions, removeSubscription, startSubscriptionSignIn, submitSubscriptionCode, subscriptionInUse, subscriptionSignInState, useSubscription } from './harness/subscriptions.ts';
 import { probeClaudeCodeQuota, probeClaudeCodeQuotaOf } from './harness/claude-code.ts';
 import { handleWorkspaceChat, WORKSPACE_CHAT_ROUTE } from './workspace-chat.ts';
+import { workspaceAlias } from './workspace-admin.ts';
 import { startTurnChecks } from './turn-checks.ts';
 import { handleTasksApi, handleTaskRecheck } from './harness/tasks-api.ts';
 import { handleThemes, readThemes, injectTheme } from './themes.ts';
@@ -124,7 +125,7 @@ const publicBoard=s.publicBoard&&Number.isInteger(s.publicBoard.port)&&s.publicB
 if(publicBoard&&[s.port,s.sharePort,publicPort].includes(publicBoard.port))throw Error("The public board needs its own loopback port.");
 const teamAccounts=new TeamAccounts(installDir());
 const scopedProject=new ScopedProject(s.root,installDir(),publicBoard?.projectAccountsOnly===true ? stagingBinding() : undefined);
-const publicHosts=()=>{const alternate=teamAddress(installDir());return [publicBoard?.host, alternate?new URL(alternate).host:undefined].filter(Boolean);};
+const publicHosts=()=>{const alternate=teamAddress(installDir());return [publicBoard?.host, alternate?new URL(alternate).host:undefined, ...Object.keys(publicBoard?.hosts??{})].filter(Boolean);};
 const teamSignIn=()=>publicBoard?.teamAccounts===true?(teamAddress(installDir())||'https://'+publicBoard.host)+'/sign-in':null;
 const teamListener=publicBoard?createServer((req,res)=>void serveBoard(req,res,true)):null;
 const guestListeners=[[guest,s.sharePort],[publicGuest,publicPort],[teamListener,publicBoard?.port]] as const;
@@ -145,7 +146,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
       const scheme = req.headers['x-forwarded-proto']?.toString().trim().toLowerCase();
       if (scheme !== undefined && scheme !== 'https') {
         if (scheme === 'http' && (req.method === 'GET' || req.method === 'HEAD')) {
-          res.writeHead(308, { location: `https://${publicBoard.host}${u.pathname}${u.search}`, 'cache-control': 'no-store' }).end();
+          res.writeHead(308, { location: `https://${host}${u.pathname}${u.search}`, 'cache-control': 'no-store' }).end();
         } else {
           res.writeHead(403, { 'cache-control': 'no-store' }).end();
         }
@@ -161,9 +162,10 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     const sameOrigin=req.headers.origin===selfOrigin;
     if(!team&&p.startsWith('/join/')){await send(res,new Response('Invite links are no longer used. Ask the workspace owner for a teammate login.',{status:410}));return;}
     const teamToken=team?sessionToken(req.headers.cookie):'';
-    const access=team?await teamAccess({path:p,method:req.method,enabled:publicBoard?.teamAccounts===true,sameOrigin,request:()=>request(req,'https'),accounts:teamAccounts,token:teamToken,requireProject:publicBoard?.projectAccountsOnly===true,workspaceExists:name=>projectNames(s.root).includes(name)}):null;
+    const boundWorkspace=team?publicBoard?.hosts?.[String(host).toLowerCase()]:undefined;
+    const access=team?await teamAccess({workspace:boundWorkspace,path:p,method:req.method,enabled:publicBoard?.teamAccounts===true,sameOrigin,request:()=>request(req,'https'),accounts:teamAccounts,token:teamToken,requireProject:publicBoard?.projectAccountsOnly===true,workspaceExists:name=>projectNames(s.root).includes(name)}):null;
     if(access?.response){await send(res,access.response);return;}
-    const signed=access?.member??null, also=signed?.also??[], mine=signed?[signed.workspace,...also]:[];
+    const signed=access?.member??null, also=boundWorkspace?[]:signed?.also??[], mine=signed?[signed.workspace,...also]:[];
     const asked=also.length?[/^\/(?:board\/[pw]|api\/rays|api\/board\/project)\/([a-z0-9][a-z0-9-]{0,63})(?:\/|$)/.exec(p)?.[1],u.searchParams.get('workspace'),u.searchParams.get('ray'),u.searchParams.get('project')].find(w=>!!w&&also.includes(w)&&projectNames(s.root).includes(w)):undefined;
     // A login opened to further workspaces acts there as a whole-workspace teammate.
     const member=signed&&asked?{...signed,workspace:asked}:signed;
@@ -185,6 +187,8 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
       // Downstream workspace routes only run after the teammate allowlist.
       tailnet=true;
     }
+    // Owner 21 Dec: a renamed workspace's old address forwards to its new name.
+    if(req.method==='GET'){const old=/^\/board\/([pw])\/([a-z0-9][a-z0-9-]{0,63})(\/.*)?$/.exec(p);const moved=old&&!projectNames(s.root).includes(old[2]!)?workspaceAlias(s.root,old[2]!):null;if(old&&moved){res.writeHead(302,{location:'/board/'+old[1]+'/'+moved+(old[3]??'')+u.search,'cache-control':'no-store'}).end();return;}}
     const image=CHAT_IMAGE_ROUTE.exec(p);
     const began=performance.now();let sent=0;res.once('finish',()=>noteRequest(req.method||'GET',p,performance.now()-began,res.statusCode,sent));
     if(req.method!=='GET'&&req.method!=='HEAD'&&p!=='/api/board/repository-folders'){clearFolderMemo();clearAnswers();if(!/\/(?:chat|model|wake|page-token)$/.test(p))routeCache.invalidate();}

@@ -700,7 +700,7 @@ ${boardNav('workspaces', '<button id="new" hidden>New workspace</button>')}
 ${Object.entries(REPLY_LANGUAGES).map(([code, label]) => `<option value="${code}">${label}</option>`).join("")}
 </select></label>
 </div>
-<div class="onb-meta"><span>Agent</span><span class="onb-prov" id="onb-prov" aria-live="polite"></span><a class="onb-fix" id="onb-fix" href="/board/connect" target="_blank" rel="noopener" hidden>Connect account</a></div>
+<div class="onb-meta"><span class="onb-prov" id="onb-prov" aria-live="polite"></span><a class="onb-fix" id="onb-fix" href="/board/connect" target="_blank" rel="noopener" hidden>Connect account</a></div>
 <div class="row"><span class="err" id="err" aria-live="polite"></span><button type="button" id="cancel">Cancel</button><button type="submit" id="create" disabled><span class="spin" aria-hidden="true"></span>Create</button></div>
 </form></section>
 ${clientEntry("home", { token })}</body></html>`;

@@ -16,6 +16,9 @@ export function projectAgentContext(root: string, ray: string, projectId: string
     ...(project.purpose ? ["Purpose: " + project.purpose] : []),
     ...project.expectations,
     ...projectSkillRows(root, ray, project.id).filter(skill => skill.on).map(skill => "- Skill: " + skill.name + " — " + skill.description.slice(0, 300)),
+    // Owner 21 Dec: agents see every installed skill, so "check the server" goes through the server skill.
+    ...(() => { const off = projectSkillRows(root, ray, project.id).filter(skill => !skill.on);
+      return off.length ? ["Also installed (skill_read opens any; open the one a request matches before acting instead of improvising):\n" + off.map(skill => "- " + skill.name + " — " + skill.description.slice(0, 200)).join("\n")] : []; })(),
     ...boardTasks(root, ray, project.id).slice(-24).map(task => "- " + taskColumn(task) + " " + task.id + " " + task.text.slice(0, 700)),
     ...listArtifacts(root, ray, project.id).filter(note => note.kind === "note").slice(-6)
       .map(note => "Note: " + note.title + "\n" + note.text.slice(0, 1000)),

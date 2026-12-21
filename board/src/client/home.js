@@ -36,11 +36,11 @@ missionEl.addEventListener("input", () => { if (!nameTouched) nameEl.value = slu
 missionEl.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!create.disabled) form.requestSubmit(); } });
 nameEl.addEventListener("input", () => { nameTouched = !!nameEl.value; err.textContent = ""; ready(); });
 form.addEventListener("input", ready);
+// Owner 21 Dec: no Agent choice: a new workspace uses the board's default connection, changed later in its Settings.
 function drawProviders() {
-  if (!providers) { tradRender(h(Fragment, null, h("span", null, "Checking accounts…")), provEl); fixEl.hidden = true; return; }
-  const shown = providers.length ? providers : [{ provider: "claude", ok: false, detail: err.textContent }, { provider: "codex", ok: false, detail: err.textContent }];
-  tradRender(h(Fragment, null, shown.map((p, i) => h("button", { type: "button", key: p.provider + p.auth, "data-pick": p.ok ? String(i) : undefined, "aria-pressed": p.ok ? String(pick === p) : undefined, disabled: p.ok ? undefined : true, title: (p.ok ? p.model : p.detail) || undefined }, p.auth === "chatgpt-plan" ? "ChatGPT" : p.provider === "claude" ? "Claude" : "Codex"))), provEl);
-  fixEl.hidden = providers.some((p) => p.ok);
+  const text = !providers ? "Checking the AI account…" : pick ? "" : "No AI account answers on this board.";
+  tradRender(text ? h("span", null, text) : null, provEl);
+  fixEl.hidden = !providers || !!pick;
 }
 provEl.addEventListener("click", (e) => { const s = e.target.closest("[data-pick]"); if (!s) return; pick = providers[Number(s.dataset.pick)]; drawProviders(); provEl.querySelector('[data-pick="' + s.dataset.pick + '"]')?.focus(); ready(); });
 async function probe() {

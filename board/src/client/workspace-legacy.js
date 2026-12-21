@@ -361,6 +361,8 @@ async function edit(body) {
 const pickBtn = document.getElementById("pick-btn"), pickMenu = document.getElementById("pick-menu");
 document.getElementById("pick-name").textContent = RAY;
 async function tabs() {
+  // Owner 21 Dec: a teammate's login belongs to one workspace: no switcher.
+  if (window.__arpehMe?.guest) { pickBtn.disabled = true; pickBtn.setAttribute("aria-label", "Workspace"); pickBtn.querySelector("i")?.remove(); return; }
   const d = await (await fetch("/api/board/projects", { cache: "no-store" })).json();
   const me = d.projects.find((p) => p.ray === RAY); if (me) document.getElementById("pick-dot").className = "dot" + (me.turns ? " running" : "");
   pickMenu.replaceChildren(...tradNodes(

@@ -71,7 +71,7 @@ function client() {
   width[1].onchange = function () { set(WIDTH, width[1].value); applyMine(); };
   side.appendChild(theme[0]); side.appendChild(lang[0]); side.appendChild(font[0]); side.appendChild(size[0]); side.appendChild(line[0]); side.appendChild(width[0]);
   var nav = mk('nav', { 'aria-label': 'Your pages' });
-  if (me.guest) { (me.workspaces && me.workspaces.length > 1 ? me.workspaces : [me.workspace || '']).forEach(function (w, i, all) { nav.appendChild(mk('a', { href: '/board/p/' + encodeURIComponent(w) }, all.length > 1 ? w : 'Workspace board')); }); if (me.username) nav.appendChild(mk('a', { href: '/account/password' }, 'Change password')); }
+  if (me.guest) { [me.workspace || ''].forEach(function (w, i, all) { nav.appendChild(mk('a', { href: '/board/p/' + encodeURIComponent(w) }, all.length > 1 ? w : 'Workspace board')); }); if (me.username) nav.appendChild(mk('a', { href: '/account/password' }, 'Change password')); }
   else { nav.appendChild(mk('a', { href: '/board/stats' }, 'Your stats')); nav.appendChild(mk('a', { href: '/board/projects' }, 'All workspaces')); }
   side.appendChild(nav);
   if (me.guest) {

@@ -856,8 +856,11 @@ export async function runProjectChatTurn(
   try { foldChatTurn(dir, turn, readEvents(dir, turnId), traced ?? read<ChatTrace>(traceFile(dir, turnId))); }
   catch (error) { console.error("Could not fold the turn into the context file:", error); }
   save(file, turn);
+  // Owner 21 Dec: a rename the workspace agent asked for happens once its turn has ended.
+  let here = ray;
+  try { here = (await import("../workspace-admin.ts")).finishPendingRename(root, ray); } catch (error) { console.error("Could not rename the workspace:", error); }
   // A message that arrived while this turn ran (an answered decision) is the next turn.
-  try { startQueuedTurn(root, ray, id); } catch (error) { console.error("Could not start the waiting message:", error); }
+  try { startQueuedTurn(root, here, id); } catch (error) { console.error("Could not start the waiting message:", error); }
 }
 
 /** The outside commits a turn opens with: saved beside the turn for the chat's marker, and the pointer moved on. */
@@ -1055,7 +1058,9 @@ export function workspaceAgentId(ray: string) {
 }
 const workspaceAgents = new Map<string, Promise<ProjectChat>>();
 export function ensureWorkspaceAgent(root: string, ray: string): Promise<ProjectChat> {
-  const saved = read<ProjectChat>(path.join(directory(root, ray, workspaceAgentId(ray)), "chat.json"));
+  // After a rename the workspace agent keeps its chat, made under the old name.
+  const saved = read<ProjectChat>(path.join(directory(root, ray, workspaceAgentId(ray)), "chat.json"))
+    ?? entries(chatRoot(root, ray)).filter(id => CHAT_ID.test(id)).map(id => read<ProjectChat>(path.join(directory(root, ray, id), "chat.json"))).find(chat => chat?.workspace);
   if (saved) return Promise.resolve(saved);
   const key = root + "\0" + ray;
   let pending = workspaceAgents.get(key);

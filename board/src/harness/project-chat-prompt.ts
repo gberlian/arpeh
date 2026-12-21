@@ -9,6 +9,7 @@ import { DeliveryTools, HarnessTools } from "./tools.tsx";
 import { deliveryContext, getBoardProject } from "../delivery-projects.ts";
 import { projectAgentContext } from "../project-agent-context.ts";
 import { HISTORY_SEARCH_DESCRIPTION } from "./history-search.ts";
+import { allSkills } from "./skills.ts";
 import { OUTSIDE_COMMITS_LINE } from "./outside-commits.ts";
 import { MODEL_CALL_TIMEOUT_MS } from "../workspace-settings.ts";
 
@@ -219,7 +220,7 @@ export function projectChatOptions(cfg: HarnessConfig, checkout: string): CallOp
 /** Owner 19 Dec: the workspace agent answers on the workspace page and forwards work to the projects' agents. */
 // Owner 20 Dec: "wtf why workspace agent cant create new projects or edit existing ones".
 export const WORKSPACE_TOOLS = new Set(["run", "view_image", "board_status", "project_message", "history_search", "checkpoint",
-  "project_create", "project_edit", "board_requirement_add", "requirement_edit", "board_card", "check_save"]);
+  "project_create", "project_edit", "board_requirement_add", "requirement_edit", "board_card", "check_save", "skill_read", "workspace_rename", "project_delete", "project_move"]);
 const NAMED_PROJECT = "The project's ID or exact title.";
 export const projectEditTool = () => jsx("tool", {
   name:"project_edit", description:"Rename a project of this workspace or change its purpose line or expectations, as the owner can on the board. Only the fields given change.",
@@ -246,19 +247,45 @@ export const projectMessageTool = () => jsx("tool", {
   ],
 }) as ToolNode;
 function workspaceAgentPrompt(ray: string, chat: ProjectChat, checkout: string, cfg: HarnessConfig, root: string, ownerAccess: boolean, all: FragmentNode) {
-  const children = all.children.filter((tool): tool is ToolNode => tool.type === "tool" && (tool.props.name === "run" || tool.props.name === "view_image"));
+  const children = all.children.filter((tool): tool is ToolNode => tool.type === "tool" && (tool.props.name === "run" || tool.props.name === "view_image" || tool.props.name === "skill_read"));
   if (ownerAccess) children.push(workspaceDirectoryTool());
-  children.push(boardStatusTool(), projectMessageTool(), projectCreateTool(), projectEditTool(), requirementAddTool(NAMED_PROJECT), requirementEditTool(), checkSaveTool(NAMED_PROJECT), boardCardTool(NAMED_PROJECT), checkpointTool(), historySearchTool());
+  children.push(boardStatusTool(), projectMessageTool(), projectCreateTool(), projectEditTool(), workspaceRenameTool(), projectDeleteTool(), projectMoveTool(), requirementAddTool(NAMED_PROJECT), requirementEditTool(), checkSaveTool(NAMED_PROJECT), boardCardTool(NAMED_PROJECT), checkpointTool(), historySearchTool());
   const projects = boardProjects(root, ray).map(p => "- " + p.title + " (ID " + p.id + ")" + (p.purpose ? ": " + p.purpose : "")).join("\n");
   const system = [
     "You are the workspace agent of the Apetown workspace " + ray + ". The owner writes to you on the workspace page, above all its projects.",
     "Answer questions about the workspace yourself: read a project's board with board_status (its ID or title; without one it lists the projects) and its repository, documents and Result with run. Do not edit files, commit or start services: the projects' agents do the work.",
-    "The owner's board edits you make yourself, never saying you cannot: create a project with project_create (its name, a one-line purpose, and the starting requirements the owner gives); rename it or change its purpose with project_edit; add a requirement with board_requirement_add, reword one with requirement_edit, and delete one or regenerate its check with board_card. Before deleting a requirement, name it in your reply and ask the owner to confirm; delete it only after they do. No tool deletes a project: tell the owner that is done on the board.",
+    "The owner's board edits you make yourself, never saying you cannot: create a project with project_create (its name, a one-line purpose, and the starting requirements the owner gives); rename it or change its purpose with project_edit; add a requirement with board_requirement_add, reword one with requirement_edit, and delete one or regenerate its check with board_card. Before deleting a requirement, name it in your reply and ask the owner to confirm; delete it only after they do. Rename this workspace with workspace_rename when the owner asks. Delete a project with project_delete only after naming it in your reply and the owner confirming it. Move a project to another workspace of this board with project_move; moving one to another board, such as the server board, is not built yet: say so.",
     "When the owner asks for work, send each project concerned one project_message, rewritten so it stands alone for that agent. Then reply in a few lines: what you answered, or which project got which request. Each project's agent replies in its own chat.",
     BATCH_LINE, PLAIN_REPLY_LINE, CONTEXT_LINE, HISTORY_LINE,
     "Projects of this workspace:\n" + (projects || "None yet."),
+    installedSkillsLine(),
     chatSetup(ray, chat, checkout),
     replyInstruction(cfg.replyLanguage),
   ].filter(Boolean).join("\n\n");
   return { system, tools: { ...all, children }, toolList: children.map(({ props }) => ({ name: props.name, description: props.description })) };
+}
+
+/** Owner 21 Dec: the workspace agent does what the owner asks about the workspace itself (workspace-admin.ts). */
+export const workspaceRenameTool = () => jsx("tool", {
+  name:"workspace_rename", description:"Rename this workspace when the owner asks. It happens as soon as your reply ends: links, teammate logins, chats and Results keep working and the old address forwards to the new one.",
+  children:[jsx("param", { name:"name", type:"string", required:true, children:"The new name: lowercase letters, digits and hyphens, e.g. voice-agents." })],
+}) as ToolNode;
+export const projectDeleteTool = () => jsx("tool", {
+  name:"project_delete", description:"Delete one project of this workspace: its folder, cards, chat and Result are set aside in the board's deleted-projects folder; a repository outside the workspace stays as it is. Only after you named the project in a reply and the owner confirmed it.",
+  children:[
+    jsx("param", { name:"project", type:"string", required:true, children:"The project's ID or exact title." }),
+    jsx("param", { name:"confirm", type:"string", required:true, children:"The project's exact name, as the owner confirmed it." }),
+  ],
+}) as ToolNode;
+export const projectMoveTool = () => jsx("tool", {
+  name:"project_move", description:"Move one project of this workspace to another workspace of this board, with its repository, cards, chat, decisions, documents and Result. Not to another board, such as a server's.",
+  children:[
+    jsx("param", { name:"project", type:"string", required:true, children:"The project's ID or exact title." }),
+    jsx("param", { name:"workspace", type:"string", required:true, children:"The target workspace's name." }),
+  ],
+}) as ToolNode;
+/** Owner 21 Dec: agents follow the installed skills (server-ops for servers) instead of improvising. */
+function installedSkillsLine() {
+  const skills = allSkills();
+  return skills.length ? "Installed skills: when a request matches one (reaching a server, publishing, a library), open it with skill_read first and follow it instead of improvising commands.\n" + skills.map(s => "- " + s.name + ": " + s.description.slice(0, 240)).join("\n") : "";
 }
