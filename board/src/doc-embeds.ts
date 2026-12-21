@@ -18,6 +18,7 @@
  *   POST /api/rays/<ray>/source {ref, text}             saves a Markdown document (owner only) */
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { readdirSync as listDir, readFileSync as readFileText } from "node:fs";
 import path from "node:path";
 import MarkdownIt from "markdown-it";
 import { extract, firstSourceHeading, hasExtension, isMarkdownPath, languageOf, parseRef } from "./vendor/md-embed.js";
@@ -279,6 +280,30 @@ const downloadType = (name: string) => /[.](md|markdown)$/i.test(name) ? "text/m
 /** Built PDFs, kept while their documents' text is unchanged (owner 11 Dec: do not rebuild an unchanged document). */
 const pdfCache = new Map<string, Uint8Array>();
 
+/** A project document a turn deleted: its path in the repository, for its History (no dot-folders, no way out). */
+function deletedFile(roots: Roots, ray: string, ref: string) {
+  const m = /^repo:([\w-]+)\/(.+)$/.exec(ref), base = m ? projectCodeRepository(roots.rays, ray, m[1]!) : undefined;
+  if (!m || !base || /\0/.test(m[2]!) || m[2]!.split("/").some(part => !part || part.startsWith("."))) throw new SourceError("File not found.", 404);
+  return path.resolve(base, ...m[2]!.split("/"));
+}
+/** Commit hash -> the chat turn whose merge brought it (turns/<id>.changed.jsonl, from 21 Dec). */
+function commitTurns(rays: string, ray: string) {
+  const out = new Map<string, { chat: string; turn: string }>(), dir = path.join(rays, ray, ".board", "harness", "chats");
+  let chats: string[] = [];
+  try { chats = listDir(dir); } catch { return out; }
+  for (const chat of chats) {
+    let names: string[] = [];
+    try { names = listDir(path.join(dir, chat, "turns")).filter(n => n.endsWith(".changed.jsonl")); } catch { continue; }
+    for (const name of names) try {
+      for (const line of readFileText(path.join(dir, chat, "turns", name), "utf8").split("\n")) {
+        if (!line) continue;
+        for (const hash of (JSON.parse(line) as { commits?: string[] }).commits ?? []) out.set(hash, { chat, turn: name.slice(0, -".changed.jsonl".length) });
+      }
+    } catch {}
+  }
+  return out;
+}
+
 export async function handleDocSources(req: Request, roots: Roots, names: string[], trusted: boolean, port = 0): Promise<Response | null> {
   const url = new URL(req.url), m = /^\/api\/rays\/([\w.-]+)\/(embed|source|book|pdf|history|download)$/.exec(url.pathname);
   if (!m) return null;
@@ -332,7 +357,15 @@ export async function handleDocSources(req: Request, roots: Roots, names: string
       // Owner 11 Dec: the History tab, every change of the document from its repository.
       const ref = url.searchParams.get("ref") ?? "";
       if (ref.startsWith("artifact:")) return json({ commits: [] });
-      return json({ commits: (await import("./doc-history.ts")).documentHistory(sourceFile(roots, ray!, ref)) });
+      // Owner 21 Dec: a link under a reply opens History at its turn's change (from..to), a deleted document included,
+      // and each change names the turn that made it.
+      const from = url.searchParams.get("from") ?? "", to = url.searchParams.get("to") ?? "";
+      let file: string;
+      try { file = sourceFile(roots, ray!, ref); }
+      catch (error) { if (!(error instanceof SourceError) || error.status !== 404) throw error; file = deletedFile(roots, ray!, ref); }
+      const turns = commitTurns(roots.rays, ray!);
+      const commits = (await import("./doc-history.ts")).documentHistory(file, 80, from && to ? { from, to } : undefined);
+      return json({ commits: commits.map(c => turns.has(c.hash) ? { ...c, turn: turns.get(c.hash) } : c) });
     }
     if (req.method === "GET" && kind === "book") {
       // Owner 11 Dec: the document window's Book tab, rendered with md-aio.

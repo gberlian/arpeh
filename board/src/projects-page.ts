@@ -243,6 +243,7 @@ dialog#new-chat-dialog { width:min(560px, calc(100vw - 32px)); padding:0; }
 dialog.image-full { padding:0; border:0; background:transparent; max-width:96vw; max-height:96vh; overflow:auto; cursor:zoom-out; } dialog.image-full::backdrop { background:rgb(0 0 0 / .8); } dialog.image-full img { display:block; max-width:none; }
 .turn-produced { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 0; } .turn-produced a { display:inline-flex; gap:6px; align-items:baseline; padding:3px 9px; border:1px solid var(--rule); border-radius:999px; font-size:12.5px; text-decoration:none; color:inherit; overflow-wrap:anywhere; } .turn-produced a:hover { background:var(--rule); } .turn-produced small { opacity:.65; }
 .turn-produced-more { align-self:center; font-size:12.5px; opacity:.65; }
+.turn-produced a.doc-added small { color:#2ea043; } .turn-produced a.doc-deleted small { color:#f85149; } .turn-produced a.doc-edited small { color:var(--done); }
 .trace .trace-pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:10px; }
 .trace .trace-pair > * { min-width:0; }
 .trace-tool small { color:var(--mute); margin-left:6px; }

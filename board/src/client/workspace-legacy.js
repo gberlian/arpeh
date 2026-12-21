@@ -3373,10 +3373,12 @@ function drawParallelChat(data) {
 function producedNode(items) {
   return h("nav", { key:"produced", class:"turn-produced", "aria-label":"What this turn produced" }, items.map((item, i) => {
     if (item.kind === "more") return h("span", { key:"more", class:"turn-produced-more" }, item.count + " more");
-    const kind = item.kind === "decision" ? (item.answered ? "Answer read" : "Decision") : item.kind === "message" ? "Sent to" : item.result ? "Result" : "Document";
+    const kind = item.kind === "decision" ? (item.answered ? "Answer read" : "Decision") : item.kind === "message" ? "Sent to" : item.result ? "Result" : ({ added:"Added", edited:"Edited", deleted:"Deleted" })[item.change] || "Document";
+    // Owner 21 Dec: a document link says whether the turn added, edited or deleted it and opens its History at that change.
     const attrs = item.kind === "decision" ? { class:"dec", "data-decision":item.id, href:"?decision=" + encodeURIComponent(item.id) }
-      : item.kind === "message" ? { "data-produced-project":item.projectId, "data-produced-turn":item.turn, href:"/board/p/" + encodeURIComponent(RAY) + "?project=" + encodeURIComponent(item.projectId) + "#turn-" + item.turn }
-      : { "data-produced-doc":item.ref, href:"#" };
+      : item.kind === "message" ? (item.href ? { href:item.href, target:"_blank", rel:"noopener", "data-produced-text":item.text || "" }
+        : { "data-produced-project":item.projectId, "data-produced-turn":item.turn, "data-produced-text":item.text || "", href:"/board/p/" + encodeURIComponent(RAY) + "?project=" + encodeURIComponent(item.projectId) + "#turn-" + item.turn })
+      : { "data-produced-doc":item.ref, "data-produced-change":item.change || "", "data-produced-from":item.from || "", "data-produced-to":item.to || "", class:item.change ? "doc-" + item.change : undefined, href:"#" };
     return h("a", { key:"p" + i, ...attrs }, h("small", { key:"kind" }, kind), " " + (item.kind === "decision" ? item.title : item.kind === "message" ? item.project : item.name));
   }));
 }
@@ -3407,7 +3409,7 @@ function linkAskedDecisions(html, turn) {
 parallelLog.addEventListener("click", event => {
   const link = event.target.closest("a[href]");
   if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-  if (link.dataset.producedDoc) { event.preventDefault(); void openSourceInPanel(link.dataset.producedDoc); return; }
+  if (link.dataset.producedDoc) { const d = link.dataset; event.preventDefault(); void openSourceInPanel(d.producedDoc, 0, false, d.producedChange ? { change:d.producedChange, from:d.producedFrom, to:d.producedTo } : null); return; }
   if (link.dataset.producedTurn) { event.preventDefault(); openProducedTurn(link.dataset.producedProject, link.dataset.producedTurn); return; }
   if (openChatDocument(event, link) || !link.dataset.decision) return;
   event.preventDefault();
@@ -4106,6 +4108,27 @@ document.addEventListener("mouseover", e => {
   if (card) cardHoverTimer = setTimeout(() => showCardHover(card), 300);
 });
 for (const kind of ["mousedown", "wheel", "keydown"]) document.addEventListener(kind, hideCardHover, { capture:true, passive:true });
+// Owner 21 Dec: hovering a "Sent to" link under a reply shows the request that was sent, like a card's preview.
+let sentHover = null, sentHoverLink = null, sentHoverTimer = 0;
+function hideSentHover() { clearTimeout(sentHoverTimer); sentHover?.remove(); sentHover = null; }
+document.addEventListener("mouseover", e => {
+  const link = e.target.closest?.("a[data-produced-text]") || null;
+  if (link === sentHoverLink) return;
+  sentHoverLink = link; hideSentHover();
+  if (!link || !link.dataset.producedText) return;
+  sentHoverTimer = setTimeout(() => {
+    if (!link.isConnected) return;
+    const box = document.createElement("div"), pre = document.createElement("pre");
+    box.className = "card-hover"; box.setAttribute("role", "tooltip"); box.dataset.sentPreview = "1";
+    pre.className = "check-log"; pre.style.whiteSpace = "pre-wrap"; pre.textContent = link.dataset.producedText;
+    box.append(pre); document.body.append(box); sentHover = box;
+    const r = link.getBoundingClientRect(), below = innerHeight - r.bottom - 12, above = r.top - 12, under = below >= box.offsetHeight || below >= above;
+    box.style.maxHeight = Math.max(120, under ? below : above) + "px";
+    box.style.top = (under ? r.bottom + 4 : Math.max(8, r.top - 4 - box.offsetHeight)) + "px";
+    box.style.left = Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + "px";
+  }, 300);
+});
+for (const kind of ["mousedown", "wheel", "keydown"]) document.addEventListener(kind, hideSentHover, { capture:true, passive:true });
 // Every card has one ⋯ menu (owner 7 Dec: "how do i delete it?"). Owner 8 Dec: Delete acts at once, no confirmation, and
 // cards have no Archive.
 // Owner 17 Dec ("why i cannot copy reference to this card"): the same words a message's Copy reference gives, with the card's ID.
@@ -4948,12 +4971,12 @@ function openChatDocument(event, link) {
   }
   return false;
 }
-function addDocumentControls(session, area, ref, reopen, { parts = [], edit = false } = {}) {
+function addDocumentControls(session, area, ref, reopen, { parts = [], edit = false, change = null, line = 0 } = {}) {
   if (panelCard !== session) return;
   const heading = pbody.querySelector(".pcard h2");
   if (!heading) return;
   mountDocumentTabs({
-    heading, documentBody: area, workspace: RAY, parts, edit,
+    heading, documentBody: area, workspace: RAY, parts, edit, change, line,
     editable: parts.length > 0 && P?.editEnabled !== false,
     isOpen: () => panelCard === session,
     setEditing: editing => { session.editing = editing; },
@@ -5062,7 +5085,7 @@ function openSummaryReader(projectId) {
   showPanel();
 }
 // The Open link in an embed's header opens its source in the same reader, at the quoted lines.
-async function openSourceInPanel(source, start, edit = false) {
+async function openSourceInPanel(source, start, edit = false, change = null) {
   const session = { source };
   beginPanel(session);
   panel.classList.add("wide");
@@ -5070,6 +5093,12 @@ async function openSourceInPanel(source, start, edit = false) {
   showPanel();
   const area = pbody.querySelector(".board-document");
   try {
+    if (!access && change?.change === "deleted") {
+      // Owner 21 Dec: a document the turn deleted opens on its History, whose last change shows the removed text.
+      area.textContent = "This turn deleted the document; History shows its last version as removed lines.";
+      addDocumentControls(session, area, source, () => openSourceInPanel(source, start, edit, change), { parts:[{ ref:source }], change });
+      return;
+    }
     if (!access && /[.](png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i.test(source)) {
       // Owner 21 Dec: a picture (a Result image under a reply) opens as the picture.
       const img = document.createElement("img");
@@ -5107,7 +5136,7 @@ async function openSourceInPanel(source, start, edit = false) {
     const line = Number(start);
     const target = line > 1 && area.querySelector('[data-line="' + line + '"]');
     if (target) { target.classList.add("hit"); target.scrollIntoView({ block:"center" }); }
-    addDocumentControls(session, area, source, () => openSourceInPanel(source, start), { edit, parts:doc.editable ? [{ ref:source }] : [] });
+    addDocumentControls(session, area, source, () => openSourceInPanel(source, start, false, change), { edit, parts:doc.editable ? [{ ref:source }] : [], change, line:Number(start) || 0 });
   } catch (error) { if (panelCard === session) area.textContent = error.message; }
 }
 function projectCodeNodes(project, repo) {

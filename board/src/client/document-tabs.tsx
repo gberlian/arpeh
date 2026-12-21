@@ -2,11 +2,13 @@
 import { render } from "tradjs/client";
 import type { DocChange } from "../doc-history-types";
 
+// Owner 21 Dec: the rendered Document view is gone; a document opens in Book, next to PDF.
 const tabs = [
-  ["read", "Document"], ["book", "Book"], ["pdf", "PDF"],
+  ["book", "Book"], ["pdf", "PDF"],
   ["history", "History"], ["source", "Markdown source"],
 ] as const;
-type Tab = typeof tabs[number][0];
+type Tab = "read" | typeof tabs[number][0];
+type Range = { change?: string; from?: string; to?: string };
 type Part = { ref: string; title?: string };
 type Change = DocChange & { part?: string };
 type Options = {
@@ -22,13 +24,24 @@ type Options = {
   reference: (ref: string) => URL;
   openSource: (ref: string) => void;
   saveSource: (url: string, change: { ref: string; text: string; before: string }) => Promise<void>;
+  /** The change of a turn whose link opened the document (owner 21 Dec): History opens on it. */
+  change?: Range | null;
+  line?: number;
 };
 
-function HistoryChange({ change }: { change: Change; key?: number }) {
-  const facts = [new Date(change.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }), change.author,
-    change.part, change.hash.length === 40 ? change.hash.slice(0, 7) : "", change.diff && `+${change.added} −${change.removed}`];
-  return <section className="doc-change">
-    <header><b>{change.subject}</b><span className="mute">{facts.filter(Boolean).join(" · ")}</span></header>
+const KIND = { added: "Added", edited: "Edited", deleted: "Deleted" } as const;
+/** Owner 21 Dec: one entry per change: what it did, its summary, when, who and which turn, then the lines. */
+function HistoryChange({ change, workspace }: { change: Change; workspace: string; key?: number }) {
+  const kind = change.kind ?? "edited";
+  const facts = [new Date(change.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }), change.author, change.part,
+    change.hash.length === 40 ? change.hash.slice(0, 7) : "", change.diff && `+${change.added} −${change.removed}`].filter(Boolean).join(" · ");
+  const turn = change.turn && `/board/p/${encodeURIComponent(workspace)}?project=${encodeURIComponent(change.turn.chat)}#turn-${change.turn.turn}`;
+  return <section className={"doc-change" + (change.selected ? " selected" : "")} data-hash={change.hash} data-change-kind={kind}>
+    <header>
+      <span className={"doc-change-kind " + kind}>{KIND[kind]}</span>
+      <b className="doc-change-summary">{change.subject || "No message"}</b>
+      <span className="doc-change-facts">{facts}{turn && <> · <a href={turn}>open the turn</a></>}</span>
+    </header>
     {change.diff && <pre>{change.diff.split("\n").map((line, index) => <span key={index}
       className={line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : line.startsWith("@@") ? "hunk" : "same"}>{line || " "}</span>)}</pre>}
   </section>;
@@ -37,7 +50,7 @@ function HistoryChange({ change }: { change: Change; key?: number }) {
 function errorMessage(error: unknown) { return error instanceof Error ? error.message : String(error); }
 
 export function mountDocumentTabs(options: Options) {
-  const { parts, editable, heading, documentBody } = options;
+  const { parts, heading, documentBody } = options, range = options.change, deleted = range?.change === "deleted", editable = options.editable && !deleted;
   const actions = document.createElement("div");
   actions.className = "document-actions";
   const panels = {
@@ -64,14 +77,15 @@ export function mountDocumentTabs(options: Options) {
       const refs = parts.slice(0, 20);
       const all: Change[] = [];
       for (const part of refs) {
-        const response = await fetch(`${base}/history?${new URLSearchParams({ ref: part.ref })}`, { cache: "no-store" });
+        const response = await fetch(`${base}/history?${new URLSearchParams({ ref: part.ref, ...(range?.from && range.to ? { from: range.from, to: range.to } : {}) })}`, { cache: "no-store" });
         const data: { commits?: DocChange[]; error?: string } = await response.json();
         if (!response.ok) throw Error(data.error || "Could not read the history.");
         for (const change of data.commits || []) all.push({ ...change, part: refs.length > 1 ? part.title : undefined });
       }
       all.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
       if (!options.isOpen()) return;
-      render(all.length ? <>{all.map((change, index) => <HistoryChange key={index} change={change} />)}</> : <p className="mute">No recorded changes.</p>, panels.history);
+      render(all.length ? <>{all.map((change, index) => <HistoryChange key={index} change={change} workspace={options.workspace} />)}</> : <p className="mute">No recorded changes.</p>, panels.history);
+      panels.history.querySelector(".doc-change.selected")?.scrollIntoView({ block: "start" });
     } catch (error) {
       if (options.isOpen()) render(<p>{errorMessage(error)}</p>, panels.history);
     }
@@ -125,11 +139,11 @@ export function mountDocumentTabs(options: Options) {
     for (const [name, panel] of Object.entries(panels)) panel.hidden = name !== tab;
     options.setEditing(tab === "source");
     render(<>
-      {parts.length > 0 && <div className="document-tabs" role="tablist">{tabs.filter(([id]) => id !== "source" || editable)
+      {parts.length > 0 && <div className="document-tabs" role="tablist">{tabs.filter(([id]) => deleted ? id === "history" : id !== "source" || editable)
         .map(([id, title]) => <button key={id} type="button" role="tab" data-doc-tab={id} aria-selected={String(id === tab) as "true" | "false"} onClick={() => select(id)}>{title}</button>)}</div>}
       <button type="button" className="quiet" data-copy-document="1" onClick={(event: MouseEvent) => options.copyReference(event.currentTarget as HTMLButtonElement)}>Copy reference</button>
-      {parts.length === 1 && <a className="document-download" data-download="md" href={`${base}/download?${new URLSearchParams({ ref: parts[0]!.ref })}`} download="">Download .md</a>}
-      {parts.length > 0 && <a className="document-download" data-download="pdf" href={`${base}/pdf?${partQuery}&download=1`} download="">Download PDF</a>}
+      {parts.length === 1 && !deleted && <a className="document-download" data-download="md" href={`${base}/download?${new URLSearchParams({ ref: parts[0]!.ref })}`} download="">Download .md</a>}
+      {parts.length > 0 && !deleted && <a className="document-download" data-download="pdf" href={`${base}/pdf?${partQuery}&download=1`} download="">Download PDF</a>}
     </>, actions);
     if (tab === "book" && !panels.book.hasChildNodes()) {
       render(<iframe title="Book" className="document-book-frame" src={`${base}/book?${partQuery}`} />, panels.book);
@@ -144,5 +158,5 @@ export function mountDocumentTabs(options: Options) {
     }
   }
 
-  select(options.edit && editable ? "source" : "read");
+  select(range ? "history" : options.edit && editable ? "source" : !parts.length || (options.line ?? 0) > 1 ? "read" : "book");
 }

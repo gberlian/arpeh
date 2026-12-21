@@ -2,11 +2,12 @@ import type { ChatEvent } from "./project-chats.ts";
 import { outsideOwnFiles } from "./generated-paths.ts";
 
 /** One line of turns/<id>.changed.jsonl: files a merge brought to main, or Result files the turn wrote. */
-export type Changed = { project?: string; files?: string[]; result?: string[] };
+/** added and deleted (owner 21 Dec) mark how a merge changed each file; from..to are its commits. */
+export type Changed = { project?: string; files?: string[]; result?: string[]; added?: string[]; deleted?: string[]; from?: string; to?: string; commits?: string[] };
 export type Produced =
   | { kind: "decision"; id: string; title: string; answered?: true }
-  | { kind: "document"; ref: string; name: string; result?: true }
-  | { kind: "message"; project: string; projectId: string; turn: string }
+  | { kind: "document"; ref: string; name: string; result?: true; change?: "added" | "edited" | "deleted"; from?: string; to?: string }
+  | { kind: "message"; project: string; projectId: string; turn: string; text?: string; href?: string }
   | { kind: "more"; count: number };
 
 const DOCUMENT = /\.(md|markdown|txt|csv)$/i;
@@ -39,13 +40,20 @@ export function turnProduced(events: readonly ChatEvent[], changed: readonly Cha
       // Requests sent before 20 Dec name no turn: it is found by its text in the project's chat.
       const turn = /\(turn ([0-9a-f-]{36})\)/.exec(end.output)?.[1] ??
         (project && /^Sent to |is busy/.test(end.output) ? forwarded?.(project.id, "[Workspace agent] " + String(input?.text ?? "").trim()) : undefined);
-      if (turn && project) add("m:" + turn, { kind: "message", project: project.title, projectId: project.id, turn });
+      if (turn && project) add("m:" + turn, { kind: "message", project: project.title, projectId: project.id, turn, text: String(input?.text ?? "").trim().slice(0, 4000) });
+    } else if (e.name === "workspace_message") {
+      // Owner 21 Dec: a request sent to another workspace (on this Mac or the server board) links to the turn it started there.
+      const input = e.input as { text?: unknown } | null, m = /^Sent to (.+?) \(turn ([0-9a-f-]{36})\)[^]*?Opens at (\S+)/.exec(end.output);
+      if (m) add("m:" + m[2], { kind: "message", project: m[1]!, projectId: "", turn: m[2]!, href: m[3]!, text: String(input?.text ?? "").trim().slice(0, 4000) });
     }
   }
   const docs: Produced[] = [];
   const addDoc = (key: string, item: Produced) => { if (!seen.has(key)) { seen.add(key); docs.push(item); } };
   for (const c of changed) {
-    for (const file of c.files ?? []) if (c.project && isDocument(file) && !outsideOwnFiles(file)) addDoc("f:" + c.project + "/" + file, { kind: "document", ref: "repo:" + c.project + "/" + file, name: file });
+    for (const file of c.files ?? []) if (c.project && isDocument(file) && !outsideOwnFiles(file)) {
+      const change = c.added?.includes(file) ? "added" as const : c.deleted?.includes(file) ? "deleted" as const : c.added || c.deleted ? "edited" as const : undefined;
+      addDoc("f:" + c.project + "/" + file, { kind: "document", ref: "repo:" + c.project + "/" + file, name: file, ...(change ? { change } : {}), ...(change && c.from && c.to ? { from: c.from, to: c.to } : {}) });
+    }
     for (const file of c.result ?? []) if (projectId && !outsideOwnFiles(file)) addDoc("r:" + file, { kind: "document", ref: "rays:" + ray + "/.apetown/results/" + projectId + "/" + file, name: file, result: true });
   }
   out.push(...docs.slice(0, SHOWN_DOCUMENTS));

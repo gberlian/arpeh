@@ -7,7 +7,7 @@ import { boardProjects, getBoardProject, projectCodeRepository, projectMainBranc
 import { parseRpm } from "../rpm.ts";
 import { applySubscriptionEnv, subscriptionInUse } from "./subscriptions.ts";
 import { readConfig, CLAUDE_CODE_EFFORTS, responsesEfforts, usesClaudeCode, type HarnessConfig, type ThinkingEffort } from "./provider.ts";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { configForModel } from "./model-catalog.ts";
 import { killProcessTree, spawnAsync } from "./tasks.ts";
 import { modelUsage, turnDetails, type RuntimeCapture } from "./turn-trace.ts";
@@ -83,6 +83,18 @@ function forwardedTurn(root: string, ray: string, projectId: string, text: strin
     const found = getTurns(dir).find(t => t.text === text);
     if (found) return found.id;
   }
+}
+/** Owner 21 Dec: which files a merge added and deleted (the rest it edited), and its commits, so a reply's document
+ * links say what the turn did and open History at that change. */
+export function changeKinds(repo: string, from?: string, to?: string) {
+  if (!from || !to) return {};
+  const git = (args: string[]) => spawnSync("git", args, { cwd: repo, encoding: "utf8", timeout: 15_000, windowsHide: true }).stdout ?? "";
+  const added: string[] = [], deleted: string[] = [];
+  for (const line of git(["diff", "--name-status", "--no-renames", from, to]).split("\n")) {
+    const [kind, file] = line.split("\t");
+    if (file && kind === "A") added.push(file); else if (file && kind === "D") deleted.push(file);
+  }
+  return { added, deleted, from, to, commits: git(["rev-list", from + ".." + to]).split("\n").filter(Boolean).slice(0, 200) };
 }
 /** Notes files a merge brought to main against the chat's running turn. */
 function noteChanged(dir: string, entry: Changed) {
@@ -265,7 +277,7 @@ export async function mergeChatProjects(root: string, ray: string, id: string, s
     if (result.status !== "nothing" || readMerges(dir)[project]?.status !== "nothing") saveMerge(dir, project, result);
     // The agent's own commits never show as "commits by others" at the start of its next turn.
     if (result.status === "merged" && result.from && result.to) await recordOwnCommits(dir, repo, result.from, result.to).catch(() => {});
-    if (result.status === "merged" && result.files?.length) noteChanged(dir, { project, files: result.files.slice(0, 200) });
+    if (result.status === "merged" && result.files?.length) noteChanged(dir, { project, files: result.files.slice(0, 200), ...changeKinds(repo, result.from, result.to) });
     results.push(result);
   }
   return results;

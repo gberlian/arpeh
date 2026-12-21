@@ -22,7 +22,7 @@ test("a turn's decisions, changed documents, Result files and project messages b
   expect(produced).toEqual([
     { kind:"decision", id:"d-20261220T100000-abcdef0123", title:"Wording" },
     { kind:"decision", id:"d-20261219T100000-0123456789", title:"Layout", answered:true },
-    { kind:"message", project:"Landing", projectId:"l1", turn },
+    { kind:"message", project:"Landing", projectId:"l1", turn, text:"Fix the hero" },
     { kind:"document", ref:"repo:p1/docs/how-it-works.md", name:"docs/how-it-works.md" },
     { kind:"document", ref:"rays:ws/.apetown/results/p1/index.tsx", name:"index.tsx", result:true },
   ]);
@@ -30,7 +30,7 @@ test("a turn's decisions, changed documents, Result files and project messages b
   const older: ChatEvent[] = [{ kind:"start", id:"o", name:"project_message", input:{ project:"l1", text:"Fix the hero " } },
     { kind:"end", id:"o", output:"Sent to Landing; its agent started a turn.", failed:false }];
   expect(turnProduced(older, [], "ws", undefined, () => [{ id:"l1", title:"Landing" }], (p, text) => p === "l1" && text === "[Workspace agent] Fix the hero" ? turn : undefined))
-    .toEqual([{ kind:"message", project:"Landing", projectId:"l1", turn }]);
+    .toEqual([{ kind:"message", project:"Landing", projectId:"l1", turn, text:"Fix the hero" }]);
 });
 
 test("a picture a tool returned is kept and served for turn details", async () => {

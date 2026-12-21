@@ -246,7 +246,11 @@ export const DOC_STYLE = `.board-document { max-width: var(--my-document-width, 
 .board-document { line-height:var(--document-line-height, 1.7); }
 .document-tabs { display:inline-flex; gap:2px; border-bottom:1px solid var(--rule); } .document-tabs button { border:0; border-bottom:2px solid transparent; border-radius:0; background:none; color:var(--mute); padding:6px 12px; font:inherit; cursor:pointer; }
 .document-tabs button[aria-selected=true] { color:var(--text); border-bottom-color:var(--done); } .document-book-frame { display:block; width:100%; height:72vh; border:1px solid var(--rule); border-radius:6px; background:#fff; }
-.doc-history .doc-change { margin:0 0 18px; } .doc-history header { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:baseline; margin:0 0 6px; } .doc-history pre { margin:0; padding:8px 0; border:1px solid var(--rule); border-radius:6px; overflow-x:auto; font-size:12px; line-height:1.5; }
+.doc-history { display:flex; flex-direction:column; gap:12px; } .doc-history .doc-change { margin:0; padding:10px 12px; border:1px solid var(--rule); border-radius:8px; min-width:0; }
+.doc-history .doc-change.selected { border-color:var(--done); box-shadow:0 0 0 1px var(--done); background:color-mix(in srgb, var(--done) 7%, transparent); }
+.doc-history header { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; margin:0 0 8px; } .doc-change-summary { flex:1 1 24ch; min-width:0; overflow-wrap:anywhere; } .doc-change-facts { color:var(--mute); font-size:12.5px; overflow-wrap:anywhere; }
+.doc-change-kind { font-size:11.5px; font-weight:600; padding:1px 8px; border-radius:999px; border:1px solid currentColor; } .doc-change-kind.added { color:#2ea043; } .doc-change-kind.deleted { color:#f85149; } .doc-change-kind.edited { color:var(--soft); }
+.doc-history pre { margin:0; padding:6px 0; border:1px solid var(--rule); border-radius:6px; overflow:auto; max-height:60vh; font-size:12px; line-height:1.5; }
 .doc-history pre span { display:block; padding:0 10px; white-space:pre-wrap; } .doc-history pre .add { background:rgba(46,160,67,.18); } .doc-history pre .del { background:rgba(248,81,73,.18); } .doc-history pre .hunk { color:var(--mute); }
 .document-source-switch { display:inline-flex; gap:8px; padding:6px 0; min-height:32px; box-sizing:border-box; color:var(--soft); }
 .document-source-switch input:focus-visible { outline:2px solid var(--done); outline-offset:3px; }
