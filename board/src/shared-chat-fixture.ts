@@ -18,7 +18,7 @@ async function freePorts() {
 
 // Only the AI subscriptions are fixtures. Use real HTTPS sessions, worker processes, Git and chat persistence.
 type Session = {cookie:string; ask:(route:string,body?:object)=>Promise<Response>};
-export async function withTeam(run:(fixture:{ann:Session;bob:Session;agent:{id:string};browser:import('puppeteer-core').Browser;origin:string;board:string;dir:string;project:string;gpt:string;claude:string;post:(route:string,body:object)=>Promise<Response>;loginAs:(session:Session)=>void})=>Promise<void>) {
+export async function withTeam(run:(fixture:{ann:Session;bob:Session;agent:{id:string};owner:string;browser:import('puppeteer-core').Browser;origin:string;board:string;dir:string;project:string;gpt:string;claude:string;post:(route:string,body:object)=>Promise<Response>;loginAs:(session:Session)=>void})=>Promise<void>) {
  const [port,teamPort]=await freePorts(), dir=mkdtempSync(path.join(tmpdir(),'team-chat-'));
  const root=path.join(dir,'workspaces'),data=path.join(dir,'data'),home=path.join(dir,'home'),bin=path.join(dir,'bin'),code=path.join(dir,'code');
  const board=path.join(root,'team','.board'),host='board.example.test',origin='https://'+host,owner='http://127.0.0.1:'+port,ws='/api/rays/team';
@@ -69,9 +69,9 @@ echo '{"type":"result","is_error":false,"result":"answered","structured_output":
    const headers=new Headers(request.headers);headers.delete('accept-encoding');headers.delete('content-length');headers.set('cookie',cookie);
    return req(u.pathname+u.search,{headers:Object.fromEntries(headers),method:request.method,body:request.method==='POST'?await request.arrayBuffer():undefined});
   }});
-  const browser=await (await import('puppeteer-core')).default.launch({executablePath:process.env.HARNESS_CHROME||(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'/usr/bin/chromium'),args:['--no-sandbox','--ignore-certificate-errors','--no-proxy-server',`--host-resolver-rules=MAP ${host} 127.0.0.1:${proxy.port}, MAP * ~NOTFOUND`]});
+  const browser=await (await import('puppeteer-core')).default.launch({executablePath:process.env.HARNESS_CHROME||(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'/usr/bin/chromium'),args:['--no-sandbox','--ignore-certificate-errors','--no-proxy-server',`--host-resolver-rules=MAP ${host} 127.0.0.1:${proxy.port}, EXCLUDE 127.0.0.1, MAP * ~NOTFOUND`]});
   try {
-   await run({ann,bob,agent,browser,origin,board,dir,project,gpt,claude,post,loginAs:(session:typeof ann)=>{cookie=session.cookie;}});
+   await run({ann,bob,agent,owner,browser,origin,board,dir,project,gpt,claude,post,loginAs:(session:typeof ann)=>{cookie=session.cookie;}});
   } finally {await browser.close();proxy.stop(true);}
  } finally {child.kill();await child.exited;rmSync(dir,{recursive:true,force:true});}
 }

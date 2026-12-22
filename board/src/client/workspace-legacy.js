@@ -1,3 +1,4 @@
+import { currentModels, fillModelMenu } from "./model-menu";
 import { mountTeamPeople } from "./team-people";
 import { mountSubscriptions } from "./subscriptions.js";
 // The old controller still shares state across chat, cards and settings. Keep new UI in imported components.
@@ -2668,6 +2669,8 @@ const chatPicker = document.getElementById("workspace-chats");
 const agentTabs = document.getElementById("agent-tabs");
 const workspaceLayout = document.getElementById("project-layout");
 const mobilePanes = document.getElementById("mobile-panes");
+const phoneLayout = matchMedia("(max-width:900px)");
+const audienceMenu = document.getElementById("audience-menu-slot");
 const newChatButton = document.getElementById("new-chat");
 const newChatDialog = document.getElementById("new-chat-dialog");
 const newChatForm = newChatDialog.querySelector("form");
@@ -2844,7 +2847,8 @@ function setMobilePane(pane) {
 }
 mobilePanes.onclick = e => {
   const pane = e.target.closest("[data-mobile-pane]")?.dataset.mobilePane;
-  if (pane) setMobilePane(pane);
+  if (pane === "agents" && projectDetail !== "chat") showProjectDetails("chat");
+  else if (pane) setMobilePane(pane);
   if (pane === "agents" && matchMedia("(max-width:900px)").matches) requestAnimationFrame(followLatest);
 };
 try { if (localStorage.getItem(MOBILE_PANE_KEY) === "agents") setMobilePane("agents"); } catch {}
@@ -2927,23 +2931,13 @@ async function populateChatModels(select, model, isCurrent = () => true) {
   const catalog = await loadWorkspaceModels();
   if (!isCurrent()) return;
   workspaceCatalog = catalog;
-  const models = [...(catalog.models || [])];
-  if (model && model !== "default" && !models.some(m => m.id === model))
-    models.push({id:model,name:model + " · unavailable",disabled:true,provider:/^claude/i.test(model)?"claude":"codex"});
-  // Owner 7 Dec: no "Workspace default" entry; the workspace's model is selected until the chat picks its own.
   inheritedModel = catalog.saved && catalog.saved !== "default" ? catalog.saved : catalog.defaultModel || "";
-  if (inheritedModel && !models.some(m => m.id === inheritedModel)) models.push({ id:inheritedModel, name:inheritedModel, provider:/^claude/i.test(inheritedModel) ? "claude" : "codex" });
-  const label = m => m.name || m.id;
-  const groups = [["claude", "Claude"], ["codex", "GPT"]].map(([key, name]) => {
-    const items = models.filter(m => (m.provider || (/^claude/i.test(m.id) ? "claude" : "codex")) === key);
-    const group = document.createElement("optgroup");
-    if (!items.length) { group.disabled = true; group.append(new Option("Not connected for this workspace", "")); }
-    group.label = name;
-    group.append(...items.map(m => Object.assign(new Option(label(m), m.id),{disabled:!!m.disabled})));
-    return group;
-  }).filter(Boolean);
-  select.replaceChildren(...groups);
-  select.value = models.some(entry => entry.id === model) ? model : inheritedModel;
+  fillModelMenu(select, catalog.models || [], chatModelValue(model));
+}
+function syncChatModel(model, effort, rebuild = false) {
+  const id = chatModelValue(model);
+  if (workspaceCatalog && (rebuild || parallelModel.value !== id)) fillModelMenu(parallelModel, workspaceCatalog.models, id);
+  modelEfforts(parallelEffort, model, effort);
 }
 async function changeChatModel() {
   const id = activeChat, data = activeChatData, state = composerState(), model = parallelModel.value;
@@ -2951,6 +2945,7 @@ async function changeChatModel() {
   const effort = parallelEffort.value;
   if (!id && !TASK_BOARD) {
     state.model = model; state.effort = effort;
+    fillModelMenu(parallelModel, workspaceCatalog.models, model);
     try { sessionStorage.setItem(pendingModelKey(), model); sessionStorage.setItem(pendingModelKey() + ":effort", effort); } catch {}
     return;
   }
@@ -2972,8 +2967,7 @@ async function changeChatModel() {
   } finally {
     state.modelSaving = false;
     if (activeChat === id) {
-      parallelModel.value = chatModelValue(activeChatData?.model);
-      modelEfforts(parallelEffort, activeChatData?.model, activeChatData?.effort);
+      syncChatModel(activeChatData?.model, activeChatData?.effort, true);
       parallelModel.disabled = parallelEffort.disabled = false;
       paintComposer();
     }
@@ -3073,6 +3067,7 @@ function selectWorkspaceChat(id) {
   tradRender(isParallel ? h("p", { class:"mute" }, "Loading chat…") : null, parallelLog);
   followLog = true; jumpLatest.hidden = true;
   tradRender(null, parallelMeta);
+  tradRender(null, audienceMenu);
   parallelTools.clear();
   try { sessionStorage.setItem("workspace-chat-" + RAY, id); } catch {}
   paintComposer();
@@ -3126,8 +3121,7 @@ async function loadParallelChat() {
       parallelModel.dataset.chat = id;
       void populateChatModels(parallelModel, data.model, () => activeChat === id).then(() => {
         if (activeChat === id) {
-          parallelModel.value = chatModelValue(activeChatData?.model);
-          modelEfforts(parallelEffort, activeChatData?.model, activeChatData?.effort);
+          syncChatModel(activeChatData?.model, activeChatData?.effort);
           parallelModel.disabled = !!state.modelSaving;
         }
       }).catch(() => {
@@ -3137,8 +3131,7 @@ async function loadParallelChat() {
         }
       });
     } else if (!state.modelSaving && !parallelModel.disabled) {
-      parallelModel.value = chatModelValue(data.model);
-      if (parallelEffort.value !== (data.effort || "")) modelEfforts(parallelEffort,data.model,data.effort);
+      if (parallelModel.value !== chatModelValue(data.model) || parallelEffort.value !== (data.effort || "")) syncChatModel(data.model, data.effort);
     }
     paintComposer();
     drawAgentState(data);
@@ -3391,6 +3384,10 @@ function waitingTurnNode(item, data) {
 }
 // Display only: never replace the shared chat, its busy turn, or its navigation targets.
 const audience = new Map();
+phoneLayout.addEventListener("change", () => {
+  rowMenu.close(agentMenuTrigger);
+  if (!TASK_BOARD && activeChatData) drawParallelChat(activeChatData);
+});
 function chatAudience(data) {
   const me = window.__arpehMe;
   if (!access && !me?.guest && !me?.shared) return null;
@@ -3418,8 +3415,10 @@ function drawParallelChat(data) {
   const scope = chatAudience(data), current = data.turns.at(-1), working = data.feed ? data.turns.find(t => t.busy) : current;
   if (scope) data = { ...data, shared:true, turns:data.turns.filter(scope.show), waiting:data.waiting?.filter(scope.show) };
   const hiddenWork = scope && data.busy && working && !scope.show(working) ? h("span",{role:"status"}, working.waitUntil ? "Waiting for quota" : "Agent working for " + (working.by || "Owner") + "…") : null;
-  tradRender(h(Fragment, null, scope?.node, hiddenWork, brief, where), parallelMeta);
-  parallelMeta.hidden = !(scope || brief || where);
+  const inMenu = !TASK_BOARD && phoneLayout.matches;
+  tradRender(inMenu ? scope?.node ?? null : null, audienceMenu);
+  tradRender(h(Fragment, null, inMenu ? null : scope?.node, hiddenWork, brief, where), parallelMeta);
+  parallelMeta.hidden = !((scope && !inMenu) || hiddenWork || brief || where);
   const keptTop = parallelLog.scrollTop, keptFollow = followLog;
   drawGuard = performance.now() + 250;
   renderKeepingScroll(parallelLog, data.turns.length || data.waiting?.length ? h(Fragment, null, [...data.turns.map(turn => chatTurnNode(data, turn, current)), ...(data.waiting || []).map(item => waitingTurnNode(item, data))])
@@ -5369,7 +5368,7 @@ function renderProjectDetails() {
   if (TASK_BOARD) return;
   const project = deliveryData?.projects.find(item => item.id === selectedProject);
   detailTabs.hidden = !project;
-  sidebarProjectHeading.hidden = !project;
+  sidebarProjectHeading.hidden = !project && !workspaceView;
   document.getElementById("sidebar-project-title").textContent = workspaceView ? "All projects" : project?.title || "";
   const skillsTab = detailTabs.querySelector('[data-project-detail="skills"]');
   if (skillsTab) skillsTab.hidden = workspaceView;
@@ -6055,11 +6054,15 @@ document.getElementById("workspace-refresh-models").onclick = async e => {
     if (!r.ok) throw Error(data.error || "Could not refresh the models.");
     // Owner 22 Dec: what the refresh could not read, or an outdated Claude Code or Codex, is said in plain words.
     const notes = [...new Set([...(data.notes || []), ...(defaults?.notes || [])])];
-    output.textContent = (data.models || []).length + " models" + (notes.length ? ". " + notes.join(" ") : "");
+    output.textContent = currentModels(data.models || []).length + " models" + (notes.length ? ". " + notes.join(" ") : "");
     output.classList.toggle("bad", notes.length > 0);
-    workspaceModels = workspaceCatalog = undefined;
-    parallelModel.removeAttribute("data-chat");
-    if (activeChat) void loadParallelChat();
+    workspaceModels = Promise.resolve(data);
+    workspaceCatalog = data;
+    if (activeChat) {
+      const id = activeChat;
+      await populateChatModels(parallelModel, activeChatData?.model, () => activeChat === id);
+      if (activeChat === id) modelEfforts(parallelEffort, activeChatData?.model, activeChatData?.effort);
+    }
     else if (TASK_BOARD) { modelLoaded = false; ensureModel(); }
     else showPendingModel();
   } catch (error) { output.textContent = error.message; output.classList.add("bad"); }

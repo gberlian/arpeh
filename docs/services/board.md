@@ -261,13 +261,17 @@ Every open page of a workspace reads its shared theme every 4 s, and when it com
 
 ## Shared chats and models
 
+On phones, **Projects** and **Chat** share the workspace header. Open **⋯** below it to change whose messages you see. On desktop the filter stays above the chat.
+
 **Mine** filters the existing chat for each teammate and the server owner. **Everyone** shows all authorized turns. A direct turn link reveals its target. Both views keep the same busy state, queue and conversation. Solo boards show all turns.
 
 ![[../../board/src/client/workspace-legacy.js#chatAudience]]
 
-The chat picker groups Claude and GPT. Choosing a model changes this chat only; a model sent with an agent request applies only to that request. Queued requests with overrides or different authors stay separate.
+The chat picker groups Claude and GPT and offers the newest listed revision of each family. **Refresh models** rebuilds the list. An older selection stays visible in its chat; refreshing never rewrites a chat, a thinking level or a past turn. Choosing a model changes this chat only; a model sent with an agent request applies only to that request. Queued requests with overrides or different authors stay separate.
 
 ![[../../board/src/harness/chat-models.ts#chatModels]]
+![[../../board/src/client/model-menu.ts#currentModels]]
+![[../../board/src/client/model-menu.ts#fillModelMenu]]
 ![[../../board/src/harness/project-chats.ts#startQueuedTurn]]
 
 ## Continuing a stopped request

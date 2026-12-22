@@ -6,7 +6,7 @@ import { claudeCodeModels } from "./claude-code.ts";
 import { CLAUDE_CODE_EFFORTS, CLAUDE_DEFAULT, CODEX_DEFAULT, RELAY, legacyGPT, responsesEfforts, usesChatGPTPlan, usesClaudeCode, type HarnessConfig, type ThinkingEffort } from "./provider.ts";
 import { chatGPTPlanModels } from "./chatgpt-plan.ts";
 
-export type CatalogModel = Listed & { provider: "claude" | "codex" };
+export type CatalogModel = Listed & { unlisted?: boolean; provider: "claude" | "codex" };
 const CLAUDE_BASE = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"];
 const credentials = () => process.env.JSX_AI_CLAUDE_CREDENTIALS || `${process.env.USERPROFILE || process.env.HOME}/.claude/.credentials.json`;
 type Listed = { id: string; name: string; efforts?: ThinkingEffort[]; defaultEffort?: ThinkingEffort };
@@ -116,9 +116,12 @@ export async function modelCatalog(cfg?: Pick<HarnessConfig, "provider"> & Parti
     efforts:direct ? responsesEfforts(m.id) : m.efforts,
     defaultEffort:direct ? undefined : m.defaultEffort,
   });
+  // Compatibility IDs can still be used by existing chats, but must not displace a listed revision in the picker.
+  const offered = new Set(entries.keys());
   if (!direct && (cfg?.provider === "codex" || codex.length)) add(CODEX_DEFAULT, CODEX_DEFAULT, { efforts:responsesEfforts(CODEX_DEFAULT) });
   for (const id of extra.split(",").map(x => x.trim()).filter(Boolean)) add(id);
   if (typeof saved === "string" && saved && saved !== "default") add(saved);
+  for (const model of entries.values()) if (!offered.has(model.id) && (model.provider === "claude" ? claude.length : codex.length)) model.unlisted = true;
   return [...entries.values()].sort((a, b) => (a.provider === "claude" ? 0 : 1) - (b.provider === "claude" ? 0 : 1));
 }
 

@@ -272,7 +272,7 @@ dialog#delivery-dialog { width:min(480px, calc(100vw - 32px)); padding:0; }
 #repo-folder-dialog [data-use-folder] { background:var(--done); color:var(--ink); border-color:transparent; font-weight:600; }
 .delivery-artifact-note { max-height:55vh; overflow:auto; overflow-wrap:anywhere; }
 .delivery-artifact-image { display:block; max-width:100%; max-height:65vh; object-fit:contain; margin:12px 0; }
-.mobile-panes { display:none; }
+.mobile-panes, #audience-menu-slot:empty { display:none; }
 .agent-tabs { display:flex; flex:none; gap:5px; overflow:auto; padding:8px 12px; border-bottom:1px solid var(--rule); }
 .agent-tabs button { flex:none; max-width:200px; border:1px solid transparent; border-radius:6px; background:none; color:var(--soft); font:inherit; padding:5px 9px; cursor:pointer;overflow-wrap:anywhere; }
 .agent-tabs button:hover { background:var(--hover); color:var(--text); }
@@ -317,10 +317,20 @@ details.earlier > summary:hover { color:var(--text); }
   .delivery-layout.proj { display:flex; flex-direction:column; height:100dvh !important; }
   .delivery-layout .left-pane { flex:1; min-height:0; }
 
-  /* Phone (owner 7 Dec): Project and Chat side by side at the top, the same tabs as the project's own; the chat is
-     always one tap away. */
+  .delivery-layout nav.top.project-top { flex-wrap:nowrap !important; gap:4px !important; padding:2px 8px !important; }
+  .delivery-layout .project-top .pick { min-width:0; }
+  .delivery-layout #pick-btn { max-width:100%; padding-inline:4px; gap:4px; }
+  .delivery-layout :is(#pick-name,#sidebar-project-title) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .delivery-layout #pick-dot { flex:none; }
+  .delivery-layout .project-top :is(.workspace-home-link span,#workspace-location) { display:none; }
+  .delivery-layout nav.top a.workspace-home-link { order:-1; font-size:22px; padding:0 8px; }
+  .delivery-layout [data-project-detail=chat] { display:none; }
+  .delivery-layout .chat-compose .chip-select select { overflow:hidden; text-overflow:ellipsis; font-size:14px !important; padding:5px 6px !important; }
+  .delivery-layout .compose-bar output:empty { padding:0; }
+  .delivery-layout .agent-menu-trigger > summary { padding:6px 10px; }
+  #agent-menu #chat-audience button { min-height:36px; }
   .delivery-layout .mobile-panes { display:flex; gap:2px; margin-inline-start:auto; flex:none; }
-  .mobile-panes button { min-height:36px; padding:6px 8px; border:0; border-bottom:2px solid transparent; border-radius:0; color:var(--mute); }
+  .mobile-panes button { background:transparent; font:inherit; min-height:40px; padding:6px 8px; border:0; border-bottom:2px solid transparent; border-radius:0; color:var(--mute); }
   .mobile-panes button[aria-pressed=true] { color:var(--text); border-bottom-color:var(--done); }
   .mobile-panes button:hover { color:var(--text); background:transparent; }
   .delivery-layout > .chat { display:none; }
@@ -329,6 +339,7 @@ details.earlier > summary:hover { color:var(--text); }
   .delivery-layout.agents-view :is(.main-pane,.project-nav-row,.workspace-intro) { display:none; }
 }
 @media(max-width:660px) {
+  .delivery-layout .chat-compose { width:calc(100% - 16px); }
   /* Phone: the brief is two lines of the vision until tapped; the board starts right under it (6 Dec). */
   .workspace-intro { padding:6px 14px; }
   :is(.workspace-intro,.project-context):not(.open) .brief-field + .brief-field { display:none; }

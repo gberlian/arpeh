@@ -246,7 +246,9 @@ globalThis.fetch=async (url, options)=>{
           expect(await tab.$eval('.failing .board-task-card',el=>el.textContent)).toContain('Retry staging');
           expect(await tab.evaluate(()=>document.body.innerText)).not.toContain('Production');
           await tab.waitForSelector('#parallel-model:not(:disabled)',{visible:true});
-          expect(await tab.$$eval('#parallel-model optgroup',els=>els.map(el=>el.label))).toEqual(['Claude','GPT']);
+          // Only GPT is connected in this fixture. No empty provider groups.
+          expect(await tab.$$eval('#parallel-model optgroup',els=>els.map(el=>el.label))).toEqual(['GPT']);
+          expect(await tab.$$eval('#parallel-model optgroup option',els=>els.length)).toBeGreaterThan(0);
           const ownerActions='#open-workspace-settings,#workspace-location,.task-add,[data-new-delivery],.card-menu,#project-connect,[data-project-detail=code],[data-project-detail=skills],#reset-project-chat,#result-edit-tab,.gear';
           expect(await tab.$$eval(ownerActions,nodes=>nodes.filter(el=>el.getClientRects().length).map(el=>el.outerHTML))).toEqual([]);
           await tab.click('.passing .board-task-card'); await tab.waitForSelector('.task-detail');
@@ -273,6 +275,9 @@ globalThis.fetch=async (url, options)=>{
           // One conversation per project: the other account reads the turn sent from the browser.
           expect((await team(api,{headers}).then(r=>r.json())).turns).toHaveLength(1);
           await tab.setViewport({width:390,height:844}); await tab.click('[data-mobile-pane=agents]'); await tab.waitForSelector('#chat-text',{visible:true});
+          await tab.click('#agent-menu-trigger summary');
+          await tab.waitForSelector('#agent-menu #chat-audience',{visible:true});
+          expect(await tab.$$eval(ownerActions,nodes=>nodes.filter(el=>el.getClientRects().length).map(el=>el.outerHTML))).toEqual([]);
           expect(failures).toEqual([]);
         } catch(error) { console.error(tab.url(),failures,await tab.evaluate(()=>document.body.innerText.slice(0,700))); throw error; }
       } finally {await browser.close(); proxy.stop(true);}

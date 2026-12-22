@@ -51,3 +51,106 @@ test('Mine and Everyone in workspace and project chats with Claude and GPT', asy
     await tab.close();
    }
  }),35000);
+
+async function capture(tab:import('puppeteer-core').Page, name:string) {
+  if(process.env.COMPACT_SHOTS) await tab.screenshot({path:`${process.env.COMPACT_SHOTS}/${name}.png`});
+}
+
+test('phone header and shared filter stay single across workspace, project and desktop',async()=>withTeam(async({ann,bob,agent,browser,origin,project,claude})=>{
+  const send={id:randomUUID(),text:'Where are the latest changes?',once:true,model:claude,effort:'high'};
+  const chat=(await (await ann.ask('/projects/'+project+'/chat',send)).json()).id;
+  await ann.ask('/chats/'+agent.id,{...send,id:randomUUID()});
+  for (const id of [agent.id,chat]) {
+    expect((await bob.ask('/chats/'+id,{...send,id:randomUUID(),text:'Please review the release.'})).status).toBe(202);
+    for(let i=0;i<160;i++) {const d=await ann.ask('/chats/'+id).then(r=>r.json());if(!d.busy && d.turns.length===2)break;await Bun.sleep(70);}
+  }
+  const tab=await browser.newPage();tab.setDefaultTimeout(4500);
+  const summary='#agent-menu-trigger > summary', selected='#chat-audience [aria-pressed=true]';
+  const labels=()=>tab.$$eval('#parallel-log .turn-by',els=>els.map(el=>el.textContent));
+  for (const kind of ['workspace','project']) {
+    await tab.setViewport({width:320,height:668});
+    await tab.goto(origin+'/board/p/team'+(kind==='project'?'?project='+project:''),{waitUntil:'domcontentloaded'});
+    await tab.waitForSelector('#parallel-log .turn-by');
+    await tab.click('[data-mobile-pane=agents]');
+    await tab.waitForSelector('#parallel-model:not(:disabled)');
+    await tab.evaluate(()=>{
+      document.getElementById('pick-name')!.textContent='Velenie International Development Workspace';
+      if(!document.body.classList.contains('workspace-view'))document.getElementById('sidebar-project-title')!.textContent='Experimental staging and application development';
+    });
+    expect(await labels()).toEqual(['Ann']);
+    for(const width of [320,375,430]) {
+      await tab.setViewport({width,height:width===320?668:812});
+      await tab.waitForSelector(summary,{visible:true});
+      const layout=await tab.evaluate(()=>{
+        const boxes=['#pick-name','[data-mobile-pane=board]','[data-mobile-pane=agents]'].map(s=>document.querySelector(s)!.getBoundingClientRect());
+        return {fits:boxes.every((r,i)=>r.width>12 && r.left>=0 && r.right<=innerWidth && (!i || boxes[i-1].right<=r.left)),
+          row:boxes.every(r=>Math.abs(r.top+r.height/2-boxes[0].top-boxes[0].height/2)<4), count:document.querySelectorAll('.project-top #mobile-panes button').length,
+          overflow:document.documentElement.scrollWidth>innerWidth,filters:document.querySelectorAll('#chat-audience').length, inMenu:!!document.querySelector('#agent-menu #chat-audience'),
+          metadata:document.getElementById('parallel-meta')!.offsetHeight};
+      });
+      expect(await tab.$eval('#parallel-model',e=>e.getBoundingClientRect().height)).toBeLessThan(45);
+      await capture(tab,kind+'-'+width);
+      expect(layout).toEqual({fits:true,row:true,count:2,overflow:false,filters:1,inMenu:true,metadata:0});
+      await tab.click(summary);await tab.waitForSelector(selected,{visible:true});
+      expect(await tab.$eval(selected,e=>e.textContent)).toBe('Mine');
+      await capture(tab,kind+'-menu-'+width);
+      await tab.click('#chat-audience button:last-child');await tab.waitForSelector('#agent-menu-trigger:not([open])');
+      expect(await labels()).toEqual(['Ann','Bob']);
+      expect(await tab.$eval('#reset-project-chat',e=>e.getClientRects().length)).toBe(0);
+      await tab.click(summary);await tab.click('#chat-audience button:first-child');
+      expect(await labels()).toEqual(['Ann']);
+    }
+    expect(await tab.$eval('[data-project-detail=chat]',e=>e.getBoundingClientRect().height)).toBe(0);
+    await tab.click('[data-project-detail=documents]');await tab.waitForSelector('#project-details',{visible:true});
+    await tab.click('[data-mobile-pane=agents]');await tab.waitForSelector('#parallel-log',{visible:true});
+    await tab.click('[data-mobile-pane=board]');await tab.waitForSelector('.main-pane',{visible:true});
+    await tab.click('[data-mobile-pane=agents]');await tab.waitForSelector('#parallel-log',{visible:true});
+    await tab.setViewport({width:1350,height:830});
+    await tab.waitForSelector('[data-project-detail=chat]',{visible:true});
+    await tab.waitForSelector('#parallel-meta #chat-audience',{visible:true});
+    expect(await tab.$$eval('#chat-audience',els=>els.length)).toBe(1);
+    expect(await tab.$eval('#mobile-panes',e=>e.getBoundingClientRect().height)).toBe(0);
+    await tab.click('#chat-audience button:last-child');expect(await labels()).toEqual(['Ann','Bob']);
+    await capture(tab,kind+'-desktop');
+  }
+}),32000);
+
+test('compact model menu keeps the saved revision and manual effort across refresh', async()=>withTeam(async({ann,owner,browser,agent,gpt,claude})=>{
+  expect((await ann.ask('/chats/'+agent.id+'/model',{model:gpt,effort:'high'})).status).toBe(200);
+  const tab=await browser.newPage();tab.setDefaultTimeout(5500);
+  await tab.setViewport({width:1320,height:820});
+  let refreshed=false, writes=0;
+  await tab.setRequestInterception(true);
+  tab.on('request',r=>{
+    const path=new URL(r.url()).pathname;
+    if(path==='/api/rays/team/model') {
+      if(r.method()==='POST' && JSON.parse(r.postData()!).refresh) refreshed=true;
+      const ids=['claude-opus-latest','claude-opus-5-5',claude+'-20261111',claude,'claude-sonnet-5-6','claude-haiku-5-5','claude-fable-5-2',
+        'gpt-6-astra',gpt,'gpt-6.2-sol','gpt-6-sol','gpt-6.1-terra','gpt-6-luna','gpt-6.3-astra-2026-10-01','gpt-6.4-astra',...(refreshed?['claude-opus-5-10','gpt-6.10-astra']:[])];
+      const models=ids.map(id=>({id,name:id,provider:id.startsWith('claude')?'claude':'codex',efforts:['low','high']}));
+      return r.respond({contentType:'application/json',body:JSON.stringify({grouped:true,models,saved:gpt})});
+    }
+    if(path==='/api/board/model-defaults')return r.respond({contentType:'application/json',body:'{}'});
+    if(path.endsWith('/model')&&r.method()==='POST')writes++;
+    return r.continue();
+  });
+  await tab.goto(owner+'/board/p/team',{waitUntil:'domcontentloaded'});
+  await tab.waitForSelector('#parallel-model:not(:disabled) optgroup');
+  const choices=()=>tab.$$eval('#parallel-model optgroup option',els=>els.map(el=>(el as HTMLOptionElement).value));
+  const value=()=>tab.$eval('#parallel-model',e=>(e as HTMLSelectElement).value);
+  const effort=()=>tab.$eval('#parallel-effort',e=>(e as HTMLSelectElement).value);
+  const expected=[claude,'claude-sonnet-5-6','claude-haiku-5-5','claude-fable-5-2','gpt-6.4-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna'];
+  expect(await choices()).toEqual(expected);
+  expect(await value()).toBe(gpt);expect(await effort()).toBe('high');
+  if(process.env.COMPACT_SHOTS){ await tab.click('#parallel-model');await Bun.sleep(160);await capture(tab,'models');await tab.keyboard.press('Escape'); }
+  await tab.$eval('#workspace-refresh-models',e=>(e as HTMLButtonElement).click());
+  await tab.waitForSelector('#parallel-model option[value="gpt-6.10-astra"]');
+  expected[0]='claude-opus-5-10';expected[4]='gpt-6.10-astra';
+  expect(await choices()).toEqual(expected);expect(await value()).toBe(gpt);expect(await effort()).toBe('high');expect(writes).toBe(0);
+  const saved=tab.waitForResponse(r=>r.url().endsWith('/chats/'+agent.id+'/model'));
+  await tab.select('#parallel-effort','low');expect((await saved).status()).toBe(200);
+  await tab.waitForSelector('#parallel-model:not(:disabled)');
+  expect((await ann.ask('/chats/'+agent.id).then(r=>r.json())).model).toBe(gpt);
+  expect(await effort()).toBe('low');
+  await tab.close();
+}),26000);
