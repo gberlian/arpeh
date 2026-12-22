@@ -3495,18 +3495,20 @@ function producedNode(items) {
     const kind = item.kind === "decision" ? (item.answered ? "Answer read" : "Decision") : item.kind === "message" ? "Sent to" : item.result ? "Result" : ({ added:"Added", edited:"Edited", deleted:"Deleted" })[item.change] || "Document";
     // Owner 21 Dec: a document link says whether the turn added, edited or deleted it and opens its History at that change.
     const attrs = item.kind === "decision" ? { class:"dec", "data-decision":item.id, "data-produced-text":kind + ": " + item.title, href:"?decision=" + encodeURIComponent(item.id) }
-      : item.kind === "message" ? (item.href ? { href:item.href, target:"_blank", rel:"noopener", "data-produced-text":item.text || "" }
+      : item.kind === "message" ? (item.href ? { href:item.href, "data-produced-text":item.text || "" }
         : { "data-produced-project":item.projectId, "data-produced-turn":item.turn, "data-produced-text":item.text || "", href:"/board/p/" + encodeURIComponent(RAY) + "?project=" + encodeURIComponent(item.projectId) + "#turn-" + item.turn })
       : { "data-produced-text":kind + ": " + item.name + (item.ref ? "\n" + item.ref : ""), "data-produced-doc":item.ref, "data-produced-change":item.change || "", "data-produced-from":item.from || "", "data-produced-to":item.to || "", class:item.change ? "doc-" + item.change : undefined, href:"#" };
     return h("a", { key:"p" + i, ...attrs }, h("small", { key:"kind" }, kind), " " + (item.kind === "decision" ? item.title : item.kind === "message" ? [item.project,item.selection].filter(Boolean).join(" · ") : item.name));
   }));
 }
 function openProducedTurn(projectId, turnId) {
+  clearTimeout(sentHoverTimer); hideSentHover();
   if (TASK_BOARD || access) { location.href = "/board/p/" + encodeURIComponent(RAY) + "?project=" + encodeURIComponent(projectId) + "#turn-" + turnId; return; }
   linkedTurnShown = "";
   const here = !workspaceView && selectedProject === projectId;
   if (!here) setWorkspaceView(false, projectId);
-  history.replaceState(history.state, "", location.pathname + location.search + "#turn-" + turnId);
+  // A switch has already added its own history entry; within one chat the link adds it, so Back returns either way.
+  history[here ? "pushState" : "replaceState"](history.state, "", location.pathname + location.search + "#turn-" + turnId);
   if (here) { chatSignature = ""; void loadParallelChat(); }
 }
 function linkAskedDecisions(html, turn) {

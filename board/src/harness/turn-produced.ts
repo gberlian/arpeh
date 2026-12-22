@@ -45,7 +45,7 @@ export function turnProduced(events: readonly ChatEvent[], changed: readonly Cha
       if (turn && project) add("m:" + turn, { kind: "message", ...badge, project: project.title, projectId: project.id, turn, text: String(input?.text ?? "").trim().slice(0, 4000) });
     } else if (e.name === "workspace_message") {
       // Owner 21 Dec: a request sent to another workspace (on this Mac or the server board) links to the turn it started there.
-      const input = e.input as { text?: unknown } | null, m = /^Sent to (.+?) \(turn ([0-9a-f-]{36})\)[^]*?Opens at (\S+)/.exec(end.output);
+      const input = e.input as { text?: unknown } | null, m = /^Sent to (.+?) \(turn ([0-9a-f-]{36})\)[^]*?Opens at (\S+?)\.?(?:\s|$)/.exec(end.output);
       if (m) add("m:" + m[2], { kind: "message", ...badge, project: m[1]!, projectId: "", turn: m[2]!, href: m[3]!, text: String(input?.text ?? "").trim().slice(0, 4000) });
     }
   }
