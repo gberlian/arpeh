@@ -245,7 +245,9 @@ globalThis.fetch=async (url, options)=>{
           expect(await tab.$eval('.passing .board-task-card',el=>el.textContent)).toContain('Check staging');
           expect(await tab.$eval('.failing .board-task-card',el=>el.textContent)).toContain('Retry staging');
           expect(await tab.evaluate(()=>document.body.innerText)).not.toContain('Production');
-          const ownerActions='#open-workspace-settings,#workspace-location,.task-add,[data-new-delivery],.card-menu,#parallel-model,#project-connect,[data-project-detail=code],[data-project-detail=skills],#reset-project-chat,#result-edit-tab,.gear';
+          await tab.waitForSelector('#parallel-model:not(:disabled)',{visible:true});
+          expect(await tab.$$eval('#parallel-model optgroup',els=>els.map(el=>el.label))).toEqual(['Claude','GPT']);
+          const ownerActions='#open-workspace-settings,#workspace-location,.task-add,[data-new-delivery],.card-menu,#project-connect,[data-project-detail=code],[data-project-detail=skills],#reset-project-chat,#result-edit-tab,.gear';
           expect(await tab.$$eval(ownerActions,nodes=>nodes.filter(el=>el.getClientRects().length).map(el=>el.outerHTML))).toEqual([]);
           await tab.click('.passing .board-task-card'); await tab.waitForSelector('.task-detail');
           expect(await tab.$eval('.task-detail',el=>el.textContent)).not.toContain(prodMarker);

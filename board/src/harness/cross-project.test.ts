@@ -75,7 +75,9 @@ test("workspace agent creates a project and edits an existing one and its requir
     const site = createDeliveryProject(root, ray, { id: randomUUID(), title: "Site", purpose: "Show the guide" });
     const card = addBoardTask(root, ray, site.id, { id: randomUUID(), text: "The site shows the guide" });
     const agent = await ensureWorkspaceAgent(root, ray);
-    const run = projectChatTools(root, ray, path.join(root, ray), undefined, agent, { repoFolder:null });
+    const teammate = projectChatTools(root, ray, path.join(root, ray), undefined, agent, { repoFolder:null });
+    expect((await teammate({id:"private",name:"workspace_rename",args:{name:"changed"}})).isError).toBe(true);
+    const run = projectChatTools(root, ray, path.join(root, ray), undefined, agent, { repoFolder:null,ownerAccess:true });
     const made = await run({ name:"project_create", id:"1", args:{ title:"Charts", purpose:"Read birth charts" } });
     expect(made.isError).toBeFalsy();
     const charts = boardProjects(root, ray).find(project => project.title === "Charts")!;

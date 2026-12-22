@@ -33,7 +33,7 @@ test("the workspace agent renames its workspace, moves a project and deletes one
     const siteChat = await enableDeliveryAgent(root, "velenia", site);
     askDecision(path.join(root, "velenia"), { title: "Colour", question: "Which?", options: JSON.stringify([{ key: "a", label: "A" }]) }, site.id, siteChat.id);
     const agent = await ensureWorkspaceAgent(root, "velenia");
-    const run = projectChatTools(root, "velenia", checkoutPath(root, "velenia", agent.id), undefined, agent, { repoFolder: null });
+    const run = projectChatTools(root, "velenia", checkoutPath(root, "velenia", agent.id), undefined, agent, { ownerAccess:true, repoFolder: null });
 
     // Delete: refused without the confirmed name, done with it.
     expect((await run({ name: "project_delete", id: "1", args: { project: "Old", confirm: "yes" } })).isError).toBe(true);
@@ -60,7 +60,7 @@ test("the workspace agent renames its workspace, moves a project and deletes one
 
     // Move: code, cards, chat, decision and Result go to the other workspace.
     const renamed = await ensureWorkspaceAgent(root, "voice-agents");
-    const run2 = projectChatTools(root, "voice-agents", checkoutPath(root, "voice-agents", renamed.id), undefined, renamed, { repoFolder: null });
+    const run2 = projectChatTools(root, "voice-agents", checkoutPath(root, "voice-agents", renamed.id), undefined, renamed, { ownerAccess:true, repoFolder: null });
     const moved = await run2({ name: "project_move", id: "4", args: { project: "Site", workspace: "other" } });
     expect(moved.isError).toBeFalsy();
     expect(String(moved.content)).toContain("1 decisions");
@@ -100,7 +100,7 @@ test("the workspace agent creates a workspace on the default model when asked", 
   try {
     await createNewProject(root, { name: "home", mission: "Home", provider: "claude" }, { testConnection: ok });
     const agent = await ensureWorkspaceAgent(root, "home");
-    const run = projectChatTools(root, "home", checkoutPath(root, "home", agent.id), undefined, agent, { repoFolder: null,
+    const run = projectChatTools(root, "home", checkoutPath(root, "home", agent.id), undefined, agent, { ownerAccess:true, repoFolder: null,
       newWorkspace: body => createNewProject(root, body, { testConnection: async () => ({ ok: true, model: newWorkspaceModel("claude").model, detail: "" }) }) });
     const made = await run({ name: "workspace_create", id: "1", args: { name: "infra", purpose: "Servers and domains shared by all workspaces" } });
     expect(made.isError).toBeFalsy();
@@ -136,7 +136,7 @@ test("a moved project keeps its cards, chat, decisions, documents and Result, an
     spawnSync("git", ["add", "-A"], { cwd: path.join(root, "from") }); spawnSync("git", ["commit", "-qm", "Result"], { cwd: path.join(root, "from") });
 
     const agent = await ensureWorkspaceAgent(root, "from");
-    const run = projectChatTools(root, "from", checkoutPath(root, "from", agent.id), undefined, agent, { repoFolder: null });
+    const run = projectChatTools(root, "from", checkoutPath(root, "from", agent.id), undefined, agent, { ownerAccess:true, repoFolder: null });
     const moved = await run({ name: "project_move", id: "1", args: { project: "Site", workspace: "into" } });
     expect(moved.isError).toBeFalsy();
 

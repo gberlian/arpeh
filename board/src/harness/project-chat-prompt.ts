@@ -316,6 +316,11 @@ function workspaceAgentPrompt(ray: string, chat: ProjectChat, checkout: string, 
   const children = all.children.filter((tool): tool is ToolNode => tool.type === "tool" && (tool.props.name === "run" || tool.props.name === "view_image" || tool.props.name === "skill_read"));
   if (ownerAccess) children.push(workspaceDirectoryTool());
   children.push(boardStatusTool(), projectMessageTool(), workspaceMessageTool(), workspaceReadTool(), projectCreateTool(), projectEditTool(), workspaceRenameTool(), projectDeleteTool(), projectMoveTool(), ...(ownerAccess ? [chatPruneTool()] : []), requirementAddTool(NAMED_PROJECT), requirementEditTool(), checkSaveTool(NAMED_PROJECT), boardCardTool(NAMED_PROJECT), checkpointTool(), ...historyTools(), workspaceCreateTool());
+  if (!ownerAccess) {
+    const safe = children.filter(tool=>["board_status","project_message","project_create",...HISTORY_TOOLS].includes(tool.props.name));
+    return {system:`You are the workspace assistant for ${ray}. Answer the signed-in teammate using this workspace's boards and history. Send implementation requests to the relevant project only. Do not perform account or workspace administration.`,
+      tools:{...all,children:safe},toolList:safe.map(({props})=>({name:props.name,description:props.description}))};
+  }
   const projects = boardProjects(root, ray).map(p => "- " + p.title + " (ID " + p.id + ")" + (p.purpose ? ": " + p.purpose : "")).join("\n");
   const system = [
     "You are the workspace agent of the Apetown workspace " + ray + ". The owner writes to you on the workspace page, above all its projects.",

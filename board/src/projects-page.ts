@@ -48,7 +48,7 @@ body.workspace-view .workspace-home-link { display:none; }
 #project-details .detail-row code, #project-details .detail-row small { color:var(--mute); }
 .main-pane { view-transition-name:ws-main; }
 ::view-transition-old(ws-main), ::view-transition-new(ws-main) { animation-duration:.15s; animation-timing-function:linear; }
-body[data-project-account] :is(.project-nav-row,#workspace-location,#open-workspace-settings, #parallel-model-label, #parallel-effort-label, #parallel-context, #agent-menu-trigger, [data-project-detail="decisions"], [data-project-detail="services"], [data-project-detail="code"], [data-project-detail="skills"]) { display:none!important; }
+body[data-project-account] :is(.project-nav-row,#workspace-location,#open-workspace-settings, #parallel-context, #agent-menu-trigger, [data-project-detail="decisions"], [data-project-detail="services"], [data-project-detail="code"], [data-project-detail="skills"]) { display:none!important; }
 body[data-project-account] #pick-btn:disabled { cursor:default;opacity:1; }
 
 * { box-sizing:border-box; }
@@ -135,6 +135,9 @@ html, body { overflow-x:hidden; }
 .chat header button { flex:none; }
 .chat header:has(#workspace-chats:not([hidden])) .chat-title { display:none; }
 .chat.parallel-active :is(#chat-usage, .planner-brief, #chat-opts, #log, #lean-reply, #planner-model, #planner-effort) { display:none; }
+#chat-audience { display:inline-flex; gap:2px; background:var(--row); border-radius:8px; padding:3px; }
+#chat-audience button { color:var(--soft); padding:4px 12px; border:1px solid transparent; border-radius:6px; font:inherit; cursor:pointer; background:transparent }
+#chat-audience button[aria-pressed=true] { color:var(--text); font-weight:600; border-color:var(--rule); background:var(--ink) }
 #parallel-meta { display:flex; flex-wrap:wrap; align-items:baseline; gap:5px 10px; padding:6px 12px; font-size:12px; border-bottom:1px solid var(--rule); }
 #parallel-meta .checkout-location { min-width:0; flex:1 0 100%; display:flex; gap:6px; white-space:nowrap; overflow:auto; color:var(--mute); }
 #parallel-meta .checkout-location code { color:var(--soft); }

@@ -5,7 +5,8 @@ import path from 'node:path';
 import { Companies, ownerRequest, tailnetOwner } from './companies.ts';
 import { WORKSPACE_REPO_ROUTE, workspaceRepoResponse } from './repos-tab.ts';
 import { REPO_FILES_ROUTE, repoFilesResponse } from './repo-files.ts';
-import { MEMBER_HEADER, PEOPLE_ROUTE, memberMay, teamAddress, setTeamAddress } from './people.ts';
+import { createHash as hashAuthor } from "node:crypto";
+import { AUTHOR_HEADER, MEMBER_HEADER, PEOPLE_ROUTE, memberMay, teamAddress, setTeamAddress } from './people.ts';
 import { TeamAccounts, sessionToken } from './team-accounts.ts';
 import { handleTeamPeople, teamAccess } from './team-routes.ts';
 import { stagingBinding } from './staging-deploy.ts';
@@ -158,7 +159,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     }
     const peer=req.socket.remoteAddress;
     let tailnet=!team&&!!host&&tailnetOwner(host.replace(/:\d+$/,''),{get:k=>{const v=req.headers[k];return v===undefined?null:String(v);},has:k=>req.headers[k]!==undefined},peer);
-    delete req.headers[MEMBER_HEADER];
+    delete req.headers[MEMBER_HEADER]; delete req.headers[AUTHOR_HEADER];
     if(team)for(const key of Object.keys(req.headers))if(/^(tailscale-|x-forwarded-|forwarded$|cf-|cdn-loop$|x-arpeh-|authorization$)/i.test(key))delete req.headers[key];
     if(!tailnet&&!team&&(Object.keys(req.headers).some(k=>/^(tailscale-|x-forwarded-|forwarded$)/i.test(k))||![`${loopback}:${s.port}`,`127.0.0.1:${s.port}`,`[::1]:${s.port}`].includes(host||''))){res.writeHead(403).end();return;}
     const selfOrigin=team||tailnet?`https://${host}`:`http://${host}`;
@@ -187,6 +188,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
         return;
       }
       req.headers[MEMBER_HEADER]=encodeURIComponent(member.name);
+      req.headers[AUTHOR_HEADER]=hashAuthor("sha256").update(member.workspace+":"+member.id).digest("hex").slice(0,24);
       // Downstream workspace routes only run after the teammate allowlist.
       tailnet=true;
     }
@@ -268,7 +270,8 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     } else if(p==='/api/board/subscription-usage'&&req.method==='GET') {
       // Owner 10 Dec: the Claude subscription's 5-hour and weekly quota above the chat. ?refresh asks Claude Code again, at most once a minute.
       // ?workspace reads the subscription that workspace uses; without it, the board default.
-      if(u.searchParams.get('account')!==null){
+      if(member)r=Response.json({error:"Subscription details are private."},{status:403});
+      else if(u.searchParams.get('account')!==null){
         // Owner 18 Dec: one subscription's own limits, for its row in the Subscriptions window.
         const account=u.searchParams.get('account')!,provider=u.searchParams.get('provider')==='codex'?'codex':'claude',fresh=u.searchParams.has('refresh'),headers={'cache-control':'no-store'};
         if(!subscriptionKnown(provider,account))r=Response.json({error:'Unknown subscription.'},{status:404});
@@ -387,7 +390,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     // A person sees their own workspace in the workspace list, nothing else.
     if(member&&p==='/api/board/projects'&&req.method==='GET'&&r.status===200){try{const d=await r.json() as {projects?:{ray?:string}[]};r=Response.json({...d,projects:(d.projects||[]).filter(x=>mine.includes(x.ray||'')),editEnabled:false});}catch{r=Response.json({projects:[],editEnabled:false});}}
     // Every board page carries the board's theme (colours, fonts, size, the Apetown layout) and the English/Russian switch.
-    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');const themeRay=boundWorkspace||member?.workspace||/^\/board\/[pw]\/([a-z0-9-]+)/.exec(p)?.[1]||undefined;r=new Response(injectSidebar(injectLocale(injectTheme(await r.text(),themeFor(config.dataDir,s.root,themeRay),true,p==='/board/diff'&&u.searchParams.get('embed')==='1',themeRay),config.features?.settingsLanguage),member?{guest:true,name:member.name,username:member.username,workspace:member.workspace,workspaces:mine}:{guest:false,name:ownerName(),workspace:null}),{status:r.status,headers});}
+    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');const themeRay=boundWorkspace||member?.workspace||/^\/board\/[pw]\/([a-z0-9-]+)/.exec(p)?.[1]||undefined;r=new Response(injectSidebar(injectLocale(injectTheme(await r.text(),themeFor(config.dataDir,s.root,themeRay),true,p==='/board/diff'&&u.searchParams.get('embed')==='1',themeRay),config.features?.settingsLanguage),member?{guest:true,author:String(req.headers[AUTHOR_HEADER]),name:member.name,username:member.username,workspace:member.workspace,workspaces:mine}:{guest:false,shared:!!publicBoard?.teamAccounts,name:ownerName(),workspace:null}),{status:r.status,headers});}
     res.writeHead(r.status,{...Object.fromEntries(r.headers),'cache-control':'no-store','x-content-type-options':'nosniff'});const out=Buffer.from(await r.arrayBuffer());sent=out.length;res.end(out);
   } catch(e){console.error(e);const big=(e as {status?:number})?.status===413;if(!res.headersSent)res.writeHead(big?413:500,big?{'content-type':'application/json; charset=utf-8'}:{});res.end(big?JSON.stringify({error:'These files are too large to send. Attachments can total up to 32 MB.'}):'board error');}
 }

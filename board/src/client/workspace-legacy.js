@@ -2702,7 +2702,7 @@ function drawQuotaButton() {
   quotaButton.classList.toggle("warn", Math.max(quotaNow(q.fiveHour) ?? 0, quotaNow(q.weekly) ?? 0) >= 80);
 }
 async function loadQuota(refresh) {
-  if (access) return;
+  if (access || window.__arpehMe?.guest) return;
   try {
     const asked = quotaProvider;
     const response = await fetch("/api/board/subscription-usage?workspace=" + encodeURIComponent(RAY) + (asked === "codex" ? "&provider=codex" : "") + (refresh ? "&refresh=1" : ""), { cache: "no-store" });
@@ -2895,7 +2895,7 @@ agentTabs.onclick = e => {
   if (id) openBoardAgent(id);
 };
 function loadWorkspaceModels() {
-  workspaceModels ??= fetch("/api/rays/" + encodeURIComponent(RAY) + "/model", { cache:"no-store", signal:AbortSignal.timeout(7000) })
+  workspaceModels ??= access ? access.models() : fetch("/api/rays/" + encodeURIComponent(RAY) + "/model", { cache:"no-store", signal:AbortSignal.timeout(7000) })
     .then(async response => {
       if (!response.ok) throw Error("Could not load models.");
       return response.json();
@@ -2928,18 +2928,18 @@ async function populateChatModels(select, model, isCurrent = () => true) {
   if (!isCurrent()) return;
   workspaceCatalog = catalog;
   const models = [...(catalog.models || [])];
-  if (model && model !== "default" && catalog.provider === (/^claude/i.test(model) ? "claude" : "codex") && !models.some(m => m.id === model))
-    models.push({ id:model, name:model, provider:catalog.provider });
+  if (model && model !== "default" && !models.some(m => m.id === model))
+    models.push({id:model,name:model + " · unavailable",disabled:true,provider:/^claude/i.test(model)?"claude":"codex"});
   // Owner 7 Dec: no "Workspace default" entry; the workspace's model is selected until the chat picks its own.
   inheritedModel = catalog.saved && catalog.saved !== "default" ? catalog.saved : catalog.defaultModel || "";
   if (inheritedModel && !models.some(m => m.id === inheritedModel)) models.push({ id:inheritedModel, name:inheritedModel, provider:/^claude/i.test(inheritedModel) ? "claude" : "codex" });
   const label = m => m.name || m.id;
-  const groups = [["claude", "Claude"], ["codex", catalog.auth === "chatgpt-plan" ? "ChatGPT" : "Codex"]].map(([key, name]) => {
+  const groups = [["claude", "Claude"], ["codex", "GPT"]].map(([key, name]) => {
     const items = models.filter(m => (m.provider || (/^claude/i.test(m.id) ? "claude" : "codex")) === key);
-    if (!items.length) return null;
     const group = document.createElement("optgroup");
+    if (!items.length) { group.disabled = true; group.append(new Option("Not connected for this workspace", "")); }
     group.label = name;
-    group.append(...items.map(m => new Option(label(m), m.id)));
+    group.append(...items.map(m => Object.assign(new Option(label(m), m.id),{disabled:!!m.disabled})));
     return group;
   }).filter(Boolean);
   select.replaceChildren(...groups);
@@ -2960,6 +2960,7 @@ async function changeChatModel() {
   parallelModel.disabled = parallelEffort.disabled = true;
   paintComposer();
   try {
+    if (access) { await access.choose(model,effort); activeChatData.model=model; activeChatData.effort=effort; return; }
     const response = await withPageToken(thisChatUrl(id) + "/model", JSON.stringify({ model, effort }), AbortSignal.timeout(15000));
     const body = await response.json();
     if (!response.ok) throw Error(body.error || "Could not save the model.");
@@ -3115,13 +3116,13 @@ async function loadParallelChat() {
     }
     // A reply just ended: its quota reading is new.
     if (completed) void loadQuota();
-    if (workspaceCatalog && (workspaceCatalog.provider !== data.provider || workspaceCatalog.auth !== data.auth)) {
+    if (workspaceCatalog && !workspaceCatalog.grouped && (workspaceCatalog.provider !== data.provider || workspaceCatalog.auth !== data.auth)) {
       workspaceModels = workspaceCatalog = undefined;
       parallelModel.removeAttribute("data-chat");
     }
     activeChatData = data;
     const state = composerState(id);
-    if (!access && !state.modelSaving && parallelModel.dataset.chat !== id) {
+    if (!state.modelSaving && parallelModel.dataset.chat !== id) {
       parallelModel.dataset.chat = id;
       void populateChatModels(parallelModel, data.model, () => activeChat === id).then(() => {
         if (activeChat === id) {
@@ -3137,6 +3138,7 @@ async function loadParallelChat() {
       });
     } else if (!state.modelSaving && !parallelModel.disabled) {
       parallelModel.value = chatModelValue(data.model);
+      if (parallelEffort.value !== (data.effort || "")) modelEfforts(parallelEffort,data.model,data.effort);
     }
     paintComposer();
     drawAgentState(data);
@@ -3315,7 +3317,8 @@ function chatTurnNode(data, turn, isLast) {
   // Owner 11 Dec: the row shows the price (an API list-price estimate on a subscription); the tool count only when no price is known.
   // Owner 11 Dec: the row links to the commit this message merged; it opens in the commit window.
   const mergedTo = data.projectId && !data.feed ? [...turn.events].reverse().map(e => e.kind === "end" && typeof e.output === "string" ? /^Merged .*[.]{2}([0-9a-f]{7,40})[)]/.exec(e.output) : null).find(Boolean)?.[1] : "";
-  const facts = live ? ["Working…"] : [usd || toolLabel, spanMs(turn.ms)].filter(Boolean);
+  const facts = [live ? (turn.waitUntil ? "Waiting for quota · resumes " + new Date(turn.waitUntil).toLocaleString() : "Working…") : usd || toolLabel,
+    !live && spanMs(turn.ms), turn.model, turn.effort, turn.switchReason].filter(Boolean);
   const message = (who, html) => {
     const key = "message:" + who + ":" + turn.id;
     return h("div", { key:who, class:"msg" + (openMessages.has(key) ? " open" : ""), "data-scroll-key":key, ref:rawHtml(html) });
@@ -3326,7 +3329,7 @@ function chatTurnNode(data, turn, isLast) {
   const start = data.projectId && turn.id === data.projectId;
   const folds = (turn.events || []).filter(e => e.kind === "start" && e.name === "context_fold" && e.title);
   return h("div", { key:turn.id, class:"ex", id:"turn-" + turn.id, "data-agent-turn":turn.id },
-    start ? null : h("div", { key:"asked", class:"turn " + (turn.source ? "board-event" : "owner") }, turn.by ? h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, turn.by) : null, message("owner", incoming())),
+    start ? null : h("div", { key:"asked", class:"turn " + (turn.source ? "board-event" : "owner") }, (turn.by || data.shared) ? h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, turn.by || "Owner") : null, message("owner", incoming())),
     h("div", { key:"session", class:"turn session" },
       h("div", { key:"meta", class:"agent-turn-activity" }, access ? h("small", null, [...facts,stamp].filter(Boolean).join(" · ")) : h("button", { key:"open", type:"button", "data-chat-turn":turn.id, "data-turn-chat":turn.chat, title:"Open what happened in this turn" },
         facts.join(" · ") + (facts.length ? " · " : ""), h("time", { datetime:at }, stamp)),
@@ -3362,11 +3365,27 @@ function feedView(data) {
 function waitingTurnNode(item, data) {
   const html = cachedChatHtml("waiting:" + item.id, (item.text || "") + "|" + (item.images?.length || 0), () => chatMd(item.text || "") + (item.images?.length ? chatImagesHtml(item.images) : ""));
   return h("div", { key:"waiting:" + item.id, class:"ex waiting", id:"turn-" + item.id, "data-waiting-turn":item.id },
-    h("div", { key:"asked", class:"turn owner" }, item.by ? h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, item.by) : null,
+    h("div", { key:"asked", class:"turn owner" }, (item.by || data.shared) ? h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, item.by || "Owner") : null,
       h("div", { key:"msg", class:"msg", ref:rawHtml(html) })),
     h("p", { key:"note", class:"turn-waiting mute" }, data?.quotaWait
       ? "Waiting for quota · starts by itself when the subscription is switched in Settings or its quota resets" + (data.quotaWait.resetsAt ? " (" + new Date(data.quotaWait.resetsAt).toLocaleString([], { weekday:"short", hour:"2-digit", minute:"2-digit" }) + ")" : "")
       : "Waiting · answered after the current reply"));
+}
+// Display only: never replace the shared chat, its busy turn, or its navigation targets.
+const audience = new Map();
+function chatAudience(data) {
+  const me = window.__arpehMe;
+  if (!access && !me?.guest && !me?.shared) return null;
+  const mine = item => item === withSentMessage.sent?.turn || (access ? item.mine : me?.guest
+    ? (item.author ? item.author === me.author : !!item.by && item.by === me.name) : !item.by && !item.author);
+  const key = data.id || activeChat;
+  const linked = location.hash.startsWith("#turn-") && data.turns.find(t => "#turn-" + t.id === location.hash);
+  if (linked && !mine(linked) && linkedTurnShown !== location.hash) audience.set(key,true);
+  const everyone = !!audience.get(key);
+  const button = (label,all) => h("button", { key:label,type:"button","aria-pressed":String(everyone === all), onClick:() => {
+    audience.set(key,all); followLog = true; drawParallelChat(activeChatData);
+  }}, label);
+  return { show:item => everyone || mine(item), node:h("div", { key:"scope",id:"chat-audience",role:"group","aria-label":"Messages shown" }, button("Mine",false), button("Everyone",true)) };
 }
 function drawParallelChat(data) {
   chatDrawnEdit = !!P?.editEnabled;
@@ -3378,11 +3397,14 @@ function drawParallelChat(data) {
   // Owner 7 Dec: no Review changes link; the agent merges its own work and the Repo tab lists the commits.
   const where = data.projectId || data.workspace ? null : h("div", { key:"checkout", class:"checkout-location", tabindex:"0", "aria-label":"Checkout path", "data-scroll-key":"checkout:" + data.id },
     "Checkout ", h("code", null, data.checkout));
-  tradRender(brief || where ? h(Fragment, null, brief, where) : null, parallelMeta);
-  parallelMeta.hidden = !(brief || where);
+  const scope = chatAudience(data), current = data.turns.at(-1);
+  if (scope) data = { ...data, shared:true, turns:data.turns.filter(scope.show), waiting:data.waiting?.filter(scope.show) };
+  const hiddenWork = scope && data.busy && current && !scope.show(current) ? h("span",{role:"status"}, current.waitUntil ? "Waiting for quota" : "Agent working for " + (current.by || "Owner") + "…") : null;
+  tradRender(h(Fragment, null, scope?.node, hiddenWork, brief, where), parallelMeta);
+  parallelMeta.hidden = !(scope || brief || where);
   const keptTop = parallelLog.scrollTop, keptFollow = followLog;
   drawGuard = performance.now() + 250;
-  const last = data.turns.at(-1);
+  const last = current;
   renderKeepingScroll(parallelLog, data.turns.length || data.waiting?.length ? h(Fragment, null, [...data.turns.map(turn => chatTurnNode(data, turn, turn === last)), ...(data.waiting || []).map(item => waitingTurnNode(item, data))])
     : h("p", { class:"mute" }, data.card ? "Tell the chat how you’d like it to work on this card." : data.feed ? "This is the workspace chat. A message sent here goes to the project it is about, and its reply shows here. Each project keeps its own chat on its page." : "Send a message to start this chat."));
   const linked = location.hash.startsWith("#turn-") && document.getElementById(location.hash.slice(1));
@@ -3414,7 +3436,7 @@ function producedNode(items) {
       : item.kind === "message" ? (item.href ? { href:item.href, target:"_blank", rel:"noopener", "data-produced-text":item.text || "" }
         : { "data-produced-project":item.projectId, "data-produced-turn":item.turn, "data-produced-text":item.text || "", href:"/board/p/" + encodeURIComponent(RAY) + "?project=" + encodeURIComponent(item.projectId) + "#turn-" + item.turn })
       : { "data-produced-text":kind + ": " + item.name + (item.ref ? "\n" + item.ref : ""), "data-produced-doc":item.ref, "data-produced-change":item.change || "", "data-produced-from":item.from || "", "data-produced-to":item.to || "", class:item.change ? "doc-" + item.change : undefined, href:"#" };
-    return h("a", { key:"p" + i, ...attrs }, h("small", { key:"kind" }, kind), " " + (item.kind === "decision" ? item.title : item.kind === "message" ? item.project : item.name));
+    return h("a", { key:"p" + i, ...attrs }, h("small", { key:"kind" }, kind), " " + (item.kind === "decision" ? item.title : item.kind === "message" ? [item.project,item.selection].filter(Boolean).join(" · ") : item.name));
   }));
 }
 function openProducedTurn(projectId, turnId) {
@@ -3742,7 +3764,7 @@ function withSentMessage(data, id) {
   return { ...data, busy:true, turns:[...data.turns, sent.turn] };
 }
 function showSentMessage(id, turn) {
-  withSentMessage.sent = { chat:id, at:Date.now(), turn:{ events:[], at:new Date().toISOString(), ...turn } };
+  withSentMessage.sent = { chat:id, at:Date.now(), turn:{ events:[], by:window.__arpehMe?.guest ? window.__arpehMe.name : undefined, at:new Date().toISOString(), ...turn } };
   if (activeChat !== id || !Array.isArray(activeChatData?.turns)) return;
   const data = withSentMessage(activeChatData, id);
   activeChatData = data; chatSignature = JSON.stringify(data);

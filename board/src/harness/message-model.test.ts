@@ -27,6 +27,6 @@ test("a request sent with a model runs on it and the next one runs on the chat's
     const plain = await run({ name: "project_message", id: "3", args: { project: b.id, text: "y" } });
     expect(String(plain.content)).toContain("chat's own model");
     expect(seen[1].model).toBeUndefined();
-    expect(getProjectChat(root, "team", target.id).model).toBe(own);
+    expect(getProjectChat(root, "team", target.id).model === own).toBe(true);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

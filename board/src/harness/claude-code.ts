@@ -88,7 +88,7 @@ export async function claudeCodeModels() {
 }
 
 /** The signed-in Claude Code process proposes tool calls. jsx-ai still drives the conversation and Apetown runs tools. */
-export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {}, onProgress?: (p: ModelProgress) => void): Promise<LLMResponse> {
+export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {}, onProgress?: (p: ModelProgress) => void, account?: string): Promise<LLMResponse> {
   const prepared = extract(prompt), cwd = options.codex?.workingDirectory ?? process.cwd();
   const tools = prepared.tools.map(tool => ({ name:tool.name, description:tool.description, parameters:tool.parameters }));
   const args: string[] = [];
@@ -128,11 +128,11 @@ export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {
   let timer = setTimeout(silent, limitMs);
   const touch = () => { clearTimeout(timer); timer = setTimeout(silent, limitMs); };
   const signal = options.signal ? AbortSignal.any([idle.signal, options.signal]) : idle.signal;
-  const { output, status } = await runClaudeCode(input, args, signal, cwd, onProgress, undefined, touch).catch(error => {
+  const { output, status } = await runClaudeCode(input, args, signal, cwd, onProgress, undefined, touch, account).catch(error => {
     if (signal.aborted) throw signal.reason;
     throw Error("Claude Code could not start. Make sure the claude command is installed on the board host.");
   }).finally(() => clearTimeout(timer));
-  noteQuota(output, undefined, process.env.APETOWN_CLAUDE_SUBSCRIPTION || subscriptionInUse("claude", workspaceOfFolder(cwd)));
+  noteQuota(output, undefined, account || process.env.APETOWN_CLAUDE_SUBSCRIPTION || subscriptionInUse("claude", workspaceOfFolder(cwd)));
   const result = output.split("\n").reverse().find(line => line.includes('"type":"result"'));
   if (!result) throw Error("Claude Code exited before returning a reply. Check its local sign-in.");
   const raw = JSON.parse(result);

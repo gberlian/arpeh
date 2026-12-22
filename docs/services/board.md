@@ -259,13 +259,27 @@ Every open page of a workspace reads its shared theme every 4 s, and when it com
 
 ![[../../board/src/theme-client.js#L13-L30]]
 
+## Shared chats and models
+
+**Mine** filters the existing chat for each teammate and the server owner. **Everyone** shows all authorized turns. A direct turn link reveals its target. Both views keep the same busy state, queue and conversation. Solo boards show all turns.
+
+![[../../board/src/client/workspace-legacy.js#chatAudience]]
+
+The chat picker groups Claude and GPT. Choosing a model changes this chat only; a model sent with an agent request applies only to that request. Queued requests with overrides or different authors stay separate.
+
+![[../../board/src/harness/chat-models.ts#chatModels]]
+![[../../board/src/harness/project-chats.ts#startQueuedTurn]]
+
 ## Waiting for quota
 
-A turn that stops because its subscription is used up or its sign-in fails puts its request back at the head of the chat's queue, keeps every message waiting after it, and starts nothing on that subscription. The chat shows "Waiting for quota". The waiting messages start as one turn when the subscription is switched in Settings, when its quota resets, or after 30 minutes without a newer reading.
+In Settings, picking a specific workspace subscription pins that profile. Board default allows automatic choice, preferring the chat’s previous eligible profile. A host can restrict the pool in its private `subscriptions/routing.json`: `{"*":{"codex":["own"],"claude":[]},"velenie":{"claude":["own","profile-id"]}}`. Use only profile IDs from owner Settings. When this file exists, a missing grant denies access; the workspace pin cannot expand a grant.
 
-![[../../board/src/harness/project-chats.ts#parkForQuota]]
-![[../../board/src/harness/project-chats.ts#quotaWaitOver]]
-![[../../board/src/harness/project-chats.ts#resumeQuotaWaits]]
+![[../../board/src/harness/chat-models.ts#profiles]]
+
+A provider limit pauses the unanswered model call, not the tools. If every eligible subscription is at quota, the worker retains the turn and its history and rechecks for a switch or reset. Stop still works. A provider without a reset time is checked again after 30 minutes. Waiting does not consume the active turn budget.
+
+![[../../board/src/harness/turn-routing.ts#turnRouter]]
+![[../../board/src/harness/turn-routing.ts#activeDeadline]]
 
 A quota reading never shows more than 100%: Claude counts the request that crossed the limit in full.
 

@@ -7,7 +7,11 @@ import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { parseRepositoryChoice, provisionRepository } from "../project-repository.ts";
 import { readFileSync } from "node:fs";
-import { extract, runAgent, type CanonicalToolCall, type MessageAttachment } from "jsx-ai";
+import { activeDeadline, turnRouter } from "./turn-routing.ts";
+import { profiles } from "./chat-models.ts";
+import { responsesEfforts } from "./provider.ts";
+import { subscriptionEnv } from "./subscriptions.ts";
+import { extract, callLLM, runAgent, type CanonicalToolCall, type MessageAttachment } from "jsx-ai";
 import { readConfig, usesChatGPTPlan, usesClaudeCode } from "./provider.ts";
 import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
 import { callClaudeCode } from "./claude-code.ts";
@@ -110,6 +114,8 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
     } catch (error) { return { content: (error as Error).message, isError: true }; }
   };
   return async (call: CanonicalToolCall, onOutput?: (chunk: string) => void) => {
+    if (chat?.workspace && !deps.ownerAccess && !["board_status","project_message","project_create",...HISTORY_TOOLS].includes(call.name))
+      return {content:"Only the owner can use this workspace action.",isError:true};
     const allowed = chat?.workspace ? WORKSPACE_TOOLS : projectId ? DELIVERY_TOOLS : CHAT_TOOLS;
     if (call.name === "workspace_directory" && directory) {
       // Owner 20 Dec: this workspace by default, another by its name; the full list was mostly unrelated noise.
@@ -336,7 +342,7 @@ export const foldNote = (tokens: number) =>
 
 if (import.meta.main) {
   const [root, ray, id, turnId] = process.argv.slice(2) as [string, string, string, string];
-  await runProjectChatTurn(root, ray, id, turnId, async ({ ownerAccess, context: opening, message, heading, history, model, effort, provider, auth, turnStarted, attachments, record, recordTrace, live, stop }) => {
+  await runProjectChatTurn(root, ray, id, turnId, async ({ previous, route, ownerAccess, context: opening, message, heading, history, model, effort, provider, auth, turnStarted, attachments, record, recordTrace, live, stop }) => {
     const saved = readConfig(root, ray);
     if (!saved) throw Error("Connect an AI account for this workspace first.");
     const selected = configForModel(saved, model);
@@ -355,14 +361,25 @@ if (import.meta.main) {
     const direct = usesChatGPTPlan(cfg);
     const nativeClaude = usesClaudeCode(cfg);
     const hostScheduled = projectAgent || direct || nativeClaude;
-    const insideCodexTurn = cfg.provider === "codex" && !direct && !projectAgent;
     const trace: ChatTrace = { model: options.model || cfg.model, provider: cfg.provider, auth: cfg.auth, steps: [],
-      toolExecution:insideCodexTurn ? "inside-codex-turn" : "after-runtime-response" };
+      toolExecution:"after-runtime-response" };
     const started = Date.now();
     const settings = readWorkspaceSettings(path.join(root, ray)), maxSteps = settings.maxSteps;
     const duration = turnDurationMs(settings);
-    const deadline = duration === undefined ? undefined : AbortSignal.timeout(duration);
-    const signal = deadline ? AbortSignal.any([deadline, stop]) : stop;
+    const clock = activeDeadline(duration), deadline = clock.signal;
+    const signal = AbortSignal.any([deadline, stop]);
+    const configured=cfg.provider===saved.provider && cfg.auth===saved.auth;
+    const routed = turnRouter(ray,cfg,configured,previous,route,{
+      pause:clock.pause,
+      // Direct ChatGPT is one connection. Additional signed-in Codex profiles are eligible for the
+      // same GPT model only when the runtime can send the exact requested thinking level.
+      pool:async()=>{
+        const primary=await profiles(ray,cfg,configured);
+        if (!direct || (cfg.effort && !responsesEfforts(cfg.model).includes(cfg.effort))) return primary;
+        const other=await profiles(ray,{...cfg,auth:"oauth"},false);
+        return [...primary,...other.filter(p=>p.id!=="own" && !primary.some(a=>a.email && a.email===p.email))];
+      },
+    });
     const timeLimitMessage = "This turn reached its " + settings.maxTurnMinutes + "-minute time limit.";
     const foldAt = midTurnFoldTokens(settings, cfg.provider, options.model || cfg.model);
     const execute = projectChatTools(root, ray, checkout, signal, chat, {ownerAccess, turnId, context: opening});
@@ -378,6 +395,7 @@ if (import.meta.main) {
     const executeWithContext = async (call: CanonicalToolCall) => {
       if (typeof call.args.invalid_arguments === "string") return { content:call.args.invalid_arguments, isError:true };
       if (call.name === "run") return execute(call, liveOutput.sink(call.id));
+      if (chat.workspace && !ownerAccess && call.name === "checkpoint") return {content:"Only the owner can change the workspace context.",isError:true};
       if (call.name !== "checkpoint") return execute(call);
       try {
         const { summary } = checkpointChatContext(root, ray, id, call.args as Record<string, unknown>);
@@ -434,7 +452,20 @@ if (import.meta.main) {
     const meteredSteps = new Set<number>();
     try {
       const result = await runAgent({
-        ...(direct ? { call:createChatGPTPlanCall() } : nativeClaude ? { call:(prompt: Parameters<typeof callClaudeCode>[0], o?: Parameters<typeof callClaudeCode>[1]) => callClaudeCode(prompt, o, p => liveOutput.note("model", { tail:p.text.slice(-6000), thinking:p.thinkingTokens, chars:p.chars })) } : {}),
+        // This process serves just this turn. Reset the selected profile before each provider call,
+        // including after a quota switch. Never change the shared HTTP server's environment.
+        call:(prompt,o) => routed(async profile => {
+          if (profile.auth==="chatgpt-plan") return createChatGPTPlanCall()(prompt,o);
+          if (profile.auth==="apikey" || profile.id==="relay") return callLLM(prompt,o);
+          subscriptionEnv(cfg.provider,profile.id,process.env);
+          if (direct) return callLLM(prompt,{...o,runtime:"codex"});
+          if (cfg.provider==="claude") {
+            process.env.APETOWN_CLAUDE_SUBSCRIPTION=profile.id;
+            if (usesClaudeCode(cfg) || (cfg.auth==="oauth" && Bun.which("claude") && cfg.effort))
+              return callClaudeCode(prompt,o,p=>liveOutput.note("model",{tail:p.text.slice(-6000),thinking:p.thinkingTokens,chars:p.chars}),profile.id);
+          }
+          return callLLM(prompt,o);
+        },signal),
         history,
         signal,
         buildPrompt: (messages, { step }) => {
@@ -515,11 +546,11 @@ if (import.meta.main) {
         },
         callOptions: options,
         parallelToolCalls: true,
-        nativeToolExecution: insideCodexTurn,
+        nativeToolExecution: false,
         maxSteps,
         // The workspace's step limit and the wall-clock deadline bound this turn.
         maxToolCalls: Number.MAX_SAFE_INTEGER,
-        maxDurationMs: duration,
+        // signal enforces the active-work deadline, excluding subscription waits.
       }).catch(error => {
         if (deadline?.aborted && !stop.aborted) {
           trace.reason = "max_duration";

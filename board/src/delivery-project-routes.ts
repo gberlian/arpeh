@@ -1,4 +1,4 @@
-import { memberName } from "./people.ts";
+import { memberName, memberAuthor } from "./people.ts";
 import path from "node:path";
 import { withWorkspaceSource } from "./doc-build.ts";
 import { parseRepositoryChoice, provisionRepository } from "./project-repository.ts";
@@ -183,7 +183,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       if (choice) updateProjectChatModel(root, ray!, chat.id, choice.model, choice.effort);
       const once = await onceModel(body, root, ray!);
       if (once.error) throw new DeliveryError(once.error);
-      queueProjectChat(root, ray!, chat.id, { id:body.id, text:body.text, uploads, via:body.via, by:memberName(req), ownerAccess:privateOwner, queue:body.queue === true, ...once.pick });
+      queueProjectChat(root, ray!, chat.id, { id:body.id, text:body.text, uploads, via:body.via, by:memberName(req), author:memberAuthor(req), ownerAccess:privateOwner, queue:body.queue === true, ...once.pick });
       return Response.json({ id:chat.id, ...once.echo }, { status:202 });
     } else if (!artifact && (action === "skills" || action === "decisions")) {
       getBoardProject(root, ray!, id);

@@ -74,6 +74,8 @@ async function completedResponse(response: Response, progress: () => void): Prom
     const payload = JSON.parse(data) as { type?:string; response?:Completed };
     if (payload.type === "response.completed" && payload.response) return payload.response;
     if (payload.type === "response.failed" || payload.type === "response.incomplete" || payload.type === "error") {
+      const code = (payload as any).response?.error?.code ?? (payload as any).error?.code ?? (payload as any).code;
+      if (/rate_limit|usage_limit|insufficient_quota/.test(code)) throw Error("Your ChatGPT plan reached its usage limit.");
       throw Error("ChatGPT ended this response before it was complete.");
     }
   }
@@ -126,10 +128,16 @@ export function createChatGPTPlanCall({ fetcher = fetch, credential = chatGPTAcc
         body:JSON.stringify(body),
       });
       if (!response.ok) {
+        if (response.status === 429) {
+          const body = await response.json().catch(() => null);
+          const retry = response.headers.get("retry-after");
+          const reset = Number(body?.error?.resets_at)*1000 || (retry && (Number(retry) ? Date.now()+Number(retry)*1000 : Date.parse(retry)));
+          throw Object.assign(Error("Your ChatGPT plan reached its usage limit."), {resetAt:reset});
+        }
         await response.body?.cancel();
         throw Error(response.status === 401 || response.status === 403
           ? "ChatGPT declined this model or authorization. Check the workspace connection and model."
-          : response.status === 429 ? "Your ChatGPT plan reached its usage limit." : "ChatGPT Responses returned HTTP " + response.status + ".");
+          : "ChatGPT Responses returned HTTP " + response.status + ".");
       }
       raw = await completedResponse(response, progress);
       signal.throwIfAborted();

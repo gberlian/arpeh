@@ -99,11 +99,11 @@ export async function sendToWorkspace(root: string, ray: string, args: Record<st
     const projects = ((await remoteJson(board.url, "/api/rays/" + ws + "/projects")).projects ?? []) as { id: string; title: string }[];
     const project = pick(projects, named);
     if (!project) throw noProject(named, workspace, projects);
-    sent = await remoteWrite(board, workspace, "/api/rays/" + ws + "/projects/" + project.id + "/chat", { id: turnId, text: message, ...wanted });
+    sent = await remoteWrite(board, workspace, "/api/rays/" + ws + "/projects/" + project.id + "/chat", { id: turnId, text: message, queue:true, ...wanted });
     target = project.title; href = board.url + "/board/p/" + ws + "?project=" + project.id + "#turn-" + turnId;
   } else {
     const agent = await remoteJson(board.url, "/api/rays/" + ws + "/agent");
-    sent = await remoteWrite(board, workspace, "/api/rays/" + ws + "/chats/" + agent.id, { id: turnId, text: message, ...wanted });
+    sent = await remoteWrite(board, workspace, "/api/rays/" + ws + "/chats/" + agent.id, { id: turnId, text: message, queue:true, ...wanted });
     target = "workspace agent"; href = board.url + "/board/p/" + ws + "#turn-" + turnId;
   }
   return "Sent to " + workspace + " · " + target + " (turn " + turnId + ") on the " + board.name + " board; it starts there at once or after the current turn. Opens at " + href + "." +

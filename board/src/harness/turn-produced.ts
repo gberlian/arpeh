@@ -7,7 +7,7 @@ export type Changed = { project?: string; files?: string[]; result?: string[]; a
 export type Produced =
   | { kind: "decision"; id: string; title: string; answered?: true }
   | { kind: "document"; ref: string; name: string; result?: true; change?: "added" | "edited" | "deleted"; from?: string; to?: string }
-  | { kind: "message"; project: string; projectId: string; turn: string; text?: string; href?: string }
+  | { kind: "message"; project: string; projectId: string; turn: string; text?: string; href?: string; selection?:string }
   | { kind: "more"; count: number };
 
 const DOCUMENT = /\.(md|markdown|txt|csv)$/i;
@@ -28,6 +28,8 @@ export function turnProduced(events: readonly ChatEvent[], changed: readonly Cha
     if (e.kind !== "start") continue;
     const end = ends.get(e.id);
     if (!end || end.failed) continue;
+    const picked = /Runs on ([\w.-]+)(?: with (\w+) thinking)? for this request only/.exec(end.output);
+    const badge = picked ? {selection:[picked[1],picked[2]].filter(Boolean).join(" · ")} : {};
     if (e.name === "ask_decision") {
       const m = /^Asked "(.*)" \((d-[\w-]+)\)/.exec(end.output);
       if (m) add("d:" + m[2], { kind: "decision", id: m[2]!, title: m[1]! });
@@ -40,11 +42,11 @@ export function turnProduced(events: readonly ChatEvent[], changed: readonly Cha
       // Requests sent before 20 Dec name no turn: it is found by its text in the project's chat.
       const turn = /\(turn ([0-9a-f-]{36})\)/.exec(end.output)?.[1] ??
         (project && /^Sent to |is busy/.test(end.output) ? forwarded?.(project.id, "[Workspace agent] " + String(input?.text ?? "").trim()) : undefined);
-      if (turn && project) add("m:" + turn, { kind: "message", project: project.title, projectId: project.id, turn, text: String(input?.text ?? "").trim().slice(0, 4000) });
+      if (turn && project) add("m:" + turn, { kind: "message", ...badge, project: project.title, projectId: project.id, turn, text: String(input?.text ?? "").trim().slice(0, 4000) });
     } else if (e.name === "workspace_message") {
       // Owner 21 Dec: a request sent to another workspace (on this Mac or the server board) links to the turn it started there.
       const input = e.input as { text?: unknown } | null, m = /^Sent to (.+?) \(turn ([0-9a-f-]{36})\)[^]*?Opens at (\S+)/.exec(end.output);
-      if (m) add("m:" + m[2], { kind: "message", project: m[1]!, projectId: "", turn: m[2]!, href: m[3]!, text: String(input?.text ?? "").trim().slice(0, 4000) });
+      if (m) add("m:" + m[2], { kind: "message", ...badge, project: m[1]!, projectId: "", turn: m[2]!, href: m[3]!, text: String(input?.text ?? "").trim().slice(0, 4000) });
     }
   }
   const docs: Produced[] = [];

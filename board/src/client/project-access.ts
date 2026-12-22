@@ -5,13 +5,13 @@ type Snapshot = { id:string; title:string; purpose?:string; expectations:string[
 type Turn = { id:string; text:string; by?:string; reply?:string; error?:string; at?:string; endedAt?:string; release?:{ revision:string }; images?:{ file:string; name:string }[] };
 type Upload = { name:string; mimeType:string; data:string };
 const TOO_LARGE = "These files are too large to send. Attachments can total up to 32 MB.";
-type Chat = { busy:boolean; turns:Turn[] };
+type Chat = { model?:string; effort?:string; provider?:string; busy:boolean; turns:Turn[] };
 
 /** Data adapter only. Project accounts use the workspace's board, cards, Result, chat and document renderer. */
 export function projectAccess(grant: ProjectAccess) {
   const { account, api, projectId } = grant;
   const prefix = `repo:${projectId}/`;
-  async function request<T>(route: string, message?: { text:string; images?:Upload[] }): Promise<T> {
+  async function request<T>(route: string, message?: { text?:string; images?:Upload[]; model?:string; effort?:string }): Promise<T> {
     const headers = new Headers({ "x-expected-account":account });
     if (message !== undefined) headers.set("content-type", "application/json");
     const response = await fetch(api + route, { cache:"no-store", headers, signal:AbortSignal.timeout(message?.images?.length ? 180000 : 12000),
@@ -29,9 +29,11 @@ export function projectAccess(grant: ProjectAccess) {
         status, lane:status === "not checked" ? "inbox" : status }));
       return { projects:[{ ...project, tasks, artifacts:[] }] };
     },
+    models: () => request("/model"),
+    choose: (model:string,effort:string) => request("/model",{model,effort}),
     async chat() {
-      const { busy, turns } = await request<Chat>("");
-      return { id:account, projectId, busy, turns:turns.map(turn => ({ ...turn, images:turn.images?.map(image => ({ ...image, url:api + "/files/" + encodeURIComponent(image.file) })), answer:turn.reply, by:turn.by, events:[],
+      const { busy, turns, model, effort, provider } = await request<Chat>("");
+      return { id:account, projectId, busy, model, effort, provider, turns:turns.map(turn => ({ ...turn, images:turn.images?.map(image => ({ ...image, url:api + "/files/" + encodeURIComponent(image.file) })), answer:turn.reply, by:turn.by, events:[],
         ms:turn.endedAt && turn.at ? Date.parse(turn.endedAt) - Date.parse(turn.at) : undefined })) };
     },
     send: (message:string, images?:Upload[]) => request("", images?.length ? { text:message, images } : { text:message }),

@@ -2,6 +2,7 @@
  * behind a turn. A project without harness.json falls through to the board's note-based chat. */
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { chatModels, chatConnection } from "./harness/chat-models.ts";
 import { catalogFile, catalogNotes, modelCatalog, providerOfModel, workspaceModel, type CatalogModel } from "./harness/model-catalog.ts";
 export { workspaceModel } from "./harness/model-catalog.ts";
 import { CODEX_DEFAULT, CLAUDE_DEFAULT, isThinkingEffort, readConfig } from "./harness/provider.ts";
@@ -17,6 +18,7 @@ export const isHarnessProject = (root: string, ray: string) => existsSync(harnes
  * kept in the workspace's .board; `refresh` reads the providers now. */
 export async function projectModelOptions(provider: string, saved: unknown, root?: string, ray?: string, refresh = false) {
   const cfg = root && ray ? readConfig(root, ray) : null;
+  if (root && ray && cfg) return chatModels(root,ray,cfg,refresh);
   return modelCatalog(cfg ?? { provider: provider === "codex" ? "codex" : "claude" }, saved, undefined, { file: root && ray ? catalogFile(root, ray) : undefined, refresh });
 }
 export function modelChoice(input: { model?: unknown; effort?: unknown }, defaultModel: string, options: CatalogModel[]) {
@@ -81,14 +83,14 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
       if ("error" in choice) return json({ error:choice.error }, 400);
       const latest = readConfig(root, ray);
       if (!latest || latest.provider !== cfg.provider || latest.auth !== cfg.auth) return json({ error:"The workspace connection changed. Reload the model picker." }, 409);
-      cfg = latest;
+      cfg = chatConnection(latest,choice.model,ray);
       cfg.model = choice.model === "default" ? defaultModel : choice.model;
       cfg.effort = choice.effort;
       try { writeFileSync(harnessFile(root, ray), JSON.stringify(cfg, null, 2) + "\n"); } catch { return json({ error: "could not save" }, 500); }
     }
     const last = turns(root, ray).reverse().find(t => typeof t.model === "string" && t.model && providerOfModel(t.model) === cfg.provider)?.model ?? null;
     const saved = workspaceModel(cfg);
-    return json({ live:last, defaultModel, saved, effort:cfg.model === saved ? cfg.effort : undefined, models:[...list.slice(0, 4), ...list.slice(4).filter(m => m.id === saved)], harness:true, provider:cfg.provider, auth:cfg.auth, ...(notes.length ? { notes } : {}) });
+    return json({ live:last, defaultModel, saved, effort:cfg.model === saved ? cfg.effort : undefined, models:list, grouped:true, harness:true, provider:cfg.provider, auth:cfg.auth, ...(notes.length ? { notes } : {}) });
   }
   if (route === "harness-context") {
     // Exactly what the project's model reads on its next turn, section by section.

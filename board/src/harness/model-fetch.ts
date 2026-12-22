@@ -148,6 +148,7 @@ export function guardedModelFetch(base: typeof fetch, options: ModelFetchOptions
         const said = (() => { try { return String(JSON.parse(text)?.error?.message ?? ""); } catch { return text.slice(0, 200); } })();
         const after = wait != null && wait > maxWaitMs ? ` It asks to wait ${minutes(wait)}.` : "";
         const what = response.status === 429 ? "The AI account is rate limited" : response.status === 529 || response.status === 503 ? "The AI service is overloaded" : `The AI service refused the call (${response.status})`;
+        if (response.status === 429) throw Object.assign(new ModelCallError(`${what}.${after} The turn ends here; send the message again later.`), {resetAt:wait ? Date.now()+wait : undefined});
         throw new ModelCallError(`${what}${said ? `: ${said}` : ""}.${after} The turn ends here; send the message again later.`);
       }
       const streamedOk = (response.headers.get("content-type") ?? "").includes("event-stream");

@@ -9,7 +9,8 @@ import { applySubscriptionEnv, subscriptionInUse } from "./subscriptions.ts";
 import { quotaReading } from "./subscription-usage.ts";
 import { readConfig, CLAUDE_CODE_EFFORTS, responsesEfforts, usesClaudeCode, type HarnessConfig, type ThinkingEffort } from "./provider.ts";
 import { spawn, spawnSync } from "node:child_process";
-import { configForModel } from "./model-catalog.ts";
+import { chatConnection } from "./chat-models.ts";
+import type { RouteState } from "./turn-routing.ts";
 import { killProcessTree, spawnAsync } from "./tasks.ts";
 import { modelUsage, turnDetails, type RuntimeCapture } from "./turn-trace.ts";
 import type { TurnRecord } from "./runner.tsx";
@@ -39,7 +40,7 @@ export type ProjectChat = {
 };
 /** A turn the owner (or a session, through the stop command) stopped: who, when, and the steps that had run. */
 export type TurnStop = { by: string; at: string; ran: string[]; killed?: boolean };
-type Turn = { id: string; at: string; text: string; pid?: number; answer?: string; error?: string; model?: string; effort?: ThinkingEffort;
+type Turn = RouteState & { author?:string; id: string; at: string; text: string; pid?: number; answer?: string; error?: string; model?: string; effort?: ThinkingEffort;
   provider?: TurnRecord["provider"]; auth?: TurnRecord["auth"]; endedAt?: string; source?: "restart" | "event"; resumedBy?: string; continuedFrom?: string;
   originTurn?: string; stopped?: TurnStop; images?: ChatImage[]; /** The person who wrote it, when not the owner. */ by?: string; ownerAccess?: true; /** Sent from the workspace view's own chat. */ via?: "workspace" };
 export type ChatTrace = Pick<TurnRecord, "provider" | "auth" | "model"> & {
@@ -442,7 +443,7 @@ export function resetDeliveryChat(root: string, ray: string, id: string) {
 }
 function chatConfig(root: string, ray: string, chat: ProjectChat, cfg = readConfig(root, ray)) {
   if (!cfg) throw new ChatError("Connect an AI account for this workspace first.", 409);
-  const selected = configForModel(cfg, chat.model);
+  const selected = chatConnection(cfg, chat.model, ray);
   const ownEffort = chat.model === selected.model || chat.model === "default" ? chat.effort : undefined;
   const supportsLow = usesClaudeCode(selected) || responsesEfforts(selected.model).includes("low");
   return { ...selected, effort:ownEffort ?? selected.effort ?? (supportsLow ? CLAUDE_CODE_EFFORTS[0] : undefined) };
@@ -565,17 +566,17 @@ export async function projectChatView(root: string, ray: string, id: string) {
   const connection = saved && chatConfig(root, ray, chat, saved);
   return {
     ...chat, ...(connection ? { model:connection.model, effort:connection.effort, provider:connection.provider, auth:connection.auth } : {}),
-    checkout, head, busy:busy(turns.at(-1)), turnCount:turns.length, waiting:waitingMessages(dir), quotaWait:read<QuotaWait>(quotaWaitFile(dir)) ?? undefined,
+    checkout, head, busy:busy(turns.at(-1)), turnCount:turns.length, waiting:waitingMessages(dir), quotaWait:publicWait(dir),
     // The whole next request in estimated tokens (context file, instructions, tools), shown on the Context button
     // (owner 7 Dec); requestTokens has the split.
     ...await viewRequestTokens(root, ray, id, chat, dir),
     // A working copy being made for this chat's project, shown as "Preparing working copy · 70%" (owner 7 Dec).
     preparing:(() => { const all = preparingProjects(root, ray); return all[chat.projectId ?? ""] ?? all[id]; })(),
     // Owner 6 Dec: each message shows how long it took and its API price estimate.
-    turns: turns.slice(-50).map(({ id, at, endedAt, text, answer, error, source, stopped, provider, auth, images, continuedFrom, by }) => {
+    turns: turns.slice(-50).map(({ id, at, endedAt, text, answer, error, source, stopped, provider, auth, images, continuedFrom, by, author, model, effort, switchReason, waitUntil }) => {
       const trace = read<ChatTrace>(traceFile(dir, id)), events = readEvents(dir, id);
       const usd = trace?.usage ? modelUsage({ provider: trace.provider, model: trace.model, usage: trace.usage }).estimate : null;
-      return { id, at, endedAt, text, answer, error:error ? turnErrorSummary(error) : undefined, source, stopped, provider:trace?.provider ?? provider, auth:trace?.auth ?? auth,
+      return { id, at, endedAt, text, answer, author, model:trace?.model || model, effort, switchReason, waitUntil, error:error ? turnErrorSummary(error) : undefined, source, stopped, provider:trace?.provider ?? provider, auth:trace?.auth ?? auth,
         ...(images?.length && !continuedFrom ? { images:chatImageView(images) } : {}),
         stopping: busy(turns.at(-1)) && id === turns.at(-1)!.id && existsSync(stopFile(dir, id)) || undefined,
         by, events, produced: turnProduced(events, readChanged(dir, id), ray, chat.projectId, () => { try { return boardProjects(root, ray); } catch { return []; } }, (project, text) => forwardedTurn(root, ray, project, text)),
@@ -699,7 +700,7 @@ export function recordProbe(root: string, ray: string, text: unknown): boolean {
 
 export function queueProjectChat(root: string, ray: string, id: string, input: {
   id?: unknown; text?: unknown; source?: Turn["source"]; uploads?: ChatImageUpload[]; retainedImages?: ChatImage[];
-  resumeTurnId?: unknown; by?: string; ownerAccess?: boolean; via?: unknown;
+  resumeTurnId?: unknown; author?:string; by?: string; ownerAccess?: boolean; via?: unknown;
   /** Owner 22 Dec: a model and thinking level for this one request; the chat keeps its own saved choice. */ model?: string; effort?: ThinkingEffort;
   /** Owner 20 Dec: wait in the chat's queue while a turn runs instead of refusing. */ queue?: boolean;
   /** Several waiting messages joined into one turn. */ merged?: boolean;
@@ -723,15 +724,15 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
   if (turns.some(busy) || parked) {
     // Owner 20 Dec: a message sent while the agent works waits and joins the chat's next turn; the running turn goes on.
     if (!input.queue || resume || input.source) throw new ChatError(parked ? "This chat waits for its subscription's quota: switch the subscription in Settings, or it starts by itself when the quota resets." : "This chat is still working. You can send a message in another chat.", 409);
-    return waitForTurnEnd(root, ray, id, dir, { id:input.id, text, ...(input.by ? { by:input.by } : input.ownerAccess === true ? { ownerAccess:true as const } : {}),
-      ...(input.via === "workspace" ? { via:"workspace" as const } : {}), ...(input.model ? { model:input.model, effort:input.effort } : {}) }, input.uploads ?? []);
+    return waitForTurnEnd(root, ray, id, dir, { id:input.id, text, ...(input.by ? { by:input.by, author:input.author } : input.ownerAccess === true ? { ownerAccess:true as const } : {}),
+      ...(input.via === "workspace" ? { via:"workspace" as const } : {}), model:cfg.model, effort:cfg.effort, override:!!input.model }, input.uploads ?? []);
   }
   if (resume && (last?.id !== resume || !last.error)) throw new ChatError("Only the last interrupted turn can be continued.", 409);
   const uploaded = saveChatImages(root, ray, input.uploads ?? []);
   const images = resume ? last?.images ?? [] : input.retainedImages ?? uploaded;
   const at = new Date().toISOString(), turn: Turn = { id:input.id, text, at, model:cfg.model, effort:cfg.effort, provider:cfg.provider,
     auth:cfg.auth, source:input.source,
-    ...(input.ownerAccess === true && !input.by && (!resume || last?.ownerAccess === true) ? {ownerAccess:true as const} : {}), ...(images.length ? { images } : {}), ...(input.by && !resume ? { by:input.by } : {}), ...((resume ? last?.via : input.via) === "workspace" ? { via:"workspace" as const } : {}),
+    ...(input.ownerAccess === true && !input.by && (!resume || last?.ownerAccess === true) ? {ownerAccess:true as const} : {}), ...(images.length ? { images } : {}), ...(input.by ? { by:input.by, author:input.author } : {}), ...((resume ? last?.via : input.via) === "workspace" ? { via:"workspace" as const } : {}),
     ...(typeof resume === "string" ? { continuedFrom:resume, originTurn:last?.originTurn ?? resume } : {}) };
   const file = turnFile(dir, turn.id);
   try { save(file, turn); }
@@ -748,9 +749,9 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
   return { id: turn.id };
 }
 
-/** Messages waiting for a running turn to end; when it ends they all become the chat's next turn, in the order sent. */
+/** Waiting messages drain in order. Explicit requests and teammate turns retain their individual identity. */
 const queuedDir = (dir: string) => path.join(dir, "queued");
-type Waiting = { model?: string; effort?: ThinkingEffort; id?: string; text: string; at?: string; by?: string; ownerAccess?: true; via?: "workspace"; images?: ChatImage[] };
+type Waiting = { author?:string; override?:boolean; model?: string; effort?: ThinkingEffort; id?: string; text: string; at?: string; by?: string; ownerAccess?: true; via?: "workspace"; images?: ChatImage[] };
 const queueName = (id: string) => new Date().toISOString().replace(/[:.]/g, "-") + "-" + id + ".json";
 
 /** Owner 21 Dec: turn 153 stopped on a used-up subscription and turn 154 took the next message onto it 3 s later, so both
@@ -768,6 +769,10 @@ export function quotaWaitOver(ray: string, wait: QuotaWait, now = Date.now()) {
   return now - Date.parse(wait.at) >= 30 * 60_000;
 }
 /** The chat's quota wait while it lasts; an ended one is removed. */
+function publicWait(dir:string) {
+  const wait = read<QuotaWait>(quotaWaitFile(dir));
+  return wait ? { resetsAt:wait.resetsAt, turn:wait.turn } : undefined;
+}
 function quotaWaiting(ray: string, dir: string, now = Date.now()) {
   const wait = read<QuotaWait>(quotaWaitFile(dir));
   if (!wait) return null;
@@ -783,7 +788,7 @@ function parkForQuota(ray: string, dir: string, turn: Turn, said: string) {
   const original = turn.continuedFrom && turn.originTurn ? read<Turn>(turnFile(dir, turn.originTurn)) : undefined;
   mkdirSync(queuedDir(dir), { recursive: true });
   save(path.join(queuedDir(dir), "0-" + turn.at.replace(/[:.]/g, "-") + "-" + randomUUID() + ".json"), { text: (base => base.startsWith(RESUME_NOTE) ? base : RESUME_NOTE + base)(original?.text ?? turn.text), at: turn.at,
-    ...(turn.by ? { by: turn.by } : turn.ownerAccess ? { ownerAccess: true as const } : {}), ...(turn.via ? { via: turn.via } : {}), ...(turn.images?.length ? { images: turn.images } : {}) } satisfies Waiting);
+    ...(turn.model ? {model:turn.model,effort:turn.effort,override:true} : {}), ...(turn.by ? { by: turn.by, author:turn.author } : turn.ownerAccess ? { ownerAccess: true as const } : {}), ...(turn.via ? { via: turn.via } : {}), ...(turn.images?.length ? { images: turn.images } : {}) } satisfies Waiting);
   save(quotaWaitFile(dir), { at: new Date().toISOString(), turn: turn.id, provider, account, resetsAt, reason: said } satisfies QuotaWait);
   return (/sign-in|login|authorization/i.test(said) ? "The subscription could not be used (" + said.replace(/\.$/, "") + ") or ran out of quota" : "The subscription ran out of quota") + (resetsAt ? " (it resets " + new Date(resetsAt).toISOString().slice(0, 16).replace("T", " ") + " UTC)" : "") +
     ", so this turn stopped. Its request and every message after it wait in this chat and start by themselves when the subscription is switched or its quota resets.";
@@ -802,10 +807,11 @@ export function resumeQuotaWaits(root: string, ray: string, { now = Date.now(), 
 /** A message from the board in the owner's name (an answered decision, owner 7 Dec): starts a turn at once, or, while a
  * turn runs, waits for the next one (the running turn starts it when it ends). */
 export function sendToChat(root: string, ray: string, id: string, text: string, start = queueProjectChat, turnId?: string, choice: { model?: string; effort?: ThinkingEffort } = {}): "started" | "queued" {
-  getProjectChat(root, ray, id);
+  const chat = getProjectChat(root, ray, id);
+  const snapshot = turnId && !choice.model ? chatConfig(root,ray,chat) : choice;
   const dir = directory(root, ray, id);
   mkdirSync(queuedDir(dir), { recursive: true });
-  save(path.join(queuedDir(dir), queueName(randomUUID())), { text, at:new Date().toISOString(), ...(turnId ? { id: turnId } : {}), ...(choice.model ? { model:choice.model, effort:choice.effort } : {}) } satisfies Waiting);
+  save(path.join(queuedDir(dir), queueName(randomUUID())), { text, at:new Date().toISOString(), ...(turnId ? { id: turnId } : {}), ...(snapshot.model ? { model:snapshot.model, effort:snapshot.effort, override:true } : {}) } satisfies Waiting);
   return startQueuedTurn(root, ray, id, start) ? "started" : "queued";
 }
 
@@ -825,7 +831,7 @@ function waitForTurnEnd(root: string, ray: string, id: string, dir: string, item
 function waitingMessages(dir: string) {
   return entries(queuedDir(dir)).filter(file => file.endsWith(".json")).sort().flatMap(file => {
     const item = read<Waiting>(path.join(queuedDir(dir), file));
-    return item ? [{ id:item.id ?? file.slice(0, -5), at:item.at, text:String(item.text ?? ""), by:item.by, ...(item.images?.length ? { images:chatImageView(item.images) } : {}) }] : [];
+    return item ? [{ id:item.id ?? file.slice(0, -5), at:item.at, text:String(item.text ?? ""), by:item.by, author:item.author, model:item.model, effort:item.effort, ...(item.images?.length ? { images:chatImageView(item.images) } : {}) }] : [];
   });
 }
 
@@ -837,17 +843,21 @@ export function startQueuedTurn(root: string, ray: string, id: string, start = q
   const files = entries(queuedDir(dir)).filter(file => file.endsWith(".json")).sort();
   if (!files.length) return false;
   const items = files.map(file => read<Waiting>(path.join(queuedDir(dir), file)) ?? { text:"" });
-  const first = items[0]!, sameWriter = items.every(item => item.by === first.by);
-  const text = items.map(item => (!sameWriter && item.by ? "[" + item.by + "] " : "") + String(item.text ?? "").trim()).filter(Boolean).join("\n\n");
+  const first = items[0]!;
+  // Only ordinary, adjacent messages from one sender on the same settings may be coalesced.
+  const split = items.findIndex((item,i) => i > 0 && (first.override || item.override || !!first.by || !!item.by || first.author || item.author ||
+    item.by !== first.by || item.ownerAccess !== first.ownerAccess || item.via !== first.via ||
+    (first.model && item.model !== first.model || first.effort !== item.effort && first.model)));
+  if (split > 0) { items.splice(split); files.splice(split); }
+  const text = items.map(item => String(item.text ?? "").trim()).filter(Boolean).join("\n\n");
   const images = items.flatMap(item => item.images ?? []);
   const input = { id:first.id && CHAT_ID.test(first.id) ? first.id : randomUUID(), text, merged:items.length > 1,
-    ...(images.length ? { retainedImages:images } : {}), ...(sameWriter && first.by ? { by:first.by } : {}),
+    ...(images.length ? { retainedImages:images } : {}), ...(first.by ? { by:first.by, author:first.author } : {}),
     ...(items.some(item => item.ownerAccess) && items.every(item => !item.by) ? { ownerAccess:true } : {}), ...(first.via ? { via:first.via } : {}),
-    ...(items.find(item => item.model) ? { model:items.find(item => item.model)!.model, effort:items.find(item => item.model)!.effort } : {}) };
+    ...(first.model ? { model:first.model, effort:first.effort } : {}) };
   try { start(root, ray, id, input); }
   catch (error) {
     if (error instanceof ChatError && error.status === 409) return false;
-    for (const file of files) rmSync(path.join(queuedDir(dir), file), { force: true });
     throw error;
   }
   for (const file of files) rmSync(path.join(queuedDir(dir), file), { force: true });
@@ -862,7 +872,7 @@ export async function runProjectChatTurn(
     /** Saves the running commands' last output lines for the chat view; an empty map removes them. */
     live: (map: Record<string, { tail: string; at: string }>) => void;
     /** Aborted when the owner stops the turn (stopProjectChatTurn): the model call and running commands end. */
-    stop: AbortSignal }) => Promise<string>,
+    previous?: RouteState; route:(state:RouteState)=>void; stop: AbortSignal }) => Promise<string>,
 ) {
   const dir = directory(root, ray, id), file = turnFile(dir, turnId);
   let turn = read<Turn>(file);
@@ -900,6 +910,8 @@ export async function runProjectChatTurn(
       : (turn.by ? "[" + turn.by + "] " : "") + (turn.text || "Look at the attached image."); // owner 11 Dec: the agent sees who wrote
     const message = conflictNote(readMerges(dir)) + outsideCommitsSection(outside) + request + chatFileNote(root, ray, turn.images);
     let answer = await reply({ ownerAccess:turn.ownerAccess === true && !turn.by, context, message, heading, history:contextHistory(context, message, heading), model:turn.model, effort:turn.effort, provider:turn.provider === "claude" || turn.provider === "codex" ? turn.provider : undefined, auth:turn.auth,
+      previous:getTurns(dir).filter(t => t.id !== turnId).at(-1),
+      route:state => { Object.assign(turn!,state); save(file,turn!); },
       turnStarted:Date.parse(turn.at), attachments, stop:stop.signal,
       record: event => appendFileSync(eventFile(dir, turnId), JSON.stringify(event) + "\n"),
       recordTrace: trace => { traced = trace; save(traceFile(dir, turnId), trace); },
@@ -917,6 +929,7 @@ export async function runProjectChatTurn(
       turn = { ...turn!, error: QUOTA_ERROR.test(said) ? parkForQuota(ray, dir, turn!, said) : said, endedAt: new Date().toISOString() };
     }
   }
+  if (turn) delete turn.waitUntil;
   rmSync(liveFile(dir, turnId), { force: true });
   // Fold the finished turn into the context file before the board sees it finished, so the next turn reads it.
   try { foldChatTurn(dir, turn, readEvents(dir, turnId), traced ?? read<ChatTrace>(traceFile(dir, turnId))); }
@@ -1097,7 +1110,7 @@ export function resumeInterruptedTurns(root: string, ray: string, { maxAgeMs = 6
     const next = randomUUID();
     save(turnFile(dir, raw.id), { ...raw, error: "Interrupted by a board restart; it continues in the next turn.", resumedBy: next });
     try {
-      queue(root, ray, id, { id: next, text, source:"restart", ownerAccess:raw.ownerAccess === true && !raw.by,  ...(raw.images?.length ? { retainedImages:raw.images } : {}) });
+      queue(root, ray, id, { id: next, text, source:"restart", model:raw.model, effort:raw.effort, author:raw.author, by:raw.by, ownerAccess:raw.ownerAccess === true && !raw.by,  ...(raw.images?.length ? { retainedImages:raw.images } : {}) });
       resumed.push(id);
     } catch (error) {
       console.error("Resuming " + ray + "/" + id + ":", (error as Error).message);

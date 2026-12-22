@@ -130,7 +130,7 @@ function codexStatus(dir: string | undefined): Status {
   } catch { return { signedIn: false }; }
 }
 async function statusOf(provider: SubscriptionProvider, id: string): Promise<Status> {
-  const key = provider + ":" + id, held = statusCache.get(key);
+  const key = [root(),home(),provider,id].join(":"), held = statusCache.get(key);
   if (held && Date.now() - held.at < 30_000) return held.status;
   const dir = id === OWN ? undefined : accountDir({ id, provider });
   const status = provider === "claude" ? await claudeStatus(dir) : codexStatus(dir);
@@ -171,7 +171,7 @@ export function removeSubscription(provider: unknown, id: unknown) {
   if (state.active[account.provider] === account.id) delete state.active[account.provider];
   saveState(state);
   if (inside(accountDir(account))) rmSync(accountDir(account), { recursive: true, force: true });
-  statusCache.delete(account.provider + ":" + account.id);
+  statusCache.delete([root(),home(),account.provider,account.id].join(":"));
 }
 
 type Attempt = { id: string; provider: SubscriptionProvider; account: string; fresh: boolean; url?: string; output: string;
@@ -217,7 +217,7 @@ export async function startSubscriptionSignIn(provider: unknown, account: unknow
   void pump(child.stderr as ReadableStream<Uint8Array>).catch(() => {});
   void child.exited.then(async code => {
     clearTimeout(attempt.timer);
-    statusCache.delete(provider + ":" + id);
+    statusCache.delete([root(),home(),provider,id].join(":"));
     const status = attempt.done ? { signedIn: false } : await statusOf(provider, id);
     if (!attempt.done && code === 0 && status.signedIn) {
       attempt.done = { ok: true, detail: "Signed in" + (status.email ? " as " + status.email : "") + ". Agents use this subscription from their next reply." };
