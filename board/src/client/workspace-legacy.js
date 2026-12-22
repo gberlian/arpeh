@@ -4178,26 +4178,52 @@ document.addEventListener("mouseover", e => {
 });
 for (const kind of ["mousedown", "wheel", "keydown"]) document.addEventListener(kind, hideCardHover, { capture:true, passive:true });
 // Owner 21 Dec: hovering a "Sent to" link under a reply shows the request that was sent, like a card's preview.
-let sentHover = null, sentHoverLink = null, sentHoverTimer = 0;
-function hideSentHover() { clearTimeout(sentHoverTimer); sentHover?.remove(); sentHover = null; }
+let sentHover = null, sentHoverLink = null, sentHoverTimer = 0, sentHoverClose = 0;
+// Owner 22 Dec: a badge tooltip under a reply stays while the cursor is on the badge or on it, scrolls with the wheel or
+// arrow keys without moving the chat, can be selected, and survives a live chat update.
+function hideSentHover() { clearTimeout(sentHoverTimer); clearTimeout(sentHoverClose); sentHoverTimer = 0; sentHover?.remove(); sentHover = null; sentHoverLink = null; }
+function sentHoverInside(node) { return !!node && !!sentHover && (sentHover.contains(node) || sentHoverLink?.contains(node) || node.closest?.("a[data-produced-text]")?.dataset.producedText === sentHover.dataset.text); }
+function markSentMore() { if (sentHover) sentHover.classList.toggle("tip-more", sentHover.scrollTop + sentHover.clientHeight < sentHover.scrollHeight - 1); }
+function showSentHover(link) {
+  hideSentHover(); sentHoverLink = link;
+  const box = document.createElement("div"), pre = document.createElement("pre");
+  box.className = "card-hover tip-scroll"; box.setAttribute("role", "tooltip"); box.dataset.sentPreview = "1"; box.dataset.text = link.dataset.producedText; box.tabIndex = 0; box.style.zIndex = "10000";
+  pre.className = "check-log"; pre.style.whiteSpace = "pre-wrap"; pre.textContent = link.dataset.producedText;
+  box.append(pre); document.body.append(box); sentHover = box;
+  const r = link.getBoundingClientRect(), below = innerHeight - r.bottom - 12, above = r.top - 12, under = above < box.offsetHeight && below >= above;
+  box.style.maxHeight = Math.max(120, under ? below : above) + "px";
+  box.style.top = (under ? r.bottom + 4 : Math.max(8, r.top - 4 - box.offsetHeight)) + "px";
+  box.style.left = Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + "px";
+  box.addEventListener("scroll", markSentMore, { passive:true }); markSentMore();
+}
 document.addEventListener("mouseover", e => {
   const link = e.target.closest?.("a[data-produced-text]") || null;
+  if (sentHover && sentHoverInside(e.target)) { clearTimeout(sentHoverClose); if (link) sentHoverLink = link; return; }
+  if (!link || !link.dataset.producedText) { clearTimeout(sentHoverTimer); if (sentHover) { clearTimeout(sentHoverClose); sentHoverClose = setTimeout(hideSentHover, 250); } return; }
   if (link === sentHoverLink) return;
-  sentHoverLink = link; hideSentHover();
-  if (!link || !link.dataset.producedText) return;
-  sentHoverTimer = setTimeout(() => {
-    if (!link.isConnected) return;
-    const box = document.createElement("div"), pre = document.createElement("pre");
-    box.className = "card-hover"; box.setAttribute("role", "tooltip"); box.dataset.sentPreview = "1"; box.style.zIndex = "10000";
-    pre.className = "check-log"; pre.style.whiteSpace = "pre-wrap"; pre.textContent = link.dataset.producedText;
-    box.append(pre); document.body.append(box); sentHover = box;
-    const r = link.getBoundingClientRect(), below = innerHeight - r.bottom - 12, above = r.top - 12, under = above < box.offsetHeight && below >= above; // above the link first: the message box sits below the last reply
-    box.style.maxHeight = Math.max(120, under ? below : above) + "px";
-    box.style.top = (under ? r.bottom + 4 : Math.max(8, r.top - 4 - box.offsetHeight)) + "px";
-    box.style.left = Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + "px";
-  }, 300);
+  hideSentHover(); sentHoverLink = link;
+  sentHoverTimer = setTimeout(() => { if (link.isConnected) showSentHover(link); }, 300);
 });
-for (const kind of ["mousedown", "wheel", "keydown"]) document.addEventListener(kind, hideSentHover, { capture:true, passive:true });
+document.addEventListener("mouseout", e => {
+  if (!sentHover && !sentHoverLink) return;
+  if (!(e.target.closest?.("a[data-produced-text]") || sentHover?.contains(e.target))) return;
+  if (sentHoverInside(e.relatedTarget)) return;
+  clearTimeout(sentHoverTimer); clearTimeout(sentHoverClose); sentHoverClose = setTimeout(hideSentHover, 250);
+});
+// The wheel scrolls the tooltip itself, also at its ends, so the chat behind never moves.
+document.addEventListener("wheel", e => {
+  if (!sentHover || !sentHoverInside(e.target)) return;
+  e.preventDefault(); sentHover.scrollTop += e.deltaY; markSentMore();
+}, { capture:true, passive:false });
+document.addEventListener("focusin", e => { const link = e.target.closest?.("a[data-produced-text]"); if (link?.dataset.producedText && link !== sentHoverLink) showSentHover(link); });
+document.addEventListener("focusout", e => { if (sentHover && !sentHoverInside(e.relatedTarget)) { clearTimeout(sentHoverClose); sentHoverClose = setTimeout(hideSentHover, 250); } });
+document.addEventListener("keydown", e => {
+  if (!sentHover) return;
+  if (e.key === "Escape") { hideSentHover(); return; }
+  const step = { ArrowDown:40, ArrowUp:-40, PageDown:sentHover.clientHeight - 20, PageUp:20 - sentHover.clientHeight }[e.key];
+  if (step && (sentHoverInside(document.activeElement) || sentHoverInside(e.target))) { e.preventDefault(); sentHover.scrollTop += step; markSentMore(); }
+}, true);
+document.addEventListener("mousedown", e => { if (sentHover && !sentHoverInside(e.target)) hideSentHover(); }, { capture:true, passive:true });
 // Every card has one ⋯ menu (owner 7 Dec: "how do i delete it?"). Owner 8 Dec: Delete acts at once, no confirmation, and
 // cards have no Archive.
 // Owner 17 Dec ("why i cannot copy reference to this card"): the same words a message's Copy reference gives, with the card's ID.

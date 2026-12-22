@@ -149,6 +149,7 @@ export const DELIVERY_BOARD_CSS = `
 .task-card-title { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; white-space:pre-wrap; }
 .card-hover { position:fixed; z-index:80; width:min(640px,calc(100vw - 16px)); overflow:hidden; padding:10px 12px 2px; background:var(--card, Canvas); border:1px solid var(--mute); border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.3); pointer-events:none; }
 .card-hover pre.check-log { max-height:none; overflow:hidden; margin:0 0 8px; }
+.card-hover.tip-scroll { pointer-events:auto; overflow-y:auto; overscroll-behavior:contain; user-select:text; padding-bottom:10px; } .card-hover.tip-scroll.tip-more { box-shadow:inset 0 -14px 10px -10px var(--mute); }
 .card-hover-meta { margin:0 0 4px; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
 .card-hover-meta.pass { color:var(--pass); } .card-hover-meta.fail { color:var(--fail); }
 .task-empty { color:var(--mute); margin:0; }

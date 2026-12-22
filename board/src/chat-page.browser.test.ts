@@ -1020,6 +1020,44 @@ test("hovering a Sent to link under a reply shows the request that was sent", as
   } finally { intercept = null; }
 }, 60000);
 
+// Owner 22 Dec: a long badge tooltip stays while the cursor moves onto it, scrolls without moving the chat, then closes.
+test("a long tooltip under a reply scrolls to its end, leaves the chat still and closes after the cursor leaves", async () => {
+  const target = listed.find((p: any) => p.id !== PROJECT) || listed[0];
+  const request = Array.from({ length: 150 }, (_, i) => "PROBE line " + i + " of a long request").join("\n");
+  intercept = async (r: any, u: string) => {
+    if (r.method() !== "GET" || !/\/chats\/[^/?]+(\?|$)/.test(u)) return false;
+    const res = await fetch(u, { headers:r.headers() });
+    const d: any = await res.json().catch(() => null);
+    if (d?.turns?.length) { const t = d.turns.at(-1); d.busy = false; d.waiting = []; t.answer = "PROBE sent"; t.error = undefined;
+      t.produced = [{ kind:"message", project:target?.title, projectId:target?.id, turn:"11111111-2222-4333-8444-555555555557", text:request }]; }
+    await r.respond({ status:res.status, contentType:"application/json", body:JSON.stringify(d) });
+    return true;
+  };
+  try {
+    await withPage(false, async (page) => {
+      const link = "#parallel-log .ex:last-child .turn-produced a[data-produced-text]";
+      await page.waitForSelector(link, { timeout:15000 });
+      await page.hover(link);
+      await page.waitForSelector("[data-sent-preview]", { timeout:5000 });
+      const box = await page.evaluate('(() => { const r = document.querySelector("[data-sent-preview]").getBoundingClientRect(); return { x:r.x + r.width / 2, y:r.y + r.height / 2 }; })()') as any;
+      await page.mouse.move(box.x, box.y, { steps:8 });
+      await new Promise(r => setTimeout(r, 500));
+      const before = await page.evaluate('document.querySelector("#parallel-log").scrollTop') as number;
+      for (let i = 0; i < 40; i++) await page.mouse.wheel({ deltaY:400 });
+      await new Promise(r => setTimeout(r, 300));
+      const st = await page.evaluate('(() => { const b = document.querySelector("[data-sent-preview]"); return b ? { end:b.scrollTop + b.clientHeight >= b.scrollHeight - 2, top:b.scrollTop, log:document.querySelector("#parallel-log").scrollTop, inside:b.getBoundingClientRect().bottom <= innerHeight } : null; })()') as any;
+      if (process.env.SHOT_DIR) await page.screenshot({ path:process.env.SHOT_DIR + "/tooltip-end.png" });
+      expect(st).not.toBeNull();
+      expect(st.top).toBeGreaterThan(0);
+      expect(st.end).toBe(true);
+      expect(st.inside).toBe(true);
+      expect(st.log).toBe(before);
+      await page.mouse.move(5, 5, { steps:4 });
+      await page.waitForFunction('!document.querySelector("[data-sent-preview]")', { timeout:5000 });
+    });
+  } finally { intercept = null; }
+}, 60000);
+
 // Owner 21 Dec: a Result file link under a reply (rays:<ws>/.apetown/results/<project>/<file>) opens the file in the
 // document window with code colouring, never "outside what the board may open".
 test("a Result file link under a reply opens that file with its code coloured", async () => {
