@@ -62,6 +62,7 @@ test('a Sent to link opens its turn in the same tab for a project, another works
       await inView(id);
       expect(tab.url()).toBe(where+'#turn-'+id);expect(await tabs()).toBe(count);
       await Bun.sleep(900);expect(await tab.$('[data-sent-preview]')).toBeNull();
+      await inView(id);
       if(process.env.SENT_SHOT&&n===1&&from===source)await tab.screenshot({path:process.env.SENT_SHOT as `${string}.png`});
       await Bun.sleep(700);
       await tab.goBack({waitUntil:'domcontentloaded'});

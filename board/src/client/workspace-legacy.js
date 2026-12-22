@@ -3475,6 +3475,8 @@ function drawParallelChat(data) {
     if (!TASK_BOARD && matchMedia("(max-width:900px)").matches) setMobilePane("agents");
     const reply = linked.querySelector(".turn.session .msg");
     if (reply) { reply.classList.add("open"); openMessages.add(reply.dataset.scrollKey); }
+    // The chat stays at the linked turn when it is drawn again, instead of following its end.
+    followLog = false; drawGuard = performance.now() + 250;
     linked.scrollIntoView({ block:"start" });
   }
   else {
