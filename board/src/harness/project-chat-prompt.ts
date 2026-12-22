@@ -1,3 +1,4 @@
+import { remoteServiceHint } from "../remote-services.ts";
 import { fileURLToPath } from "node:url";
 import { lessonsText } from "./turn-lessons.ts";
 import { boardProjects } from "../delivery-projects.ts";
@@ -111,7 +112,7 @@ export const OTHER_PROJECTS_LINE = "Complete the task in this turn without deleg
 
 /** board_status: the project's board as the owner sees it (inbox, failing and passing checks, decisions waiting). */
 export const boardStatusTool = () => jsx("tool", {
-  name:"board_status", description:"Show the board for a project of this workspace as the owner sees it: the requirement inbox, failing and passing checks with their last output, and the decisions waiting for the owner. Use it when the owner asks about the inbox, cards, checks or decisions.",
+  name:"board_status", description:"Show the board for a project of this workspace as the owner sees it: the requirement inbox, failing and passing checks with their last output, and the decisions waiting for the owner. In owner turns it includes linked server services and their current status. Use it when the owner asks about services, the inbox, cards, checks or decisions.",
   children:[jsx("param", { name:"project", type:"string", children:"Project ID (default: the active project)." })],
 }) as ToolNode;
 
@@ -231,6 +232,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
       chatSetup(ray, chat, checkout, { project: project.title + " (ID " + project.id + ")", repository: projectAgentRepository(root, ray, projectId) }),
       deliveryContext(root, ray, projectId),
       projectAgentContext(root, ray, projectId),
+      ownerAccess ? remoteServiceHint(ray,projectId) : "",
       lessonsText(path.join(root, ray, ".board", "harness", "chats", chat.id)),
     ].filter(Boolean).join("\n\n");
     return { system, tools: { ...all, children }, toolList: children.map(({ props }) => ({ name: props.name, description: props.description })) };
@@ -319,6 +321,7 @@ function workspaceAgentPrompt(ray: string, chat: ProjectChat, checkout: string, 
     "Create a new workspace with workspace_create only when the owner asks for one, then move projects into it with project_move.",
     "To reach another workspace, on this Mac or the server board, send workspace_message yourself (its workspace agent, or a named project) and read its board and the replies with workspace_read; never ask the owner to paste text into another workspace.",
     "Projects of this workspace:\n" + (projects || "None yet."),
+    ownerAccess ? remoteServiceHint(ray) : "",
     installedSkillsLine(),
     chatSetup(ray, chat, checkout),
     replyInstruction(cfg.replyLanguage),

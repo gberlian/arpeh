@@ -57,6 +57,7 @@ import { handleWorkspaceSettings } from './workspace-settings.ts';
 import { handleDocSources } from './doc-embeds.ts';
 import { DEFAULTS } from './settings.ts';
 import { catalog, handleRolesApi } from './harness/roles-api.ts';
+import { remoteServiceResponse } from './remote-services.ts';
 import { handleServicesApi } from './services-api.ts';
 import { activeServices, startServiceManager } from './services.ts';
 import { handleDocsList } from './docs-list.ts';
@@ -345,6 +346,8 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
       r=(await handleSkillsApi(await request(req),s.root,owner,async()=>catalog(process.env.RAY_BOARD_MODELS_URL??'')))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w-]+\/roles$/.test(p)) {
       r=(await handleRolesApi(await request(req),s.root,owner))??new Response('not found',{status:404});
+    } else if(/^\/api\/rays\/[\w.-]+\/remote-services(\/|$)/.test(p)) {
+      r=await remoteServiceResponse(await request(req),!team&&!member&&!tailnet,config.dataDir);
     } else if(/^\/api\/rays\/[\w.-]+\/services(\/|$)/.test(p)) {
       r=(await handleServicesApi(await request(req),s.root,activeServices(),owner))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/docs$/.test(p)) {

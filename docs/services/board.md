@@ -347,3 +347,31 @@ The workspace agent creates a workspace with workspace_create, only when the own
 
 ![[../../board/src/workspace-admin.ts#moveProject]]
 ![[../../board/src/workspace-admin.ts#movedProjectLocation]]
+
+## Server services on the Mac
+
+Opening **Services** checks this Mac and the private server separately. **Logs** opens the chosen host’s last 100 lines, with Output, Errors, History and Refresh. A disconnected bridge means **Unknown**, not **Stopped**. Remote rows have no restart action.
+
+![[../../board/src/client/workspace-legacy.js#loadServices]]
+
+![[../../board/src/client/workspace-legacy.js#serviceKey]]
+
+![[../../board/src/client/workspace-legacy.js#openService]]
+
+The board owner sets `service-bindings.json` in the installation data folder, beside `remote-boards.json`. Each entry in the array links a local workspace and project ID to one named service in a server workspace (`scope`). The binding ID is unique within the local workspace. `manager` is `arpeh` for board services or `bgrun` for an independent process listed by the server board. Neither requires a server development project. `site` is an optional public HTTPS origin, never a console. `dashboardProject` optionally links the private server project on this Mac. A server loopback port is not a link to the app on this Mac. `serverOnly` blocks local previews for the project even if the server is unreachable.
+
+![[../../board/src/remote-services.ts#ServiceBinding]]
+
+![[../../board/src/remote-services.ts#serviceBindings]]
+
+Only the private owner listener accepts server reads. Each log request resolves the saved binding and verifies its service name and manager with the server through the loopback bridge. The browser cannot choose a destination, pass headers, follow a redirect or issue a service command through this route.
+
+![[../../board/src/remote-services.ts#remoteServiceResponse]]
+
+![[../../board/src/remote-services.ts#safeLogTail]]
+
+Owner agents see the assignment before acting. `board_status` reads the current server state on demand.
+
+![[../../board/src/remote-services.ts#remoteServiceHint]]
+
+![[../../board/src/remote-services.ts#remoteStatusText]]

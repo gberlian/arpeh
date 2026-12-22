@@ -1,0 +1,66 @@
+import { expect, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { memberMay } from './people.ts';
+import { remoteServiceHint, remoteServiceResponse, remoteStatusText, safeLogTail, type ServiceBinding } from './remote-services.ts';
+
+test('private bindings scope service reads to one host, workspace, manager and service; disconnected is unknown', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(),'service-test-'));
+  const b:ServiceBinding = {workspace:'local',project:'project',id:'vpn',host:'server',scope:'runtime',manager:'bgrun',name:'vpn-console',label:'VPN',serverOnly:true};
+  const config = (url:string) => writeFileSync(path.join(dir,'remote-boards.json'), JSON.stringify([{name:'server',url}]));
+  const calls:string[] = [];
+  let managed = false, redirect = false;
+  const bridge = Bun.serve({hostname:'127.0.0.1', port:0,fetch(req){
+    const {pathname,search} = new URL(req.url);
+    calls.push(req.method+' '+pathname+search);
+    if(req.headers.has('authorization') || req.headers.has('cookie')) return new Response('denied',{status:403});
+    if (redirect) return Response.redirect(new URL('/unexpected',req.url));
+    if (pathname==='/api/board/shared/services') return Response.json({projects:[{ray:'runtime',services:[{name:'vpn-console',managed,status:'running',pid:22,address:'http://127.0.0.1:45574/',command:'secret-value',directory:'/private'},{name:'not-bound',pid:33}]}]});
+    return Response.json({output:'api_key=secret-value\nstdout line\n',notice:'secret-value'});
+  }});
+  const route = '/api/rays/local/remote-services';
+  const logs = '/vpn/logs?stream=stdout';
+  const ask = (suffix='',owner=true,method='GET',headers={}) => remoteServiceResponse(new Request('http://localhost'+route+suffix,{method,headers}),owner,dir);
+  try {
+    config(bridge.url.origin);
+    writeFileSync(path.join(dir,'service-bindings.json'),JSON.stringify([b]));
+    expect(memberMay('local','GET',route,new URLSearchParams())).toBe(false);
+    expect((await ask(logs,false)).status).toBe(403);
+    expect((await ask(logs,true,'GET',{'sec-fetch-site':'cross-site'})).status).toBe(403);
+    expect((await ask('/vpn/restart',true,'POST')).status).toBe(405);
+    expect((await ask('/unknown/logs?stream=stdout')).status).toBe(404);
+    expect((await ask(logs+'&url=http://example.org')).status).toBe(400);
+    expect((await ask('/vpn/logs?stream=../unexpected')).status).toBe(400);
+    expect(calls).toHaveLength(0);
+    const output = await (await ask(logs,true,'GET',{cookie:'abc',authorization:'abc'})).text();
+    expect(output).toContain('stdout line');
+    for(const value of ['secret-value','127.0.0.1','not-bound','/private','command']) expect(output).not.toContain(value);
+    expect(calls).toEqual(['GET /api/board/shared/services?project=runtime','GET /api/rays/runtime/services/vpn-console/logs?stream=stdout']);
+    expect(remoteServiceHint('local','project',dir)).toContain('server only');
+    expect(await remoteStatusText('local','other',dir)).toBe('');
+    expect(await remoteStatusText('local','project',dir)).toContain('running PID 22');
+    writeFileSync(path.join(dir,'settings.json'),JSON.stringify({port:bridge.port}));
+    const count=calls.length;
+    expect((await ask(logs)).status).toBe(503);
+    expect(calls.length).toBe(count);
+    rmSync(path.join(dir,'settings.json'));
+    managed=true;
+    expect((await ask(logs)).status).toBe(503);
+    expect(calls.at(-1)).toContain('shared/services');
+    redirect=true;
+    expect((await ask(logs)).status).toBe(503);
+    expect(calls.at(-1)).not.toContain('unexpected');
+    config('https://example.invalid');
+    expect(await remoteStatusText('local','project',dir)).toContain('unknown');
+    config(bridge.url.origin);
+    bridge.stop(true);
+    expect((await (await ask()).json()).services[0].status).toBe('unknown');
+    expect((await ask(logs)).status).toBe(503);
+  } finally { bridge.stop(true); rmSync(dir,{recursive:true,force:true}); }
+});
+test('log tail suppresses common credentials and limits output', () => {
+  const lines = ['Bearer ABC','Authorization: Basic ABC','https://user:ABC@host','https://host/a?code=ABC','password: ABC','{"apiKey":"ABC"}','Set-Cookie: ABC','-----BEGIN PRIVATE KEY-----\nABC\n-----END PRIVATE KEY-----','123456789:ABC123456789123456789','BOT_TOKEN=ABC','sk-ABC','auth=ABC'];
+  expect(safeLogTail(lines.join('\n'))).not.toContain('ABC');
+  expect(safeLogTail('old\n'+'ok\n'.repeat(100))).not.toContain('old');
+});

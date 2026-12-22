@@ -1909,7 +1909,17 @@ async function loadShared(place) {
 // Code: each project's repos with their newest commits.
 // Services: address and up/down; the row opens the service with Restart.
 function serviceState(status) {
-  return ({ running:"Running", stopped:"Stopped", starting:"Starting", crashed:"Crashed" })[status] || status;
+  return ({ running:"Running", stopped:"Stopped", starting:"Starting", crashed:"Crashed", unknown:"Unknown" })[status] || status;
+}
+function serviceKey(ray, s) {
+  return [ray, s.host || 'local', s.binding || '', s.name].join(':');
+}
+function serviceLocation(s) {
+  return s.binding ? 'Server · live' : (s.localHost || 'Local') + (s.name.startsWith('preview-') ? ' preview' : '');
+}
+function serviceInfo(s) {
+  const port = s.port || s.address?.match(/:(\d+)\/?$/)?.[1];
+  return [port && 'Port ' + port, s.pid && 'PID ' + s.pid, s.checkedAt && 'Checked ' + new Date(s.checkedAt).toLocaleTimeString()].filter(Boolean).join(' · ');
 }
 function serviceRowNodes(d) {
   return (d.projects || []).flatMap(p => p.services.map(x => {
@@ -1920,6 +1930,18 @@ function serviceRowNodes(d) {
     const cwd = workspacePart >= 0 ? (relative ? "./" + relative : ".") : directory;
     const address = x.address && x.address.replace("https://", "").replace("http://", "");
     const host = address?.endsWith("/") ? address.slice(0, -1) : address;
+    if (x.host) {
+      const key = serviceKey(p.ray,x), location = serviceLocation(x);
+      return h('div', {key, class:'lrow srow host-service' + (x.status === 'running' ? ' up' : x.status === 'crashed' ? ' bad' : ''), 'data-host':x.host},
+        h('div',{key:'details',class:'host-details'},
+          h('div',{key:'name'},h('strong',{},location),' · ',String(x.label || x.name)),
+          h('div',{key:'facts',class:'host-facts'}, serviceInfo(x)),
+          x.issue ? h('div',{key:'issue',class:'host-issue'},x.issue) : null,
+          x.dashboard && ['localhost','127.0.0.1','[::1]'].includes(window.location.hostname) ? h('a',{key:'dashboard',class:'addr',href:x.dashboard,target:'_blank',rel:'noopener noreferrer'},'Private server project') : null,
+          x.address ? h('a',{key:'url',class:'addr',href:x.address,target:'_blank',rel:'noopener noreferrer'},String(host)) : null),
+        h('span',{key:'state',class:'hs'},serviceState(x.status)),
+        h('button',{key:'logs',type:'button','data-svc':key,'aria-label':'Logs · ' + location + ' · ' + (x.label || x.name)},'Logs'));
+    }
     // Board design: a service row is its name, address and state; the command, folder and PID are in the opened service.
     return h("div", { key:p.ray + ":" + x.name, class:"lrow srow" + (x.status === "running" ? " up" : x.status === "crashed" ? " bad" : "") },
       h("button", { key:"open", type:"button", class:"service-summary", "data-svc":x.name, "data-ray":p.ray },
@@ -1939,6 +1961,9 @@ async function loadServiceLog(session) {
     const data = await response.json();
     if (!response.ok) throw Error(data.error || "Could not read the logs.");
     if (panelCard !== session || stream !== session.stream) return;
+    if (session.remote && data.status) {
+      pbody.querySelector('[data-service-state]').textContent = [serviceState(data.status.status),serviceInfo(data.status)].filter(Boolean).join(' · ');
+    }
     const keepTail = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 30;
     const next = data.output || (stream === "history" ? "No output recorded." : "No " + stream + " output recorded.");
     if (pre.textContent !== next) pre.textContent = next;
@@ -1947,7 +1972,11 @@ async function loadServiceLog(session) {
     if (keepTail) pre.scrollTop = pre.scrollHeight;
   } catch (error) {
     if (panelCard === session && stream === session.stream) {
-      notice.textContent = error.message;
+      if (session.remote) {
+        pre.textContent = 'Server logs unavailable.';
+        pbody.querySelector('[data-service-state]').textContent = 'Unknown · Checked ' + new Date().toLocaleTimeString();
+      }
+      notice.textContent = session.remote ? 'Server unavailable. Check the private bridge or service binding.' : error.message;
       notice.hidden = false;
     }
   } finally {
@@ -1959,12 +1988,16 @@ function openService(ray, name, selected) {
   const p = ((SHARED.services || {}).projects || []).find(x => x.ray === ray);
   const s = selected || p?.services.find(x => x.name === name);
   if (!s) return;
-  const session = { service: name, url: "/api/rays/" + encodeURIComponent(ray) + "/services/" + encodeURIComponent(name), stream: s.managed && !s.separateLogs ? "history" : "stdout", managed: s.managed };
+  const remote = !!s.binding;
+  const route = remote ? '/remote-services/' + encodeURIComponent(s.binding) : '/services/' + encodeURIComponent(name);
+  const session = { service:name, remote, url:'/api/rays/' + encodeURIComponent(ray) + route, stream:(s.managed || remote) && !s.separateLogs ? 'history' : 'stdout', managed:!remote && s.managed };
   beginPanel(session);
   panel.classList.add("wide");
   const status = [serviceState(s.status), s.pid ? "PID " + s.pid : "", s.since ? "Started " + plainTime(s.since) : "", s.restarts ? s.restarts + (s.restarts === 1 ? " restart" : " restarts") : ""].filter(Boolean);
-  const tabs = [["stdout", "stdout"], ["stderr", "stderr"], ["history", "History"]];
-  panelRender(h("div", { class:"pcard service-detail" }, h("h2", { key:"title" }, String(s.label || s.name)), h("p", { key:"status", class:"ctx" }, status.join(" · ")),
+  const tabs = [["stdout", "Output (stdout)"], ["stderr", "Errors (stderr)"], ["history", "History"]];
+  const title = s.host ? 'Logs · ' + serviceLocation(s) + ' · ' + (s.label || s.name) : String(s.label || s.name);
+  panelRender(h("div", { class:"pcard service-detail" }, h("h2", { key:"title" }, title), h("p", { key:"status", class:"ctx", 'data-service-state':'1' }, remote ? [serviceState(s.status),serviceInfo(s)].filter(Boolean).join(' · ') : status.join(" · ")),
+    s.host ? h('code',{key:'identity',class:'host-facts'},s.name) : null,
     s.address ? h("p", { key:"addr" }, h("a", { href:s.address, target:"_blank", rel:"noopener" }, s.address)) : null,
     s.command ? h("pre", { key:"cmd", class:"codeblock service-command" }, s.command) : null,
     s.directory ? h("p", { key:"dir", class:"ctx" }, h("code", null, s.directory)) : null,
@@ -1974,12 +2007,12 @@ function openService(ray, name, selected) {
       h("button", { key:"refresh", type:"button", "data-log-refresh":"1" }, "Refresh")),
     h("p", { key:"notice", class:"service-log-notice", "data-service-log-notice":"1" }),
     h("pre", { key:"log", class:"service-log", "data-service-log":"1", tabindex:"0", "aria-label":"Service log" }, "Loading…"),
-    s.managed ? h("div", { key:"row", class:"row" }, h("output", { key:"out", id:"svc-out", "aria-live":"polite" }), h("button", { key:"restart", type:"button", id:"svc-restart" }, "Restart")) : null));
+    session.managed ? h("div", { key:"row", class:"row" }, h("output", { key:"out", id:"svc-out", "aria-live":"polite" }), h("button", { key:"restart", type:"button", id:"svc-restart" }, "Restart")) : null));
   pbody.querySelector("[data-service-log-notice]").hidden = true;
   if (!canEdit()) pbody.querySelector("#svc-restart")?.setAttribute("disabled", "");
   showPanel();
   void loadServiceLog(session);
-  if (s.managed) {
+  if (session.managed || remote) {
     const poll = () => {
       if (panelCard !== session) return;
       if (!document.hidden) void loadServiceLog(session);
@@ -2002,7 +2035,7 @@ pbody.addEventListener("click", async e => {
   }
   if (e.target.closest("[data-log-refresh]")) { void loadServiceLog(session); return; }
   const b = e.target.closest("#svc-restart");
-  if (!b) return;
+  if (!b || !session.managed) return;
   const out = document.getElementById("svc-out");
   b.disabled = true;
   out.textContent = "Restarting…";
@@ -5255,7 +5288,7 @@ function renderProjectDetails() {
   }
 }
 async function loadProjectDetail(force = false, kind = projectDetail, project = selectedProject, one = false) {
-  if (kind === "services") { void loadServices(); return; }
+  if (kind === "services") { if (force || Date.now() - servicesCheckedAt > 15000) void loadServices(); return; }
   // Owner 19 Dec: the workspace view's Repo tab is the workspace repository plus one line per project.
   if (kind === "code" && workspaceView && !one) { void loadWorkspaceRepo(); for (const item of deliveryData?.projects || []) void loadProjectDetail(force, "code", item.id, true); return; }
   if (!project) return;
@@ -5309,8 +5342,9 @@ projectDetails.onclick = e => {
   // Owner 19 Dec: a commit opens its change in the side panel, never a new tab or a window over a window.
   const commit = e.target.closest("a[data-project-commit]");
   if (commit) { e.preventDefault(); openCommitDiff(commit); return; }
+  if (e.target.closest('[data-services-refresh]')) { void loadServices(); return; }
   const service = e.target.closest("[data-svc]");
-  if (service && !e.target.closest("a")) { const item = boardServices?.find(x => x.name === service.dataset.svc); if (item) openService(item.ray, item.name, item); return; }
+  if (service && !e.target.closest("a")) { const item = [...(boardServices || []),...serverServices].find(x => serviceKey(x.ray,x) === service.dataset.svc); if (item) openService(item.ray, item.name, item); return; }
   const projectRepo = e.target.closest("[data-open-project-repo]");
   if (projectRepo) { setWorkspaceView(false, projectRepo.dataset.openProjectRepo); return; }
   if (e.target.closest("[data-more-workspace-commits]")) { void loadWorkspaceRepo(workspaceRepo?.commits.length || 0); return; }
@@ -5834,36 +5868,54 @@ function workspaceRepoNodes() {
   const projects = (deliveryData?.projects || []).map(p => { const d = detailCache.get(p.id + ":code"); return { id:p.id, title:p.title, repo:d?.repo, error:d?.error }; });
   return [WorkspaceRepo({ repo:workspaceRepo, error:workspaceRepoError, ray:RAY, projects })];
 }
-let boardServices = null, boardServicesError = "", servicesLoading = false;
+let boardServices = null, boardServicesError = '', serverServices = [], serverError = '', servicesLoading = false, servicesCheckedAt = 0;
 async function loadServices() {
   if (servicesLoading) return;
   servicesLoading = true;
-  try {
-    const r = await fetch("/api/board/shared/services?project=" + encodeURIComponent(RAY), { cache:"no-store", signal:AbortSignal.timeout(8000) });
-    const d = await r.json();
-    if (!r.ok) throw Error(d.error || "Services unavailable.");
-    // Services the board runs, plus others while they run; stopped leftovers are left out.
-    boardServices = (d.projects || []).flatMap(g => g.services.filter(x => x.managed || x.status !== "stopped").map(x => ({ ...x, ray:g.ray })));
-    boardServicesError = "";
-  } catch (error) { boardServicesError = error.message; }
-  finally { servicesLoading = false; renderProjectDetails(); }
+  const load = async remote => {
+    if (remote && window.__arpehMe?.guest) return;
+    try {
+      const route = remote ? '/api/rays/' + encodeURIComponent(RAY) + '/remote-services' : '/api/board/shared/services?project=' + encodeURIComponent(RAY);
+      const response = await fetch(route,{cache:'no-store',signal:AbortSignal.timeout(6500)});
+      if (remote && response.status === 403) { serverServices = []; serverError = ''; return; }
+      if (!response.ok) throw Error();
+      const data = await response.json();
+      if (remote) {
+        serverServices = data.services.map(s => ({...s,ray:RAY}));
+        serverError = '';
+      } else {
+        boardServices = (data.projects || []).flatMap(g => g.services.filter(s => s.managed || s.status !== 'stopped').map(s => ({...s,ray:g.ray,host:'local',localHost:data.localHost,checkedAt:new Date().toISOString()})));
+        boardServicesError = '';
+      }
+    } catch {
+      if (remote) {
+        serverServices = serverServices.map(s => ({...s,status:'unknown',pid:null,dashboard:null,checkedAt:new Date().toISOString()}));
+        serverError = 'Server status unknown. Check the private bridge.';
+      } else { boardServices = []; boardServicesError = 'Local services unavailable.'; }
+    } finally { renderProjectDetails(); }
+  };
+  try { await Promise.all([load(false), load(true)]); }
+  finally { servicesLoading = false; servicesCheckedAt = Date.now(); renderProjectDetails(); }
 }
 /** The project a service belongs to: started from its agent's checkout or from its repository. */
 function serviceProject(service) {
+  if (service.binding) return deliveryData?.projects.find(p => p.id === service.project);
   const dir = (service.directory || "").split(String.fromCharCode(92)).join("/");
   return deliveryData?.projects.find(p => dir.includes("/chats/" + p.id + "/") || (p.repository && (dir === p.repository || dir.startsWith(p.repository + "/"))));
 }
 function servicesNodes(project) {
-  if (!boardServices) return [h("p", { class:boardServicesError ? "bad" : "mute" }, boardServicesError || "Loading services…")];
   const groups = new Map();
-  for (const service of boardServices) {
+  for (const service of [...(boardServices || []),...serverServices]) {
     const owner = serviceProject(service);
     if (!workspaceView && owner?.id !== project.id) continue;
     const key = owner?.id || "workspace";
     if (!groups.has(key)) groups.set(key, { key, title:workspaceView ? owner?.title || "Workspace" : "", services:[] });
     groups.get(key).services.push(service);
   }
-  return serviceGroups([...groups.values()], list => serviceRowNodes({ projects:[{ ray:list[0].ray, services:list }] }));
+  const nodes = [h('div',{class:'services-refresh'},h('button',{type:'button','data-services-refresh':'1',disabled:servicesLoading},servicesLoading ? 'Checking…' : 'Refresh status'))];
+  if (boardServicesError || serverError) nodes.push(h('p',{class:'bad'},[boardServicesError,serverError].filter(Boolean).join(' ')));
+  if (groups.size || (!servicesLoading && boardServices && !boardServicesError && !serverError)) nodes.push(...serviceGroups([...groups.values()], list => serviceRowNodes({ projects:[{ ray:list[0].ray, services:list }] })));
+  return nodes;
 }
 workspaceSettingsButton.onclick = () => openWorkspaceSettings();
 // Owner 10 Dec: subscriptions have their own window, opened from the app settings and from a workspace's settings.

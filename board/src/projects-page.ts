@@ -556,6 +556,11 @@ aside.panel[hidden], #pveil[hidden] { display:none; }
 .service-summary .service-name { font-weight:600; }
 .service-summary code { color:var(--text); }
 .service-summary .service-cwd, .srow .service-pid { color:var(--mute); font-size:12px; white-space:nowrap; }
+.services-refresh { display:flex; justify-content:flex-end; margin-bottom:8px; }
+.board-service-group .host-service { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; padding:12px 0; border-bottom:1px solid var(--rule); }
+.host-service .host-details { flex:1 1 210px; min-width:0; overflow-wrap:anywhere; }
+.host-facts,.host-issue { font-size:12px; color:var(--mute); overflow-wrap:anywhere; margin:4px 0; }
+.host-service .host-issue { color:var(--hot); }
 .service-detail .service-command { white-space:pre-wrap; overflow-wrap:anywhere; }
 .service-detail .service-log { box-sizing:border-box; height:min(38dvh,350px); overflow:auto; margin:6px 0; padding:10px; border:1px solid var(--rule); border-radius:6px; background:var(--ink); white-space:pre-wrap; overflow-wrap:anywhere; }
 .service-detail .service-log-controls { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }

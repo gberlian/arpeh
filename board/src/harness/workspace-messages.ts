@@ -1,9 +1,7 @@
 /** Owner 21 Dec: a workspace agent (or a project agent in a turn the owner started) sends requests to another workspace,
  * on this Mac or on the server board reached through the SSH bridge, and reads that workspace's board and replies. */
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import path from "node:path";
-import { installDir } from "../config.ts";
 import { boardProjects } from "../delivery-projects.ts";
 import { projectNames } from "../projects.ts";
 import { boardStatus } from "./board-status.ts";
@@ -11,16 +9,9 @@ import { historySearch } from "./history-search.ts";
 import { movedProject } from "../workspace-admin.ts";
 import { enableDeliveryAgent, ensureWorkspaceAgent, queueProjectChat, sendToChat } from "./project-chats.ts";
 
-/** Another board this one reaches (remote-boards.json in the board's data folder), e.g. the server board through the bridge. */
-export type RemoteBoard = { name: string; url: string };
+import { remoteBoards, type RemoteBoard } from "../remote-boards.ts";
+export { remoteBoards, type RemoteBoard } from "../remote-boards.ts";
 type Deps = { remotes?: RemoteBoard[]; start?: typeof queueProjectChat };
-
-export function remoteBoards(dataDir = installDir()): RemoteBoard[] {
-  try {
-    const list = JSON.parse(readFileSync(path.join(dataDir, "remote-boards.json"), "utf8"));
-    return Array.isArray(list) ? list.filter((b): b is RemoteBoard => typeof b?.name === "string" && typeof b?.url === "string" && /^https?:\/\//.test(b.url)) : [];
-  } catch { return []; }
-}
 
 const TIMEOUT = 15_000;
 async function remoteJson(url: string, route: string, init: RequestInit = {}) {

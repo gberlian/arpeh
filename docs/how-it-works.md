@@ -3,6 +3,7 @@
 | Part | Does |
 |---|---|
 | Board | One server on this computer: workspaces, projects, chats, requirement cards, Results, subscriptions |
+| Services | The owner checks local previews and explicitly linked server processes, with separate logs for each host |
 | Project agent | One chat per project, working in its own checkout and merging into the project's main branch |
 | Checks | One bash command per requirement card, run after every turn |
 

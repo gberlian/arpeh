@@ -1,4 +1,5 @@
 // @jsxImportSource jsx-ai
+import { remoteStatusText, serviceBindings } from "../remote-services.ts";
 import { configForModel } from "./model-catalog.ts";
 import { CHARS_PER_TOKEN, midTurnFoldTokens, readWorkspaceSettings, turnDurationMs } from "../workspace-settings.ts";
 import { contextPath } from "./chat-context.ts";
@@ -71,6 +72,7 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
   const projectId = chat?.projectId;
   const files = new Confined(root, ray, undefined, [checkout,...roots]);
   const board = new Confined(root, ray, undefined, [path.join(root, ray)]);
+  const serverStatus = (id?: string) => deps.ownerAccess === true ? remoteStatusText(ray,id) : '';
   const otherProject = (named: unknown) => {
     const project = named == null ? "" : String(named).trim();
     return !!project && project !== projectId;
@@ -195,10 +197,10 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
     if (chat?.workspace && call.name === "board_status" || call.name === "project_message" && (chat?.workspace || projectId && deps.ownerAccess === true)) {
       const projects = boardProjects(root, ray), named = String(call.args.project ?? "").trim();
       const project = projects.find(p => p.id === named || p.title.toLowerCase() === named.toLowerCase());
-      if (call.name === "board_status" && !named) return { content: projects.map(p => "- " + p.title + " (ID " + p.id + ")").join("\n") || "This workspace has no projects yet." };
+      if (call.name === "board_status" && !named) return { content: (await serverStatus()) + (projects.map(p => "- " + p.title + " (ID " + p.id + ")").join("\n") || "This workspace has no projects yet.") };
       if (!project) return { content: "No project " + JSON.stringify(named) + ". Projects: " + projects.map(p => p.title).join(", "), isError: true };
       try {
-        if (call.name === "board_status") return { content: boardStatus(root, ray, project.id) };
+        if (call.name === "board_status") return { content: (await serverStatus(project.id)) + boardStatus(root, ray, project.id) };
         const text = String(call.args.text ?? "").trim();
         if (!text) return { content: "Write the request for " + project.title + "'s agent.", isError: true };
         if (project.id === projectId) return { content: "That is this project.", isError: true };
@@ -230,7 +232,7 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
     if (call.name === "project_create") return createProject(call.args);
     if (call.name === "board_status") {
       // Owner 10 Dec: an agent may read the boards of the other projects of its workspace.
-      try { return { content: boardStatus(root, ray, otherProject(call.args.project) ? String(call.args.project).trim() : projectId) }; }
+      try { const id = otherProject(call.args.project) ? String(call.args.project).trim() : projectId; return { content: (await serverStatus(id)) + boardStatus(root, ray, id) }; }
       catch (error) { return { content: (error as Error).message, isError: true }; }
     }
     if (call.name === "skill_read") {
@@ -255,6 +257,7 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
         if (typeof command !== "string" || !command.trim()) return { content: "Provide a start command.", isError: true };
         const label = call.args.name;
         if (label !== undefined && (typeof label !== "string" || !label.trim())) return { content: "Provide a service name.", isError: true };
+        if (serviceBindings(ray,projectId).some(binding => binding.serverOnly)) return {content:'This project runs on the server only. Check board_status; do not start a duplicate.', isError:true};
         const file = projectPreviewFile(deliveryProjectFolder(root, ray, projectId), label as string | undefined);
         const workspace = path.join(root, ray);
         const port = ensurePort(path.dirname(file), readDeliveryPreviews(workspace).map(spec => Number(spec.env?.PORT)));
