@@ -23,6 +23,7 @@ import { starterOutcomeModule, starterOutcomePage, starterVersion } from "./outc
 import { OUTCOME_MODULE } from "./result-jsx.ts";
 import { readSummaryPage, saveSummaryPage } from "./summary-page.ts";
 import { projectStatus } from "./project-status.ts";
+import { projectPublished, publishedDirs, publishRecords } from "./published-apps.ts";
 import { ChatImageError, parseChatImages } from "./harness/chat-images.ts";
 
 /** How long a kept project list may be served unchanged: what the folder stamps below miss shows within this time. */
@@ -35,7 +36,7 @@ export function projectListSignature(root: string, ray: string) {
   return fingerprint([
     results, ...children(results).flatMap(id => [path.join(results, id), path.join(results, id, "index.html"), path.join(results, id, "index.tsx")]),
     path.join(root, ray, "GOALS.md"), path.join(board, "tasks"),
-    ...["harness.json", "settings.json", "port", "project-previews.json", "project-repos.json"].map(file => path.join(board, file)),
+    ...["harness.json", "settings.json", "port", "project-previews.json", "project-repos.json"].map(file => path.join(board, file)), ...publishedDirs(),
     store, ...children(store).flatMap(id => [path.join(store, id), ...children(path.join(store, id)).map(name => path.join(store, id, name))]),
     chats, ...children(chats).flatMap(id => ["", "chat.json", "turn-checks.json", "turns"].map(name => path.join(chats, id, name))),
   ]) + "#" + checksBeingWritten(ray);
@@ -94,7 +95,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       // GOALS.md plan lines become cards whenever the file changed (plan-cards.ts).
       if (!id) syncPlanCardsIfChanged(root, ray!);
       if (!id) return await answerBySignature(req, "projects:" + ray + ":" + new URL(req.url).hostname, projectListSignature(root, ray!), LIST_MAX_AGE_MS, () => {
-        const chats = listProjectChats(root, ray!), projects = boardProjects(root, ray!);
+        const chats = listProjectChats(root, ray!), projects = boardProjects(root, ray!), records = publishRecords();
         const tasks = new Map(projects.map(project => [project.id, boardTasks(root, ray!, project.id, true).map(task =>
           ({ ...task, checking: isCheckBeingWritten(ray!, task.id) || isBoardTaskChecking(root, ray!, project.id, task.id) }))]));
         return { connected: !!readConfig(root, ray!), projects: projects.map(original => {
@@ -114,6 +115,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
             repository, previews,
             previewPort:settings.port, previewMicrophone:settings.microphone, previewUrl,
             previewKey:selectProjectPreview(project, artifacts, previews, settings.port, previewUrl)?.key,
+            published: projectPublished(ray!, project.id, repository, projectMainRef(root, ray!, project.id), records),
             lastChecks: lastTurnChecks(root, ray!, project.id),
             tasks: tasks.get(project.id)!,
             artifacts,
@@ -179,7 +181,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       }
       const chat = await enableDeliveryAgent(root, ray!, project);
       if (choice) updateProjectChatModel(root, ray!, chat.id, choice.model, choice.effort);
-      queueProjectChat(root, ray!, chat.id, { id:body.id, text:body.text, uploads, via:body.via, by:memberName(req), ownerAccess:privateOwner });
+      queueProjectChat(root, ray!, chat.id, { id:body.id, text:body.text, uploads, via:body.via, by:memberName(req), ownerAccess:privateOwner, queue:body.queue === true });
       return Response.json({ id:chat.id }, { status:202 });
     } else if (!artifact && (action === "skills" || action === "decisions")) {
       getBoardProject(root, ray!, id);

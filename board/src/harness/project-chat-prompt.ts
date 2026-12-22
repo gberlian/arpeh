@@ -148,6 +148,8 @@ export const DELIVERY_LINE = "Work is delivered when the owner can see it where 
 
 /** Owner 10 Dec: a reply named internal state and system tools the owner had never heard of. */
 /** Owner 11 Dec: documents, drawings and apps came back full of captions, stamps and filler; and PDFs were generated and linked instead of Markdown. */
+/** Owner 22 Dec: Scrapjaw's agent replied with a local preview while scrapjaw.arpeh.xyz stayed on an older version. */
+export const PUBLISH_LINE = "A project's public address, the version live there and whether its finished changes publish by themselves are under Public address in your context, read from what the cloudflare-host skill's publish command records. When they publish by themselves, publish a finished change in the same turn with that command, confirm the public address serves the new commit and give that link in your reply; otherwise say in your reply that the public address still runs the older version. A project without a public address gets one only when the owner asks.";
 export const NO_FILLER_LINE = "Every word in what you produce (documents, web apps, presentations, drawings, handoffs) must be necessary and intentional in its place: no introductions, summaries, captions, disclaimers, status stamps or labels the reader does not need in order to act; prefer a table, a drawing or a number to a sentence. Write documents in Markdown and link the Markdown file; never generate or link a PDF of a document, because the document window's PDF tab builds one from the Markdown on request. Inside a document never put a plain link to another document: refer to it with an embed on a line of its own, ![[other.md]] for the whole document or ![[other.md#Heading]] for one section, which the board shows as a spoiler titled with the name of the source that opens in place in its own scrollable frame. Something that cannot be Markdown (an assembly drawing, a CAD export) is shown on the Result page, not in Documents.";
 
 /** Owner 17 Dec: each project keeps a main document that says exactly how it works, one per service for its code, and they
@@ -187,6 +189,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
       "Use bash (run) in your own checkout. Give a test run or a build the time it needs (up to 1800 s, named in reason), everything else 60 s or less. The inbox, cards, checks and decisions the owner asks about are the Apetown board: read them with board_status, not files in the checkout.",
       BATCH_LINE,
       DELIVERY_LINE,
+      PUBLISH_LINE,
       PLAIN_REPLY_LINE,
       NO_FILLER_LINE,
       HOW_IT_WORKS_LINE,

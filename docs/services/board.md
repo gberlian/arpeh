@@ -316,3 +316,19 @@ The agent's instructions give the exact Result address, the document address pat
 A project's preview address serves committed pptx, docx, xlsx, odp, odt, ods, zip, pdf and epub files as downloads. Uncommitted files, dot folders and node_modules stay closed.
 
 ![[../../board/src/delivery-projects.ts#downloadTypes]]
+
+## Public address
+
+A project's public address and the commit live there come only from the records the cloudflare-host skill's publish command writes, one `<host>.json` per address, in the folders below (the Mac board's setting `publishedDirs`; by default the install's `published` folder and the server's `/var/lib/arpeh/published`).
+
+![[../../board/src/published-apps.ts#publishedDirs]]
+
+![[../../board/src/published-apps.ts#projectPublished]]
+
+The agent's opening context carries them, with whether finished changes publish by themselves (the project's `publishOnChange`, off unless the owner turns it on):
+
+![[../../board/src/published-apps.ts#publishedContext]]
+
+The project page shows each address beside Objective and Purpose, a "site is behind" notice with Publish when main is newer (Publish asks the project's agent to publish), and the switch:
+
+![[../../board/src/client/workspace-legacy.js#publishedNode]]

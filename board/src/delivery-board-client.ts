@@ -13,6 +13,10 @@ export const DELIVERY_BOARD_CSS = `
 .brief-field { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:7px; align-items:baseline; }
 .brief-field-label { width:4.2em; font-size:.85em; color:var(--mute); }
 .project-context .brief-field-label { width:5em; }
+.public-sites { display:grid; gap:2px; }
+.public-behind { color:#c2410c; font-weight:600; }
+.public-publish { margin-left:8px; }
+.public-auto { color:var(--soft); }
 .workspace-rename { padding:4px 10px; }
 .workspace-rename :is(.inline-value,.inline-input) { width:100%; }
 .inline-brief { min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; }

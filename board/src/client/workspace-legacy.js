@@ -3995,6 +3995,40 @@ function projectPreview(project) {
   const options = previewOptions(project);
   return options.find(preview => preview.key === OUTCOME_KEY) || options[0];
 }
+/** Owner 22 Dec: a published project shows its public address, the version live there and a plain notice with Publish
+ * when that version is older than main; the switch says whether finished changes publish by themselves. */
+function publishedNode(project) {
+  const sites = project.published || [];
+  if (!sites.length && !project.publishOnChange) return null;
+  const site = item => h('span', { class:'public-site' },
+    h('a', { href:String(item.url), target:'_blank', rel:'noopener noreferrer' }, String(item.host)),
+    ' · ' + (item.commit ? 'live ' + String(item.commit).slice(0, 7) : 'live version not recorded'),
+    item.state === 'behind' ? h('span', { class:'public-behind' }, ' · site is behind: ' + (item.behindBy || 'newer') + (item.behindBy === 1 ? ' newer commit' : ' newer commits') + ' not published') :
+      item.state === 'differs' ? h('span', { class:'public-behind' }, ' · site runs a version that is not on main') : null,
+    (item.state === 'behind' || item.state === 'differs') && P?.editEnabled
+      ? h('button', { type:'button', class:'public-publish', 'data-publish-project':project.id, 'data-publish-url':String(item.url) }, 'Publish') : null);
+  return h('div', { key:'brief:public', class:'brief-field public-field' }, h('span', { class:'brief-field-label' }, 'Public'),
+    h('span', { class:'public-sites' }, ...(sites.length ? sites.map(site) : [h('span', { class:'public-site' }, 'no public address yet')]),
+      P?.editEnabled ? h('label', { class:'public-auto' }, h('input', { type:'checkbox', 'data-publish-auto':project.id, ...(project.publishOnChange ? { checked:'' } : {}) }), ' Publish finished changes')
+        : project.publishOnChange ? h('span', { class:'public-auto' }, 'Publishes finished changes') : null));
+}
+document.addEventListener('click', async event => {
+  const button = event.target.closest?.('[data-publish-project]');
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  try {
+    await projectAction(deliveryUrl + '/' + button.dataset.publishProject + '/chat', { id:crypto.randomUUID(), queue:true,
+      text:'Publish the latest committed version to ' + button.dataset.publishUrl + ' with the cloudflare-host skill\'s publish command, confirm the address serves it, and reply with the link.' });
+    button.textContent = 'Sent to the agent';
+    void loadParallelChats();
+  } catch (error) { button.disabled = false; alert(error.message); }
+});
+document.addEventListener('change', async event => {
+  const box = event.target.closest?.('[data-publish-auto]');
+  if (!box) return;
+  try { await projectAction(deliveryUrl + '/' + box.dataset.publishAuto + '/edit', { publishOnChange:box.checked }); void loadDeliveryBoard(); }
+  catch (error) { box.checked = !box.checked; alert(error.message); }
+});
 function previewNode(preview, project) {
   if (!preview) return h('section', { class:'delivery-preview', 'data-preview-key':'' });
   const label = String(preview.title ?? ''), href = String(preview.href || '');
@@ -4265,7 +4299,7 @@ function renderDeliveryBoard() {
 
   const preview = project && projectPreview(project);
   const context = project ? h('div', { class:'project-context' },
-    briefFieldNode('Objective', 'expectations', project.expectations.join(String.fromCharCode(10))), briefFieldNode('Purpose', 'purpose', project.purpose)) : null;
+    briefFieldNode('Objective', 'expectations', project.expectations.join(String.fromCharCode(10))), briefFieldNode('Purpose', 'purpose', project.purpose), publishedNode(project)) : null;
   // Owner 7 Dec: the brief and the summary page share the top row, each its own column; the requirement lanes
   // (Inbox, Failing, Passing) fill three columns under it, each list in full.
   const selected = project ? h('article', { class:'delivery-project', id:'delivery-' + project.id },
