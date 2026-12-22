@@ -45,7 +45,7 @@ import { subscriptionHome, subscriptionKnown } from './harness/subscriptions.ts'
 import { cancelSubscriptionSignIn, listSubscriptions, removeSubscription, startSubscriptionSignIn, submitSubscriptionCode, subscriptionInUse, subscriptionSignInState, useSubscription } from './harness/subscriptions.ts';
 import { probeClaudeCodeQuota, probeClaudeCodeQuotaOf } from './harness/claude-code.ts';
 import { handleWorkspaceChat, WORKSPACE_CHAT_ROUTE } from './workspace-chat.ts';
-import { workspaceAlias } from './workspace-admin.ts';
+import { movedProjectLocation, workspaceAlias } from './workspace-admin.ts';
 import { startTurnChecks } from './turn-checks.ts';
 import { handleTasksApi, handleTaskRecheck } from './harness/tasks-api.ts';
 import { handleThemes, readThemes, injectTheme, setWorkspaceTheme, themeFor } from './themes.ts';
@@ -191,6 +191,8 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     }
     // Owner 21 Dec: a renamed workspace's old address forwards to its new name.
     if(req.method==='GET'){const old=/^\/board\/([pw])\/([a-z0-9][a-z0-9-]{0,63})(\/.*)?$/.exec(p);const moved=old&&!projectNames(s.root).includes(old[2]!)?workspaceAlias(s.root,old[2]!):null;if(old&&moved){res.writeHead(302,{location:'/board/'+old[1]+'/'+moved+(old[3]??'')+u.search,'cache-control':'no-store'}).end();return;}}
+    // Owner 22 Dec: a moved project's old links (its page, turns, documents, Result) forward to its new workspace.
+    if(req.method==='GET'||req.method==='HEAD'){const to=movedProjectLocation(s.root,p,u.search);if(to){res.writeHead(302,{location:to,'cache-control':'no-store'}).end();return;}}
     const image=CHAT_IMAGE_ROUTE.exec(p);
     const began=performance.now();let sent=0;res.once('finish',()=>noteRequest(req.method||'GET',p,performance.now()-began,res.statusCode,sent));
     if(req.method!=='GET'&&req.method!=='HEAD'&&p!=='/api/board/repository-folders'){clearFolderMemo();clearAnswers();if(!/\/(?:chat|model|wake|page-token)$/.test(p))routeCache.invalidate();}

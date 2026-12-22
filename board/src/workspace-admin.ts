@@ -22,6 +22,7 @@ const git = (cwd: string, args: string[]) => spawnSync("git", args, { cwd, stdio
 const chatsOf = (workspace: string) => path.join(workspace, ".board", "harness", "chats");
 const stamp = () => new Date().toISOString().replace(/[:.]/g, "-");
 const aliasFile = (root: string) => path.join(root, ".renamed-workspaces.json");
+const movesFile = (root: string) => path.join(root, ".moved-projects.json");
 const pendingFile = (root: string, ray: string) => path.join(root, ray, ".board", "pending-rename.json");
 
 /** A folder path inside a record, only where the whole folder name matches (velenia, never velenia-2). */
@@ -29,13 +30,13 @@ function swapPath(text: string, from: string, to: string) {
   return text.replace(new RegExp(from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?=[/\"'\\s\\\\]|$)", "g"), () => to);
 }
 /** The board's JSON records (task checks, project and chat records) name folders by absolute path. */
-function rewritePaths(dir: string, from: string, to: string) {
+function rewritePaths(dir: string, from: string, to: string, literal = false) {
   for (const name of list(dir)) {
     const file = path.join(dir, name);
     let info; try { info = statSync(file); } catch { continue; }
-    if (info.isDirectory()) { if (!["repo", "checkout", "turns", "node_modules", ".git"].includes(name)) rewritePaths(file, from, to); continue; }
+    if (info.isDirectory()) { if (!["repo", "checkout", "turns", "node_modules", ".git"].includes(name)) rewritePaths(file, from, to, literal); continue; }
     if (!name.endsWith(".json") || info.size > 4_000_000) continue;
-    const text = readFileSync(file, "utf8"), next = swapPath(text, from, to);
+    const text = readFileSync(file, "utf8"), next = literal ? text.split(from).join(to) : swapPath(text, from, to);
     if (next !== text) writeFileSync(file, next);
   }
 }
@@ -146,7 +147,10 @@ export function moveProject(root: string, ray: string, id: string, target: unkno
   if (!project.repository && !existsSync(path.join(folder, "repo", ".git"))) throw Error(project.title + " keeps its code in the workspace's own repository, so it cannot move on its own.");
   if (existsSync(dest)) throw Error(to + " already has this project.");
   const chats = projectChats(root, ray, id), chatsTo = chatsOf(toWs);
+  const waiting = chats.reduce((n, chat) => n + list(path.join(chatsOf(fromWs), chat, "queued")).filter(f => f.endsWith(".json")).length, 0);
+  if (waiting) throw Error("The project's agent has " + waiting + " waiting message(s); move it once they are answered.");
   mkdirSync(path.dirname(dest), { recursive: true });
+  moveServiceStates(folder, fromWs, toWs);
   renameSync(folder, dest);
   mkdirSync(chatsTo, { recursive: true });
   if (!existsSync(path.join(chatsTo, ".gitignore"))) writeFileSync(path.join(chatsTo, ".gitignore"), "*\n");
@@ -154,6 +158,8 @@ export function moveProject(root: string, ray: string, id: string, target: unkno
   repairCheckouts(chatsTo, path.join(fromWs, ".board"), path.join(toWs, ".board"), chats);
   rewritePaths(dest, fromWs, toWs);
   for (const chat of chats) rewritePaths(path.join(chatsTo, chat), fromWs, toWs);
+  // Card checks and records that name the project's board addresses follow it.
+  for (const [a, b] of [["/api/rays/" + ray + "/projects/" + id, "/api/rays/" + to + "/projects/" + id], ["/board/p/" + ray + "?project=" + id, "/board/p/" + to + "?project=" + id]] as const) rewritePaths(dest, a, b, true);
   const rel = path.join(".apetown", "results", id), resultFrom = path.join(fromWs, rel), resultTo = path.join(toWs, rel);
   if (existsSync(resultFrom) && !existsSync(resultTo)) {
     mkdirSync(path.dirname(resultTo), { recursive: true });
@@ -169,12 +175,52 @@ export function moveProject(root: string, ray: string, id: string, target: unkno
       renameSync(path.join(dir, name), path.join(toWs, "decisions", area, name)); decisions++;
     }
   }
-  for (const name of ["project-skills.json", "project-main-branches.json"]) {
+  for (const name of ["project-skills.json", "project-main-branches.json", "project-previews.json", "project-repos.json"]) {
     const source = path.join(fromWs, ".board", name), map = readJson<Record<string, unknown>>(source);
     if (!map || !(id in map)) continue;
     const targetFile = path.join(toWs, ".board", name), into = readJson<Record<string, unknown>>(targetFile) ?? {};
     into[id] = map[id]; delete map[id]; writeJson(targetFile, into); writeJson(source, map);
   }
+  const moves = readJson<Record<string, Move>>(movesFile(root)) ?? {};
+  moves[id] = { from: ray, to, title: project.title, at: new Date().toISOString() };
+  writeJson(movesFile(root), moves);
   clearFolderMemo();
   return "Moved " + project.title + " to " + to + " with its repository, cards, chat, " + decisions + " decisions and Result; it opens at /board/w/" + to + ".";
+}
+
+type Move = { from: string; to: string; title?: string; at?: string };
+/** A moved project's running previews keep running: their state and logs follow it, so neither workspace stops or restarts them. */
+function moveServiceStates(folder: string, fromWs: string, toWs: string) {
+  const from = path.join(fromWs, ".board", "scratch", "services"), into = path.join(toWs, ".board", "scratch", "services");
+  for (const preview of list(path.join(folder, "previews"))) {
+    const name = readJson<{ name?: string }>(path.join(folder, "previews", preview, "preview.json"))?.name;
+    if (!name) continue;
+    for (const file of list(from).filter(f => f.startsWith(name + "."))) {
+      mkdirSync(into, { recursive: true });
+      // A log keeps its inode, so the running process goes on writing to it; the state names the new folders.
+      if (!file.endsWith(".json")) { renameSync(path.join(from, file), path.join(into, file)); continue; }
+      writeFileSync(path.join(into, file), swapPath(readFileSync(path.join(from, file), "utf8"), fromWs, toWs));
+      rmSync(path.join(from, file));
+    }
+  }
+}
+
+/** Owner 22 Dec: a moved project's old links (its page, turns, documents, Result) forward to its new workspace. */
+export function movedProjectLocation(root: string, pathname: string, search: string): string | null {
+  if (!existsSync(movesFile(root))) return null;
+  const moves = readJson<Record<string, Move>>(movesFile(root)) ?? {};
+  const api = /^\/api\/rays\/([a-z0-9-]+)\/projects\/([0-9a-f-]{36})(\/.*)?$/.exec(pathname);
+  const page = /^\/board\/([pw])\/([a-z0-9-]+)\/?$/.exec(pathname);
+  const params = new URLSearchParams(search);
+  const id = api?.[2] ?? (page ? params.get("project") ?? /^repo:([0-9a-f-]{36})\//.exec(params.get("doc") ?? "")?.[1] : undefined);
+  const ws = api?.[1] ?? page?.[2], move = id ? moves[id] : undefined;
+  if (!id || !ws || !move || move.from !== ws || move.to === ws) return null;
+  if (existsSync(deliveryProjectFolder(root, ws, id)) || !existsSync(deliveryProjectFolder(root, move.to, id))) return null;
+  return api ? "/api/rays/" + move.to + "/projects/" + id + (api[3] ?? "") + search : "/board/" + page![1] + "/" + move.to + search;
+}
+/** A project named (by ID or title) in the workspace it moved away from: where it is now. */
+export function movedProject(root: string, from: string, named: string): { id: string; to: string } | null {
+  const moves = readJson<Record<string, Move>>(movesFile(root)) ?? {};
+  const hit = Object.entries(moves).find(([id, m]) => m.from === from && (id === named || m.title?.toLowerCase() === named.toLowerCase()));
+  return hit ? { id: hit[0], to: hit[1].to } : null;
 }

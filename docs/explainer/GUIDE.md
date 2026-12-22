@@ -124,7 +124,7 @@ With JSON on (1), each tool appears with its name, its description and its input
 
 The same merge the board does at the end of a turn, available to the agent mid-turn when it wants its work in main sooner.
 
-### 4. history_search
+### 4. History tools (message_search, turn_read, history_sql, turn_review)
 
 The agent searches its own past chats: your exact messages, its replies and every tool call. Its instructions tell it to check a claim about the past against this history before repeating it.
 

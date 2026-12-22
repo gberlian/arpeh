@@ -25,7 +25,7 @@ import { applyBoardVerdict, findBoardTask, reviseInboxTask, runBoardValidation, 
 import { askDecision, decisionAnswerRead } from "./board-tools.ts";
 import { readDecision } from "../decisions.ts";
 import { boardStatus } from "./board-status.ts";
-import { historyAcross } from "./history-search.ts";
+import { HISTORY_TOOLS, historyTool } from "./history-search.ts";
 import { keepToolImages } from "./chat-images.ts";
 import { addRequirement, boardCardAction, saveTaskCheck, type CardAction } from "../card-actions.ts";
 import { guardedModelFetch, modelErrorMessage } from "./model-fetch.ts";
@@ -38,7 +38,7 @@ const RUNTIME_TOOLS: Record<string, string> = {
 // Calls sent in one step that may run side by side. Owner 7 Dec: bash (run) is the agent's main tool, so its commands from
 // one step run in parallel too (the prompt asks for independent calls only); board writes, checkpoint and task_check
 // still wait for everything before them.
-const READ_TOOLS = new Set(["run", "read_file", "list_dir", "web_fetch", "view_image", "skill_read", "decision_answer_read", "board_status", "history_search"]);
+const READ_TOOLS = new Set(["run", "read_file", "list_dir", "web_fetch", "view_image", "skill_read", "decision_answer_read", "board_status", ...HISTORY_TOOLS]);
 
 export function scheduleTools<T>(execute: (call: CanonicalToolCall, step: number) => Promise<T>) {
   let write: Promise<unknown> = Promise.resolve();
@@ -57,7 +57,9 @@ export function scheduleTools<T>(execute: (call: CanonicalToolCall, step: number
 }
 
 export function projectChatTools(root: string, ray: string, checkout: string, signal?: AbortSignal, chat?: ProjectChat,
-  deps: { ownerAccess?:boolean; repoFolder?: string | null; /** Tests: how a turn is started. */ start?: typeof queueProjectChat } = {}) {
+  deps: { ownerAccess?:boolean; repoFolder?: string | null; /** Tests: how a turn is started. */ start?: typeof queueProjectChat;
+    /** The running turn and the context sent with it, so history searches leave out what it holds. */ turnId?: string; context?: string;
+    /** Tests: how a workspace is created. */ newWorkspace?: (body: Record<string, unknown>) => Promise<{ ray: string; model: string }> } = {}) {
   // Authority comes from the persisted turn, never model arguments or chat history.
   const directory = deps.ownerAccess === true ? projectNames(root).map(name => {
     const folder = path.join(root,name);
@@ -126,8 +128,8 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
         return { content: head + ".\nRan it: " + state + (run?.ms == null ? "" : " in " + Math.round(run.ms / 1000) + " s") + "; " + (task.runs?.length ?? 0) + " runs in the card's history.\n" + (run?.output ?? task.error ?? ""), isError: !!task.error };
       } catch (error) { return { content: (error as Error).message, isError: true }; }
     }
-    if (call.name === "history_search") {
-      try { return { content: historyAcross(root, ray, { chatId: chat?.id, projectId }, call.args, !!directory) }; }
+    if ((HISTORY_TOOLS as readonly string[]).includes(call.name)) {
+      try { return { content: historyTool(root, ray, { chatId: chat?.id, projectId }, call.name, call.args, !!directory, { turnId: deps.turnId, chatId: chat?.id, context: deps.context }) }; }
       catch (error) { return { content: (error as Error).message, isError: true }; }
     }
     // The decision remembers the chat that asked it, so the owner's answer starts a turn here (owner 7 Dec).
@@ -139,6 +141,15 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
     if (chat?.workspace && call.name === "skill_read") {
       try { return { content: readInstalledSkill(String(call.args.name ?? ""), call.args.file ? String(call.args.file) : undefined) }; }
       catch (error) { return { content: (error as Error).message, isError: true }; }
+    }
+    // Owner 22 Dec: the workspace agent creates a workspace when the owner asks, through the New workspace form's code.
+    if (chat?.workspace && call.name === "workspace_create") {
+      try {
+        const name = String(call.args.name ?? "").trim(), purpose = String(call.args.purpose ?? "").trim(), own = readConfig(root, ray);
+        const body = { name, mission: purpose, purpose, provider: own?.provider === "codex" ? "codex" : "claude", auth: own?.auth ?? "oauth" };
+        const made = deps.newWorkspace ? await deps.newWorkspace(body) : await (await import("../new-project.ts")).createNewProject(root, body);
+        return { content: "Created the workspace " + made.ray + " on " + made.model + "; it opens at /board/w/" + made.ray + ". Move projects into it with project_move." };
+      } catch (error) { return { content: (error as Error).message, isError: true }; }
     }
     if (chat?.workspace && (call.name === "workspace_rename" || call.name === "project_delete" || call.name === "project_move")) {
       try {
@@ -314,7 +325,7 @@ if (import.meta.main) {
     const signal = deadline ? AbortSignal.any([deadline, stop]) : stop;
     const timeLimitMessage = "This turn reached its " + settings.maxTurnMinutes + "-minute time limit.";
     const foldAt = midTurnFoldTokens(settings, cfg.provider, options.model || cfg.model);
-    const execute = projectChatTools(root, ray, checkout, signal, chat, {ownerAccess});
+    const execute = projectChatTools(root, ray, checkout, signal, chat, {ownerAccess, turnId, context: opening});
     // The opening message (context file + new message) stays fixed for the whole turn, so the provider can cache the
     // request prefix (owner 6 Dec): a checkpoint rewrites the file now and takes effect from the next turn. One
     // exception: when the next request would come near the model's context window, the board folds mid-turn as a last

@@ -8,6 +8,7 @@ import { boardProjects } from "../delivery-projects.ts";
 import { projectNames } from "../projects.ts";
 import { boardStatus } from "./board-status.ts";
 import { historySearch } from "./history-search.ts";
+import { movedProject } from "../workspace-admin.ts";
 import { enableDeliveryAgent, ensureWorkspaceAgent, queueProjectChat, sendToChat } from "./project-chats.ts";
 
 /** Another board this one reaches (remote-boards.json in the board's data folder), e.g. the server board through the bridge. */
@@ -67,7 +68,12 @@ export async function sendToWorkspace(root: string, ray: string, args: Record<st
     let chatId: string, target: string, href: string;
     if (named) {
       const projects = boardProjects(root, workspace), project = pick(projects, named);
-      if (!project) throw noProject(named, workspace, projects);
+      if (!project) {
+        // Owner 22 Dec: a project moved to another workspace is still reached by its old address.
+        const moved = movedProject(root, workspace, named);
+        if (moved && moved.to !== ray) return sendToWorkspace(root, ray, { ...args, workspace: moved.to, project: moved.id }, sender, deps);
+        throw noProject(named, workspace, projects);
+      }
       chatId = (await enableDeliveryAgent(root, workspace, project)).id; target = project.title;
       href = "/board/p/" + workspace + "?project=" + project.id + "#turn-" + turnId;
     } else {

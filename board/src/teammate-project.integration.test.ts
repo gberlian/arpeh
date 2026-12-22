@@ -204,7 +204,7 @@ globalThis.fetch=async (url, options)=>{
     const ask = (body: object, from = origin) => team(api, { method: "POST", headers: { ...headers, origin: from, "content-type": "application/json" }, body: JSON.stringify(body) });
     expect((await ask({ text: "Hello" }, "https://elsewhere.example")).status).toBe(403);
     expect((await ask({ projectId: production, text: "Hello" })).status).toBe(400);
-    for (const name of ["run", "task_check", "project_message", "project_create", "serve_preview", "history_search", "merge", "write_file"]) expect((scopedTool(root, ray, staging, { id: "x", name, args: { project: production } }) as { isError?: boolean }).isError).toBe(true);
+    for (const name of ["run", "task_check", "project_message", "project_create", "serve_preview", "message_search", "history_sql", "merge", "write_file"]) expect((scopedTool(root, ray, staging, { id: "x", name, args: { project: production } }) as { isError?: boolean }).isError).toBe(true);
     if (browserTest) {
       const username = 'ui-project-test';
       expect((await write(`${base}/people`, { ...add, username, projectId:staging })).ok).toBe(true);

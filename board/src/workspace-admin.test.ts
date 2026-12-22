@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -10,7 +10,13 @@ import { createNewProject } from "./new-project.ts";
 import { askDecision } from "./harness/board-tools.ts";
 import { enableDeliveryAgent, ensureWorkspaceAgent, listProjectChats, checkoutPath } from "./harness/project-chats.ts";
 import { projectChatTools } from "./harness/project-chat-agent.tsx";
-import { finishPendingRename, renameWorkspace, workspaceAlias } from "./workspace-admin.ts";
+import { finishPendingRename, movedProjectLocation, renameWorkspace, workspaceAlias } from "./workspace-admin.ts";
+import { deliveryProjectFolder } from "./delivery-projects.ts";
+import { wakeAskingChat } from "./decisions.ts";
+import { historyAcross } from "./harness/history-search.ts";
+import { sendToWorkspace } from "./harness/workspace-messages.ts";
+import { readConfig } from "./harness/provider.ts";
+import { newWorkspaceModel } from "./harness/model-defaults.ts";
 import { listProjects, projectNames } from "./projects.ts";
 
 const ok = async () => ({ ok: true, model: "test", detail: "" });
@@ -86,3 +92,81 @@ test("a renamed workspace shows its new name in the board's workspace list, not 
     rmSync(root, { recursive: true, force: true });
   }
 }, 60000);
+
+// Owner 22 Dec: the workspace agent creates a workspace as the New workspace form does, and a moved project keeps
+// everything and its old links forward.
+test("the workspace agent creates a workspace on the default model when asked", async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-ws-create-")));
+  try {
+    await createNewProject(root, { name: "home", mission: "Home", provider: "claude" }, { testConnection: ok });
+    const agent = await ensureWorkspaceAgent(root, "home");
+    const run = projectChatTools(root, "home", checkoutPath(root, "home", agent.id), undefined, agent, { repoFolder: null,
+      newWorkspace: body => createNewProject(root, body, { testConnection: async () => ({ ok: true, model: newWorkspaceModel("claude").model, detail: "" }) }) });
+    const made = await run({ name: "workspace_create", id: "1", args: { name: "infra", purpose: "Servers and domains shared by all workspaces" } });
+    expect(made.isError).toBeFalsy();
+    expect(projectNames(root)).toContain("infra");
+    expect(readConfig(root, "infra")?.model).toBe(newWorkspaceModel("claude").model);
+    expect((await run({ name: "workspace_create", id: "2", args: { name: "infra", purpose: "again" } })).isError).toBe(true);
+    console.log(String(made.content));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("a moved project keeps its cards, chat, decisions, documents and Result, an answer still reaches its agent, and its old links forward", async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-ws-move-")));
+  try {
+    for (const name of ["from", "into", "third"]) await createNewProject(root, { name, mission: "Work", provider: "codex" }, { testConnection: ok });
+    const site = createDeliveryProject(root, "from", { id: randomUUID(), title: "Site", purpose: "Show it" });
+    const taskId = randomUUID();
+    addBoardTask(root, "from", site.id, { id: taskId, text: "The site loads" });
+    const taskFile = path.join(deliveryProjectFolder(root, "from", site.id), "tasks", taskId + ".json");
+    const task = JSON.parse(readFileSync(taskFile, "utf8"));
+    writeFileSync(taskFile, JSON.stringify({ ...task, script: "curl -s http://127.0.0.1:5197/api/rays/from/projects/" + site.id + "/status" }));
+    const chat = await enableDeliveryAgent(root, "from", site);
+    const turns = path.join(root, "from", ".board", "harness", "chats", chat.id, "turns"), turnId = randomUUID();
+    mkdirSync(turns, { recursive: true });
+    writeFileSync(path.join(turns, turnId + ".json"), JSON.stringify({ id: turnId, at: "2026-12-22T01:00:00.000Z", endedAt: "2026-12-22T01:01:00.000Z", text: "Publish the site", answer: "Published SITE-ANSWER" }));
+    askDecision(path.join(root, "from"), { title: "Colour", question: "Which?", options: JSON.stringify([{ key: "a", label: "A" }]) }, site.id, chat.id);
+    const decision = readdirSync(path.join(root, "from", "decisions", "pending")).find(f => f.endsWith(".json"))!.replace(/\.json$/, "");
+    const repo = path.join(deliveryProjectFolder(root, "from", site.id), "repo");
+    mkdirSync(path.join(repo, "docs"), { recursive: true });
+    writeFileSync(path.join(repo, "docs", "how-it-works.md"), "# Site\n");
+    const result = path.join(root, "from", ".apetown", "results", site.id);
+    mkdirSync(result, { recursive: true });
+    writeFileSync(path.join(result, "index.tsx"), "export {}\n");
+    spawnSync("git", ["add", "-A"], { cwd: path.join(root, "from") }); spawnSync("git", ["commit", "-qm", "Result"], { cwd: path.join(root, "from") });
+
+    const agent = await ensureWorkspaceAgent(root, "from");
+    const run = projectChatTools(root, "from", checkoutPath(root, "from", agent.id), undefined, agent, { repoFolder: null });
+    const moved = await run({ name: "project_move", id: "1", args: { project: "Site", workspace: "into" } });
+    expect(moved.isError).toBeFalsy();
+
+    const card = JSON.parse(readFileSync(path.join(deliveryProjectFolder(root, "into", site.id), "tasks", taskId + ".json"), "utf8"));
+    expect(card.text).toBe("The site loads");
+    expect(card.script).toContain("/api/rays/into/projects/" + site.id);
+    expect(listProjectChats(root, "into").some(c => c.id === chat.id)).toBe(true);
+    expect(historyAcross(root, "into", { chatId: chat.id, projectId: site.id }, { turn_id: turnId }, false)).toContain("SITE-ANSWER");
+    expect(existsSync(path.join(root, "into", "decisions", "pending", decision + ".json"))).toBe(true);
+    expect(existsSync(path.join(deliveryProjectFolder(root, "into", site.id), "repo", "docs", "how-it-works.md"))).toBe(true);
+    expect(existsSync(path.join(root, "into", ".apetown", "results", site.id, "index.tsx"))).toBe(true);
+
+    // The owner's answer to the moved decision starts a turn in the project's chat, now in its new workspace.
+    const woke: { ray: string; id: string; text: string }[] = [];
+    const state = await wakeAskingChat(root, "into", decision, { key: "a", note: "", at: new Date().toISOString() },
+      ((_r: string, ray: string, id: string, input: { text: string; id: string }) => { woke.push({ ray, id, text: input.text }); return { id: input.id }; }) as never);
+    expect(state).toBe("started");
+    expect(woke[0]).toMatchObject({ ray: "into", id: chat.id });
+
+    // Old links: the project page, a document, the Result and a pasted turn link open in the new workspace.
+    expect(movedProjectLocation(root, "/board/p/from", "?project=" + site.id)).toBe("/board/p/into?project=" + site.id);
+    expect(movedProjectLocation(root, "/board/p/from", "?doc=repo%3A" + site.id + "%2Fdocs%2Fhow-it-works.md")).toBe("/board/p/into?doc=repo%3A" + site.id + "%2Fdocs%2Fhow-it-works.md");
+    expect(movedProjectLocation(root, "/api/rays/from/projects/" + site.id + "/preview/.apetown/index.tsx", "")).toBe("/api/rays/into/projects/" + site.id + "/preview/.apetown/index.tsx");
+    expect(movedProjectLocation(root, "/board/p/from", "")).toBeNull();
+    expect(historyAcross(root, "third", { chatId: "x" }, { turn_id: "/board/p/from?project=" + site.id + "#turn-" + turnId }, true)).toContain("SITE-ANSWER");
+    // A message to the project by its old workspace still reaches it.
+    const sent: string[] = [];
+    const reply = await sendToWorkspace(root, "third", { workspace: "from", project: "Site", text: "Still there?" }, "workspace agent",
+      { remotes: [], start: ((_r: string, ray: string, _id: string, input: { id: string }) => { sent.push(ray); return { id: input.id }; }) as never });
+    expect(reply).toContain("Sent to into · Site");
+    console.log(String(moved.content) + " Old links forward to into.");
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

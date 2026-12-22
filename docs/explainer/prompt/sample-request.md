@@ -4,7 +4,7 @@ This is one real request, taken from the Context view of the jsx-ai project's ch
 
 The request has three parts: the system text, the tool definitions, and one user message (the context file followed by the new message). Provider: anthropic. Model: claude-opus-5-5. Estimated size: 2,050 tokens of system text, 3,713 of tools, 8,966 of context file, 14,729 in all.
 
-Every tool except the board's own (board_status, board_card, checkpoint, history_search, board_requirement_add, check_save) also takes a `description` parameter: "A 3-8 word plain description of what this call does, shown to the owner as the step title". It is left out of the list below.
+Every tool except the board's own (board_status, board_card, checkpoint, the history tools (message_search, turn_read, history_sql, turn_review), board_requirement_add, check_save) also takes a `description` parameter: "A 3-8 word plain description of what this call does, shown to the owner as the step title". It is left out of the list below.
 
 ## 1. System text
 
@@ -33,7 +33,7 @@ If you need the owner's choice, use ask_decision and refer to the decision's tit
 
 Your context file comes first in the user message: the workspace and project you work in, the owner's brief, your working memory, a summary of earlier turns, and a record of each previous turn with its tools, durations, output sizes and tokens. The new message follows it. Use checkpoint to rewrite your working memory or compact old turn records; the rewritten file is sent from your next turn. A runtime meter after tool results reports this turn's usage. The run tool's timeout_seconds is yours to choose: 60 or less by default, longer (up to 1800) only for a build or test you name in reason. If answering would mean downloading or installing a large tool, stop and reply with what you found, or ask.
 
-Before you state what the owner asked or decided, or what was done in an earlier turn, check it in the raw history with history_search (your context file holds only summaries), and quote the owner's exact words when they matter.
+Before you state what the owner asked or decided, or what was done in an earlier turn, check it in the raw history with the history tools (message_search, turn_read, history_sql, turn_review) (your context file holds only summaries), and quote the owner's exact words when they matter.
 
 Project: jsx-ai (ID 2)
 Project repository: ~/code/jsx-ai (branch apetown-chat/<chat-id> in your checkout)
@@ -183,7 +183,7 @@ Rewrite parts of your context file, the Markdown document sent with every new me
   - `turns_summary` (string): Your summary of the turns being moved. Without it each moved turn becomes one generated line.
   - `earlier` (string): New text for the whole Earlier section. Up to 12,000 characters.
 
-### history_search
+### message_search, turn_read, history_sql, turn_review
 
 Search this chat's full raw history: the owner's exact messages, your replies, every tool call's input and output, checks, merges and stops, kept unchanged on disk (the context file only holds summaries). Text mode: pattern is a regular expression (smart case), matched against messages, replies and tool inputs and outputs; each match shows the chat, turn number, time, who said it and the text around it. SQL mode: sql is one read-only SELECT over the table events(chat, project, turn, turn_id, step, at, kind, tool, input, output, exit, ms, source); kind is owner, board, reply, tool_start, tool_end, check, merge or stop, and source is chat, workspace or session; owner and board text is in input, a reply's text and a tool's result in output (cut to 4,000 characters), exit 0 or 1, ms the duration. It also holds the workspace's older history from before per-project chats (chat 'workspace': the one-agent conversation; chat 'session:<id>': Claude Code sessions), with the original times. By default this project's chats plus that older history; all_chats searches every chat in the workspace. Results are capped at 20,000 characters.
 
@@ -226,7 +226,7 @@ Outcome page: keep .apetown/index.html in the project's repository up to date an
 
 # Earlier
 
-The full raw history of this chat (the owner's exact words, every reply, tool input and output) is kept and searchable with history_search; the summaries here are shortened.
+The full raw history of this chat (the owner's exact words, every reply, tool input and output) is kept and searchable with the history tools (message_search, turn_read, history_sql, turn_review); the summaries here are shortened.
 
 The workspace's earlier conversation (one agent for the whole workspace): 245 turns from 2026-12-01 08:28 UTC to 2026-12-06 04:16 UTC, 23 from the owner and 222 board wake-ups. Tool output is not kept.
 

@@ -62,7 +62,7 @@ The owner can open and edit this file from the chat's Context button. The agent 
 
 Because the file holds only summaries, the agent is told not to trust it for exact words:
 
-> Before you state what the owner asked or decided, or what an earlier turn did, check the raw history with history_search (your context file holds only summaries) and quote the owner's exact words when they matter. Before you say something was never said or done, search again with all_chats: true, which holds the workspace's older history.
+> Before you state what the owner asked or decided, or what an earlier turn did, check the raw history with the history tools (message_search, turn_read, history_sql, turn_review) (your context file holds only summaries) and quote the owner's exact words when they matter. Before you say something was never said or done, search again with all_chats: true, which holds the workspace's older history.
 
 [project-chat-prompt.ts, line 50](../../../board/src/harness/project-chat-prompt.ts#L50)
 
@@ -146,7 +146,7 @@ Every tool except the board's own also takes a short description, which the chat
 
 **In plain words:** the agent decides what it should remember next time, in its own words.
 
-**history_search** searches the full raw log of the chat, by regular expression or by a read-only SQL query, including the owner's exact messages and every tool's input and output. It exists because summaries lose the owner's words. One parameter widens the search to every chat of the workspace and its older history.
+**the history tools (message_search, turn_read, history_sql, turn_review)** searches the full raw log of the chat, by regular expression or by a read-only SQL query, including the owner's exact messages and every tool's input and output. It exists because summaries lose the owner's words. One parameter widens the search to every chat of the workspace and its older history.
 
 **document_read** reads the workspace's Markdown documents (its README and docs), which live outside the project's repository. **ask_decision** and **decision_answer_read** put a question with options into the board's decision inbox and read the owner's answer, so a choice the agent cannot make itself waits on the board rather than in a chat reply. **publish_artifact** files a note, link or file next to one of the project's expectations. **serve_preview** starts the project's own web server under the board, which keeps it running. **skill_read** opens a skill switched on for the project. **view_image** shows the agent a screenshot it made.
 
@@ -238,7 +238,7 @@ First it merges. The board builds the repository's public documents from their s
 
 **In plain words:** a merge that cannot happen safely is postponed and reported in the reply. Nothing the owner is editing gets overwritten.
 
-Second, the board folds the finished turn into the context file as a record and shrinks old records if the file has grown past its limit. Third, it updates the search index that `history_search` reads.
+Second, the board folds the finished turn into the context file as a record and shrinks old records if the file has grown past its limit. Third, it updates the search index that the history tools reads.
 
 > Fold the finished turn into the context file before the board sees it finished, so the next turn reads it.
 
@@ -254,7 +254,7 @@ Fourth, it runs every requirement's check against the merged code.
 
 ## What to improve in the prompt
 
-Each proposal below started from a turn that went wrong in a real workspace. The turns can be found with `history_search` in that workspace; here they are described in plain words. All eight are now applied. While applying them every line of the system text was tightened, so the request got shorter, not longer: the fixed system text went from 5,322 to 5,219 characters (6,563 to 6,538 for a sample project with its board context), the tool descriptions from 14,258 to 13,886, and the Brief from 468 to 20.
+Each proposal below started from a turn that went wrong in a real workspace. The turns can be found with the history tools in that workspace; here they are described in plain words. All eight are now applied. While applying them every line of the system text was tightened, so the request got shorter, not longer: the fixed system text went from 5,322 to 5,219 characters (6,563 to 6,538 for a sample project with its board context), the tool descriptions from 14,258 to 13,886, and the Brief from 468 to 20.
 
 ### 1. Stop an open-ended search at the first good answer
 

@@ -107,7 +107,7 @@ Settings, General, Delete workspace, enabled once the workspace's name is typed,
 
 ## Agent tools across workspaces
 
-In a turn the owner started, history_search reaches another local workspace: by its name in workspace, or by a pasted board link (/board/p/<workspace>#turn-<id>) given as turn_id or as the pattern, which opens that turn in its own workspace. Other turns stay in their own workspace.
+In a turn the owner started, message_search, turn_read, history_sql and turn_review reach another local workspace: by its name in workspace, or by a pasted board link (/board/p/<workspace>#turn-<id>) given to turn_read (or as message_search's pattern), which opens that turn in its own workspace. Other turns stay in their own workspace.
 
 ![[../../board/src/harness/history-search.ts#historyAcross]]
 
@@ -301,7 +301,7 @@ The board lists the calls that failed in a chat's newest six finished turns, mer
 
 ![[../../board/src/harness/turn-lessons.ts#firstErrorLine]]
 
-history_search with review gives a turn, a project's chats or a whole workspace in one page: totals, repeated failures, slowest calls, repeated identical calls, then each turn with its failed calls and their first error line. Longer reviews page with offset.
+turn_review gives a turn, a project's chats or a whole workspace in one page: totals, repeated failures, slowest calls, repeated identical calls, then each turn with its failed calls and their first error line. Longer reviews page with offset.
 
 ![[../../board/src/harness/history-search.ts#historyReview]]
 
@@ -332,3 +332,18 @@ The agent's opening context carries them, with whether finished changes publish 
 The project page shows each address beside Objective and Purpose, a "site is behind" notice with Publish when main is newer (Publish asks the project's agent to publish), and the switch:
 
 ![[../../board/src/client/workspace-legacy.js#publishedNode]]
+
+## History tools
+
+An agent has four history tools, one job each. message_search finds words in earlier messages, replies and tool results and leaves out what the turn's context already holds: the current turn, and every message and reply quoted whole under Previous turns. It says how many it left out; include_context shows them. Tool outputs of earlier turns (the context keeps only their sizes) and turns summarized under Earlier stay searchable. history_sql never drops rows: its events table has an in_context column instead. turn_read opens one turn, turn_review reviews turns.
+
+![[../../board/src/harness/history-search.ts#inContextTest]]
+![[../../board/src/harness/history-search.ts#historyTool]]
+![[../../board/src/harness/project-chat-prompt.ts#historyTools]]
+
+## Creating a workspace and moving a project
+
+The workspace agent creates a workspace with workspace_create, only when the owner asks, through the New workspace form's code; it starts on the default model from Settings. project_move refuses while the project's agent is replying or has waiting messages. It carries the project's cards (their checks' board addresses rewritten), chats, decisions, documents, Result and the state of its running previews, which keep running. A record of the move makes the old links forward: the project page, its documents, its Result and API addresses, a pasted turn link, and a workspace_message naming the old workspace.
+
+![[../../board/src/workspace-admin.ts#moveProject]]
+![[../../board/src/workspace-admin.ts#movedProjectLocation]]

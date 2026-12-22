@@ -300,6 +300,8 @@ function indexTranscript(file: string, from: number, turnsBefore: number, chat: 
 export type HistorySearchArgs = {
   pattern?: unknown; sql?: unknown; all_chats?: unknown; kinds?: unknown; case_sensitive?: unknown; max_results?: unknown; context?: unknown;
   turn_id?: unknown; offset?: unknown; workspace?: unknown; review?: unknown;
+  /** message_search: also show what the context holds. */ include_context?: unknown;
+  /** What the caller's context holds. */ seen?: InContext;
 };
 export type HistoryScope = { workspace: string; chatId?: string; projectId?: string };
 
@@ -333,9 +335,12 @@ export function historyText(scope: HistoryScope, a: HistorySearchArgs): string {
   const sources: [string, HistoryEvent][] = [];
   for (const chat of chats) for (const { n, turn } of chatTurns(chat.dir)) for (const e of turnEvents(chat, n, turn)) sources.push([chat.title, e]);
   for (const e of olderEvents(scope.workspace)) sources.push([olderTitle(e.chat), e]);
+  const seen = truthy(a.include_context) ? null : inContextTest(a.seen);
+  let hidden = 0;
   for (const [title, e] of sources) {
     const n = e.turn;
     if (kinds.size && !kinds.has(e.kind)) continue;
+    const known = seen ? seen(e) : false;
     if (e.kind === "tool_start" && (!kinds.size || !kinds.has("tool_start"))) continue; // its input is repeated on tool_end
     const fields = [["input", e.input], ["output", e.output]] as const;
     for (const [field, value] of fields) {
@@ -343,6 +348,7 @@ export function historyText(scope: HistoryScope, a: HistorySearchArgs): string {
       re.lastIndex = 0;
       const m = re.exec(value);
       if (!m) continue;
+      if (known) { hidden++; continue; }
       let count = 1;
       while (re.exec(value)) { count++; if (re.lastIndex === m.index) re.lastIndex++; if (count > 999) break; }
       total++;
@@ -353,10 +359,11 @@ export function historyText(scope: HistoryScope, a: HistorySearchArgs): string {
     }
   }
   const scopeLine = (truthy(a.all_chats) ? `all ${chats.length} chats of the workspace` : scope.projectId ? `this project's ${chats.length} chat(s)` : "this chat") + " and the workspace's older history";
-  if (!hits.length) return `No match for /${source}/${sensitive ? "" : "i"} in ${scopeLine}.`;
+  const left = hidden ? ` ${hidden} match(es) already in your context were left out (include_context true shows them).` : "";
+  if (!hits.length) return `No match for /${source}/${sensitive ? "" : "i"} in ${scopeLine}.${left}`;
   hits.sort((x, y) => x.at.localeCompare(y.at));
   const shown = hits.slice(-max).map(h => h.text);
-  return cap(`${total} match(es) for /${source}/${sensitive ? "" : "i"} in ${scopeLine}${total > shown.length ? `; the newest ${shown.length} shown` : ""}, oldest first:\n\n` + shown.join("\n\n"));
+  return cap(`${total} match(es) for /${source}/${sensitive ? "" : "i"} in ${scopeLine}${total > shown.length ? `; the newest ${shown.length} shown` : ""}, oldest first:\n\n` + shown.join("\n\n") + (left ? "\n\n" + left.trim() : ""));
 }
 
 const READ_ONLY = /^\s*(select|with)\b/i;
@@ -383,8 +390,12 @@ export function historySql(scope: HistoryScope, a: HistorySearchArgs): string {
   const chats = scopeChats(scope, all).map(c => c.id);
   const db = open(file, true);
   try {
+    // Owner 22 Dec: no row is dropped; in_context marks what the caller's context already holds.
+    const test = inContextTest(a.seen), held: number[] = [];
+    if (test) for (const r of db.query("SELECT rowid AS rid, * FROM main.events WHERE chat=? OR turn_id=?").all(a.seen?.chatId ?? "", a.seen?.turnId ?? "") as (HistoryEvent & { rid: number })[]) if (test(r)) held.push(r.rid);
+    const flag = "CASE WHEN rowid IN (" + held.join(",") + ") THEN 1 ELSE 0 END AS in_context";
     // The view in the temp schema shadows main.events for unqualified names; scope is a default, not a boundary.
-    db.exec(`CREATE TEMP VIEW events AS SELECT * FROM main.events${all ? "" : ` WHERE source<>'chat' OR chat IN (${chats.map(c => "'" + c.replace(/'/g, "''") + "'").join(",") || "''"})`}`);
+    db.exec(`CREATE TEMP VIEW events AS SELECT *, ${flag} FROM main.events${all ? "" : ` WHERE source<>'chat' OR chat IN (${chats.map(c => "'" + c.replace(/'/g, "''") + "'").join(",") || "''"})`}`);
     db.exec("PRAGMA query_only=ON;");
     let stmt: any;
     try { stmt = db.query(sql); } catch (e) { throw new Error("SQL error: " + (e as Error).message); }
@@ -498,22 +509,74 @@ export function historyAcross(root: string, ray: string, scope: Omit<HistoryScop
   if (other && !owner) throw new Error("Another workspace's history opens only in a turn the owner started.");
   if (other && (!/^[a-z0-9-]+$/.test(named) || !existsSync(path.join(root, named, ".board")))) throw new Error("No workspace named " + named + " on this board.");
   const args = link ? { ...a, turn_id: link.turn, all_chats: true } : other ? { ...a, all_chats: true } : a;
+  if (link) {
+    const out = historySearch(other ? { workspace: path.join(root, named) } : { ...scope, workspace: path.join(root, ray) }, args);
+    if (!out.startsWith("No recorded turn")) return out;
+    // Owner 22 Dec: the turn's project moved to another workspace; its old link still opens it there.
+    const moves = readJson(path.join(root, ".moved-projects.json")) as Record<string, { from: string; to: string }> | undefined;
+    for (const to of new Set(Object.values(moves ?? {}).filter(m => m.from === named).map(m => m.to))) {
+      if (!owner && to !== ray) continue;
+      const there = historySearch({ workspace: path.join(root, to) }, args);
+      if (!there.startsWith("No recorded turn")) return there;
+    }
+    return out;
+  }
   return historySearch(other ? { workspace: path.join(root, named) } : { ...scope, workspace: path.join(root, ray) }, args);
 }
 
-/** Owner 22 Dec: seeds' agent searched only owner messages and missed how infra had published a site that day. */
-const HISTORY_EXAMPLES = " Search before deploying, publishing or repeating a kind of work, in replies and commands too. Examples: " +
-  "how it was done: SELECT chat, turn, at, substr(input,1,400) i, substr(output,1,200) o FROM events WHERE kind='tool_end' AND exit=0 AND input LIKE '%cloudflared%' ORDER BY at DESC LIMIT 10 (with all_chats or workspace); " +
-  "what was answered: SELECT chat, turn, at, substr(output,1,600) FROM events WHERE kind='reply' AND output LIKE '%published%' ORDER BY at DESC LIMIT 5; " +
-  "what failed: SELECT turn, tool, substr(input,1,200), substr(output,1,200) FROM events WHERE kind='tool_end' AND exit=1 ORDER BY at DESC LIMIT 20. " +
-  "Review mode: review true gives each turn's duration, tool time and failed calls, repeated failures, slowest and repeated identical calls.";
-export const HISTORY_SEARCH_DESCRIPTION = "Find earlier messages or tool results when a needed detail is missing from context. " +
-  "Text mode: pattern is a regular expression (smart case), matched against messages, replies and tool inputs and outputs; each match shows the chat, turn number, time, who said it and the text around it. " +
-  "Turn mode: use a result's turn_id to read the recorded owner message, reply, and tool inputs and outputs directly. Use offset to read the next page. The record includes the output the tool returned, which may itself be bounded. " +
-  "SQL mode: sql is one read-only SELECT over the table events(chat, project, turn, turn_id, step, at, kind, tool, input, output, exit, ms, source); kind is owner, board, reply, tool_start, tool_end, check, merge or stop, and source is chat, workspace or session; " +
-  "owner and board text is in input, a reply's text and a tool's result in output (cut to 4,000 characters), exit 0 or 1, ms the duration. " +
-  "It also holds the workspace's older history from before per-project chats (chat 'workspace': the one-agent conversation; chat 'session:<id>': Claude Code sessions), with the original times. By default this project's chats plus that older history; all_chats searches every chat in the workspace; workspace searches another local workspace instead (turns the owner started), and a pasted board link /board/p/<workspace>#turn-<id> as turn_id opens that turn in its own workspace. Results are capped at 20,000 characters." +
-  HISTORY_EXAMPLES;
+/** Owner 22 Dec: history_sql's columns and ready examples live only in its own description. */
+export const HISTORY_SQL_DESCRIPTION = "One read-only SELECT over events(chat, project, turn, turn_id, step, at, kind, tool, input, output, exit, ms, source, in_context), up to 200 rows. " +
+  "kind: owner, board, reply, tool_start, tool_end, check, merge, stop. Owner and board text is in input; a reply and a tool's result in output (cut to 4,000 characters). " +
+  "source: chat, workspace (the conversation from before per-project chats) or session (Claude Code sessions). in_context is 1 for what your context already holds. Examples: " +
+  "how it was done: SELECT chat, turn, at, substr(input,1,400) i, substr(output,1,200) o FROM events WHERE kind='tool_end' AND exit=0 AND input LIKE '%cloudflared%' ORDER BY at DESC LIMIT 10 (with all_chats); " +
+  "what was answered: SELECT turn, at, substr(output,1,600) FROM events WHERE kind='reply' AND in_context=0 AND output LIKE '%published%' ORDER BY at DESC LIMIT 5; " +
+  "what failed: SELECT turn, tool, substr(input,1,200), substr(output,1,200) FROM events WHERE kind='tool_end' AND exit=1 ORDER BY at DESC LIMIT 20.";
 
 /** One line in the Earlier section of every context file, so the agent knows its summaries are not the whole record. */
-export const HISTORY_NOTE = "Earlier turns are summarized here. The recorded messages, replies and tool results are available by turn ID through history_search.";
+export const HISTORY_NOTE = "Earlier turns are summarized here. Their recorded messages, replies and tool results open with message_search, turn_read and history_sql.";
+/** The note older context files carry; it is replaced by HISTORY_NOTE. */
+export const OLD_HISTORY_NOTE = "Earlier turns are summarized here. The recorded messages, replies and tool results are available by turn ID through history_search.";
+
+/** What a turn's context holds: the whole current turn, and the messages and replies quoted in full under Previous turns. */
+export type InContext = { turnId?: string; chatId?: string; context?: string };
+const flat = (s: string) => s.replace(/^> ?/gm, "").replace(/[*_`]/g, "").replace(/\s+/g, " ").trim();
+/** Owner 22 Dec: searching shows what the context lacks. Worked out from the context actually sent: a message or reply
+ * counts as held only when its whole text is quoted there, so a shortened one stays searchable; tool outputs of earlier
+ * turns (the context records only their sizes) and turns summarized under Earlier stay searchable too. */
+export function inContextTest(seen?: InContext): ((e: HistoryEvent) => boolean) | null {
+  if (!seen || (!seen.turnId && !seen.context)) return null;
+  const at = seen.context ? seen.context.indexOf("# Previous turns") : -1;
+  const quoted = at >= 0 ? flat(seen.context!.slice(at)) : "";
+  const memo = new Map<string, boolean>();
+  return e => {
+    if (seen.turnId && e.turn_id === seen.turnId) return true;
+    if (!quoted || e.chat !== seen.chatId || !(e.kind === "owner" || e.kind === "board" || e.kind === "reply")) return false;
+    const text = e.kind === "reply" ? e.output : e.input;
+    if (!text) return false;
+    const key = e.turn_id + " " + e.kind;
+    let hit = memo.get(key);
+    if (hit === undefined) { const t = flat(text); hit = t.length > 0 && quoted.includes(t); memo.set(key, hit); }
+    return hit;
+  };
+}
+
+/** Owner 22 Dec: one history tool per job, replacing history_search's four modes behind one description. */
+export const HISTORY_TOOLS = ["message_search", "turn_read", "history_sql", "turn_review"] as const;
+export function historyTool(root: string, ray: string, scope: Omit<HistoryScope, "workspace">, name: string, args: Record<string, unknown>, owner: boolean, seen?: InContext): string {
+  const base = { all_chats: args.all_chats, workspace: args.workspace, offset: args.offset };
+  if (name === "message_search") {
+    if (typeof args.pattern !== "string" || !args.pattern.trim()) throw new Error("Give a pattern to search for.");
+    return historyAcross(root, ray, scope, { ...base, pattern: args.pattern, kinds: args.kinds, max_results: args.max_results, context: args.context, include_context: args.include_context, seen }, owner);
+  }
+  if (name === "turn_read") {
+    const turn = String(args.turn ?? "").trim();
+    if (!turn) throw new Error("Give a turn ID or a pasted board link.");
+    return historyAcross(root, ray, scope, { ...base, turn_id: turn }, owner);
+  }
+  if (name === "history_sql") {
+    if (typeof args.sql !== "string" || !args.sql.trim()) throw new Error("Give one SELECT.");
+    return historyAcross(root, ray, scope, { ...base, sql: args.sql, seen }, owner);
+  }
+  if (name === "turn_review") return historyAcross(root, ray, scope, { ...base, review: true, ...(args.turn ? { turn_id: args.turn } : {}) }, owner);
+  throw new Error("Unknown history tool " + name + ".");
+}

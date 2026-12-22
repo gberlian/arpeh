@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { historyAcross, historySearch, historyIndexPath, updateHistoryIndex } from "./history-search.ts";
+import { historyAcross, historySearch, historyIndexPath, historyTool, updateHistoryIndex } from "./history-search.ts";
 
 const workspace = mkdtempSync(path.join(tmpdir(), "history-search-"));
 afterAll(() => rmSync(workspace, { recursive: true, force: true }));
@@ -175,4 +175,39 @@ test("review gives each turn's time and its failed calls with their first error 
   expect(out.length).toBeLessThan(20_000);
   expect(historySearch(scope, { review: true, turn_id: "t1" })).toStartWith("Review of turn t1: 1 turn,");
   expect(historySearch(scope, { review: true, all_chats: true })).toContain("other project · turn 1");
+});
+
+// Owner 22 Dec: history_search became four tools with one job each, and searching leaves out what the context holds.
+test("message_search leaves out a message already in the agent's context but returns an older one", () => {
+  const root = path.dirname(workspace), ray = path.basename(workspace), where = { chatId: "c1", projectId: "2" };
+  const quoted = "# Working memory\n\n# Earlier\n\n# Previous turns\n\n## Turn 1\n\n**Owner:**\n> Checks live on the board, never in GOALS.md cards\n\n**Reply:**\n> Understood.\n";
+  const summarized = "# Working memory\n\n# Earlier\n\n- Turn 1: the owner said where checks live.\n\n# Previous turns\n";
+  const held = historyTool(root, ray, where, "message_search", { pattern: "checks live", kinds: "owner" }, true, { turnId: "t2", chatId: "c1", context: quoted });
+  expect(held).toStartWith("No match");
+  expect(held).toContain("1 match(es) already in your context were left out");
+  const older = historyTool(root, ray, where, "message_search", { pattern: "checks live", kinds: "owner" }, true, { turnId: "t2", chatId: "c1", context: summarized });
+  expect(older).toContain("Checks live on the board");
+  // The current turn is left out; a quoted turn's tool output (the context keeps only its size) stays searchable.
+  expect(historyTool(root, ray, where, "message_search", { pattern: "readme", kinds: "owner" }, true, { turnId: "t2", chatId: "c1", context: quoted })).toContain("left out");
+  expect(historyTool(root, ray, where, "message_search", { pattern: "217 tests" }, true, { turnId: "t2", chatId: "c1", context: quoted })).toContain("Ran 217 tests");
+  expect(historyTool(root, ray, where, "message_search", { pattern: "checks live", kinds: "owner", include_context: true }, true, { turnId: "t2", chatId: "c1", context: quoted })).toContain("Checks live on the board");
+  console.log("a quoted message is left out (" + held.split("\n").at(-1) + "); a summarized one is found");
+});
+
+test("each history tool does its one job: message_search finds words, turn_read opens a turn, history_sql runs a SELECT with in_context, turn_review reviews", () => {
+  const root = path.dirname(workspace), ray = path.basename(workspace), where = { chatId: "c1", projectId: "2" };
+  const seen = { turnId: "t2", chatId: "c1", context: "# Previous turns\n\n**Owner:**\n> Checks live on the board, never in GOALS.md cards\n" };
+  expect(historyTool(root, ray, where, "message_search", { pattern: "cat README", include_context: true }, true, seen)).toContain("turn 2");
+  const turn = historyTool(root, ray, where, "turn_read", { turn: "t1" }, true);
+  expect(turn).toContain("Ran 217 tests");
+  expect(turn).toStartWith("Turn t1");
+  const rows = historyTool(root, ray, where, "history_sql", { sql: "SELECT turn, in_context FROM events WHERE kind='owner' AND chat='c1' ORDER BY at" }, true, seen);
+  expect(rows).toContain('{"turn":1,"in_context":1}');
+  expect(rows).toContain('{"turn":2,"in_context":1}');
+  expect(historyTool(root, ray, where, "history_sql", { sql: "SELECT count(*) n FROM events WHERE kind='owner' AND chat='c1' AND in_context=0" }, true, { turnId: "zz", chatId: "c1", context: "" })).toContain('"n":2');
+  expect(historyTool(root, ray, where, "turn_review", {}, true)).toStartWith("Review of this project's chats");
+  expect(historyTool(root, ray, where, "turn_review", { turn: "t1" }, true)).toStartWith("Review of turn t1");
+  expect(() => historyTool(root, ray, where, "turn_read", {}, true)).toThrow(/turn ID/);
+  expect(() => historyTool(root, ray, where, "history_sql", { sql: "DELETE FROM events" }, true)).toThrow(/SELECT/);
+  console.log("message_search, turn_read, history_sql (with in_context) and turn_review each answer their own job");
 });

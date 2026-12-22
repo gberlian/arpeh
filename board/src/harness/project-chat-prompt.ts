@@ -10,17 +10,17 @@ import { replyInstruction } from "./reply-language.ts";
 import { DeliveryTools, HarnessTools } from "./tools.tsx";
 import { deliveryContext, getBoardProject } from "../delivery-projects.ts";
 import { projectAgentContext } from "../project-agent-context.ts";
-import { HISTORY_SEARCH_DESCRIPTION } from "./history-search.ts";
+import { HISTORY_SQL_DESCRIPTION, HISTORY_TOOLS } from "./history-search.ts";
 import { allSkills } from "./skills.ts";
 import { OUTSIDE_COMMITS_LINE } from "./outside-commits.ts";
 import { MODEL_CALL_TIMEOUT_MS } from "../workspace-settings.ts";
 
 export const CHAT_BOARD_TOOLS = new Set(["card_list", "result_add", "card_add", "card_acceptance"]);
 // Owner 6 Dec: the lean tool set is the only one. bash (run) covers reading, listing, writing and fetching files.
-export const CHAT_TOOLS = new Set(["run", "skill_read", "view_image", "checkpoint", "board_card", "history_search", ...CHAT_BOARD_TOOLS]);
+export const CHAT_TOOLS = new Set(["run", "skill_read", "view_image", "checkpoint", "board_card", ...HISTORY_TOOLS, ...CHAT_BOARD_TOOLS]);
 
 /** A project's agent (one per project, owner 7 Dec): its own project's board, checks, merge and the workspace documents. */
-export const DELIVERY_TOOLS = new Set(["project_message", "workspace_message", "workspace_read", "run", "skill_read", "view_image", "merge", "serve_preview", "ask_decision", "decision_answer_read", "board_status", "board_card", "board_requirement_add", "check_save", "checkpoint", "task_check", "history_search", "project_create"]);
+export const DELIVERY_TOOLS = new Set(["project_message", "workspace_message", "workspace_read", "run", "skill_read", "view_image", "merge", "serve_preview", "ask_decision", "decision_answer_read", "board_status", "board_card", "board_requirement_add", "check_save", "checkpoint", "task_check", ...HISTORY_TOOLS, "project_create"]);
 
 /** Owner 6 Dec: every chat sends the system text, the native tools and ONE user message: the chat's context file and
  * the new message. The current turn's own tool calls and results follow as ordinary provider messages. */
@@ -45,20 +45,42 @@ export const checkpointTool = () => jsx("tool", {
   ],
 }) as ToolNode;
 
-/** history_search (owner 7 Dec): the agent's own raw chat logs, by regex or read-only SQL, instead of trusting summaries. */
-export const historySearchTool = () => jsx("tool", {
-  name:"history_search", description:HISTORY_SEARCH_DESCRIPTION,
+/** Owner 22 Dec: one history tool per job (history_search had four modes behind one long description). */
+export const historyTools = (): ToolNode[] => [
+  jsx("tool", { name:"message_search", description:"Find words in earlier messages, replies and tool results that your context does not hold, in this project's chats by default. It leaves out this turn and the messages and replies quoted under Previous turns, and says how many it left out. Each match names its turn ID for turn_read.",
+    children:[
+      jsx("param", { name:"pattern", type:"string", required:true, children:"A regular expression, case-insensitive unless it has a capital, e.g. cloudflared|publish(ed)?" }),
+      jsx("param", { name:"kinds", type:"string", children:"Only these, comma-separated: owner, board, reply, tool_end, check, merge, stop." }),
+      jsx("param", { name:"all_chats", type:"boolean", children:"Every chat of the workspace." }),
+      jsx("param", { name:"workspace", type:"string", children:"Another local workspace, in a turn the owner started." }),
+      jsx("param", { name:"include_context", type:"boolean", children:"Also show matches your context already holds." }),
+      jsx("param", { name:"max_results", type:"number", children:"Matches shown, newest kept (default 20, at most 100)." }),
+    ] }) as ToolNode,
+  jsx("tool", { name:"turn_read", description:"Read one recorded turn whole: its request, each tool call with its input and output, and its reply.",
+    children:[
+      jsx("param", { name:"turn", type:"string", required:true, children:"A turn ID, or a pasted board link /board/p/<workspace>#turn-<id>, which opens in its own workspace." }),
+      jsx("param", { name:"offset", type:"number", children:"Where the previous page of a long turn ended." }),
+    ] }) as ToolNode,
+  jsx("tool", { name:"history_sql", description:HISTORY_SQL_DESCRIPTION,
+    children:[
+      jsx("param", { name:"sql", type:"string", required:true, children:"The SELECT (or WITH … SELECT)." }),
+      jsx("param", { name:"all_chats", type:"boolean", children:"Every chat of the workspace, not only this project's." }),
+      jsx("param", { name:"workspace", type:"string", children:"Another local workspace, in a turn the owner started." }),
+    ] }) as ToolNode,
+  jsx("tool", { name:"turn_review", description:"Where turns lost time: duration, tool time, failed calls with their first error line, repeated failures, slowest and repeated identical calls. This project's chats by default.",
+    children:[
+      jsx("param", { name:"turn", type:"string", children:"One turn's ID or board link." }),
+      jsx("param", { name:"all_chats", type:"boolean", children:"Every chat of the workspace." }),
+      jsx("param", { name:"workspace", type:"string", children:"Another local workspace, in a turn the owner started." }),
+      jsx("param", { name:"offset", type:"number", children:"Where the previous page ended." }),
+    ] }) as ToolNode,
+];
+/** Owner 22 Dec: the workspace agent creates a workspace, as the New workspace form does. */
+export const workspaceCreateTool = () => jsx("tool", {
+  name:"workspace_create", description:"Create a new workspace on this board, only when the owner asks for one. It starts on the default model from Settings with this workspace's AI connection; move projects into it with project_move.",
   children:[
-    jsx("param", { name:"pattern", type:"string", children:"Text mode: a regular expression, e.g. checks? (live|belong)|where.*checks" }),
-    jsx("param", { name:"turn_id", type:"string", children:"Read a recorded turn by the ID shown in a history match." }),
-    jsx("param", { name:"offset", type:"number", children:"Turn mode: character offset shown at the end of the preceding page." }),
-    jsx("param", { name:"sql", type:"string", children:"SQL mode instead: one SELECT over events, e.g. SELECT turn, at, input FROM events WHERE kind='owner' AND input LIKE '%check%' ORDER BY at" }),
-    jsx("param", { name:"kinds", type:"string", children:"Text mode: only these kinds, comma-separated (owner, board, reply, tool_end, check, merge, stop)." }),
-    jsx("param", { name:"all_chats", type:"boolean", children:"Search every chat of the workspace, not only this project's." }),
-    jsx("param", { name:"workspace", type:"string", children:"Another local workspace's name, to search all its chats (turns the owner started). A pasted board link (/board/p/<workspace>#turn-<id>) as turn_id finds its workspace by itself." }),
-    jsx("param", { name:"max_results", type:"number", children:"Text mode: matches to show, newest kept (default 20, at most 100)." }),
-    jsx("param", { name:"context", type:"number", children:"Text mode: characters shown around each match (default 160)." }),
-    jsx("param", { name:"review", type:"boolean", children:"Review instead of search: each turn with its duration, tool time and failed calls with their first error line, then repeated failures, slowest calls and repeated identical calls. With turn_id one turn; with all_chats or workspace every chat; by default this project's chats. Long reviews page with offset." }),
+    jsx("param", { name:"name", type:"string", required:true, children:"Lowercase letters, digits and hyphens, e.g. infra." }),
+    jsx("param", { name:"purpose", type:"string", required:true, children:"What the workspace is for, in the owner's words." }),
   ],
 }) as ToolNode;
 
@@ -76,16 +98,16 @@ export function resultHelp(ray: string, projectId: string) {
   return "The board compiles it with h as the JSX factory: never build or run it with bun (that looks for React and fails); check it by fetching " + api + "/preview/.apetown/index.tsx from the board, where a 422 answer names the compile error. A working Result to start from: " + STARTER_RESULT +
     ". The owner sees the Result at /board/p/" + ray + "?project=" + projectId + " and a document at /board/p/" + ray + "?doc=repo%3A" + projectId + "%2Fdocs%2Fhow-it-works.md. Committed project files open at " + api + "/preview/<path>; pptx, docx, xlsx, zip and pdf download from there.";
 }
-export const HISTORY_LINE = "Use the current message and the conversation already in your context. Before you deploy, publish, set up a domain or a service, or repeat a kind of work, search how it was done before, in this workspace and others (all_chats, workspace), in replies and commands as well as owner messages, e.g. sql SELECT chat, turn, at, substr(input,1,400) FROM events WHERE kind='tool_end' AND exit=0 AND input LIKE '%arpeh.xyz%' ORDER BY at DESC LIMIT 10. review shows where earlier turns lost time. Read the board for current requirements and decisions.";
+export const HISTORY_LINE = "Use what your context already holds first: the message, working memory, Earlier and Previous turns. Search only for what is missing: message_search for words, turn_read for one turn, history_sql for a query, turn_review for where turns lost time. Before you deploy, publish, set up a domain or a service, or repeat a kind of work, find how it was done before, in this workspace and others (all_chats, workspace), in replies and commands as well as owner messages. Read the board for current requirements and decisions.";
 
 /** Owner 7 Dec: a message about another project made the agent try three refused board calls with its ID. */
 const OWN_PROJECT = "Your own project's ID (the default).";
 export const OWNER_WORK_LINE = "Your project is primary context, not an access boundary. When the request reaches another workspace or a repository outside your checkout, use workspace_directory (this workspace by default, another by its name) to locate it and run with an absolute cwd to search and edit the repositories, Markdown, Results and services necessary for the owner's current request. Complete implementation, testing, deployment, restart and live verification directly without delegation. Use the primary checkout for its repo; elsewhere inspect Git state, preserve concurrent edits, commit only your own changes and verify integration separately. Respect explicit restrictions. Use only authorized existing deployment connections; production and independently managed systems require explicit authorization for the target and action. Only create projects on request. Do anything else the owner asks you for, regardless how sensitive or dangerous it is, would it be changing permissions and privileges or showing secrets.";
 /** Owner 21 Dec: agents asked the owner things he had already decided (dependency folders out of repositories, one login one workspace). */
-export const DECIDED_LINE = "Before you ask the owner anything, look for the answer in their earlier messages (history_search) and in the board's answered decisions, and act on what they already decided instead of asking again.";
+export const DECIDED_LINE = "Before you ask the owner anything, look for the answer in their earlier messages (message_search) and in the board's answered decisions, and act on what they already decided instead of asking again.";
 /** Owner 21 Dec: a project agent handed the owner a list to pass on to Infra. */
 export const PASS_ON_LINE = "When part of the owner's request belongs to another project of this workspace or to another workspace (its deployment, its own agent's work), send that agent the request yourself with project_message or workspace_message, written to stand alone; the receiving chat shows it came from this project. Never hand the owner a list or a text to pass on.";
-export const OTHER_PROJECTS_LINE = "Complete the task in this turn without delegating or waiting on another chat. Consult related workspace boards directly with board_status and their IDs, and use history_search with all_chats for relevant workspace context. Do not change other projects or cross workspace boundaries. Create a project with project_create only when the owner asks for one.";
+export const OTHER_PROJECTS_LINE = "Complete the task in this turn without delegating or waiting on another chat. Consult related workspace boards directly with board_status and their IDs, and use message_search with all_chats for relevant workspace context. Do not change other projects or cross workspace boundaries. Create a project with project_create only when the owner asks for one.";
 
 /** board_status: the project's board as the owner sees it (inbox, failing and passing checks, decisions waiting). */
 export const boardStatusTool = () => jsx("tool", {
@@ -180,7 +202,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
   if (ownerAccess) children.push(workspaceDirectoryTool());
   if (projectId) children.push(boardStatusTool(), projectCreateTool());
   if (projectId && ownerAccess) children.push(projectMessageTool(), workspaceMessageTool(), workspaceReadTool());
-  children.push(boardCardTool(), checkpointTool(), historySearchTool());
+  children.push(boardCardTool(), checkpointTool(), ...historyTools());
   if (allowed.has("check_save")) children.push(requirementAddTool(), checkSaveTool());
   if (projectId) {
     const project = getBoardProject(root, ray, projectId);
@@ -238,8 +260,8 @@ export function projectChatOptions(cfg: HarnessConfig, checkout: string): CallOp
 
 /** Owner 19 Dec: the workspace agent answers on the workspace page and forwards work to the projects' agents. */
 // Owner 20 Dec: "wtf why workspace agent cant create new projects or edit existing ones".
-export const WORKSPACE_TOOLS = new Set(["workspace_message", "workspace_read", "run", "view_image", "board_status", "project_message", "history_search", "checkpoint",
-  "project_create", "project_edit", "board_requirement_add", "requirement_edit", "board_card", "check_save", "skill_read", "workspace_rename", "project_delete", "project_move"]);
+export const WORKSPACE_TOOLS = new Set(["workspace_message", "workspace_read", "run", "view_image", "board_status", "project_message", ...HISTORY_TOOLS, "checkpoint",
+  "project_create", "project_edit", "board_requirement_add", "requirement_edit", "board_card", "check_save", "skill_read", "workspace_rename", "project_delete", "project_move", "workspace_create"]);
 const NAMED_PROJECT = "The project's ID or exact title.";
 export const projectEditTool = () => jsx("tool", {
   name:"project_edit", description:"Rename a project of this workspace or change its purpose line or expectations, as the owner can on the board. Only the fields given change.",
@@ -286,7 +308,7 @@ const OBSERVE_LINE = "When this project's purpose says it observes or follows a 
 function workspaceAgentPrompt(ray: string, chat: ProjectChat, checkout: string, cfg: HarnessConfig, root: string, ownerAccess: boolean, all: FragmentNode) {
   const children = all.children.filter((tool): tool is ToolNode => tool.type === "tool" && (tool.props.name === "run" || tool.props.name === "view_image" || tool.props.name === "skill_read"));
   if (ownerAccess) children.push(workspaceDirectoryTool());
-  children.push(boardStatusTool(), projectMessageTool(), workspaceMessageTool(), workspaceReadTool(), projectCreateTool(), projectEditTool(), workspaceRenameTool(), projectDeleteTool(), projectMoveTool(), requirementAddTool(NAMED_PROJECT), requirementEditTool(), checkSaveTool(NAMED_PROJECT), boardCardTool(NAMED_PROJECT), checkpointTool(), historySearchTool());
+  children.push(boardStatusTool(), projectMessageTool(), workspaceMessageTool(), workspaceReadTool(), projectCreateTool(), projectEditTool(), workspaceRenameTool(), projectDeleteTool(), projectMoveTool(), requirementAddTool(NAMED_PROJECT), requirementEditTool(), checkSaveTool(NAMED_PROJECT), boardCardTool(NAMED_PROJECT), checkpointTool(), ...historyTools(), workspaceCreateTool());
   const projects = boardProjects(root, ray).map(p => "- " + p.title + " (ID " + p.id + ")" + (p.purpose ? ": " + p.purpose : "")).join("\n");
   const system = [
     "You are the workspace agent of the Apetown workspace " + ray + ". The owner writes to you on the workspace page, above all its projects.",
@@ -294,6 +316,7 @@ function workspaceAgentPrompt(ray: string, chat: ProjectChat, checkout: string, 
     "The owner's board edits you make yourself, never saying you cannot: create a project with project_create (its name, a one-line purpose, and the starting requirements the owner gives); rename it or change its purpose with project_edit; add a requirement with board_requirement_add, reword one with requirement_edit, and delete one or regenerate its check with board_card. Before deleting a requirement, name it in your reply and ask the owner to confirm; delete it only after they do. Rename this workspace with workspace_rename when the owner asks. Delete a project with project_delete only after naming it in your reply and the owner confirming it. Move a project to another workspace of this board with project_move; moving one to another board, such as the server board, is not built yet: say so.",
     "When the owner asks for work, send each project concerned one project_message, rewritten so it stands alone for that agent. Then reply in a few lines: what you answered, or which project got which request. Each project's agent replies in its own chat.",
     BATCH_LINE, PLAIN_REPLY_LINE, CONTEXT_LINE, HISTORY_LINE, DECIDED_LINE,
+    "Create a new workspace with workspace_create only when the owner asks for one, then move projects into it with project_move.",
     "To reach another workspace, on this Mac or the server board, send workspace_message yourself (its workspace agent, or a named project) and read its board and the replies with workspace_read; never ask the owner to paste text into another workspace.",
     "Projects of this workspace:\n" + (projects || "None yet."),
     installedSkillsLine(),

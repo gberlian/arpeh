@@ -105,6 +105,12 @@ function derivedTitle(name: string, a: any): string {
     case "project_message": return "Message another project's agent" + (a.text ? ": " + cut(a.text) : "");
     case "workspace_message": return "Message the " + String(a.workspace ?? "") + " workspace" + (a.project ? " · " + String(a.project) : "") + (a.text ? ": " + cut(a.text) : "");
     case "workspace_read": return "Read the " + String(a.workspace ?? "") + " workspace" + (a.project ? " · " + String(a.project) : "") + (a.turn ? " turn " + String(a.turn).slice(0, 8) : "");
+    case "message_search": return "Search earlier messages: " + cut(a.pattern);
+    case "turn_read": return "Read turn " + cut(String(a.turn ?? "").replace(/^.*#turn-/, ""), 12);
+    case "history_sql": return "Query the history: " + cut(a.sql);
+    case "turn_review": return "Review " + (a.turn ? "turn " + cut(String(a.turn).replace(/^.*#turn-/, ""), 12) : a.all_chats ? "the workspace's turns" : "this project's turns");
+    case "history_search": return a.review ? "Review earlier turns" : a.sql ? "Query the history: " + cut(a.sql) : a.turn_id ? "Read turn " + cut(a.turn_id, 12) : "Search earlier messages: " + cut(a.pattern);
+    case "workspace_create": return "Create workspace" + (a.name ? ": " + cut(a.name) : "");
     case "project_create": return "Create project" + (a.title ? ": " + cut(a.title) : "");
     case "project_edit": return "Edit project" + (a.project ? " " + cut(a.project) : "") + (a.title ? ": " + cut(a.title) : "");
     case "requirement_edit": return "Reword requirement" + (a.text ? ": " + cut(a.text) : "");

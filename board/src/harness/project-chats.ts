@@ -17,7 +17,7 @@ import { appendTurnRecord, contextHistory, parseContextFile, renderContextFile, 
 import { readWorkspaceSettings } from "../workspace-settings.ts";
 import { conflictNote, mergeAgentBranch, readMerges, saveMerge, type MergeResult } from "./agent-merge.ts";
 import { configuredCodeRoot } from "../doc-build.ts";
-import { HISTORY_NOTE, updateHistoryIndex } from "./history-search.ts";
+import { HISTORY_NOTE, OLD_HISTORY_NOTE, updateHistoryIndex } from "./history-search.ts";
 import { markOutsideSeen, outsideCommits, outsideCommitsSection, recordOwnCommits, turnCommitsFile, type OutsideCommits } from "./outside-commits.ts";
 import { CONTEXT_MAX_CHARS, autoCompact, buildChatContext, chatBrief, contextPath, dropSetupHeader, ensureChatContext, messageHeading, oldConversation, seedFromChat, storedTurnRecord, writeContext, type StoredTurn } from "./chat-context.ts";
 import { OWNER_WORK_LINE, projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
@@ -663,7 +663,7 @@ export function projectChatTurnDetails(root: string, ray: string, id: string, tu
 }
 
 /** Owner 10 Dec: delete a finished message with its reply (failed "Continue" turns clutter the chat). Its files move to
- * the chat's deleted folder, so it leaves the chat, history_search and the agent's context file. */
+ * the chat's deleted folder, so it leaves the chat, the history tools and the agent's context file. */
 export function deleteChatTurn(root: string, ray: string, id: string, turnId: string) {
   getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
@@ -1043,7 +1043,7 @@ export function foldChatTurn(dir: string, turn: StoredTurn, events: ChatEvent[],
   // dir is <workspace>/.board/harness/chats/<id>: the fold limits are the workspace's own (Settings > Board).
   const workspace = path.resolve(dir, "..", "..", "..", "..");
   writeContext(dir, withHistoryNote(autoCompact(appendTurnRecord(current, storedTurnRecord(turn, events, trace)), readWorkspaceSettings(workspace))));
-  // The raw logs are the memory; the SQLite index history_search queries is a cache brought up to date here.
+  // The raw logs are the memory; the SQLite index the history tools query is a cache brought up to date here.
   if (process.versions.bun) try { updateHistoryIndex(workspace); } catch (error) { console.error("Could not update the history index:", error); }
 }
 
@@ -1051,7 +1051,7 @@ export function foldChatTurn(dir: string, turn: StoredTurn, events: ChatEvent[],
 export function withHistoryNote(text: string) {
   const file = parseContextFile(text);
   if (file.earlier.includes(HISTORY_NOTE)) return text;
-  file.earlier = [HISTORY_NOTE, file.earlier].filter(Boolean).join("\n\n");
+  file.earlier = [HISTORY_NOTE, file.earlier.replace(OLD_HISTORY_NOTE, "").trim()].filter(Boolean).join("\n\n");
   return renderContextFile(file);
 }
 
