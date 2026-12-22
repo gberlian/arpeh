@@ -69,6 +69,8 @@ Start the application:
 bunx tradjs serve
 ```
 
+To keep the server running in the background, start that command with bgrun (see the `bgrun` skill). Never create a systemd unit for it, and do not use `nohup` or `&`.
+
 Alternative scaffolding:
 
 ```bash

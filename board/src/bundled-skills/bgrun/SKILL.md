@@ -5,7 +5,9 @@ description: Run services in the background with bgrun, on macOS or Linux. Use t
 
 # bgrun
 
-For app services use Arpeh and the bgrun SDK. Use `serve_preview` for project previews, `service_control` only for your own declared preview and Services to inspect a linked server app. Never create per-app systemd units, run a second supervisor or launch a local replacement for an unavailable remote service.
+Run every app, tunnel and job through bgrun. Never create a systemd unit or timer, never use `systemd-run`, and never add another supervisor.
+
+For app services use Arpeh and the bgrun SDK. Use `serve_preview` for project previews, `service_control` only for your own declared preview and Services to inspect a linked server app. Never launch a local replacement for an unavailable remote service.
 
 - Remote management: Arpeh → bgrun SDK → private SSH → server bgrun. No public control endpoint, second Arpeh or credentials in the browser.
 - Unmigrated server apps are read-only. If the SDK lacks a feature, report the gap. Do not switch managers, replace the installed runner, or start another copy.
