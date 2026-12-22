@@ -19,7 +19,7 @@ export function publishedDirs(env = process.env): string[] {
 }
 
 export function publishRecords(dirs = publishedDirs()): PublishRecord[] {
-  return dirs.flatMap(dir => {
+  const found = dirs.flatMap(dir => {
     let names: string[];
     try { names = readdirSync(dir).filter(name => name.endsWith(".json")); } catch { return []; }
     return names.flatMap(name => {
@@ -27,6 +27,10 @@ export function publishRecords(dirs = publishedDirs()): PublishRecord[] {
       catch { return []; }
     });
   });
+  // One address can be recorded in two folders: its newest record is what is live.
+  const newest = new Map<string, PublishRecord>();
+  for (const record of found) if (!newest.has(record.host) || (record.publishedAt ?? '') > (newest.get(record.host)!.publishedAt ?? '')) newest.set(record.host, record);
+  return [...newest.values()];
 }
 
 function git(repo: string, args: string[]) {

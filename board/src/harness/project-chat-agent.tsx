@@ -1,5 +1,6 @@
 // @jsxImportSource jsx-ai
 import { remoteStatusText, serviceBindings } from "../remote-services.ts";
+import { publishedStatusText } from "../published-services.ts";
 import { configForModel } from "./model-catalog.ts";
 import { CHARS_PER_TOKEN, midTurnFoldTokens, readWorkspaceSettings, turnDurationMs } from "../workspace-settings.ts";
 import { contextPath } from "./chat-context.ts";
@@ -79,7 +80,7 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
   const projectId = chat?.projectId;
   const files = new Confined(root, ray, undefined, [checkout,...roots]);
   const board = new Confined(root, ray, undefined, [path.join(root, ray)]);
-  const serverStatus = (id?: string) => deps.ownerAccess === true ? remoteStatusText(ray,id) : '';
+  const serverStatus = async (id?: string) => deps.ownerAccess === true ? (await Promise.all([publishedStatusText(root,ray,id), remoteStatusText(ray,id)])).join('') : '';
   const otherProject = (named: unknown) => {
     const project = named == null ? "" : String(named).trim();
     return !!project && project !== projectId;

@@ -10,6 +10,7 @@ import { readRoles } from "./harness/roles.ts";
 import { catalog, roleView } from "./harness/roles-api.ts";
 import { readLedger } from "./ledger-reader.ts";
 import { ledgerRay } from "./goals.ts";
+import { publishedServices } from "./published-services.ts";
 
 export const SHARED_PLACES = ["skills", "workers", "code", "services"] as const;
 export type SharedPlace = typeof SHARED_PLACES[number];
@@ -74,7 +75,7 @@ export async function handleSharedApi(req: Request, config: BoardConfig): Promis
     if (m[1] === "skills") return json(sharedSkills(config.raysRoot, process.env, scope));
     if (m[1] === "workers") return json(await sharedWorkers(config, Date.now(), scope));
     if (m[1] === "code") return json(sharedCode(config.raysRoot, scope));
-    if (m[1] === "services") return json({ ...sharedServices(config.raysRoot, scope), localHost:process.platform === "darwin" ? "Mac" : "Local" });
+    if (m[1] === "services") return json({ ...sharedServices(config.raysRoot, scope), published:scope && boardProjects(config.raysRoot, scope).length ? await publishedServices(config.raysRoot, scope) : [], localHost:process.platform === "darwin" ? "Mac" : "Local" });
   } catch (e) { return json({ error: e instanceof Error ? e.message : String(e) }, 500); }
   return json({ error: "no such place" }, 404);
 }

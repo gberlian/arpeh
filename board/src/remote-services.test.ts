@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { memberMay } from './people.ts';
-import { remoteServiceHint, remoteServiceResponse, remoteStatusText, safeLogTail, type ServiceBinding } from './remote-services.ts';
+import { remoteServiceHint, remoteServices, remoteServiceResponse, remoteStatusText, safeLogTail, type ServiceBinding } from './remote-services.ts';
 
 test('private bindings scope service reads to one host, workspace, manager and service; disconnected is unknown', async () => {
   const dir = mkdtempSync(path.join(tmpdir(),'service-test-'));
@@ -81,5 +81,22 @@ test('legacy migration has no write or log path and missing SDK never reaches th
     const {parseStatus}=await import('./legacy-service-status');
     expect(parseStatus('Id=app.service\nMainPID=11\nLoadState=loaded\nActiveState=active\n\nId=old.service\nLoadState=not-found\nActiveState=inactive')).toEqual([{name:'app',pid:11,status:'running'}]);
     expect(()=>parseStatus('')).toThrow();
+  } finally {rmSync(dir,{recursive:true,force:true});}
+});
+
+test('a board older than its saved links says an update is pending instead of unknown', async () => {
+  const dir=mkdtempSync(path.join(tmpdir(),'services-newer-'));
+  try {
+    const b={workspace:'demo',project:'app',id:'live',host:'server',scope:'demo',manager:'bgrun',transport:'sdk',user:'apps',name:'app',label:'app'};
+    const save=(...rows:object[])=>writeFileSync(path.join(dir,'service-bindings.json'),JSON.stringify(rows));
+    const down=async()=>{throw Error('offline');};
+    const read=(pending:boolean,changed:boolean)=>remoteServices('demo',undefined,dir,down as never,{updatePending:()=>pending,changedSinceStart:()=>changed});
+    save({...b,transport:'next',region:'x'},{...b,id:'second'});
+    expect((await read(true,false)).map(r=>r.status)).toEqual(['update-pending','unknown']);
+    expect((await read(false,false)).map(r=>r.status)).toEqual(['update-needed','unknown']);
+    save(b);
+    expect((await read(true,true))[0]).toMatchObject({status:'update-pending',outdated:false,controls:null,logs:false});
+    expect((await read(true,false))[0]!.status).toBe('unknown');
+    expect((await read(false,true))[0]!.status).toBe('unknown');
   } finally {rmSync(dir,{recursive:true,force:true});}
 });

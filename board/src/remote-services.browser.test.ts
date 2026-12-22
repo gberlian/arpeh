@@ -10,6 +10,7 @@ import { buildBoardClients } from './client-entry.ts';
 import type { RemoteBgrun, RegisteredProcess } from './remote-bgrun';
 import { remoteServiceResponse, serviceBindings } from './remote-services.ts';
 import { forwardedPort } from './services-tab.ts';
+import { publishedServices } from './published-services.ts';
 
 // Render the checkout client against the running board's read-only shell. The test bridge and both
 // log sources are ephemeral; the optional live smoke test reads the owner's two bindings without mutations.
@@ -21,6 +22,7 @@ async function check(ray:string,project:string,dir:string,fixture:boolean,manage
   const local = {name,label:'catchup',directory:`/chats/${project}/checkout`,address:'http://127.0.0.1:42745/',pid:111,status:'running',managed:true,separateLogs:true};
   const forward = {...local,name:'preview-live-app-link',label:'live-app-link',address:'http://127.0.0.1:41208/',pid:112,forward:42745};
   const other = {...forward,name:'preview-other',label:'other-app',address:'http://127.0.0.1:41209/',pid:113,forward:3010};
+  const publicApp = {project,site:'demo.arpeh.xyz',url:'https://demo.arpeh.xyz/',status:'running',http:200,issue:null,commit:'c4def7d'+'0'.repeat(33),publishedAt:'2026-12-22T09:18:41Z',version:'current',behindBy:null,checkedAt:new Date().toISOString()};
   let reads = 0, disconnected = false, localLogs = 0;
   const calls:string[] = [];
   let group='runtime';
@@ -59,7 +61,8 @@ async function check(ray:string,project:string,dir:string,fixture:boolean,manage
     await page.setViewport({width:1380,height:880});
     const errors:string[] = [];
     page.on('dialog',d=>void d.accept());
-    page.on('pageerror',e => errors.push(String(e).slice(0,120)));
+    // A project's own Result page runs in a frame; its errors are not the board's.
+    page.on('pageerror',e => { if (!String((e as Error).stack).includes('/preview/.apetown/')) errors.push(String(e).slice(0,120)); });
     await page.setRequestInterception(true);
     page.on('request', async r => {
       try {
@@ -70,7 +73,8 @@ async function check(ray:string,project:string,dir:string,fixture:boolean,manage
         const bundle = assets.get(p);
         if (bundle) return await r.respond({contentType:'text/javascript',body:await bundle.text()});
         if (p === '/api/board/shared/services') {
-          const data = fixture ? {projects:[{ray,services:[local,forward,other]}]} : await fetch(u).then(r=>r.json());
+          const data = fixture ? {projects:[{ray,services:[local,forward,other]}],published:[publicApp]} : await fetch(u).then(r=>r.json());
+          if (!fixture) data.published = await publishedServices(process.env.PUBLISHED_SMOKE_ROOT || '/nowhere', ray);
           if (!fixture) for (const g of data.projects) for (const s of g.services) s.forward = forwardedPort(s.command);
           return await r.respond({contentType:'application/json',body:JSON.stringify({...data,localHost:'Mac'})});
         }
@@ -91,6 +95,15 @@ async function check(ray:string,project:string,dir:string,fixture:boolean,manage
     await page.goto(`${origin}/board/p/${ray}?project=${project}`,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('[data-project-detail=services]',{visible:true});
     await page.click('[data-project-detail=services]');
+    if (!fixture && ray==='gamedev') {
+      await wait(row('public'),'Live').catch(async error => { console.log(await page.$eval('#project-details',x=>x.textContent)); throw error; }); await wait(row('local'),'Local Mac preview · for development');
+      const live=await page.$$eval('#project-details .host-service',xs=>xs.map(x=>x.textContent!));
+      console.log(ray,live);
+      expect(live[0]).toContain('Public · live · scrapjaw.arpeh.xyz');
+      expect(live[0]).toContain('HTTP 200');
+      if(process.env.SERVICE_SHOT) await page.screenshot({path:`${process.env.SERVICE_SHOT}/gamedev.png`});
+      expect(errors).toEqual([]);return;
+    }
     await wait(row('server'),'Server · live');
     if (fixture) await wait(row('local'),'Mac preview');
     if (!fixture && ray==='infra') {
@@ -148,10 +161,14 @@ async function check(ray:string,project:string,dir:string,fixture:boolean,manage
     if (fixture) {
       await wait(row('local'),'PID 111'); await wait(row('server'),'PID 222');
       for (const host of ['server','local']) await wait(row(host),'42745');
-      expect(await page.$$eval('#project-details .host-service',xs=>xs.length)).toBe(3);
+      expect(await page.$$eval('#project-details .host-service',xs=>xs.length)).toBe(4);
       // The forward to this app is the server row's private link; one to an app without a row says where it leads.
       expect(await page.$$eval(row('server')+' a',xs=>xs.filter(x=>x.textContent==='Private link').map(x=>x.getAttribute('href')))).toEqual(['http://127.0.0.1:41208/']);
       const rows=await page.$$eval('#project-details .host-service',xs=>xs.map(x=>x.textContent!));
+      // The public version leads; the local one is named as a development preview below it.
+      expect(rows[0]).toMatch(/^Public · live · demo.arpeh.xyz.*HTTP 200 · Version c4def7d.*Live$/);
+      expect(await page.$eval(row('public')+' a',a=>a.getAttribute('href'))).toBe('https://demo.arpeh.xyz/');
+      expect(rows.findIndex(x=>x.startsWith('Local Mac preview · for development'))).toBeGreaterThan(rows.findIndex(x=>x.startsWith('Server · live')));
       expect(rows.some(x=>x.includes('live-app-link'))).toBe(false);
       expect(rows.find(x=>x.includes('other-app'))).toMatch(/^Private link to server.*Server port 3010.*Connected/);
       expect(rows.filter(x=>x.includes('Mac preview'))).toHaveLength(1);
@@ -200,6 +217,9 @@ test('Mac preview and live server have separate logs even at one name and port',
 },30000);
 if(process.env.SDK_SMOKE_DIR) test('live SDK reads without mutations',async()=>{
   await check('infra','e5f6fe5e-f87b-4b91-b4a5-f4c01c195a19',process.env.SDK_SMOKE_DIR!,false);
+},45000);
+if(process.env.PUBLISHED_SMOKE_ROOT) test('live published app reads',async()=>{
+  await check('gamedev','297c36d9-78ea-4ad0-9d69-643867fd665a','/nowhere',false);
 },45000);
 if(smoke) test('live service reads',async()=>{
   await check('youtube2','029f19af-40e5-4469-8362-350da6a86fc8',smoke,false);

@@ -1910,13 +1910,24 @@ async function loadShared(place) {
 // Code: each project's repos with their newest commits.
 // Services: address and up/down; the row opens the service with Restart.
 function serviceState(status) {
-  return ({ running:"Running", stopped:"Stopped", starting:"Starting", crashed:"Crashed", unknown:"Unknown" })[status] || status;
+  return ({ running:"Running", stopped:"Stopped", starting:"Starting", crashed:"Crashed", unknown:"Unknown", unavailable:"Not answering", "update-pending":"Board update pending", "update-needed":"Needs a board update" })[status] || status;
 }
 function serviceKey(ray, s) {
   return [ray, s.host || 'local', s.binding || '', s.name].join(':');
 }
 function serviceLocation(s) {
-  return s.binding ? 'Server · live' : s.forward ? 'Private link to server' : (s.localHost || 'Local') + (s.name.startsWith('preview-') ? ' preview' : '');
+  if (s.host === 'public') return 'Public · live';
+  if (s.binding) return 'Server · live';
+  if (s.forward) return 'Private link to server';
+  if (!s.name.startsWith('preview-')) return s.localHost || 'Local';
+  return 'Local ' + (s.localHost && s.localHost !== 'Local' ? s.localHost + ' ' : '') + 'preview · for development';
+}
+/** A published app that already has a server row at the same address adds its version there instead of a second row. */
+function foldPublished(services) {
+  const hostOf = s => { try { return new URL(s.address).host; } catch { return ''; } };
+  const same = (a, b) => a.binding && b.host === 'public' && a.project === b.project && hostOf(a) === b.name;
+  return services.filter(s => s.host !== 'public' || !services.some(server => same(server, s)))
+    .map(s => { const app = services.find(x => same(s, x)); return app ? { ...s, commit:app.commit } : s; });
 }
 /** A port forward runs no app on this machine: it becomes the private link of the server row it leads to. */
 function foldForwards(services) {
@@ -1926,9 +1937,13 @@ function foldForwards(services) {
   return services.filter(s => !folded.has(s)).map(s => links.has(s) ? { ...s, privateLink:links.get(s).status === 'running' ? links.get(s).address : null } : s);
 }
 function serviceInfo(s) {
+  if (s.host === 'public') return [s.http && 'HTTP ' + s.http, s.commit ? 'Version ' + s.commit.slice(0, 7) : 'Version not recorded',
+    s.version === 'behind' && (s.behindBy ? s.behindBy + (s.behindBy === 1 ? ' newer commit' : ' newer commits') : 'Newer commits') + ' not published',
+    s.version === 'differs' && 'Not on main', s.publishedAt && 'Published ' + plainTime(s.publishedAt),
+    'Checked ' + new Date(s.checkedAt).toLocaleTimeString()].filter(Boolean).join(' · ');
   if (s.forward) return ['Server port ' + s.forward, s.checkedAt && 'Checked ' + new Date(s.checkedAt).toLocaleTimeString()].filter(Boolean).join(' · ');
   const port = s.port || s.address?.match(/:(\d+)\/?$/)?.[1];
-  return [port && 'Port ' + port, s.pid && 'PID ' + s.pid, s.checkedAt && 'Checked ' + new Date(s.checkedAt).toLocaleTimeString()].filter(Boolean).join(' · ');
+  return [port && 'Port ' + port, s.pid && 'PID ' + s.pid, s.commit && 'Version ' + s.commit.slice(0, 7), s.checkedAt && 'Checked ' + new Date(s.checkedAt).toLocaleTimeString()].filter(Boolean).join(' · ');
 }
 function serviceRowNodes(d) {
   return (d.projects || []).flatMap(p => p.services.map(x => {
@@ -1941,7 +1956,7 @@ function serviceRowNodes(d) {
     const host = address?.endsWith("/") ? address.slice(0, -1) : address;
     if (x.host) {
       const key = serviceKey(p.ray,x), location = serviceLocation(x);
-      return h('div', {key, class:'lrow srow host-service' + (x.status === 'running' ? ' up' : x.status === 'crashed' ? ' bad' : ''), 'data-host':x.host},
+      return h('div', {key, class:'lrow srow host-service' + (x.status === 'running' ? ' up' : ['crashed','unavailable'].includes(x.status) ? ' bad' : ''), 'data-host':x.host},
         h('div',{key:'details',class:'host-details'},
           h('div',{key:'name'},h('strong',{},location),' · ',String(x.label || x.name)),
           h('div',{key:'facts',class:'host-facts'}, serviceInfo(x), x.controls ? ' · bgrun' : x.binding && !x.issue ? ' · Read only' : ''),
@@ -1949,7 +1964,7 @@ function serviceRowNodes(d) {
           x.dashboard && ['localhost','127.0.0.1','[::1]'].includes(window.location.hostname) ? h('a',{key:'dashboard',class:'addr',href:x.dashboard,target:'_blank',rel:'noopener noreferrer'},'Private server project') : null,
           x.address ? h('a',{key:'url',class:'addr',href:x.address,target:'_blank',rel:'noopener noreferrer'},String(host)) : null,
           x.privateLink && ['localhost','127.0.0.1','[::1]'].includes(window.location.hostname) ? h('span',{key:'private'},x.address ? ' · ' : null,h('a',{class:'addr',href:x.privateLink,target:'_blank',rel:'noopener noreferrer'},'Private link')) : null),
-        h('span',{key:'state',class:'hs'},x.outdated ? 'Outdated link' : x.forward ? (x.status === 'running' ? 'Connected' : 'Disconnected') : serviceState(x.status)),
+        h('span',{key:'state',class:'hs'},x.outdated ? 'Outdated link' : x.forward ? (x.status === 'running' ? 'Connected' : 'Disconnected') : x.host === 'public' && x.status === 'running' ? 'Live' : serviceState(x.status)),
         x.logs === false ? null :
         h('button',{key:'logs',type:'button','data-svc':key,'aria-label':(x.controls ? 'Manage · ' : 'Logs · ') + location + ' · ' + (x.label || x.name)},x.controls ? 'Manage' : 'Logs'));
     }
@@ -6043,7 +6058,7 @@ function workspaceRepoNodes() {
   const projects = (deliveryData?.projects || []).map(p => { const d = detailCache.get(p.id + ":code"); return { id:p.id, title:p.title, repo:d?.repo, error:d?.error }; });
   return [WorkspaceRepo({ repo:workspaceRepo, error:workspaceRepoError, ray:RAY, projects })];
 }
-let boardServices = null, boardServicesError = '', serverServices = [], serverError = '', servicesLoading = false, servicesCheckedAt = 0;
+let publicApps = [], boardServices = null, boardServicesError = '', serverServices = [], serverError = '', servicesLoading = false, servicesCheckedAt = 0;
 async function loadServices() {
   if (servicesLoading) return;
   servicesLoading = true;
@@ -6060,13 +6075,14 @@ async function loadServices() {
         serverError = '';
       } else {
         boardServices = (data.projects || []).flatMap(g => g.services.filter(s => s.managed || s.status !== 'stopped').map(s => ({...s,ray:g.ray,host:'local',localHost:data.localHost,checkedAt:new Date().toISOString()})));
+        publicApps = (data.published || []).map(s => ({...s,ray:RAY,host:'public',name:s.site,label:s.site,address:s.url,logs:false}));
         boardServicesError = '';
       }
     } catch {
       if (remote) {
         serverServices = serverServices.map(s => ({...s,status:'unknown',pid:null,controls:null,outdated:false,issue:null,logs:false,dashboard:null,checkedAt:new Date().toISOString()}));
         serverError = 'Server status unknown. Check the private connection.';
-      } else { boardServices = []; boardServicesError = 'Local services unavailable.'; }
+      } else { boardServices = []; publicApps = []; boardServicesError = 'Local services unavailable.'; }
     } finally { renderProjectDetails(); }
   };
   try { await Promise.all([load(false), load(true)]); }
@@ -6074,13 +6090,13 @@ async function loadServices() {
 }
 /** The project a service belongs to: started from its agent's checkout or from its repository. */
 function serviceProject(service) {
-  if (service.binding) return deliveryData?.projects.find(p => p.id === service.project);
+  if (service.binding || service.host === 'public') return deliveryData?.projects.find(p => p.id === service.project);
   const dir = (service.directory || "").split(String.fromCharCode(92)).join("/");
   return deliveryData?.projects.find(p => dir.includes("/chats/" + p.id + "/") || (p.repository && (dir === p.repository || dir.startsWith(p.repository + "/"))));
 }
 function servicesNodes(project) {
   const groups = new Map();
-  for (const service of foldForwards([...(boardServices || []),...serverServices])) {
+  for (const service of foldForwards(foldPublished([...publicApps,...serverServices,...(boardServices || [])]))) {
     const owner = serviceProject(service);
     if (!workspaceView && owner?.id !== project.id) continue;
     const key = owner?.id || "workspace";

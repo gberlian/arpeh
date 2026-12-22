@@ -404,6 +404,14 @@ Running turns finish. A new request waits in its chat, marked **starts when the 
 
 ![[../../board/src/client/workspace-legacy.js#openService]]
 
+**Public · live** is an app published with the publish command. Its publishing record names the project and version, and the board asks the address itself whether it answers. It leads the list; a **Local Mac preview · for development** stays below it. An app that also has a server row at the same address shows its version there.
+
+![[../../board/src/published-services.ts#publishedServices]]
+
+![[../../board/src/published-services.ts#publicAnswer]]
+
+![[../../board/src/client/workspace-legacy.js#foldPublished]]
+
 A port forward runs no app on the Mac. It becomes **Private link** in the server row with the same project and port, or a **Private link to server** row when no such row exists.
 
 ![[../../board/src/services-tab.ts#forwardedPort]]
@@ -421,6 +429,12 @@ A port forward runs no app on the Mac. It becomes **Private link** in the server
 ![[../../board/src/remote-services.ts#ServiceBinding]]
 
 ![[../../board/src/remote-services.ts#serviceBindings]]
+
+**Board update pending** means the running board is older than its saved link. **Needs a board update** means the link needs a version that is not on this machine yet.
+
+![[../../board/src/remote-services.ts#updateRow]]
+
+![[../../board/src/board-version.ts#boardUpdatePending]]
 
 Only the private owner listener accepts these requests. Actions require same-origin POST, confirmation of the displayed service identity and a fresh group, name and state check. The browser never supplies an SSH destination, command or environment. The board does not retry an uncertain mutation.
 

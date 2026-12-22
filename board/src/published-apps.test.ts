@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createDeliveryProject } from "./delivery-projects.ts";
 import { handleDeliveryProjects } from "./delivery-project-routes.ts";
+import { publishedServices } from "./published-services.ts";
 import { projectAgentContext } from "./project-agent-context.ts";
 
 const git = (cwd: string, ...args: string[]) => Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe" }).stdout.toString().trim();
@@ -44,5 +45,20 @@ test("the board's project list shows a project whose live version is older than 
     console.log(site.host, "live", site.commit.slice(0, 7), site.state, site.behindBy, "commit newer on main");
     expect(site.state).toBe("behind");
     expect(site.behindBy).toBe(1);
+  } finally { f.done(); }
+});
+
+test('a published app becomes a live service of its project from the record alone', async () => {
+  const f = fixture();
+  try {
+    const asked: string[] = [];
+    const up = await publishedServices(f.root, 'gamedev', async url => { asked.push(url); return { status:'running', http:200, issue:null }; });
+    expect(asked).toEqual(['https://scrapjaw.arpeh.xyz/']);
+    expect(up).toHaveLength(1);
+    expect(up[0]).toMatchObject({ project:f.id, site:'scrapjaw.arpeh.xyz', status:'running', http:200, commit:f.live, version:'behind', behindBy:1 });
+    expect(JSON.stringify(up)).not.toContain(f.root);
+    const down = await publishedServices(f.root, 'gamedev', async () => ({ status:'unavailable', http:null, issue:'The address did not answer.' }));
+    expect(down[0]!.status).toBe('unavailable');
+    expect(await publishedServices(f.root, 'other', async () => { throw Error('not asked'); })).toEqual([]);
   } finally { f.done(); }
 });

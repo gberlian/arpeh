@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { installDir } from './config.ts';
+import { boardUpdatePending, changedSinceStart } from './board-version.ts';
 import { legacyStatus } from './legacy-service-status';
 import { connectBgrun, matchesProcess, validAccount, type ConnectBgrun, type RegisteredProcess } from './remote-bgrun';
 import { remoteBoards } from './remote-boards.ts';
@@ -11,7 +12,12 @@ export type ServiceBinding = {
   workspace: string; project: string; id: string; label: string;
   host: 'server'; manager: 'arpeh' | 'bgrun' | 'legacy'; user?: string; transport?: 'sdk'; port?: number; scope: string; name: string;
   site?: string; serverOnly?: boolean; dashboardProject?: string;
+  /** Set here, never saved: the link uses something this version of the board does not know. */
+  unsupported?: true;
 };
+const known = new Set(['workspace','project','id','label','host','manager','user','transport','port','scope','name','site','serverOnly','dashboardProject']);
+const newerLink = (b: ServiceBinding) => Object.keys(b).some(key => !known.has(key)) || (b.host as string) !== 'server' ||
+  !['arpeh','bgrun','legacy'].includes(b.manager) || (b.transport !== undefined && (b.transport as string) !== 'sdk');
 const slug = /^[a-z0-9][a-z0-9-]{0,80}$/;
 const service = /^[a-zA-Z0-9][\w.-]{0,127}$/;
 const valid = (v: unknown, re: RegExp) => typeof v === 'string' && re.test(v);
@@ -22,6 +28,11 @@ export function serviceBindings(workspace: string, project?: string, dir = insta
   if (!Array.isArray(rows)) throw Error('Invalid service bindings.');
   const seen = new Set<string>();
   return rows.filter(b => b?.workspace === workspace && (!project || b.project === project)).map(b => {
+    // A link written for a newer board stays visible, and never hides the links this board can read.
+    if (b && valid(b.project, slug) && valid(b.id, slug) && !seen.has(b.id) && valid(b.name, service) && valid(b.label, /^[\w .&()-]{1,80}$/) && newerLink(b)) {
+      seen.add(b.id);
+      return {...b, site:undefined, unsupported:true as const};
+    }
     if (!valid(workspace, slug) || !valid(b.project, slug) || !valid(b.id, slug) || seen.has(b.id) ||
         !valid(b.scope, slug) || !valid(b.name, service) || !valid(b.label, /^[\w .&()-]{1,80}$/) ||
         b.host !== 'server' || !['arpeh','bgrun','legacy'].includes(b.manager) ||
@@ -88,6 +99,11 @@ function statusRow(b: ServiceBinding, row: RemoteRow | null | undefined, error =
     separateLogs:b.manager === 'bgrun' || row?.separateLogs !== false, address:b.site ?? null,
     checkedAt:new Date().toISOString(), issue};
 }
+/** The board, not the app, is what is out of date: never report the app's own state as unknown. */
+function updateRow(b: ServiceBinding, pending: boolean) {
+  return {...statusRow(b,null,pending ? 'This board is older than its saved link. The status appears after the board restarts on the new version.'
+    : 'This link needs a newer version of the board.'), status:pending ? 'update-pending' : 'update-needed'};
+}
 function boardRow(b: ServiceBinding, list: RemoteRow[] | null) {
   const found = list?.filter(r => r?.name === b.name);
   return statusRow(b, !found ? null : found.length === 1 && found[0]?.managed === (b.manager === 'arpeh') ? found[0] : undefined);
@@ -95,7 +111,8 @@ function boardRow(b: ServiceBinding, list: RemoteRow[] | null) {
 function sdkRow(b: ServiceBinding, proc: RegisteredProcess | null) {
   return statusRow(b, matchesProcess(proc,b) ? {name:proc.name, pid:proc.pid, status:proc.status, port:proc.ports[0]} : undefined);
 }
-export async function remoteServices(ray: string, project?: string, dir = installDir(), connect: ConnectBgrun = connectBgrun) {
+export async function remoteServices(ray: string, project?: string, dir = installDir(), connect: ConnectBgrun = connectBgrun,
+  board = { updatePending:boardUpdatePending, changedSinceStart }) {
   const bindings = serviceBindings(ray,project,dir);
   if (!bindings.length) return [];
   const scopes = new Map<string,ReturnType<typeof inventory>>();
@@ -105,10 +122,11 @@ export async function remoteServices(ray: string, project?: string, dir = instal
   // never a cross-account name index. One unavailable account cannot hide the others.
   const processes = new Map<string,Promise<RegisteredProcess[] | null>>();
   for (const {transport,user} of bindings) {
-    if (transport !== 'sdk' || !user || processes.has(user)) continue;
+    if (transport !== 'sdk' || !validAccount(user) || processes.has(user)) continue;
     processes.set(user, Promise.resolve().then(async () => (await connect(dir,user)).list()).catch(() => null));
   }
-  return Promise.all(bindings.map(async b => {
+  const rows = await Promise.all(bindings.map(async b => {
+    if (b.unsupported) return {...updateRow(b,board.updatePending()),dashboard:null};
     if (b.manager === 'legacy') {
       const rows = await legacy;
       return {...statusRow(b,rows ? rows.find(r => r.name === b.name) : null,sshUnavailable),dashboard:null};
@@ -125,6 +143,9 @@ export async function remoteServices(ray: string, project?: string, dir = instal
     const dashboard = b.dashboardProject && origin && !row.issue ? `${origin}/board/p/${b.scope}?project=${b.dashboardProject}` : null;
     return {...row,dashboard};
   }));
+  // A link saved after this board started can also be misread, not only unreadable.
+  if (!rows.some(r => r.issue) || !board.changedSinceStart(path.join(dir,'service-bindings.json')) || !board.updatePending()) return rows;
+  return rows.map((row,i) => row.issue ? {...updateRow(bindings[i]!,true),dashboard:null} : row);
 }
 
 // Drop whole credential-bearing lines (including multiline key material), not just the first word of a value.
@@ -150,6 +171,7 @@ export async function remoteServiceResponse(req:Request, privateOwner:boolean, d
     if (!id || (control ? !!url.search : [...url.searchParams].length !== 1 || !['stdout','stderr','history'].includes(stream ?? ''))) return json({error:'Invalid request.'},400);
     const b = serviceBindings(ray!,undefined,dir).find(x => x.id === id);
     if (!b) return json({error:'No such binding.'},404);
+    if (b.unsupported) return json({error:updateRow(b,boardUpdatePending()).issue},409);
     if (b.transport === 'sdk') {
       // The page confirms the identity it displayed, never supplies a command, host or group.
       if (control && req.headers.get('origin') !== url.origin) return json({error:'Forbidden'},403);
