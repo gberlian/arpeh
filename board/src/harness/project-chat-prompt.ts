@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+import { lessonsText } from "./turn-lessons.ts";
 import { boardProjects } from "../delivery-projects.ts";
 import path from "node:path";
 import { projectAgentRepository, type ProjectChat } from "./project-chats.ts";
@@ -56,6 +58,7 @@ export const historySearchTool = () => jsx("tool", {
     jsx("param", { name:"workspace", type:"string", children:"Another local workspace's name, to search all its chats (turns the owner started). A pasted board link (/board/p/<workspace>#turn-<id>) as turn_id finds its workspace by itself." }),
     jsx("param", { name:"max_results", type:"number", children:"Text mode: matches to show, newest kept (default 20, at most 100)." }),
     jsx("param", { name:"context", type:"number", children:"Text mode: characters shown around each match (default 160)." }),
+    jsx("param", { name:"review", type:"boolean", children:"Review instead of search: each turn with its duration, tool time and failed calls with their first error line, then repeated failures, slowest calls and repeated identical calls. With turn_id one turn; with all_chats or workspace every chat; by default this project's chats. Long reviews page with offset." }),
   ],
 }) as ToolNode;
 
@@ -66,7 +69,14 @@ const workspaceDirectoryTool = () => jsx("tool", {
 }) as ToolNode;
 
 /** Exact wording from a folded turn can be looked up when the current context is missing it. */
-export const HISTORY_LINE = "Use the current message and the conversation already in your context. Use history_search only when you need a detail missing from that context, such as the exact wording of an older request that was folded. Read the board for current requirements and decisions.";
+/** Owner 22 Dec: seeds' agent built its Result with bun (a React runtime error) and guessed board addresses for three minutes. */
+const STARTER_RESULT = fileURLToPath(new URL("../templates/result.tsx", import.meta.url));
+export function resultHelp(ray: string, projectId: string) {
+  const api = "/api/rays/" + ray + "/projects/" + projectId;
+  return "The board compiles it with h as the JSX factory: never build or run it with bun (that looks for React and fails); check it by fetching " + api + "/preview/.apetown/index.tsx from the board, where a 422 answer names the compile error. A working Result to start from: " + STARTER_RESULT +
+    ". The owner sees the Result at /board/p/" + ray + "?project=" + projectId + " and a document at /board/p/" + ray + "?doc=repo%3A" + projectId + "%2Fdocs%2Fhow-it-works.md. Committed project files open at " + api + "/preview/<path>; pptx, docx, xlsx, zip and pdf download from there.";
+}
+export const HISTORY_LINE = "Use the current message and the conversation already in your context. Before you deploy, publish, set up a domain or a service, or repeat a kind of work, search how it was done before, in this workspace and others (all_chats, workspace), in replies and commands as well as owner messages, e.g. sql SELECT chat, turn, at, substr(input,1,400) FROM events WHERE kind='tool_end' AND exit=0 AND input LIKE '%arpeh.xyz%' ORDER BY at DESC LIMIT 10. review shows where earlier turns lost time. Read the board for current requirements and decisions.";
 
 /** Owner 7 Dec: a message about another project made the agent try three refused board calls with its ID. */
 const OWN_PROJECT = "Your own project's ID (the default).";
@@ -182,9 +192,9 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
       HOW_IT_WORKS_LINE,
       ownerAccess ? OWNER_WORK_LINE : OTHER_PROJECTS_LINE, ownerAccess ? PASS_ON_LINE : "", OBSERVE_LINE,
       "The live project requirements below are authoritative. Use run with cat to read the task JSON by its ID in the task folder listed below. Its script field is the saved check. Use task_check to run it on your checkout when you need a recorded verdict before integration. The board runs saved checks after the turn.",
-      "Change requirements and checks yourself with board_requirement_add, check_save and board_card; a check runs the real code, tests or URL, never a grep of the source. A requirement is an outcome the project delivers to users or the owner, as its result says (published version matches, the site shows X, a user can do Y), never one commit or function, never a check that is a subset of another (the all-tests card covers unit behaviour). When the owner asks for a new capability a user would see, add its requirement with a check before you build it (the check fails until the work is live), then work until it passes. Unsure whether it is such an outcome? Don't add it; say so in your reply.",
+      "Change requirements and checks yourself with board_requirement_add, check_save and board_card; a check runs the real code, tests or URL, never a grep of the source. A check of a public site resolves it through public DNS (curl --doh-url https://dns.google/dns-query) and, when it fails, also prints the address the local DNS gives, so a stale local cache is named instead of a down site. A requirement is an outcome the project delivers to users or the owner, as its result says (published version matches, the site shows X, a user can do Y), never one commit or function, never a check that is a subset of another (the all-tests card covers unit behaviour). When the owner asks for a new capability a user would see, add its requirement with a check before you build it (the check fails until the work is live), then work until it passes. Unsure whether it is such an outcome? Don't add it; say so in your reply.",
       "At the end of every turn the board commits what is uncommitted in your checkout (your reply's first line is the message: write it as a plain sentence telling the owner what changed, not as a headline), rebases your branch onto the project's main branch and fast-forwards main; merge does that sooner. After a conflict the next turn starts by asking you to resolve it. A public document with its source in the workspace (docs/projects/<repository>/<path>) is rebuilt into your checkout before each merge, so edits to the built file are overwritten. Use serve_preview for an app that needs a server, and skill_read with a listed name to open a project skill.",
-      "Keep the project's Result up to date in the private workspace repository: " + path.join(root, ray, ".apetown", "results", projectId, "index.tsx") + ". Write JSX there and import { Fragment, h, render } from \"/board/vendor/tradjs-render.js\". The board compiles it and supplies an HTML shell with #app; put an index.html beside it only to replace that shell. Commit only the Result files in the workspace repository, not unrelated files. Do not edit the legacy copy in the project repository; preserve owner changes.",
+      "Keep the project's Result up to date in the private workspace repository: " + path.join(root, ray, ".apetown", "results", projectId, "index.tsx") + ". Write JSX there and import { Fragment, h, render } from \"/board/vendor/tradjs-render.js\". The board compiles it and supplies an HTML shell with #app; put an index.html beside it only to replace that shell. " + resultHelp(ray, projectId) + " Commit only the Result files in the workspace repository, not unrelated files. Do not edit the legacy copy in the project repository; preserve owner changes.",
       "The Result shows live project status and never frames an app: no iframe. Start apps as separate services with serve_preview under a stable name; the Result lists each service as a styled row with its name, a link that opens it in a new tab and its live status. Use links for npm and GitHub.",
       "The page reads live status on load from GET /api/rays/" + ray + "/projects/" + projectId + "/status (from the page: fetch(\"../../status\")): head commit, package version and the npm version, Markdown document count and words, each project address with its HTTP status, and the last check results. A requirement's check can often be one line: curl -s <endpoint>?wait=1 piped into a one-line assertion on the JSON.",
       OUTSIDE_COMMITS_LINE,
@@ -196,6 +206,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
       chatSetup(ray, chat, checkout, { project: project.title + " (ID " + project.id + ")", repository: projectAgentRepository(root, ray, projectId) }),
       deliveryContext(root, ray, projectId),
       projectAgentContext(root, ray, projectId),
+      lessonsText(path.join(root, ray, ".board", "harness", "chats", chat.id)),
     ].filter(Boolean).join("\n\n");
     return { system, tools: { ...all, children }, toolList: children.map(({ props }) => ({ name: props.name, description: props.description })) };
   }

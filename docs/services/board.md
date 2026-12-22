@@ -292,3 +292,27 @@ Settings › Subscriptions has Refresh models and, under it, the model and think
 A refresh that reads no models, or finds Claude Code or Codex older than its current release, says so next to the button instead of quietly keeping the old list.
 
 ![[../../board/src/harness/cli-versions.ts#cliVersionNotes]]
+
+## What an agent learns from earlier turns
+
+The board lists the calls that failed in a chat's newest six finished turns, merged when the same failure repeats, with the later call of the same purpose that worked. The list goes into the agent's context with every request, and older turns drop out by themselves.
+
+![[../../board/src/harness/turn-lessons.ts#recentLessons]]
+
+![[../../board/src/harness/turn-lessons.ts#firstErrorLine]]
+
+history_search with review gives a turn, a project's chats or a whole workspace in one page: totals, repeated failures, slowest calls, repeated identical calls, then each turn with its failed calls and their first error line. Longer reviews page with offset.
+
+![[../../board/src/harness/history-search.ts#historyReview]]
+
+Decisions a project asked that still wait for the owner are listed in its agent's context; the answer arrives as the chat's next message by itself.
+
+![[../../board/src/project-agent-context.ts#waitingDecisions]]
+
+The agent's instructions give the exact Result address, the document address pattern and the starter Result file.
+
+![[../../board/src/harness/project-chat-prompt.ts#resultHelp]]
+
+A project's preview address serves committed pptx, docx, xlsx, odp, odt, ods, zip, pdf and epub files as downloads. Uncommitted files, dot folders and node_modules stay closed.
+
+![[../../board/src/delivery-projects.ts#downloadTypes]]

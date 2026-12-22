@@ -96,7 +96,7 @@ export function HarnessTools() {
         <param name="card" type="string">Start of the GOALS.md card this decision blocks; the card gets a decision: line</param>
         <param name="deadline" type="string">UTC ISO time, e.g. 2026-12-03T12:00:00Z</param>
       </tool>
-      <tool name="decision_answer_read" description="Read a decision and the owner's answer (or that it is still unanswered).">
+      <tool name="decision_answer_read" description="Read a decision and the owner's answer. The answer to a decision asked in this chat arrives by itself as your next message, so never poll for it; read one asked elsewhere or answered earlier.">
         <param name="description" type="string" required>{DESCRIBE}</param>
         <param name="id" type="string" required>Decision id, e.g. d-20261201T101500-ab12cd34ef</param>
       </tool>
@@ -185,7 +185,7 @@ export function HarnessTools() {
         <param name="name" type="string" required>Skill name</param>
         <param name="file" type="string">A file of the skill, as listed (default SKILL.md)</param>
       </tool>
-      <tool name="run" description="Run bash from the selected checkout or an allowed directory. Returns the exit code, the elapsed time and the output tail. The owner watches each command run.">
+      <tool name="run" description="Run bash from the selected checkout or an allowed directory. Returns the exit code, the elapsed time and the output tail. The owner watches each command run. A probe that may fail (a curl to a site that may be down) goes in its own call or ends with || echo 'what failed', so one failed probe does not mark a whole command failed.">
         <param name="description" type="string" required>{DESCRIBE}</param>
         <param name="command" type="string" required>The command line</param>
         <param name="cwd" type="string">Working folder (default: the project folder)</param>

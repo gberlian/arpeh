@@ -166,3 +166,13 @@ test("a turn ID opens from any chat of its workspace, not only this project's", 
   expect(out).not.toContain("No recorded turn");
   console.log("another project's turn opened from this project's chat");
 });
+
+test("review gives each turn's time and its failed calls with their first error line, within the cap", () => {
+  const out = historySearch(scope, { review: true });
+  expect(out).toStartWith("Review of this project's chats: 2 turns,");
+  expect(out).toContain('✗ run "cat README.md"');
+  expect(out).toContain("Slowest calls:\n- 2.0 s · turn 1 · run");
+  expect(out.length).toBeLessThan(20_000);
+  expect(historySearch(scope, { review: true, turn_id: "t1" })).toStartWith("Review of turn t1: 1 turn,");
+  expect(historySearch(scope, { review: true, all_chats: true })).toContain("other project · turn 1");
+});

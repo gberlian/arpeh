@@ -320,6 +320,17 @@ const webTypes: Record<string, string> = {
   ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
   ".svg": "image/svg+xml", ".json": "application/json", ".woff2": "font/woff2",
 };
+/** Owner 22 Dec: seeds' LaunchSeeds.pptx answered 404 through the preview, so its agent started a service only to offer
+ * the download. Committed files of these types download from the preview address; dot folders stay closed. */
+const downloadTypes: Record<string, string> = {
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".odp": "application/vnd.oasis.opendocument.presentation", ".odt": "application/vnd.oasis.opendocument.text",
+  ".ods": "application/vnd.oasis.opendocument.spreadsheet", ".zip": "application/zip", ".pdf": "application/pdf", ".epub": "application/epub+zip",
+};
+const committed = (file: string) =>
+  spawnSync("git", ["ls-files", "--error-unmatch", "--", path.basename(file)], { cwd: path.dirname(file), timeout: 5000 }).status === 0;
 const previewPolicy = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline' 'self'; img-src 'self' data:; font-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'";
 /** The project's outcome page (owner 6 Dec): .apetown/index.html in its repository, kept up to date by its agent; until
  * it exists the board serves a starter in its place (outcome-starter.ts). It may embed the live site and screenshots,
@@ -417,9 +428,13 @@ export function repositoryPreviewFile(root: string, ray: string, id: string, rel
 export function openRepositoryPreview(root: string, ray: string, id: string, relativePath: string) {
   getBoardProject(root, ray, id);
   const tsx = relativePath.startsWith(".apetown/") && /\.tsx$/i.test(relativePath);
-  const type = tsx ? "text/javascript; charset=utf-8" : webTypes[path.extname(relativePath).toLowerCase()];
+  const ext = path.extname(relativePath).toLowerCase(), download = !tsx && !webTypes[ext] ? downloadTypes[ext] : undefined;
+  const type = tsx ? "text/javascript; charset=utf-8" : webTypes[ext] ?? download;
   const file = type && repositoryPreviewFile(root, ray, id, relativePath);
-  if (!file || !statSync(file).isFile() || statSync(file).size > 25 * 1024 * 1024) throw new DeliveryError("Preview file not found.", 404);
+  if (!file || !statSync(file).isFile() || statSync(file).size > 25 * 1024 * 1024 || (download && !committed(file))) throw new DeliveryError("Preview file not found.", 404);
+  if (download) return new Response(readFileSync(file) as Buffer<ArrayBuffer>, { headers: { "Content-Type": download,
+    "Content-Disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(path.basename(file)), "Content-Security-Policy": "default-src 'none'; sandbox",
+    "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store" } });
   let body: string | Buffer;
   if (tsx) {
     try { body = compileResultModule(readFileSync(file, "utf8")); }

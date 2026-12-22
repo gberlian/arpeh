@@ -8,6 +8,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { callTitle, firstErrorLine } from "./turn-lessons.ts";
 
 const require = createRequire(import.meta.url);
 const VERSION = 2;
@@ -298,7 +299,7 @@ function indexTranscript(file: string, from: number, turnsBefore: number, chat: 
 
 export type HistorySearchArgs = {
   pattern?: unknown; sql?: unknown; all_chats?: unknown; kinds?: unknown; case_sensitive?: unknown; max_results?: unknown; context?: unknown;
-  turn_id?: unknown; offset?: unknown; workspace?: unknown;
+  turn_id?: unknown; offset?: unknown; workspace?: unknown; review?: unknown;
 };
 export type HistoryScope = { workspace: string; chatId?: string; projectId?: string };
 
@@ -398,6 +399,7 @@ export function historySql(scope: HistoryScope, a: HistorySearchArgs): string {
 }
 
 export function historySearch(scope: HistoryScope, a: HistorySearchArgs): string {
+  if (truthy(a.review)) return historyReview(scope, a);
   if (typeof a.turn_id === "string" && a.turn_id.trim()) {
     const id = a.turn_id.trim();
     let events: HistoryEvent[] = [];
@@ -420,6 +422,67 @@ export function historySearch(scope: HistoryScope, a: HistorySearchArgs): string
   return a.sql != null && String(a.sql).trim() ? historySql(scope, a) : historyText(scope, a);
 }
 
+/** Owner 22 Dec: reviewing the seeds turns through per-step SQL hit the 20,000-character cap and lost their ends. One
+ * compact review per turn, project or workspace: totals, repeated failures, slowest and repeated identical calls first,
+ * then each turn with its failed calls and their first error line; it pages with offset. */
+const dur = (ms: number) => ms >= 60_000 ? Math.floor(ms / 60_000) + " m " + Math.round((ms % 60_000) / 1000) + " s" : (ms / 1000).toFixed(1) + " s";
+const oneLine = (s: string, max: number) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > max ? t.slice(0, max - 1) + "…" : t; };
+const parsed = (s: string | null): unknown => { try { return JSON.parse(s ?? ""); } catch { return s ?? ""; } };
+const sameCall = (s: string | null) => { const j = parsed(s); if (j && typeof j === "object") { const { description: _, ...rest } = j as Record<string, unknown>; return JSON.stringify(rest); } return String(j); };
+export function historyReview(scope: HistoryScope, a: HistorySearchArgs): string {
+  updateHistoryIndex(scope.workspace);
+  const file = historyIndexPath(scope.workspace);
+  if (!existsSync(file)) return "No chat history yet.";
+  const turnId = typeof a.turn_id === "string" ? a.turn_id.trim() : "";
+  const titles = new Map(listChats(scope.workspace).map(c => [c.id, c.title]));
+  const inScope = turnId || truthy(a.all_chats) ? null : new Set(scopeChats(scope, false).map(c => c.id));
+  const db = open(file, true);
+  let rows: HistoryEvent[];
+  try { rows = db.query("SELECT * FROM events WHERE source='chat' ORDER BY at").all() as HistoryEvent[]; } finally { db.close(); }
+  rows = rows.filter(r => turnId ? r.turn_id === turnId : !inScope || inScope.has(r.chat));
+  if (!rows.length) return turnId ? "No recorded turn with that ID." : "No recorded turns in scope.";
+  const turns = new Map<string, HistoryEvent[]>();
+  for (const r of rows) { const k = r.chat + "/" + r.turn_id; if (!turns.has(k)) turns.set(k, []); turns.get(k)!.push(r); }
+  const ends = rows.filter(r => r.kind === "tool_end"), failed = ends.filter(r => r.exit === 1);
+  const span = (list: HistoryEvent[]) => { const t = list.map(r => Date.parse(r.at)).filter(Number.isFinite); return t.length ? Math.max(...t) - Math.min(...t) : 0; };
+  const toolMs = (list: HistoryEvent[]) => list.reduce((sum, r) => sum + (r.kind === "tool_end" ? r.ms ?? 0 : 0), 0);
+  const title = (r: HistoryEvent) => callTitle(parsed(r.input));
+  let wall = 0;
+  const perTurn = [...turns.values()].map(list => {
+    const first = list[0]!, calls = list.filter(r => r.kind === "tool_end"), bad = calls.filter(r => r.exit === 1), ms = span(list); wall += ms;
+    const asked = list.find(r => r.kind === "owner" || r.kind === "board")?.input ?? "";
+    return [`${titles.get(first.chat) ?? first.chat} · turn ${first.turn} (${first.turn_id}) · ${when(first.at)} · ${dur(ms)}, tools ${dur(toolMs(list))} in ${calls.length} calls, ${bad.length} failed${list.some(r => r.kind === "stop") ? " · stopped" : ""}`,
+      "  asked: " + oneLine(asked, 140),
+      ...bad.map(r => `  ✗ ${r.tool} "${title(r)}" (${dur(r.ms ?? 0)}): ${firstErrorLine(r.output ?? "")}`)].join("\n");
+  });
+  const byTool = new Map<string, number>();
+  for (const r of failed) byTool.set(r.tool ?? "?", (byTool.get(r.tool ?? "?") ?? 0) + 1);
+  const groups = new Map<string, { n: number; turns: Set<number>; line: string }>();
+  for (const r of failed) {
+    const error = firstErrorLine(r.output ?? ""), k = r.tool + " " + error.replace(/\d+(?:\.\d+)?/g, "#").toLowerCase();
+    const g = groups.get(k) ?? { n: 0, turns: new Set<number>(), line: r.tool + ": " + error };
+    g.n++; g.turns.add(r.turn); groups.set(k, g);
+  }
+  const repeated = [...groups.values()].filter(g => g.n > 1).sort((x, y) => y.n - x.n).map(g => `- ${g.n}× (turns ${[...g.turns].join(", ")}) ${g.line}`);
+  const slowest = [...ends].sort((x, y) => (y.ms ?? 0) - (x.ms ?? 0)).slice(0, 5).map(r => `- ${dur(r.ms ?? 0)} · turn ${r.turn} · ${r.tool} "${title(r)}"${r.exit === 1 ? " (failed)" : ""}`);
+  const same = new Map<string, { n: number; r: HistoryEvent }>();
+  for (const r of ends) { const k = r.tool + " " + sameCall(r.input); const g = same.get(k) ?? { n: 0, r }; g.n++; same.set(k, g); }
+  const identical = [...same.values()].filter(g => g.n > 1).sort((x, y) => y.n - x.n).slice(0, 8).map(g => `- ${g.n}× ${g.r.tool} "${title(g.r)}"`);
+  const n = turns.size, where = turnId ? "turn " + turnId : inScope ? "this project's chats" : "the workspace";
+  const text = [
+    `Review of ${where}: ${n} turn${n === 1 ? "" : "s"}, ${dur(wall)} of turns, tools ${dur(toolMs(rows))}, ${ends.length} calls, ${failed.length} failed` +
+      (byTool.size ? " (" + [...byTool].map(([t, c]) => t + " " + c).join(", ") + ")" : ""),
+    repeated.length ? "Repeated failures:\n" + repeated.join("\n") : "Repeated failures: none",
+    "Slowest calls:\n" + slowest.join("\n"),
+    identical.length ? "Repeated identical calls:\n" + identical.join("\n") : "Repeated identical calls: none",
+    "Turns:\n" + perTurn.join("\n"),
+  ].join("\n\n");
+  const offset = Math.min(text.length, Math.max(0, Math.floor(Number(a.offset) || 0)));
+  let end = Math.min(text.length, offset + MAX_RESULT_CHARS - 256);
+  if (end < text.length) { const cut = text.lastIndexOf("\n", end); if (cut > offset) end = cut; }
+  return text.slice(offset, end) + (end < text.length ? `\n\n…characters ${offset}–${end} of ${text.length}; continue with review and offset ${end}.` : "");
+}
+
 /** A pasted board link names its workspace and turn: /board/p/<workspace>?project=…#turn-<id>. */
 export function turnLink(value: unknown): { workspace: string; turn: string } | null {
   const m = /\/board\/[pw]\/([a-z0-9-]+)[^#\s]*#turn-([A-Za-z0-9-]+)/.exec(typeof value === "string" ? value : "");
@@ -438,12 +501,19 @@ export function historyAcross(root: string, ray: string, scope: Omit<HistoryScop
   return historySearch(other ? { workspace: path.join(root, named) } : { ...scope, workspace: path.join(root, ray) }, args);
 }
 
+/** Owner 22 Dec: seeds' agent searched only owner messages and missed how infra had published a site that day. */
+const HISTORY_EXAMPLES = " Search before deploying, publishing or repeating a kind of work, in replies and commands too. Examples: " +
+  "how it was done: SELECT chat, turn, at, substr(input,1,400) i, substr(output,1,200) o FROM events WHERE kind='tool_end' AND exit=0 AND input LIKE '%cloudflared%' ORDER BY at DESC LIMIT 10 (with all_chats or workspace); " +
+  "what was answered: SELECT chat, turn, at, substr(output,1,600) FROM events WHERE kind='reply' AND output LIKE '%published%' ORDER BY at DESC LIMIT 5; " +
+  "what failed: SELECT turn, tool, substr(input,1,200), substr(output,1,200) FROM events WHERE kind='tool_end' AND exit=1 ORDER BY at DESC LIMIT 20. " +
+  "Review mode: review true gives each turn's duration, tool time and failed calls, repeated failures, slowest and repeated identical calls.";
 export const HISTORY_SEARCH_DESCRIPTION = "Find earlier messages or tool results when a needed detail is missing from context. " +
   "Text mode: pattern is a regular expression (smart case), matched against messages, replies and tool inputs and outputs; each match shows the chat, turn number, time, who said it and the text around it. " +
   "Turn mode: use a result's turn_id to read the recorded owner message, reply, and tool inputs and outputs directly. Use offset to read the next page. The record includes the output the tool returned, which may itself be bounded. " +
   "SQL mode: sql is one read-only SELECT over the table events(chat, project, turn, turn_id, step, at, kind, tool, input, output, exit, ms, source); kind is owner, board, reply, tool_start, tool_end, check, merge or stop, and source is chat, workspace or session; " +
   "owner and board text is in input, a reply's text and a tool's result in output (cut to 4,000 characters), exit 0 or 1, ms the duration. " +
-  "It also holds the workspace's older history from before per-project chats (chat 'workspace': the one-agent conversation; chat 'session:<id>': Claude Code sessions), with the original times. By default this project's chats plus that older history; all_chats searches every chat in the workspace; workspace searches another local workspace instead (turns the owner started), and a pasted board link /board/p/<workspace>#turn-<id> as turn_id opens that turn in its own workspace. Results are capped at 20,000 characters.";
+  "It also holds the workspace's older history from before per-project chats (chat 'workspace': the one-agent conversation; chat 'session:<id>': Claude Code sessions), with the original times. By default this project's chats plus that older history; all_chats searches every chat in the workspace; workspace searches another local workspace instead (turns the owner started), and a pasted board link /board/p/<workspace>#turn-<id> as turn_id opens that turn in its own workspace. Results are capped at 20,000 characters." +
+  HISTORY_EXAMPLES;
 
 /** One line in the Earlier section of every context file, so the agent knows its summaries are not the whole record. */
 export const HISTORY_NOTE = "Earlier turns are summarized here. The recorded messages, replies and tool results are available by turn ID through history_search.";

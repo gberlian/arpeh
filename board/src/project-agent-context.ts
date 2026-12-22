@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { pendingDecisions } from "./harness/board-status.ts";
 import path from "node:path";
 import { boardProjects, deliveryProjectFolder, listArtifacts } from "./delivery-projects.ts";
 import { boardTasks, taskColumn } from "./board-tasks.ts";
@@ -19,8 +21,17 @@ export function projectAgentContext(root: string, ray: string, projectId: string
     // Owner 21 Dec: agents see every installed skill, so "check the server" goes through the server skill.
     ...(() => { const off = projectSkillRows(root, ray, project.id).filter(skill => !skill.on);
       return off.length ? ["Also installed (skill_read opens any; open the one a request matches before acting instead of improvising):\n" + off.map(skill => "- " + skill.name + " — " + skill.description.slice(0, 200)).join("\n")] : []; })(),
+    ...waitingDecisions(root, ray, project.id),
     ...boardTasks(root, ray, project.id).slice(-24).map(task => "- " + taskColumn(task) + " " + task.id + " " + task.text.slice(0, 700)),
     ...listArtifacts(root, ray, project.id).filter(note => note.kind === "note").slice(-6)
       .map(note => "Note: " + note.title + "\n" + note.text.slice(0, 1000)),
   ].join("\n");
+}
+
+/** Owner 22 Dec: seeds' agent polled decision_answer_read 7 times; an answer arrives as the chat's next message by itself. */
+function waitingDecisions(root: string, ray: string, projectId: string): string[] {
+  const dir = path.join(root, ray, "decisions", "pending");
+  const open = pendingDecisions(root, ray).filter(d => d.project === projectId && !existsSync(path.join(dir, d.id + ".answer.json")));
+  return open.length ? ["Decisions you asked that still wait for the owner (the answer arrives by itself as your next message; never poll decision_answer_read for them):\n" +
+    open.map(d => "- " + d.id + " " + d.title).join("\n")] : [];
 }
