@@ -2,7 +2,7 @@
  * behind a turn. A project without harness.json falls through to the board's note-based chat. */
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { catalogFile, modelCatalog, providerOfModel, workspaceModel, type CatalogModel } from "./harness/model-catalog.ts";
+import { catalogFile, catalogNotes, modelCatalog, providerOfModel, workspaceModel, type CatalogModel } from "./harness/model-catalog.ts";
 export { workspaceModel } from "./harness/model-catalog.ts";
 import { CODEX_DEFAULT, CLAUDE_DEFAULT, isThinkingEffort, readConfig } from "./harness/provider.ts";
 import { hasDeliveryProjects } from "./delivery-projects.ts";
@@ -60,6 +60,9 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
       .catch((error: Error) => error);
     if (list instanceof Error) return json({ error:list.message }, 502);
     const defaultModel = cfg.provider === "codex" ? (cfg.auth === "chatgpt-plan" ? workspaceModel(cfg) : CODEX_DEFAULT) : CLAUDE_DEFAULT;
+    // Owner 22 Dec: a refresh names what it could not read and an outdated Claude Code or Codex.
+    const notes = body?.refresh === true ? [...catalogNotes(catalogFile(root, ray)), ...await (await import("./harness/cli-versions.ts"))
+      .cliVersionNotes({ claude:cfg.provider === "claude" && cfg.auth !== "apikey", codex:cfg.provider === "codex" && cfg.auth !== "chatgpt-plan" })] : [];
     if (req.method === "POST" && body?.refresh !== true) {
       if (!body || typeof body !== "object") return json({ error:"Choose a model." }, 400);
       const choice = modelChoice(body, defaultModel, list);
@@ -73,7 +76,7 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
     }
     const last = turns(root, ray).reverse().find(t => typeof t.model === "string" && t.model && providerOfModel(t.model) === cfg.provider)?.model ?? null;
     const saved = workspaceModel(cfg);
-    return json({ live:last, defaultModel, saved, effort:cfg.model === saved ? cfg.effort : undefined, models:[...list.slice(0, 4), ...list.slice(4).filter(m => m.id === saved)], harness:true, provider:cfg.provider, auth:cfg.auth });
+    return json({ live:last, defaultModel, saved, effort:cfg.model === saved ? cfg.effort : undefined, models:[...list.slice(0, 4), ...list.slice(4).filter(m => m.id === saved)], harness:true, provider:cfg.provider, auth:cfg.auth, ...(notes.length ? { notes } : {}) });
   }
   if (route === "harness-context") {
     // Exactly what the project's model reads on its next turn, section by section.

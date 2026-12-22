@@ -3,7 +3,8 @@ import * as fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { chatGPTPlanProfile } from './harness/chatgpt-plan.ts';
-import { CLAUDE_DEFAULT, CODEX_DEFAULT, RELAY, type HarnessConfig } from './harness/provider.ts';
+import { RELAY, type HarnessConfig } from './harness/provider.ts';
+import { newWorkspaceModel } from './harness/model-defaults.ts';
 export type Connection = { ok: boolean; model: string; detail: string };
 export type NewProjectDeps = {
   testConnection: (cfg: HarnessConfig) => Promise<Connection>;
@@ -31,7 +32,9 @@ export function validateProject(root: string, body: unknown) {
   if (auth !== 'oauth' && !(b.provider === 'codex' && auth === 'chatgpt-plan') && !(b.provider === 'claude' && (b.auth === 'relay' || b.auth === 'apikey'))) throw new Error('Choose a supported sign-in method.');
   const replyLanguage = b.replyLanguage;
   if (replyLanguage !== undefined && !isReplyLanguage(replyLanguage)) throw new Error('Choose a supported reply language.');
-  const cfg: HarnessConfig = { provider: b.provider, auth: auth as HarnessConfig['auth'], model: auth === 'chatgpt-plan' ? CODEX_DEFAULT : '', ...(isReplyLanguage(replyLanguage) ? { replyLanguage } : {}) };
+  // Owner 22 Dec: a new workspace starts on the board's default model and thinking level for its provider (Settings).
+  const start = newWorkspaceModel(b.provider);
+  const cfg: HarnessConfig = { provider: b.provider, auth: auth as HarnessConfig['auth'], model: start.model, ...(start.effort ? { effort: start.effort } : {}), ...(isReplyLanguage(replyLanguage) ? { replyLanguage } : {}) };
   return { name, mission: vision, purpose, cfg };
 }
 async function dependencies(): Promise<NewProjectDeps> {
@@ -110,14 +113,14 @@ export async function providerStatus(test?: NewProjectDeps['testConnection'], ti
   // The plan belongs to the board. Don't launch unrelated login CLIs on a
   // plan-only host. Creation still verifies the live account before writing.
   if (profile()?.connected) {
-    const rows:ProviderStatus[] = [{provider:'codex', auth:'chatgpt-plan', ok:true, model:CODEX_DEFAULT, detail:'ChatGPT connected'}];
+    const rows:ProviderStatus[] = [{provider:'codex', auth:'chatgpt-plan', ok:true, model:newWorkspaceModel('codex').model, detail:'ChatGPT connected'}];
     // Retain existing choices on machines with more than one provider.
     if (!test) {
       const {listSubscriptions} = await import('./harness/subscriptions.ts');
       const {accounts} = await listSubscriptions();
       const signedIn = (p:string) => accounts.some(a => a.provider === p && a.active && a.signedIn);
-      if (RELAY || signedIn('claude')) rows.push({provider:'claude',auth:RELAY ? 'relay':'oauth',ok:true,model:CLAUDE_DEFAULT,detail:'Claude'});
-      if (signedIn('codex')) rows.push({provider:'codex',auth:'oauth',ok:true,model:CODEX_DEFAULT,detail:'Codex'});
+      if (RELAY || signedIn('claude')) rows.push({provider:'claude',auth:RELAY ? 'relay':'oauth',ok:true,model:newWorkspaceModel('claude').model,detail:'Claude'});
+      if (signedIn('codex')) rows.push({provider:'codex',auth:'oauth',ok:true,model:newWorkspaceModel('codex').model,detail:'Codex'});
     }
     return rows;
   }
@@ -125,7 +128,7 @@ export async function providerStatus(test?: NewProjectDeps['testConnection'], ti
   const one = async (provider: 'claude' | 'codex', auth: HarnessConfig['auth']): Promise<ProviderStatus> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<Connection>(r => { timer = setTimeout(() => r({ok:false, model:'', detail:'no answer in ' + Math.round(timeoutMs/1000) + ' s'}), timeoutMs); });
-    try { const c = await Promise.race([t({provider, auth, model:''}), late]); return {provider, auth, ok: !!(c.ok && c.model), model: c.model, detail: c.detail}; }
+    try { const c = await Promise.race([t({provider, auth, model:newWorkspaceModel(provider).model}), late]); return {provider, auth, ok: !!(c.ok && c.model), model: c.model, detail: c.detail}; }
     catch (e) { return {provider, auth, ok:false, model:'', detail: e instanceof Error ? e.message : String(e)}; }
     finally { clearTimeout(timer); }
   };

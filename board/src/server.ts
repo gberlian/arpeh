@@ -276,6 +276,13 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
       let quota=await subscriptionUsage(askQuota,false,Date.now(),quotaOf);
       if(quota&&u.searchParams.has('refresh')&&Date.now()-quota.at>60_000)quota=await subscriptionUsage(askQuota,true,Date.now(),quotaOf);
       r=Response.json(quota??{error:'Claude Code did not report the subscription quota. Check its sign-in on the board host.'},{headers:{'cache-control':'no-store'}});}
+    } else if(p==='/api/board/model-defaults') {
+      // Owner 22 Dec: the model and thinking level new workspaces start on, one for Claude and one for GPT.
+      const m=await import('./harness/model-defaults.ts');
+      if(req.method==='GET') r=Response.json(await m.modelDefaultsView(false),{headers:{'cache-control':'no-store'}});
+      else if(req.method!=='POST'||req.headers.origin!==selfOrigin||!decisions.hasToken(String(req.headers['x-decision-token']||''))) r=Response.json({error:'Forbidden'},{status:403});
+      else try { const b=await (await request(req)).json() as Record<string,unknown>; if(b?.refresh!==true) m.saveModelDefaults(b); r=Response.json(await m.modelDefaultsView(b?.refresh===true)); }
+      catch(e) { r=Response.json({error:e instanceof Error?e.message:String(e)},{status:400}); }
     } else if(p==='/api/board/subscriptions') {
       // Owner 10 Dec: sign in to Claude or ChatGPT subscriptions from the board, keep several and choose the one agents use.
       // With a workspace: that workspace's own choice; without: the board default.

@@ -5575,6 +5575,7 @@ function workspaceStatus(text, error = false) {
 function drawWorkspaceConnection(connection) {
   workspaceConnection = connection;
   workspaceModelTools.hidden = !connection.provider;
+  if (connection.provider) void loadModelDefaults();
   drawWorkspaceSubscriptions();
 }
 // Owner 11 Dec: one shared list of every connected subscription, Claude and ChatGPT together; adding one asks the provider.
@@ -5847,10 +5848,13 @@ document.getElementById("workspace-refresh-models").onclick = async e => {
   output.classList.remove("bad");
   output.textContent = "Refreshing…";
   try {
-    const r = await withPageToken(workspaceApi + "/model", JSON.stringify({ refresh:true }), AbortSignal.timeout(30000));
+    const [r, defaults] = await Promise.all([withPageToken(workspaceApi + "/model", JSON.stringify({ refresh:true }), AbortSignal.timeout(30000)), loadModelDefaults(true)]);
     const data = await r.json();
     if (!r.ok) throw Error(data.error || "Could not refresh the models.");
-    output.textContent = (data.models || []).length + " models";
+    // Owner 22 Dec: what the refresh could not read, or an outdated Claude Code or Codex, is said in plain words.
+    const notes = [...new Set([...(data.notes || []), ...(defaults?.notes || [])])];
+    output.textContent = (data.models || []).length + " models" + (notes.length ? ". " + notes.join(" ") : "");
+    output.classList.toggle("bad", notes.length > 0);
     workspaceModels = workspaceCatalog = undefined;
     parallelModel.removeAttribute("data-chat");
     if (activeChat) void loadParallelChat();
@@ -5859,6 +5863,51 @@ document.getElementById("workspace-refresh-models").onclick = async e => {
   } catch (error) { output.textContent = error.message; output.classList.add("bad"); }
   finally { button.disabled = false; }
 };
+// Owner 22 Dec: next to Refresh models, the model and thinking level new workspaces start on (board-wide, owner only).
+const modelDefaultsForm = () => document.getElementById("model-defaults");
+const effortName = e => e ? e[0].toUpperCase() + e.slice(1) : "Model default";
+function drawModelDefaults(data) {
+  const form = modelDefaultsForm();
+  if (!form) return;
+  form.hidden = false;
+  for (const provider of ["claude", "codex"]) {
+    const pick = data[provider] || {}, models = data.models?.[provider] || [];
+    const modelSelect = form.querySelector(`[name=${provider}-model]`), effortSelect = form.querySelector(`[name=${provider}-effort]`);
+    tradRender(h(Fragment, null, models.map(m => h("option", { key:m.id, value:m.id }, m.name))), modelSelect);
+    modelSelect.value = pick.model;
+    const efforts = models.find(m => m.id === pick.model)?.efforts || [];
+    tradRender(h(Fragment, null, ["", ...efforts].map(e => h("option", { key:e || "default", value:e }, effortName(e)))), effortSelect);
+    effortSelect.value = efforts.includes(pick.effort) ? pick.effort : "";
+  }
+}
+async function loadModelDefaults(refresh = false) {
+  const form = modelDefaultsForm();
+  if (!form || access) return null;
+  try {
+    const r = refresh ? await withPageToken("/api/board/model-defaults", JSON.stringify({ refresh:true }), AbortSignal.timeout(30000))
+      : await fetch("/api/board/model-defaults", { cache:"no-store" });
+    if (!r.ok) { form.hidden = true; return null; }
+    const data = await r.json();
+    drawModelDefaults(data);
+    return data;
+  } catch { form.hidden = true; return null; }
+}
+if (modelDefaultsForm()) {
+  modelDefaultsForm().onsubmit = e => e.preventDefault();
+  modelDefaultsForm().onchange = async e => {
+    const form = modelDefaultsForm(), provider = e.target.name.split("-")[0], out = form.querySelector("output");
+    const model = form.querySelector(`[name=${provider}-model]`).value, effort = form.querySelector(`[name=${provider}-effort]`).value;
+    out.classList.remove("bad");
+    out.textContent = "Saving…";
+    try {
+      const r = await withPageToken("/api/board/model-defaults", JSON.stringify({ [provider]:{ model, effort } }), AbortSignal.timeout(30000));
+      const data = await r.json();
+      if (!r.ok) throw Error(data.error || "Could not save.");
+      drawModelDefaults(data);
+      out.textContent = "Saved";
+    } catch (error) { out.textContent = error.message; out.classList.add("bad"); }
+  };
+}
 workspaceChatSettings.onsubmit = e => e.preventDefault();
 workspaceChatSettings.onchange = async e => {
   const input = e.target;

@@ -33,6 +33,10 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
   <output id="workspace-subscriptions-status" role="status"></output>
   <output id="workspace-provider-status" role="status"></output>
   <div id="workspace-model-tools" hidden><button type="button" class="quiet" id="workspace-refresh-models">Refresh models</button><output role="status"></output></div>
+  <form id="model-defaults" hidden><p>New workspaces start on</p>
+    <div class="model-default-row"><span>Claude</span><select name="claude-model" aria-label="Claude model for new workspaces" data-no-translate></select><select name="claude-effort" aria-label="Claude thinking level for new workspaces"></select></div>
+    <div class="model-default-row"><span>GPT</span><select name="codex-model" aria-label="GPT model for new workspaces" data-no-translate></select><select name="codex-effort" aria-label="GPT thinking level for new workspaces"></select></div>
+    <output role="status"></output></form>
 </section>
 <section id="settings-sharing" role="tabpanel" aria-labelledby="settings-sharing-tab" hidden>
 <form id="team-address-form"><div class="settings-fields">
@@ -123,7 +127,11 @@ body.in-project nav.top #open-workspace-settings { display:none; }
 .workspace-connection-action p { margin:9px 0 7px; color:var(--mute); }
 .workspace-connection-action button { margin-top:6px; }
 .workspace-connection-action .primary { background:var(--done); border-color:var(--done); color:var(--ink); font-weight:600; }
-#workspace-model-tools:not([hidden]) { display:flex; align-items:center; gap:9px; margin-top:12px; }
+#workspace-model-tools:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:9px; margin-top:12px; }
+#model-defaults:not([hidden]) { display:grid; gap:6px; margin-top:16px; padding-top:12px; border-top:1px solid var(--rule); }
+#model-defaults p { margin:0 0 2px; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
+.model-default-row { display:grid; grid-template-columns:6ch minmax(0,1fr) minmax(0,9rem); gap:8px; align-items:center; }
+#model-defaults select { min-width:0; padding:4px; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; }
 #workspace-settings-dialog output { display:block; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
 #workspace-settings-dialog output.bad { color:var(--hot); }
 #workspace-settings-dialog output:not(:empty) { margin-top:6px; }

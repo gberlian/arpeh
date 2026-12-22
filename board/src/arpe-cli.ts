@@ -9,7 +9,7 @@ import { settings, installDir, url, loopback, type Settings } from './config.ts'
 import { validName, projectNames } from './projects.ts';
 import { sendNote } from './ray-note.ts';
 import { startBoard, stopBoard } from './service.ts';
-import { CODEX_DEFAULT } from './harness/provider.ts';
+import { newWorkspaceModel } from './harness/model-defaults.ts';
 const read=(p:string)=>existsSync(p)?readFileSync(p,'utf8'):'';
 const put=(p:string,t:string)=>{try{writeFileSync(p,t,{flag:'wx'});}catch(e:any){if(e.code!=='EEXIST')throw e;}};
 const clean=(v:string)=>v.replace(/[\r\n\0]+/g,' ').trim();
@@ -29,7 +29,7 @@ export function newRay(s:Settings,n:string,mission:string){
 Edit only this ray and repositories listed in its README. Do not change permissions, grant trust, spend money, or publish without approval. Do not expose private files or secrets in handoffs. Run the declared Check in the ray directory and record actual evidence; the RPM score is not outcome proof. Add proof under each done card; finish only when the Check passes and every must has proof. Archive and replace a reached Result with the owner’s next approved outcome. Keep exactly one card running while work remains. Ask blocked questions through a card-linked decision in decisions/ and read the saved answer before acting. Keep all five parts of plans/resume.md current after each meaningful step. Confirm the successor has read and understood the resume note before closing a session. Delegate substantial independent work using the handoff template and review returned files before accepting them.`;
   put(path.join(p,rule),`# Ray instructions\n\nRead GOALS.md and plans/resume.md first. The owner owns Result and Purpose; the agent owns the plan. Run \`bun ../tools/rpm-check.ts .\` after editing goals.\n\n${shared}`);
   // Roles for planned tasks: one built-in role run by the board itself (the kit ships no external worker).
-  mkdirSync(path.join(p,'.board'),{recursive:true});put(path.join(p,'.board','roles.json'),JSON.stringify(s.agent==='codex'?{dev:{provider:'codex',model:CODEX_DEFAULT}}:{dev:{provider:'claude',model:'claude-opus-5-5'}},null,2)+'\n');
+  mkdirSync(path.join(p,'.board'),{recursive:true});put(path.join(p,'.board','roles.json'),JSON.stringify(s.agent==='codex'?{dev:{provider:'codex',model:newWorkspaceModel('codex').model}}:{dev:{provider:'claude',model:newWorkspaceModel('claude').model}},null,2)+'\n');
   put(path.join(p,'.gitignore'),'.docs/\n.board/\n');active(s,n,true);console.log(`Created ${n}: ${p}`);
 }
 /** Copy a trusted, self-contained template. No links, no overwrite, no execution. */

@@ -280,3 +280,15 @@ In a turn the owner started, a project's agent sends another project of the work
 ## A check always says what it found
 
 The check writer ends every check with a readable line, on a pass and on a failure; a run that printed nothing is recorded with a line saying so and its exit code.
+
+## Models for new workspaces
+
+Settings › Subscriptions has Refresh models and, under it, the model and thinking level new workspaces start on: one for Claude, one for GPT. They are kept for the whole board; existing workspaces keep their own model.
+
+![[../../board/src/harness/model-defaults.ts#BUILT_IN_DEFAULTS]]
+
+![[../../board/src/harness/model-defaults.ts#saveModelDefaults]]
+
+A refresh that reads no models, or finds Claude Code or Codex older than its current release, says so next to the button instead of quietly keeping the old list.
+
+![[../../board/src/harness/cli-versions.ts#cliVersionNotes]]

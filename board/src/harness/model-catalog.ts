@@ -7,7 +7,7 @@ import { CLAUDE_CODE_EFFORTS, CLAUDE_DEFAULT, CODEX_DEFAULT, RELAY, legacyGPT, r
 import { chatGPTPlanModels } from "./chatgpt-plan.ts";
 
 export type CatalogModel = Listed & { provider: "claude" | "codex" };
-const CLAUDE_BASE = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
+const CLAUDE_BASE = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"];
 const credentials = () => process.env.JSX_AI_CLAUDE_CREDENTIALS || `${process.env.USERPROFILE || process.env.HOME}/.claude/.credentials.json`;
 type Listed = { id: string; name: string; efforts?: ThinkingEffort[]; defaultEffort?: ThinkingEffort };
 type CatalogCache = Partial<Record<"claude" | "claude-api" | "claude-code" | "codex" | "chatgpt-plan", { at: number; models: Listed[] }>>;
@@ -17,6 +17,10 @@ export const CATALOG_TTL = 86_400_000;
 const memory = new Map<string, CatalogCache>();
 const failed = new Map<string, number>();
 const loading = new Map<string, Promise<Listed[]>>();
+const notes = new Map<string, string>();
+const LIST_NAMES: Record<keyof CatalogCache, string> = { "claude-code":"Claude Code", claude:"Claude", "claude-api":"The Claude API", codex:"Codex", "chatgpt-plan":"ChatGPT" };
+/** What the last refresh of this catalog file could not read, in plain words. */
+export const catalogNotes = (file: string) => [...notes].filter(([key]) => key.startsWith(file + "|")).map(([, note]) => note);
 export const catalogFile = (root: string, ray: string) => path.join(root, ray, ".board", "model-catalog.json");
 function readCache(file: string): CatalogCache {
   const held = memory.get(file);
@@ -34,8 +38,14 @@ async function cachedList(file: string, kind: keyof CatalogCache, refresh: boole
   const underway = loading.get(key);
   if (underway) return underway;
   const pending = load().then(models => {
-    if (!models.length) { failed.set(key, Date.now() + 30_000); return held?.models ?? []; }
+    if (!models.length) {
+      failed.set(key, Date.now() + 30_000);
+      // Owner 22 Dec: a refresh that reads nothing says so instead of quietly showing the old list.
+      if (refresh) notes.set(key, LIST_NAMES[kind] + " listed no models" + (held?.models.length ? "; the list read on " + new Date(held.at).toISOString().slice(0, 10) + " is kept." : "."));
+      return held?.models ?? [];
+    }
     failed.delete(key);
+    notes.delete(key);
     cache[kind] = { at: Date.now(), models };
     if (file) { try { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(cache, null, 2) + "\n"); } catch {} }
     return models;
