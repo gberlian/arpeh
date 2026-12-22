@@ -12,7 +12,7 @@ import { pidAlive, readSpecs, readState, readTailnet, serviceCwd } from "./servi
 
 export type BgProc = { name: string; status: string; pid?: number; directory?: string; workdir?: string; command?: string; timestamp?: string; env?: Record<string, string> };
 export type ServiceRow = { name: string; label?: string; status: string; pid: number | null; since: string | null; directory: string; command: string; address: string | null;
-  restarts?: number; lastExit?: string | null; separateLogs?: boolean };
+  restarts?: number; lastExit?: string | null; separateLogs?: boolean; /** The server port this ssh forward leads to: no app runs here. */ forward?: number };
 
 let listCache: { at: number; rows: BgProc[] } | null = null;
 let listing = false;
@@ -67,6 +67,14 @@ export function serviceAddress(p: BgProc, ports: Map<number, number[]> = new Map
   return listened && /^\d{2,5}$/.test(String(listened)) ? `http://${LOOPBACK}:${listened}` : null;
 }
 
+/** Owner 22 Dec: a port forward to a server app was listed as a Mac preview, as if a second copy ran here. The server
+ * port an `ssh -N -L` command leads to; undefined for every other command. */
+export function forwardedPort(command = ""): number | undefined {
+  if (!/^\s*(?:exec\s+)?(?:\S*\/)?ssh\s/.test(command) || !/\s-[A-Za-z]*N[A-Za-z]*\s/.test(command)) return undefined;
+  const port = Number(/\s-L\s*["']?(?:[^\s"':]+:)?[^\s"':]+:[^\s"':]+:(\d{1,5})["']?(?=\s|$)/.exec(command)?.[1]);
+  return port > 0 && port <= 65535 ? port : undefined;
+}
+
 export function servicesFor(ray: string, dirs: string[], list: BgProc[]): ServiceRow[] {
   if (!/^[\w-]+$/.test(ray)) return [];
   // A ray name is letters, digits, _ and - only, so it needs no regex escaping.
@@ -77,7 +85,7 @@ export function servicesFor(ray: string, dirs: string[], list: BgProc[]): Servic
     const dir = p.directory || p.workdir || "";
     return word.test(p.name) || (dir && dirs.some((d) => inside(dir, d))) || cmdHit(p.command || "");
   }).map((p) => ({ name: p.name, status: p.status, pid: p.pid || null, since: p.timestamp || null,
-    directory: p.directory || p.workdir || "", command: (p.command || "").slice(0, 300), address: serviceAddress(p, ports) }))
+    directory: p.directory || p.workdir || "", command: (p.command || "").slice(0, 300), address: serviceAddress(p, ports), forward: forwardedPort(p.command) }))
     .sort((a, b) => (a.status === "running" ? 0 : 1) - (b.status === "running" ? 0 : 1) || a.name.localeCompare(b.name));
 }
 
@@ -88,7 +96,7 @@ export function boardServices(projectDir: string): ServiceRow[] {
     const st = readState(projectDir, s.name), alive = pidAlive(st?.pid), port = s.env?.PORT ? Number(s.env.PORT) : readPort(projectDir);
     return { name: s.name, label:s.label, status: st?.wanted === "down" ? "stopped" : alive ? "running" : st?.status === "crashed" ? "crashed" : "starting", pid: alive ? st!.pid : null,
       since: st?.startedAt ?? null, directory: serviceCwd(projectDir, s), command: s.command, address: readTailnet(projectDir, s.name)?.url ?? (port ? `http://${LOOPBACK}:${port}/` : null),
-      restarts: st?.restarts ?? 0, lastExit: st?.lastExit, separateLogs: st?.separateLogs };
+      restarts: st?.restarts ?? 0, lastExit: st?.lastExit, separateLogs: st?.separateLogs, forward: forwardedPort(s.command) };
   });
 }
 

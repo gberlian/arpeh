@@ -10,6 +10,7 @@ import { quotaReading } from "./subscription-usage.ts";
 import { readConfig, CLAUDE_CODE_EFFORTS, responsesEfforts, usesClaudeCode, type HarnessConfig, type ThinkingEffort } from "./provider.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { chatConnection } from "./chat-models.ts";
+import { restartHold } from "./restart-hold.ts";
 import type { RouteState } from "./turn-routing.ts";
 import { killProcessTree, spawnAsync } from "./tasks.ts";
 import { modelUsage, turnDetails, type RuntimeCapture } from "./turn-trace.ts";
@@ -584,7 +585,7 @@ export async function projectChatView(root: string, ray: string, id: string, lin
   const connection = saved && chatConfig(root, ray, chat, saved);
   return {
     ...chat, ...(connection ? { model:connection.model, effort:connection.effort, provider:connection.provider, auth:connection.auth } : {}),
-    checkout, head, busy:busy(turns.at(-1)), turnCount:turns.length, waiting:waitingMessages(dir), quotaWait:publicWait(dir),
+    checkout, head, busy:busy(turns.at(-1)), turnCount:turns.length, waiting:waitingMessages(dir), quotaWait:publicWait(dir), restartWait:!!restartHold(root),
     // The whole next request in estimated tokens (context file, instructions, tools), shown on the Context button
     // (owner 7 Dec); requestTokens has the split.
     ...await viewRequestTokens(root, ray, id, chat, dir),
@@ -740,7 +741,8 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
   if (existing) throw new ChatError("This message ID belongs to another message.", 409);
   const turns = getTurns(dir), last = turns.at(-1);
   const parked = !turns.some(busy) && !!quotaWaiting(ray, dir);
-  if (turns.some(busy) || parked) {
+  const held = !!restartHold(root) && input.queue === true && !resume && !input.source;
+  if (turns.some(busy) || parked || held) {
     // Owner 20 Dec: a message sent while the agent works waits and joins the chat's next turn; the running turn goes on.
     if (!input.queue || resume || input.source) throw new ChatError(parked ? "This chat waits for its subscription's quota: switch the subscription in Settings, or it starts by itself when the quota resets." : "This chat is still working. You can send a message in another chat.", 409);
     return waitForTurnEnd(root, ray, id, dir, { id:input.id, text, ...(input.by ? { by:input.by, author:input.author } : input.ownerAccess === true ? { ownerAccess:true as const } : {}),
@@ -772,7 +774,7 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
 
 /** Waiting messages drain in order. Explicit requests and teammate turns retain their individual identity. */
 const queuedDir = (dir: string) => path.join(dir, "queued");
-type Waiting = { author?:string; override?:boolean; model?: string; effort?: ThinkingEffort; id?: string; text: string; at?: string; by?: string; ownerAccess?: true; via?: "workspace"; images?: ChatImage[] };
+type Waiting = { source?: Turn["source"]; author?:string; override?:boolean; model?: string; effort?: ThinkingEffort; id?: string; text: string; at?: string; by?: string; ownerAccess?: true; via?: "workspace"; images?: ChatImage[] };
 const queueName = (id: string) => new Date().toISOString().replace(/[:.]/g, "-") + "-" + id + ".json";
 
 /** Owner 21 Dec: turn 153 stopped on a used-up subscription and turn 154 took the next message onto it 3 s later, so both
@@ -863,19 +865,20 @@ export function startQueuedTurn(root: string, ray: string, id: string, start = q
   if (getTurns(dir).some(busy) || quotaWaiting(ray, dir)) return false;
   const files = entries(queuedDir(dir)).filter(file => file.endsWith(".json")).sort();
   if (!files.length) return false;
+  if (restartHold(root)) { if (!existsSync(heldFile(dir))) save(heldFile(dir), {}); return false; }
   const items = files.map(file => read<Waiting>(path.join(queuedDir(dir), file)) ?? { text:"" });
   const first = items[0]!;
   // Only ordinary, adjacent messages from one sender on the same settings may be coalesced.
-  const split = items.findIndex((item,i) => i > 0 && (first.override || item.override || !!first.by || !!item.by || first.author || item.author ||
+  const split = items.findIndex((item,i) => i > 0 && (first.source || item.source || first.override || item.override || !!first.by || !!item.by || first.author || item.author ||
     item.by !== first.by || item.ownerAccess !== first.ownerAccess || item.via !== first.via ||
     (first.model && item.model !== first.model || first.effort !== item.effort && first.model)));
   if (split > 0) { items.splice(split); files.splice(split); }
   const text = items.map(item => String(item.text ?? "").trim()).filter(Boolean).join("\n\n");
   const images = items.flatMap(item => item.images ?? []);
-  const input = { id:first.id && CHAT_ID.test(first.id) ? first.id : randomUUID(), text, merged:items.length > 1,
+  const input = { id:first.id && CHAT_ID.test(first.id) ? first.id : randomUUID(), text, merged:items.length > 1 || text.length > 16_000,
     ...(images.length ? { retainedImages:images } : {}), ...(first.by ? { by:first.by, author:first.author } : {}),
     ...(items.some(item => item.ownerAccess) && items.every(item => !item.by) ? { ownerAccess:true } : {}), ...(first.via ? { via:first.via } : {}),
-    ...(first.model ? { model:first.model, effort:first.effort } : {}) };
+    ...(first.source ? { source:first.source } : {}), ...(first.model ? { model:first.model, effort:first.effort } : {}) };
   try { start(root, ray, id, input); }
   catch (error) {
     if (error instanceof ChatError && error.status === 409) return false;
@@ -883,6 +886,36 @@ export function startQueuedTurn(root: string, ray: string, id: string, start = q
   }
   for (const file of files) rmSync(path.join(queuedDir(dir), file), { force: true });
   return true;
+}
+
+/** Which waiting messages a pending restart put back, by message ID, so one put back twice keeps its place. */
+const heldFile = (dir: string) => path.join(dir, "restart-held.json");
+const INTERRUPTED_NOTE = "(This request was interrupted; what it already did is in your context. Continue it.)\n\n";
+/** A turn launched while the board waits to restart goes back to its chat's queue before it does anything: same ID,
+ * writer, model and files. The first one put back came from the head of the queue, so it returns there. */
+function stepAside(dir: string, turn: Turn) {
+  const names = read<Record<string, string>>(heldFile(dir));
+  const name = names?.[turn.id] ?? (names ? "" : "0-") + turn.at.replace(/[:.]/g, "-") + "-" + turn.id + ".json";
+  const original = turn.continuedFrom && turn.originTurn ? read<Turn>(turnFile(dir, turn.originTurn)) : undefined;
+  mkdirSync(queuedDir(dir), { recursive: true });
+  save(path.join(queuedDir(dir), name), { id:turn.id, text:original ? INTERRUPTED_NOTE + original.text : turn.text, at:turn.at,
+    ...(turn.source ? { source:turn.source } : {}), ...(turn.model ? { model:turn.model, effort:turn.effort, override:true } : {}),
+    ...(turn.by ? { by:turn.by, author:turn.author } : turn.ownerAccess ? { ownerAccess:true as const } : {}),
+    ...(turn.via ? { via:turn.via } : {}), ...(turn.images?.length ? { images:turn.images } : {}) } satisfies Waiting);
+  save(heldFile(dir), { ...names, [turn.id]:name });
+  rmSync(turnFile(dir, turn.id), { force: true });
+}
+/** Starts what a pending restart held back, once the restart is over (at the board's start, then every minute). */
+export function resumeHeldTurns(root: string, ray: string, start = queueProjectChat) {
+  const resumed: string[] = [];
+  if (restartHold(root)) return resumed;
+  for (const id of entries(chatRoot(root, ray)).filter(id => CHAT_ID.test(id))) {
+    const dir = directory(root, ray, id);
+    if (!existsSync(heldFile(dir))) continue;
+    rmSync(heldFile(dir), { force: true });
+    try { if (startQueuedTurn(root, ray, id, start)) resumed.push(id); } catch (error) { console.error("Could not start the waiting message:", error); }
+  }
+  return resumed;
 }
 
 export async function runProjectChatTurn(
@@ -903,6 +936,7 @@ export async function runProjectChatTurn(
     turn = read<Turn>(file);
   }
   if (turn?.pid !== process.pid || !busy(turn)) return;
+  if (restartHold(root)) return stepAside(dir, turn);
   const context = readChatContext(root, ray, id), heading = messageHeading(turn.source);
   // A merge that conflicted at the end of the last turn: this turn starts by resolving it (owner 7 Dec).
   let traced: ChatTrace | undefined;

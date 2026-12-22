@@ -1916,9 +1916,17 @@ function serviceKey(ray, s) {
   return [ray, s.host || 'local', s.binding || '', s.name].join(':');
 }
 function serviceLocation(s) {
-  return s.binding ? 'Server · live' : (s.localHost || 'Local') + (s.name.startsWith('preview-') ? ' preview' : '');
+  return s.binding ? 'Server · live' : s.forward ? 'Private link to server' : (s.localHost || 'Local') + (s.name.startsWith('preview-') ? ' preview' : '');
+}
+/** A port forward runs no app on this machine: it becomes the private link of the server row it leads to. */
+function foldForwards(services) {
+  const target = f => services.find(s => s.binding && s.port && s.port === f.forward && s.project === serviceProject(f)?.id);
+  const links = new Map(services.filter(s => s.forward).map(f => [target(f), f]).filter(([s]) => s));
+  const folded = new Set(links.values());
+  return services.filter(s => !folded.has(s)).map(s => links.has(s) ? { ...s, privateLink:links.get(s).status === 'running' ? links.get(s).address : null } : s);
 }
 function serviceInfo(s) {
+  if (s.forward) return ['Server port ' + s.forward, s.checkedAt && 'Checked ' + new Date(s.checkedAt).toLocaleTimeString()].filter(Boolean).join(' · ');
   const port = s.port || s.address?.match(/:(\d+)\/?$/)?.[1];
   return [port && 'Port ' + port, s.pid && 'PID ' + s.pid, s.checkedAt && 'Checked ' + new Date(s.checkedAt).toLocaleTimeString()].filter(Boolean).join(' · ');
 }
@@ -1939,8 +1947,9 @@ function serviceRowNodes(d) {
           h('div',{key:'facts',class:'host-facts'}, serviceInfo(x), x.controls ? ' · bgrun' : x.binding && !x.issue ? ' · Read only' : ''),
           x.issue ? h('div',{key:'issue',class:'host-issue'},x.outdated ? 'Check the saved name and manager for ' + x.name + '.' : x.issue) : null,
           x.dashboard && ['localhost','127.0.0.1','[::1]'].includes(window.location.hostname) ? h('a',{key:'dashboard',class:'addr',href:x.dashboard,target:'_blank',rel:'noopener noreferrer'},'Private server project') : null,
-          x.address ? h('a',{key:'url',class:'addr',href:x.address,target:'_blank',rel:'noopener noreferrer'},String(host)) : null),
-        h('span',{key:'state',class:'hs'},x.outdated ? 'Outdated link' : serviceState(x.status)),
+          x.address ? h('a',{key:'url',class:'addr',href:x.address,target:'_blank',rel:'noopener noreferrer'},String(host)) : null,
+          x.privateLink && ['localhost','127.0.0.1','[::1]'].includes(window.location.hostname) ? h('span',{key:'private'},x.address ? ' · ' : null,h('a',{class:'addr',href:x.privateLink,target:'_blank',rel:'noopener noreferrer'},'Private link')) : null),
+        h('span',{key:'state',class:'hs'},x.outdated ? 'Outdated link' : x.forward ? (x.status === 'running' ? 'Connected' : 'Disconnected') : serviceState(x.status)),
         x.logs === false ? null :
         h('button',{key:'logs',type:'button','data-svc':key,'aria-label':(x.controls ? 'Manage · ' : 'Logs · ') + location + ' · ' + (x.label || x.name)},x.controls ? 'Manage' : 'Logs'));
     }
@@ -3427,7 +3436,7 @@ function waitingTurnNode(item, data) {
       h("div", { key:"msg", class:"msg", ref:rawHtml(html) })),
     h("p", { key:"note", class:"turn-waiting mute" }, data?.quotaWait
       ? "Waiting for quota · starts by itself when the subscription is switched in Settings or its quota resets" + (data.quotaWait.resetsAt ? " (" + new Date(data.quotaWait.resetsAt).toLocaleString([], { weekday:"short", hour:"2-digit", minute:"2-digit" }) + ")" : "")
-      : "Waiting · answered after the current reply"));
+      : data?.restartWait ? "Waiting · starts when the board has restarted" : "Waiting · answered after the current reply"));
 }
 // Display only: never replace the shared chat, its busy turn, or its navigation targets.
 const audience = new Map();
@@ -6071,7 +6080,7 @@ function serviceProject(service) {
 }
 function servicesNodes(project) {
   const groups = new Map();
-  for (const service of [...(boardServices || []),...serverServices]) {
+  for (const service of foldForwards([...(boardServices || []),...serverServices])) {
     const owner = serviceProject(service);
     if (!workspaceView && owner?.id !== project.id) continue;
     const key = owner?.id || "workspace";

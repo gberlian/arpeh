@@ -378,6 +378,22 @@ The workspace agent creates a workspace with workspace_create, only when the own
 ![[../../board/src/workspace-admin.ts#moveProject]]
 ![[../../board/src/workspace-admin.ts#movedProjectLocation]]
 
+## Restarting the board
+
+| Step | Command, from the main checkout |
+|---|---|
+| Hold new turns and wait for the running ones | `bun board/src/wait-idle.ts --port 5197 --timeout 7200 --hold` |
+| Exit 0: restart | `bgrun --restart arpeh-board` |
+| The restart failed: start what waited | `bun board/src/wait-idle.ts --release` |
+
+Running turns finish. A new request waits in its chat, marked **starts when the board has restarted**, and the restarted board starts it with the same sender, model and files. The hold ends by itself five minutes after the timeout.
+
+![[../../board/src/harness/restart-hold.ts#holdTurns]]
+
+![[../../board/src/harness/project-chats.ts#stepAside]]
+
+![[../../board/src/harness/project-chats.ts#resumeHeldTurns]]
+
 ## Server services on the Mac
 
 **Services** checks the Mac and server separately. **Outdated link** means a successful check found no exact match. **Unknown** means no reliable state was received. Neither allows controls. **Manage** opens live output, errors and state-specific controls for linked bgrun apps. Stop and Restart ask for confirmation.
@@ -387,6 +403,12 @@ The workspace agent creates a workspace with workspace_create, only when the own
 ![[../../board/src/client/workspace-legacy.js#serviceKey]]
 
 ![[../../board/src/client/workspace-legacy.js#openService]]
+
+A port forward runs no app on the Mac. It becomes **Private link** in the server row with the same project and port, or a **Private link to server** row when no such row exists.
+
+![[../../board/src/services-tab.ts#forwardedPort]]
+
+![[../../board/src/client/workspace-legacy.js#foldForwards]]
 
 `service-bindings.json` in the private installation folder links workspace, project ID and unique binding ID to a server service. The service name is exact, not inferred from a port. `site` is an optional public HTTPS origin. `serverOnly` blocks local previews even during disconnection.
 

@@ -9,6 +9,7 @@ import { injectSidebar } from './personal-sidebar.ts';
 import { buildBoardClients } from './client-entry.ts';
 import type { RemoteBgrun, RegisteredProcess } from './remote-bgrun';
 import { remoteServiceResponse, serviceBindings } from './remote-services.ts';
+import { forwardedPort } from './services-tab.ts';
 
 // Render the checkout client against the running board's read-only shell. The test bridge and both
 // log sources are ephemeral; the optional live smoke test reads the owner's two bindings without mutations.
@@ -18,6 +19,8 @@ const chrome = process.env.HARNESS_CHROME || '/Applications/Google Chrome.app/Co
 async function check(ray:string,project:string,dir:string,fixture:boolean,managed=false) {
   const name = 'preview-catchup-f1bc3357cb07578d';
   const local = {name,label:'catchup',directory:`/chats/${project}/checkout`,address:'http://127.0.0.1:42745/',pid:111,status:'running',managed:true,separateLogs:true};
+  const forward = {...local,name:'preview-live-app-link',label:'live-app-link',address:'http://127.0.0.1:41208/',pid:112,forward:42745};
+  const other = {...forward,name:'preview-other',label:'other-app',address:'http://127.0.0.1:41209/',pid:113,forward:3010};
   let reads = 0, disconnected = false, localLogs = 0;
   const calls:string[] = [];
   let group='runtime';
@@ -67,7 +70,8 @@ async function check(ray:string,project:string,dir:string,fixture:boolean,manage
         const bundle = assets.get(p);
         if (bundle) return await r.respond({contentType:'text/javascript',body:await bundle.text()});
         if (p === '/api/board/shared/services') {
-          const data = fixture ? {projects:[{ray,services:[local]}]} : await fetch(u).then(r=>r.json());
+          const data = fixture ? {projects:[{ray,services:[local,forward,other]}]} : await fetch(u).then(r=>r.json());
+          if (!fixture) for (const g of data.projects) for (const s of g.services) s.forward = forwardedPort(s.command);
           return await r.respond({contentType:'application/json',body:JSON.stringify({...data,localHost:'Mac'})});
         }
         if (p.startsWith(`/api/rays/${ray}/remote-services`)) {
@@ -144,13 +148,20 @@ async function check(ray:string,project:string,dir:string,fixture:boolean,manage
     if (fixture) {
       await wait(row('local'),'PID 111'); await wait(row('server'),'PID 222');
       for (const host of ['server','local']) await wait(row(host),'42745');
-      expect(await page.$$eval('#project-details .host-service',xs=>xs.length)).toBe(2);
+      expect(await page.$$eval('#project-details .host-service',xs=>xs.length)).toBe(3);
+      // The forward to this app is the server row's private link; one to an app without a row says where it leads.
+      expect(await page.$$eval(row('server')+' a',xs=>xs.filter(x=>x.textContent==='Private link').map(x=>x.getAttribute('href')))).toEqual(['http://127.0.0.1:41208/']);
+      const rows=await page.$$eval('#project-details .host-service',xs=>xs.map(x=>x.textContent!));
+      expect(rows.some(x=>x.includes('live-app-link'))).toBe(false);
+      expect(rows.find(x=>x.includes('other-app'))).toMatch(/^Private link to server.*Server port 3010.*Connected/);
+      expect(rows.filter(x=>x.includes('Mac preview'))).toHaveLength(1);
       await page.click(row('local')+' button'); await wait(log,'Mac output');
       await wait('.service-detail h2','Mac preview');
       await page.keyboard.press('Escape');
     } else {
       console.log(ray,await page.$$eval('#project-details .host-service',xs=>xs.map(x=>x.textContent)));
       expect(await page.$eval(row('server'),x=>x.textContent)).toContain('Running');
+      if(ray==='youtube2') expect(await page.$$eval('#project-details .host-service[data-host=local]',xs=>xs.length)).toBe(0);
       if(ray==='youtube2') expect(await page.$eval(row('server')+' a',a=>a.getAttribute('href'))).toBe('https://youtube2.xyz');
       const readOnly=serviceBindings(ray,project,dir)[0]!.manager==='legacy';
       expect(await page.$eval(row('server'),x=>!x.querySelector('button'))).toBe(readOnly);

@@ -40,7 +40,8 @@ import { CHAT_IMAGE_ROUTE, CHAT_IMAGE_SEND_ROUTE, MAX_CHAT_IMAGE_JSON, serveChat
 import { handleProjectChats, PROJECT_CHAT_ROUTE } from './project-chat-routes.ts';
 import { handleDeliveryProjects, DELIVERY_ROUTE } from './delivery-project-routes.ts';
 import { syncAllPlanCards } from './plan-cards.ts';
-import { resumeInterruptedTurns, resumeQuotaWaits, runningTurns } from './harness/project-chats.ts';
+import { resumeHeldTurns, resumeInterruptedTurns, resumeQuotaWaits, runningTurns } from './harness/project-chats.ts';
+import { endHold } from './harness/restart-hold.ts';
 import { forgetQuota, subscriptionUsage } from './harness/subscription-usage.ts';
 import { subscriptionHome, subscriptionKnown } from './harness/subscriptions.ts';
 import { cancelSubscriptionSignIn, listSubscriptions, removeSubscription, startSubscriptionSignIn, submitSubscriptionCode, subscriptionInUse, subscriptionSignInState, useSubscription } from './harness/subscriptions.ts';
@@ -84,6 +85,10 @@ if((s as {scheduledChecks?:boolean}).scheduledChecks!==false){const scan=setInte
 if(process.env.APETOWN_AGENTS!=='off'){
 // Project services (.board/services.json) run as the board's children on the project's port and are kept alive.
 startServiceManager(s.root,config.features);
+// Owner 22 Dec: this start is the restart new turns waited for; they start now, and each minute any that arrived late.
+endHold(s.root);
+const startHeld=()=>{for(const ray of projectNames(s.root)){try{const resumed=resumeHeldTurns(s.root,ray);if(resumed.length)console.log('Started after the board restart: '+ray+' '+resumed.join(', '));}catch(e){console.error('Held turns in '+ray+':',e);}}};
+setTimeout(startHeld,5000).unref?.();setInterval(startHeld,60_000).unref?.();
 // Owner 7 Dec: turns a restart cut off continue by themselves once the board is back.
 setTimeout(() => { for (const ray of projectNames(s.root)) { try { const resumed = resumeInterruptedTurns(s.root, ray); if (resumed.length) console.log('Resumed after a board restart: ' + ray + ' ' + resumed.join(', ')); } catch (error) { console.error('Resuming turns in ' + ray + ':', error); } } }, 4000).unref?.();
 // Owner 6 Dec: every project's checks run after each agent turn; a failure starts the next turn.
