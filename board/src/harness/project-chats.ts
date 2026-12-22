@@ -306,6 +306,7 @@ export async function createProjectChat(root: string, ray: string, body: { title
   }
   const title = project?.title ?? (typeof body.title === "string" ? body.title.trim() : card?.title || "");
   if (!title || title.length > 160) throw new ChatError("Enter a chat name of up to 160 characters.");
+  if (body.workspace && !project) await ensureWorkspaceRepository(repository);
   const top = await git(repository, ["rev-parse", "--show-toplevel"]).catch(() => "");
   if (!top || !samePath(top, repository)) {
     throw new ChatError("Agent chats need a Git repository in this workspace.", 409);
@@ -664,7 +665,7 @@ export function projectChatTurnDetails(root: string, ray: string, id: string, tu
 
 /** Owner 10 Dec: delete a finished message with its reply (failed "Continue" turns clutter the chat). Its files move to
  * the chat's deleted folder, so it leaves the chat, the history tools and the agent's context file. */
-export function deleteChatTurn(root: string, ray: string, id: string, turnId: string) {
+export function deleteChatTurn(root: string, ray: string, id: string, turnId: string, index = true) {
   getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
   const turn = CHAT_ID.test(turnId) && readTurn(dir, turnId);
@@ -681,7 +682,7 @@ export function deleteChatTurn(root: string, ray: string, id: string, turnId: st
   const kept = path.join(dir, "deleted");
   mkdirSync(kept, { recursive: true });
   for (const name of entries(path.join(dir, "turns"))) if (name.startsWith(turnId + ".")) renameSync(path.join(dir, "turns", name), path.join(kept, name));
-  if (process.versions.bun) try { updateHistoryIndex(path.resolve(dir, "..", "..", "..", "..")); } catch (error) { console.error("Could not update the history index:", error); }
+  if (index && process.versions.bun) try { updateHistoryIndex(path.resolve(dir, "..", "..", "..", "..")); } catch (error) { console.error("Could not update the history index:", error); }
   return { deleted: turnId };
 }
 
@@ -1133,4 +1134,51 @@ export function ensureWorkspaceAgent(root: string, ray: string): Promise<Project
     void pending.finally(() => workspaceAgents.delete(key)).catch(() => {});
   }
   return pending;
+}
+
+/** Owner 22 Dec: a workspace folder without a Git repository of its own (the server's velenie) gets a private one on the
+ * workspace agent's first use. Its only commit is empty and its private exclude file ignores everything, so chats, secrets, databases and
+ * project checkouts are never committed; an existing repository or .gitignore is left as it is. */
+export async function ensureWorkspaceRepository(dir: string) {
+  const top = await git(dir, ["rev-parse", "--show-toplevel"]).catch(() => "");
+  if (top && samePath(top, dir) || existsSync(path.join(dir, ".git"))) return;
+  await git(dir, ["init", "--quiet", "--initial-branch=main"]);
+  // The ignore-everything rule lives in the repository's private exclude file, so no existing .gitignore is touched.
+  appendFileSync(path.join(dir, ".git", "info", "exclude"), "\n/*\n");
+  await git(dir, ["-c", "user.name=Apetown", "-c", "user.email=apetown@localhost", "commit", "--quiet", "--allow-empty", "-m", "Initialize workspace repository"]);
+}
+
+export type PruneOptions = { keep: string[]; includeUnattributed?: boolean; before?: string; apply?: boolean };
+/** Owner 22 Dec: removes old messages of one chat by author, each into the chat's deleted folder (restorable). Keeps every
+ * turn written by a named person, turns with no recorded author unless included, and any running or queued turn. */
+export function pruneChatTurns(root: string, ray: string, id: string, opts: PruneOptions) {
+  getProjectChat(root, ray, id);
+  const dir = directory(root, ray, id);
+  const keep = new Set(opts.keep.map(name => name.trim().toLowerCase()).filter(Boolean));
+  const counts = { total: 0, running: 0, keptByAuthor: {} as Record<string, number>, keptUnattributed: 0, keptNewer: 0, remove: 0 };
+  const remove: string[] = [];
+  for (const turn of getTurns(dir)) {
+    counts.total++;
+    if (busy(turn)) { counts.running++; continue; }
+    const author = turn.by?.trim();
+    if (author && keep.has(author.toLowerCase())) { counts.keptByAuthor[author] = (counts.keptByAuthor[author] ?? 0) + 1; continue; }
+    if (!author && !opts.includeUnattributed) { counts.keptUnattributed++; continue; }
+    if (opts.before && turn.at >= opts.before) { counts.keptNewer++; continue; }
+    remove.push(turn.id);
+  }
+  counts.remove = remove.length;
+  if (!opts.apply) return { ...counts, applied: false };
+  for (const turnId of remove) deleteChatTurn(root, ray, id, turnId, false);
+  if (remove.length && process.versions.bun) try { updateHistoryIndex(path.resolve(dir, "..", "..", "..", "..")); } catch (error) { console.error("Could not update the history index:", error); }
+  return { ...counts, applied: true };
+}
+
+/** Puts every message of the chat's deleted folder back into the chat and its history (not into the agent's context file). */
+export function restoreChatTurns(root: string, ray: string, id: string) {
+  getProjectChat(root, ray, id);
+  const dir = directory(root, ray, id), kept = path.join(dir, "deleted");
+  const names = entries(kept);
+  for (const name of names) renameSync(path.join(kept, name), path.join(dir, "turns", name));
+  if (names.length && process.versions.bun) try { updateHistoryIndex(path.resolve(dir, "..", "..", "..", "..")); } catch (error) { console.error("Could not update the history index:", error); }
+  return { restored: names.filter(name => name.endsWith(".json")).length };
 }

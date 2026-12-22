@@ -27,6 +27,9 @@ import { askDecision, decisionAnswerRead } from "./board-tools.ts";
 import { readDecision } from "../decisions.ts";
 import { boardStatus } from "./board-status.ts";
 import { HISTORY_TOOLS, historyTool } from "./history-search.ts";
+import { listProjectChats, pruneChatTurns, restoreChatTurns } from "./project-chats.ts";
+import { serviceControl } from "./service-tools.ts";
+import { projectPreviewSpecs } from "../delivery-projects.ts";
 import { keepToolImages } from "./chat-images.ts";
 import { addRequirement, boardCardAction, saveTaskCheck, type CardAction } from "../card-actions.ts";
 import { guardedModelFetch, modelErrorMessage } from "./model-fetch.ts";
@@ -170,6 +173,31 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
         if (call.name === "project_delete") return { content: admin.deleteProject(root, ray, project.id, call.args.confirm) };
         return { content: admin.moveProject(root, ray, project.id, call.args.workspace) };
       } catch (error) { return { content: (error as Error).message, isError: true }; }
+    }
+    // Owner 22 Dec: bulk removal of old messages by author, in turns the owner started only; dry run first.
+    if (chat?.workspace && call.name === "chat_prune") {
+      if (deps.ownerAccess !== true) return { content: "Only in a turn the owner started.", isError: true };
+      const named = String(call.args.project ?? "").trim(), project = workspaceProject(named);
+      if (!project) return { content: noProject(named), isError: true };
+      const target = listProjectChats(root, ray).find(c => c.projectId === project.id);
+      if (!target) return { content: "That project has no chat.", isError: true };
+      const action = String(call.args.action ?? "dry_run");
+      try {
+        if (action === "restore") return { content: JSON.stringify(restoreChatTurns(root, ray, target.id)) };
+        if (action !== "dry_run" && action !== "delete") return { content: "Choose dry_run, delete or restore.", isError: true };
+        const keep = String(call.args.keep ?? "").split(/[,\n]/);
+        const before = typeof call.args.before === "string" && call.args.before.trim() ? new Date(call.args.before).toISOString() : undefined;
+        return { content: JSON.stringify(pruneChatTurns(root, ray, target.id, { keep, before, includeUnattributed: String(call.args.include_unattributed) === "true", apply: action === "delete" })) };
+      } catch (error) { return { content: (error as Error).message, isError: true }; }
+    }
+    // Owner 22 Dec: a project's agent controls only its own declared services (the API's "owner only" answered it 403).
+    if (call.name === "service_control" && projectId) {
+      const name = String(call.args.name ?? "").trim(), action = String(call.args.action ?? "");
+      if (action !== "restart" && action !== "stop" && action !== "start") return { content: "Choose restart, stop or start.", isError: true };
+      const own = projectPreviewSpecs(root, ray, projectId).map(spec => spec.name!);
+      if (!own.includes(name)) return { content: "This agent controls only its own project's services: " + (own.join(", ") || "none declared") + ".", isError: true };
+      try { return { content: await serviceControl(root, ray, name, action) }; }
+      catch (error) { return { content: (error as Error).message, isError: true }; }
     }
     // Owner 20 Dec: the workspace agent creates projects and edits them and their requirements, as the owner does on the board.
     if (chat?.workspace && call.name === "project_create") return createProject(call.args);

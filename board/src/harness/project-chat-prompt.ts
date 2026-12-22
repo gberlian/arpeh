@@ -21,7 +21,7 @@ export const CHAT_BOARD_TOOLS = new Set(["card_list", "result_add", "card_add", 
 export const CHAT_TOOLS = new Set(["run", "skill_read", "view_image", "checkpoint", "board_card", ...HISTORY_TOOLS, ...CHAT_BOARD_TOOLS]);
 
 /** A project's agent (one per project, owner 7 Dec): its own project's board, checks, merge and the workspace documents. */
-export const DELIVERY_TOOLS = new Set(["project_message", "workspace_message", "workspace_read", "run", "skill_read", "view_image", "merge", "serve_preview", "ask_decision", "decision_answer_read", "board_status", "board_card", "board_requirement_add", "check_save", "checkpoint", "task_check", ...HISTORY_TOOLS, "project_create"]);
+export const DELIVERY_TOOLS = new Set(["project_message", "workspace_message", "workspace_read", "run", "skill_read", "view_image", "merge", "serve_preview", "ask_decision", "decision_answer_read", "board_status", "board_card", "board_requirement_add", "check_save", "checkpoint", "task_check", ...HISTORY_TOOLS, "project_create", "service_control"]);
 
 /** Owner 6 Dec: every chat sends the system text, the native tools and ONE user message: the chat's context file and
  * the new message. The current turn's own tool calls and results follow as ordinary provider messages. */
@@ -202,7 +202,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
   const children = all.children.filter((tool): tool is ToolNode => tool.type === "tool" && allowed.has(tool.props.name));
   if (projectId) children.push(...(DeliveryTools() as FragmentNode).children.filter((tool): tool is ToolNode => tool.type === "tool" && allowed.has(tool.props.name)));
   if (ownerAccess) children.push(workspaceDirectoryTool());
-  if (projectId) children.push(boardStatusTool(), projectCreateTool());
+  if (projectId) children.push(boardStatusTool(), projectCreateTool(), serviceControlTool());
   if (projectId && ownerAccess) children.push(projectMessageTool(), workspaceMessageTool(), workspaceReadTool());
   children.push(boardCardTool(), checkpointTool(), ...historyTools());
   if (allowed.has("check_save")) children.push(requirementAddTool(), checkSaveTool());
@@ -264,7 +264,7 @@ export function projectChatOptions(cfg: HarnessConfig, checkout: string): CallOp
 /** Owner 19 Dec: the workspace agent answers on the workspace page and forwards work to the projects' agents. */
 // Owner 20 Dec: "wtf why workspace agent cant create new projects or edit existing ones".
 export const WORKSPACE_TOOLS = new Set(["workspace_message", "workspace_read", "run", "view_image", "board_status", "project_message", ...HISTORY_TOOLS, "checkpoint",
-  "project_create", "project_edit", "board_requirement_add", "requirement_edit", "board_card", "check_save", "skill_read", "workspace_rename", "project_delete", "project_move", "workspace_create"]);
+  "project_create", "project_edit", "board_requirement_add", "requirement_edit", "board_card", "check_save", "skill_read", "workspace_rename", "project_delete", "project_move", "workspace_create", "chat_prune"]);
 const NAMED_PROJECT = "The project's ID or exact title.";
 export const projectEditTool = () => jsx("tool", {
   name:"project_edit", description:"Rename a project of this workspace or change its purpose line or expectations, as the owner can on the board. Only the fields given change.",
@@ -311,7 +311,7 @@ const OBSERVE_LINE = "When this project's purpose says it observes or follows a 
 function workspaceAgentPrompt(ray: string, chat: ProjectChat, checkout: string, cfg: HarnessConfig, root: string, ownerAccess: boolean, all: FragmentNode) {
   const children = all.children.filter((tool): tool is ToolNode => tool.type === "tool" && (tool.props.name === "run" || tool.props.name === "view_image" || tool.props.name === "skill_read"));
   if (ownerAccess) children.push(workspaceDirectoryTool());
-  children.push(boardStatusTool(), projectMessageTool(), workspaceMessageTool(), workspaceReadTool(), projectCreateTool(), projectEditTool(), workspaceRenameTool(), projectDeleteTool(), projectMoveTool(), requirementAddTool(NAMED_PROJECT), requirementEditTool(), checkSaveTool(NAMED_PROJECT), boardCardTool(NAMED_PROJECT), checkpointTool(), ...historyTools(), workspaceCreateTool());
+  children.push(boardStatusTool(), projectMessageTool(), workspaceMessageTool(), workspaceReadTool(), projectCreateTool(), projectEditTool(), workspaceRenameTool(), projectDeleteTool(), projectMoveTool(), ...(ownerAccess ? [chatPruneTool()] : []), requirementAddTool(NAMED_PROJECT), requirementEditTool(), checkSaveTool(NAMED_PROJECT), boardCardTool(NAMED_PROJECT), checkpointTool(), ...historyTools(), workspaceCreateTool());
   const projects = boardProjects(root, ray).map(p => "- " + p.title + " (ID " + p.id + ")" + (p.purpose ? ": " + p.purpose : "")).join("\n");
   const system = [
     "You are the workspace agent of the Apetown workspace " + ray + ". The owner writes to you on the workspace page, above all its projects.",
@@ -334,6 +334,23 @@ function workspaceAgentPrompt(ray: string, chat: ProjectChat, checkout: string, 
 export const workspaceRenameTool = () => jsx("tool", {
   name:"workspace_rename", description:"Rename this workspace when the owner asks. It happens as soon as your reply ends: links, teammate logins, chats and Results keep working and the old address forwards to the new one.",
   children:[jsx("param", { name:"name", type:"string", required:true, children:"The new name: lowercase letters, digits and hyphens, e.g. voice-agents." })],
+}) as ToolNode;
+export const chatPruneTool = () => jsx("tool", {
+  name:"chat_prune", description:"Remove old messages with their replies from one project's chat, only when the owner asks. They move to the chat's deleted folder and can be restored. Keeps every message written by a named person, keeps messages with no recorded author unless included, never touches a running or queued one. Start with action dry_run, which only returns counts.",
+  children:[
+    jsx("param", { name:"project", type:"string", required:true, children:NAMED_PROJECT }),
+    jsx("param", { name:"keep", type:"string", children:"Names of the people whose messages stay, comma separated." }),
+    jsx("param", { name:"action", type:"string", children:"dry_run (default), delete, or restore (puts every removed message back)." }),
+    jsx("param", { name:"include_unattributed", type:"string", children:"true to also remove messages with no recorded author." }),
+    jsx("param", { name:"before", type:"string", children:"Only messages older than this UTC time, e.g. 2026-12-01T00:00:00Z." }),
+  ],
+}) as ToolNode;
+export const serviceControlTool = () => jsx("tool", {
+  name:"service_control", description:"Restart, stop (release) or start one of this project's own services, the ones declared with serve_preview. Another project's service is refused.",
+  children:[
+    jsx("param", { name:"name", type:"string", required:true, children:"The service name." }),
+    jsx("param", { name:"action", type:"string", required:true, children:"restart, stop or start." }),
+  ],
 }) as ToolNode;
 export const projectDeleteTool = () => jsx("tool", {
   name:"project_delete", description:"Delete one project of this workspace: its folder, cards, chat and Result are set aside in the board's deleted-projects folder; a repository outside the workspace stays as it is. Only after you named the project in a reply and the owner confirmed it.",

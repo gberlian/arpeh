@@ -228,6 +228,10 @@ function previewSpecs(dir: string) {
   return [projectPreviewFile(dir), ...names.sort().map(name => projectPreviewFile(dir, name))]
     .flatMap(file => read<Partial<PreviewSpec>>(file) ?? []);
 }
+/** The services one project declared with serve_preview. */
+export function projectPreviewSpecs(root: string, ray: string, id: string) {
+  return previewSpecs(deliveryProjectFolder(root, ray, id)).filter(spec => typeof spec.name === "string" && typeof spec.command === "string");
+}
 export function readDeliveryPreviews(workspace: string): ServiceSpec[] {
   const dir = deliveryStore(workspace);
   return entries(dir).filter(id => DELIVERY_ID.test(id) || /^\d{1,12}$/.test(id)).flatMap(id => {

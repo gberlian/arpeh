@@ -3,7 +3,7 @@
  * disk and wait for the board's keep-alive loop (every 3 s) to act on it. */
 import path from "node:path";
 import { ensurePort } from "../project-port.ts";
-import { activeServices, pidAlive, readSpecs, readState, servicesStatus, writeSpec, type ServiceSpec } from "../services.ts";
+import { activeServices, killTree, pidAlive, readSpecs, readState, servicesStatus, writeSpec, type ServiceSpec } from "../services.ts";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { servicesDir } from "../services.ts";
 
@@ -53,4 +53,20 @@ export async function serviceRestart(raysRoot: string, ray: string, name: unknow
     await sleep(1000);
   }
   return waitUp(dir, n);
+}
+
+/** Owner 22 Dec: a project's agent restarts, stops (releases) or starts its own declared service. Outside the board
+ * process the request is written to disk and the board's keep-alive loop acts on it, as service_restart does. */
+export async function serviceControl(raysRoot: string, ray: string, name: string, action: "restart" | "stop" | "start"): Promise<string> {
+  if (action === "restart") return serviceRestart(raysRoot, ray, name);
+  const dir = path.join(raysRoot, ray), m = activeServices();
+  if (m) { if (action === "stop") await m.stop(ray, name); else await m.startService(ray, name); }
+  else {
+    const st = readState(dir, name);
+    mkdirSync(servicesDir(dir), { recursive: true });
+    if (st) writeFileSync(path.join(servicesDir(dir), `${name}.json`), JSON.stringify({ ...st, wanted: action === "stop" ? "down" : "up" }, null, 2));
+    if (action === "stop" && st?.pid) killTree(st.pid);
+    await sleep(1000);
+  }
+  return action === "stop" ? statusText(dir, name) : waitUp(dir, name);
 }

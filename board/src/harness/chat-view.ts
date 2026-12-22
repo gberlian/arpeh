@@ -110,6 +110,8 @@ function derivedTitle(name: string, a: any): string {
     case "history_sql": return "Query the history: " + cut(a.sql);
     case "turn_review": return "Review " + (a.turn ? "turn " + cut(String(a.turn).replace(/^.*#turn-/, ""), 12) : a.all_chats ? "the workspace's turns" : "this project's turns");
     case "history_search": return a.review ? "Review earlier turns" : a.sql ? "Query the history: " + cut(a.sql) : a.turn_id ? "Read turn " + cut(a.turn_id, 12) : "Search earlier messages: " + cut(a.pattern);
+    case "service_control": return (a.action ? String(a.action)[0]!.toUpperCase() + String(a.action).slice(1) : "Control") + " service " + (a.name ?? "");
+    case "chat_prune": return "Remove old messages (" + (a.action ?? "dry run") + ")";
     case "workspace_create": return "Create workspace" + (a.name ? ": " + cut(a.name) : "");
     case "project_create": return "Create project" + (a.title ? ": " + cut(a.title) : "");
     case "project_edit": return "Edit project" + (a.project ? " " + cut(a.project) : "") + (a.title ? ": " + cut(a.title) : "");
