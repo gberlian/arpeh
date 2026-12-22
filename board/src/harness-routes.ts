@@ -28,6 +28,18 @@ export function modelChoice(input: { model?: unknown; effort?: unknown }, defaul
   }
   return { model, effort:input.effort } as const;
 }
+/** Owner 22 Dec: a model and thinking level for one request ({ once:true, model, effort }); never saved as the chat's own. */
+export async function onceModel(input: { once?: unknown; model?: unknown; effort?: unknown }, root: string, ray: string) {
+  if (input.once !== true || (!input.model && !input.effort)) return { error:undefined as string | undefined, pick:{} as { model?: string; effort?: any }, echo:{} as { ran?: { model: string; effort: any } } };
+  const cfg = readConfig(root, ray);
+  if (!cfg) return { error:"Connect an AI account for " + ray + " first.", pick:{} as { model?: string; effort?: any }, echo:{} as { ran?: { model: string; effort: any } } };
+  if (!input.model) return { error:"Name the model together with the thinking level.", pick:{} as { model?: string; effort?: any }, echo:{} as { ran?: { model: string; effort: any } } };
+  const options = await projectModelOptions(cfg.provider, cfg.model, root, ray);
+  const c = modelChoice(input, workspaceModel(cfg), options);
+  if (c.error !== undefined) return { error:c.error + " " + ray + " can use: " + options.map(o => o.id + (o.efforts?.length ? " (" + o.efforts.join("/") + ")" : "")).join(", ") + ".", pick:{} as { model?: string; effort?: any }, echo:{} as { ran?: { model: string; effort: any } } };
+  const model = c.model === "default" ? workspaceModel(cfg) : c.model;
+  return { error:undefined as string | undefined, pick:{ model, effort:c.effort } as { model?: string; effort?: any }, echo:{ ran:{ model, effort:c.effort ?? null } } as { ran?: { model: string; effort: any } } };
+}
 function turns(root: string, ray: string): any[] {
   try { return readFileSync(path.join(root, ray, ".board", "harness", "turns.jsonl"), "utf8").split(/\r?\n/).flatMap(l => { try { return [JSON.parse(l)]; } catch { return []; } }); }
   catch { return []; }

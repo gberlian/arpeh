@@ -700,6 +700,7 @@ export function recordProbe(root: string, ray: string, text: unknown): boolean {
 export function queueProjectChat(root: string, ray: string, id: string, input: {
   id?: unknown; text?: unknown; source?: Turn["source"]; uploads?: ChatImageUpload[]; retainedImages?: ChatImage[];
   resumeTurnId?: unknown; by?: string; ownerAccess?: boolean; via?: unknown;
+  /** Owner 22 Dec: a model and thinking level for this one request; the chat keeps its own saved choice. */ model?: string; effort?: ThinkingEffort;
   /** Owner 20 Dec: wait in the chat's queue while a turn runs instead of refusing. */ queue?: boolean;
   /** Several waiting messages joined into one turn. */ merged?: boolean;
 }) {
@@ -708,7 +709,7 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
   if (resume !== undefined && (typeof resume !== "string" || !CHAT_ID.test(resume) || requestedImages.length)) throw new ChatError("Invalid continuation.");
   if (!resume && !input.source && !requestedImages.length && recordProbe(root, ray, input.text)) return { id: typeof input.id === "string" ? input.id : "probe", probe: true };
   const chat = getProjectChat(root, ray, id);
-  const cfg = chatConfig(root, ray, chat);
+  const cfg = chatConfig(root, ray, input.model ? { ...chat, model:input.model, effort:input.effort } : chat);
   if (typeof input.id !== "string" || !CHAT_ID.test(input.id)) throw new ChatError("Invalid message ID.");
   const text = resume ? "Continue" : typeof input.text === "string" ? input.text.trim() : "";
   if ((!text && !requestedImages.length) || text.length > (input.merged ? 64_000 : 16_000) || text.includes("\0")) throw new ChatError("Enter a message of up to 16,000 characters or attach a file.");
@@ -723,7 +724,7 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
     // Owner 20 Dec: a message sent while the agent works waits and joins the chat's next turn; the running turn goes on.
     if (!input.queue || resume || input.source) throw new ChatError(parked ? "This chat waits for its subscription's quota: switch the subscription in Settings, or it starts by itself when the quota resets." : "This chat is still working. You can send a message in another chat.", 409);
     return waitForTurnEnd(root, ray, id, dir, { id:input.id, text, ...(input.by ? { by:input.by } : input.ownerAccess === true ? { ownerAccess:true as const } : {}),
-      ...(input.via === "workspace" ? { via:"workspace" as const } : {}) }, input.uploads ?? []);
+      ...(input.via === "workspace" ? { via:"workspace" as const } : {}), ...(input.model ? { model:input.model, effort:input.effort } : {}) }, input.uploads ?? []);
   }
   if (resume && (last?.id !== resume || !last.error)) throw new ChatError("Only the last interrupted turn can be continued.", 409);
   const uploaded = saveChatImages(root, ray, input.uploads ?? []);
@@ -749,7 +750,7 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
 
 /** Messages waiting for a running turn to end; when it ends they all become the chat's next turn, in the order sent. */
 const queuedDir = (dir: string) => path.join(dir, "queued");
-type Waiting = { id?: string; text: string; at?: string; by?: string; ownerAccess?: true; via?: "workspace"; images?: ChatImage[] };
+type Waiting = { model?: string; effort?: ThinkingEffort; id?: string; text: string; at?: string; by?: string; ownerAccess?: true; via?: "workspace"; images?: ChatImage[] };
 const queueName = (id: string) => new Date().toISOString().replace(/[:.]/g, "-") + "-" + id + ".json";
 
 /** Owner 21 Dec: turn 153 stopped on a used-up subscription and turn 154 took the next message onto it 3 s later, so both
@@ -800,11 +801,11 @@ export function resumeQuotaWaits(root: string, ray: string, { now = Date.now(), 
 
 /** A message from the board in the owner's name (an answered decision, owner 7 Dec): starts a turn at once, or, while a
  * turn runs, waits for the next one (the running turn starts it when it ends). */
-export function sendToChat(root: string, ray: string, id: string, text: string, start = queueProjectChat, turnId?: string): "started" | "queued" {
+export function sendToChat(root: string, ray: string, id: string, text: string, start = queueProjectChat, turnId?: string, choice: { model?: string; effort?: ThinkingEffort } = {}): "started" | "queued" {
   getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
   mkdirSync(queuedDir(dir), { recursive: true });
-  save(path.join(queuedDir(dir), queueName(randomUUID())), { text, at:new Date().toISOString(), ...(turnId ? { id: turnId } : {}) } satisfies Waiting);
+  save(path.join(queuedDir(dir), queueName(randomUUID())), { text, at:new Date().toISOString(), ...(turnId ? { id: turnId } : {}), ...(choice.model ? { model:choice.model, effort:choice.effort } : {}) } satisfies Waiting);
   return startQueuedTurn(root, ray, id, start) ? "started" : "queued";
 }
 
@@ -841,7 +842,8 @@ export function startQueuedTurn(root: string, ray: string, id: string, start = q
   const images = items.flatMap(item => item.images ?? []);
   const input = { id:first.id && CHAT_ID.test(first.id) ? first.id : randomUUID(), text, merged:items.length > 1,
     ...(images.length ? { retainedImages:images } : {}), ...(sameWriter && first.by ? { by:first.by } : {}),
-    ...(items.some(item => item.ownerAccess) && items.every(item => !item.by) ? { ownerAccess:true } : {}), ...(first.via ? { via:first.via } : {}) };
+    ...(items.some(item => item.ownerAccess) && items.every(item => !item.by) ? { ownerAccess:true } : {}), ...(first.via ? { via:first.via } : {}),
+    ...(items.find(item => item.model) ? { model:items.find(item => item.model)!.model, effort:items.find(item => item.model)!.effort } : {}) };
   try { start(root, ray, id, input); }
   catch (error) {
     if (error instanceof ChatError && error.status === 409) return false;

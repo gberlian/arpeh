@@ -10,6 +10,23 @@ import { movedProject } from "../workspace-admin.ts";
 import { enableDeliveryAgent, ensureWorkspaceAgent, queueProjectChat, sendToChat } from "./project-chats.ts";
 
 import { remoteBoards, type RemoteBoard } from "../remote-boards.ts";
+import { readConfig } from "./provider.ts";
+import { modelChoice, projectModelOptions } from "../harness-routes.ts";
+import { workspaceModel } from "./model-catalog.ts";
+
+/** Owner 22 Dec: the optional model and thinking level of one request, checked against the target workspace's account. */
+export async function chosenModel(root: string, workspace: string, args: Record<string, unknown>): Promise<{ model?: string; effort?: any }> {
+  const model = typeof args.model === "string" ? args.model.trim() : "", effort = typeof args.thinking === "string" ? args.thinking.trim() : "";
+  if (!model && !effort) return {};
+  if (!model) throw new Error("Name the model together with the thinking level.");
+  const cfg = readConfig(root, workspace);
+  if (!cfg) throw new Error("Connect an AI account for " + workspace + " first.");
+  const options = await projectModelOptions(cfg.provider, cfg.model, root, workspace);
+  const c = modelChoice({ model, effort: effort || undefined }, workspaceModel(cfg), options);
+  if (c.error !== undefined) throw new Error(c.error + " " + workspace + " can use: " + options.map(o => o.id + (o.efforts?.length ? " (" + o.efforts.join("/") + ")" : "")).join(", ") + ".");
+  return { model: c.model === "default" ? workspaceModel(cfg) : c.model, effort: c.effort };
+}
+export const ranOn = (c: { model?: string; effort?: any }) => c.model ? " Runs on " + c.model + (c.effort ? " with " + c.effort + " thinking" : "") + " for this request only." : " Runs on the chat's own model.";
 export { remoteBoards, type RemoteBoard } from "../remote-boards.ts";
 type Deps = { remotes?: RemoteBoard[]; start?: typeof queueProjectChat };
 
@@ -71,23 +88,26 @@ export async function sendToWorkspace(root: string, ray: string, args: Record<st
       chatId = (await ensureWorkspaceAgent(root, workspace)).id; target = "workspace agent";
       href = "/board/p/" + workspace + "#turn-" + turnId;
     }
-    const state = sendToChat(root, workspace, chatId, message, deps.start, turnId);
-    return "Sent to " + workspace + " · " + target + " (turn " + turnId + "); " + (state === "started" ? "its agent started a turn" : "it starts when the current turn ends") + ". Opens at " + href;
+    const choice = await chosenModel(root, workspace, args);
+    const state = sendToChat(root, workspace, chatId, message, deps.start, turnId, choice);
+    return "Sent to " + workspace + " · " + target + " (turn " + turnId + "); " + (state === "started" ? "its agent started a turn" : "it starts when the current turn ends") + "." + ranOn(choice) + " Opens at " + href;
   }
   const { board } = where, ws = encodeURIComponent(workspace);
-  let target: string, href: string;
+  const wanted: { once?: boolean; model?: string; effort?: string } = typeof args.model === "string" && args.model.trim() ? { once:true, model:args.model.trim(), ...(typeof args.thinking === "string" && args.thinking.trim() ? { effort:args.thinking.trim() } : {}) } : {};
+  let target: string, href: string, sent: any;
   if (named) {
     const projects = ((await remoteJson(board.url, "/api/rays/" + ws + "/projects")).projects ?? []) as { id: string; title: string }[];
     const project = pick(projects, named);
     if (!project) throw noProject(named, workspace, projects);
-    await remoteWrite(board, workspace, "/api/rays/" + ws + "/projects/" + project.id + "/chat", { id: turnId, text: message });
+    sent = await remoteWrite(board, workspace, "/api/rays/" + ws + "/projects/" + project.id + "/chat", { id: turnId, text: message, ...wanted });
     target = project.title; href = board.url + "/board/p/" + ws + "?project=" + project.id + "#turn-" + turnId;
   } else {
     const agent = await remoteJson(board.url, "/api/rays/" + ws + "/agent");
-    await remoteWrite(board, workspace, "/api/rays/" + ws + "/chats/" + agent.id, { id: turnId, text: message });
+    sent = await remoteWrite(board, workspace, "/api/rays/" + ws + "/chats/" + agent.id, { id: turnId, text: message, ...wanted });
     target = "workspace agent"; href = board.url + "/board/p/" + ws + "#turn-" + turnId;
   }
-  return "Sent to " + workspace + " · " + target + " (turn " + turnId + ") on the " + board.name + " board; it starts there at once or after the current turn. Opens at " + href;
+  return "Sent to " + workspace + " · " + target + " (turn " + turnId + ") on the " + board.name + " board; it starts there at once or after the current turn. Opens at " + href + "." +
+    (!wanted.model ? " Runs on the chat's own model." : sent?.ran ? " Runs on " + sent.ran.model + (sent.ran.effort ? " with " + sent.ran.effort + " thinking" : "") + " for this request only." : " NOT APPLIED: the " + board.name + " board is too old to take a model for one request, so the chat's own model is used. Update that board.");
 }
 
 /** Reads another workspace: its projects, one project's board, or one turn's request and reply. */

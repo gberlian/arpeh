@@ -4,7 +4,7 @@ import { withWorkspaceSource } from "./doc-build.ts";
 import { parseRepositoryChoice, provisionRepository } from "./project-repository.ts";
 import { boardProjects, createDeliveryProject, DELIVERY_ID, DeliveryError, projectBrief, projectRepository, getBoardProject, getDeliveryProject, listArtifacts, openArtifact, openRepositoryPreview, projectCodeRepository, projectPreviewSettings, projectPreviewUrl, publishArtifact, repositoryPreviews, selectProjectPreview, updateDeliveryProject } from "./delivery-projects.ts";
 import { ChatError, checkoutPath, enableDeliveryAgent, getProjectChat, listProjectChats, queueProjectChat, recordProbe, updateProjectChatModel } from "./harness/project-chats.ts";
-import { modelChoice, projectModelOptions, workspaceModel } from "./harness-routes.ts";
+import { modelChoice, onceModel, projectModelOptions, workspaceModel } from "./harness-routes.ts";
 import { archiveSkill, deleteSkill, deliverySkills, installProjectSkill, projectSkillRows, readDeliverySkill, readInstalledSkill, setProjectSkill } from "./harness/skills.ts";
 import { ask, DecisionError } from "./decisions.ts";
 import { pullRepo, pushRepo, repoCommits, repoRemote, repoRowAsync, repoSync } from "./repos-tab.ts";
@@ -173,7 +173,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       if (!uploads.length && recordProbe(root, ray!, body.text)) return Response.json({ id:"probe", probe:true }, { status:202 });
       // Owner 7 Dec: the model picked before the first message applies to that first turn and stays the chat's own.
       let choice;
-      if (body.model || body.effort) {
+      if ((body.model || body.effort) && body.once !== true) {
         const cfg = readConfig(root, ray!);
         if (!cfg) throw new DeliveryError("Connect an AI account first.");
         choice = modelChoice(body, workspaceModel(cfg), await projectModelOptions(cfg.provider, cfg.model, root, ray!));
@@ -181,8 +181,10 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       }
       const chat = await enableDeliveryAgent(root, ray!, project);
       if (choice) updateProjectChatModel(root, ray!, chat.id, choice.model, choice.effort);
-      queueProjectChat(root, ray!, chat.id, { id:body.id, text:body.text, uploads, via:body.via, by:memberName(req), ownerAccess:privateOwner, queue:body.queue === true });
-      return Response.json({ id:chat.id }, { status:202 });
+      const once = await onceModel(body, root, ray!);
+      if (once.error) throw new DeliveryError(once.error);
+      queueProjectChat(root, ray!, chat.id, { id:body.id, text:body.text, uploads, via:body.via, by:memberName(req), ownerAccess:privateOwner, queue:body.queue === true, ...once.pick });
+      return Response.json({ id:chat.id, ...once.echo }, { status:202 });
     } else if (!artifact && (action === "skills" || action === "decisions")) {
       getBoardProject(root, ray!, id);
       const body = await req.json().catch(() => null);

@@ -287,6 +287,8 @@ export const projectMessageTool = () => jsx("tool", {
   name:"project_message", description:"Send one project's agent a request: it starts a turn there at once, or right after its current turn. Write it so it stands alone for that agent: what to do, the owner's words that matter, and how the owner will see it is done.",
   children:[
     jsx("param", { name:"project", type:"string", required:true, children:"The project's ID or exact title." }),
+    jsx("param", { name:"model", type:"string", children:"Only when the owner names one or the task clearly needs it: a model the target workspace account can use, for this request only (strong with high thinking for hard code, releases and merges; cheaper for small edits and lookups). Leave out to use the chat own model. An unusable one is refused with the usable list." }),
+    jsx("param", { name:"thinking", type:"string", children:"Thinking level for that model, e.g. high. Needs model." }),
     jsx("param", { name:"text", type:"string", required:true, children:"The request for that project's agent." }),
   ],
 }) as ToolNode;
@@ -295,6 +297,8 @@ export const workspaceMessageTool = () => jsx("tool", {
   children:[
     jsx("param", { name:"workspace", type:"string", required:true, children:"The other workspace's name (e.g. velenia on this Mac, velenie on the server board)." }),
     jsx("param", { name:"project", type:"string", children:"One of its projects, by ID or exact title; leave out to reach its workspace agent." }),
+    jsx("param", { name:"model", type:"string", children:"Only when the owner names one or the task clearly needs it: a model the target workspace account can use, for this request only (strong with high thinking for hard code, releases and merges; cheaper for small edits and lookups). Leave out to use the chat own model. An unusable one is refused with the usable list." }),
+    jsx("param", { name:"thinking", type:"string", children:"Thinking level for that model, e.g. high. Needs model." }),
     jsx("param", { name:"text", type:"string", required:true, children:"The request." }),
   ],
 }) as ToolNode;
