@@ -1970,7 +1970,7 @@ async function remoteServiceAction(session, action) {
   const out = pbody.querySelector('#svc-out');
   out.textContent = 'Waiting for server…';
   try {
-    const response = await fetch(session.url + '/' + action, { method:'POST', headers:{'x-arpeh-service':session.controls}, signal:AbortSignal.timeout(20000) });
+    const response = await fetch(session.url + '/' + action, { method:'POST', headers:{'x-arpeh-service':session.controls}, signal:AbortSignal.timeout(60000) });
     const data = await response.json();
     if (!response.ok) throw Error(data.error || 'Could not confirm service state.');
     if (panelCard !== session) return;
@@ -1995,12 +1995,13 @@ async function loadServiceLog(session) {
   const pre = pbody.querySelector("[data-service-log]");
   const notice = pbody.querySelector("[data-service-log-notice]");
   try {
-    const response = await fetch(session.url + "/logs?stream=" + stream, { cache:"no-store", signal:AbortSignal.timeout(6000) });
+    const response = await fetch(session.url + "/logs?stream=" + stream, { cache:"no-store", signal:AbortSignal.timeout(session.remote ? 25000 : 6000) });
     const data = await response.json();
     if (!response.ok) throw Error(data.error || "Could not read the logs.");
     if (panelCard !== session || stream !== session.stream || revision !== session.revision) return;
     if (session.remote && data.status) {
-      updateServiceControls(session, data.status.controls === session.controls ? data.status.status : 'unknown');
+      if (data.status.controls !== session.controls) throw Error('Service link changed. Refresh status.');
+      updateServiceControls(session, data.status.status);
       pbody.querySelector('[data-service-state]').textContent = [serviceState(data.status.status),serviceInfo(data.status)].filter(Boolean).join(' · ');
     }
     const keepTail = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 30;
@@ -2035,10 +2036,9 @@ function openService(ray, name, selected) {
   panel.classList.add("wide");
   const status = [serviceState(s.status), s.pid ? "PID " + s.pid : "", s.since ? "Started " + plainTime(s.since) : "", s.restarts ? s.restarts + (s.restarts === 1 ? " restart" : " restarts") : ""].filter(Boolean);
   const tabs = [["stdout", "Output (stdout)"], ["stderr", "Errors (stderr)"], ["history", "History"]];
-  if (session.controls) tabs.pop();
   const title = s.host ? (session.controls ? 'Manage · ' : 'Logs · ') + serviceLocation(s) + ' · ' + (s.label || s.name) : String(s.label || s.name);
   panelRender(h("div", { class:"pcard service-detail" }, h("h2", { key:"title" }, title), h("p", { key:"status", class:"ctx", 'data-service-state':'1' }, remote ? [serviceState(s.status),serviceInfo(s)].filter(Boolean).join(' · ') : status.join(" · ")),
-    s.host ? h('code',{key:'identity',class:'host-facts'},s.name) : null,
+    s.host ? h('code',{key:'identity',class:'host-facts'},session.controls || s.name) : null,
     s.address ? h("p", { key:"addr" }, h("a", { href:s.address, target:"_blank", rel:"noopener" }, s.address)) : null,
     s.command ? h("pre", { key:"cmd", class:"codeblock service-command" }, s.command) : null,
     s.directory ? h("p", { key:"dir", class:"ctx" }, h("code", null, s.directory)) : null,
@@ -2058,12 +2058,13 @@ function openService(ray, name, selected) {
   showPanel();
   void loadServiceLog(session);
   if (session.managed || remote) {
+    const interval = session.controls ? 10000 : 3000;
     const poll = () => {
       if (panelCard !== session) return;
       if (!document.hidden) void loadServiceLog(session);
-      setTimeout(poll, 3000);
+      setTimeout(poll, interval);
     };
-    setTimeout(poll, 3000);
+    setTimeout(poll, interval);
   }
 }
 pbody.addEventListener("click", async e => {
@@ -6041,7 +6042,7 @@ async function loadServices() {
     if (remote && window.__arpehMe?.guest) return;
     try {
       const route = remote ? '/api/rays/' + encodeURIComponent(RAY) + '/remote-services' : '/api/board/shared/services?project=' + encodeURIComponent(RAY);
-      const response = await fetch(route,{cache:'no-store',signal:AbortSignal.timeout(6500)});
+      const response = await fetch(route,{cache:'no-store',signal:AbortSignal.timeout(remote ? 13000 : 6500)});
       if (remote && response.status === 403) { serverServices = []; serverError = ''; return; }
       if (!response.ok) throw Error();
       const data = await response.json();

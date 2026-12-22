@@ -75,7 +75,7 @@ test('legacy migration has no write or log path and missing SDK never reaches th
     for (const action of ['stop','start','restart']) expect((await ask('/live/'+action,'POST')).status).toBe(405);
     expect((await ask('/live/logs?stream=stdout')).status).toBe(405);
     expect((await (await ask()).json()).services[0]).toMatchObject({status:'unknown',controls:null,outdated:false,logs:false});
-    writeFileSync(file,JSON.stringify([{...b,manager:'bgrun',transport:'sdk'}]));
+    writeFileSync(file,JSON.stringify([{...b,manager:'bgrun',transport:'sdk',user:'apps'}]));
     expect((await (await ask()).json()).services[0]).toMatchObject({status:'unknown',controls:null,outdated:false,logs:false});
     expect((await ask('/live/logs?stream=stdout')).status).toBe(503);
     const {parseStatus}=await import('./legacy-service-status');

@@ -7,13 +7,15 @@
     "check:client": "tsc -p tsconfig.client.json"
   },
   "dependencies": {
+    "bgrun": "github:gberlian/bgrun#874306c407b66f02f0a830a01065394079a6e971",
     "highlight.js": "11.11.1",
     "jsx-ai": "^0.23.1",
     "markdown-it": "^15.0.3",
     "md-aio": "0.2.0",
     "puppeteer-core": "^26.0.0",
     "sucrase": "3.35.1",
-    "tradjs": "4.6.5"
+    "tradjs": "4.6.5",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/bun": "1.2.21",

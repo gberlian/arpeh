@@ -394,7 +394,7 @@ The workspace agent creates a workspace with workspace_create, only when the own
 |---|---|
 | `manager: legacy` | Temporary status only, through the installation's `service-host.json` (`host`: SSH destination). No app commands. |
 | `manager: arpeh` or `bgrun` without transport | Old read-only bridge into the server workspace named by `scope`. |
-| `manager: bgrun`, `transport: sdk` | `scope` must be the bgrun ownership group. The SDK connector is pending; no CLI or bridge fallback. |
+| `manager: bgrun`, `transport: sdk` | Set `user` to the Linux account and `scope` to the bgrun group. The SDK connects over private SSH using `service-host.json`. No fallback to another account, CLI or board. |
 
 ![[../../board/src/remote-services.ts#ServiceBinding]]
 

@@ -4,12 +4,12 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { installDir } from './config.ts';
 import { legacyStatus } from './legacy-service-status';
-import { connectBgrun, matchesProcess, type ConnectBgrun, type RegisteredProcess } from './remote-bgrun';
+import { connectBgrun, matchesProcess, validAccount, type ConnectBgrun, type RegisteredProcess } from './remote-bgrun';
 import { remoteBoards } from './remote-boards.ts';
 
 export type ServiceBinding = {
   workspace: string; project: string; id: string; label: string;
-  host: 'server'; manager: 'arpeh' | 'bgrun' | 'legacy'; transport?: 'sdk'; port?: number; scope: string; name: string;
+  host: 'server'; manager: 'arpeh' | 'bgrun' | 'legacy'; user?: string; transport?: 'sdk'; port?: number; scope: string; name: string;
   site?: string; serverOnly?: boolean; dashboardProject?: string;
 };
 const slug = /^[a-z0-9][a-z0-9-]{0,80}$/;
@@ -25,7 +25,7 @@ export function serviceBindings(workspace: string, project?: string, dir = insta
     if (!valid(workspace, slug) || !valid(b.project, slug) || !valid(b.id, slug) || seen.has(b.id) ||
         !valid(b.scope, slug) || !valid(b.name, service) || !valid(b.label, /^[\w .&()-]{1,80}$/) ||
         b.host !== 'server' || !['arpeh','bgrun','legacy'].includes(b.manager) ||
-        (b.transport !== undefined && (b.transport !== 'sdk' || b.manager !== 'bgrun')) ||
+        (b.transport === 'sdk' ? b.manager !== 'bgrun' || !validAccount(b.user) : b.transport !== undefined || b.user !== undefined) ||
         (b.port !== undefined && (!Number.isInteger(b.port) || b.port < 1 || b.port > 65535)) ||
         (b.dashboardProject !== undefined && !valid(b.dashboardProject, slug)) ||
         (b.site !== undefined && !valid(b.site, /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}\/?$/))) throw Error('Invalid service binding.');
@@ -75,6 +75,7 @@ const sshUnavailable = 'Status unavailable. Check the private SSH connection.';
 const sdkUnavailable = 'Remote bgrun unavailable. Check the SDK and private SSH connection.';
 const outdated = 'Outdated link. Check the saved service name and manager.';
 
+const identity = (b: ServiceBinding) => `${b.user}/${b.scope}/${b.name}`;
 function statusRow(b: ServiceBinding, row: RemoteRow | null | undefined, error = unavailable) {
   // null = no trustworthy reply; undefined = successful inventory but no exact match.
   const status = row && ['running','stopped','crashed','starting'].includes(row.status) ? row.status : 'unknown';
@@ -83,7 +84,7 @@ function statusRow(b: ServiceBinding, row: RemoteRow | null | undefined, error =
   return {host:b.host, binding:b.id, project:b.project, name:b.name, label:b.label, status, manager:b.manager,
     port:row && Number.isInteger(port) && port > 0 && port <= 65535 ? port : row ? b.port ?? null : null,
     pid:Number.isSafeInteger(row?.pid) ? row!.pid : null, outdated:row === undefined,
-    controls:b.transport === 'sdk' && !issue ? `${b.scope}/${b.name}` : null, logs:b.manager !== 'legacy' && !issue,
+    controls:b.transport === 'sdk' && !issue ? identity(b) : null, logs:b.manager !== 'legacy' && !issue,
     separateLogs:b.manager === 'bgrun' || row?.separateLogs !== false, address:b.site ?? null,
     checkedAt:new Date().toISOString(), issue};
 }
@@ -100,14 +101,20 @@ export async function remoteServices(ray: string, project?: string, dir = instal
   const scopes = new Map<string,ReturnType<typeof inventory>>();
   const names = [...new Set(bindings.filter(b => b.manager === 'legacy').map(b => b.name))];
   const legacy = names.length ? legacyStatus(dir,names).catch(() => null) : null;
-  const processes = bindings.some(b => b.transport === 'sdk') ? Promise.resolve().then(() => connect(dir).list()).catch(() => null) : null;
+  // Each Linux account owns a different registry. Share one SSH list per account,
+  // never a cross-account name index. One unavailable account cannot hide the others.
+  const processes = new Map<string,Promise<RegisteredProcess[] | null>>();
+  for (const {transport,user} of bindings) {
+    if (transport !== 'sdk' || !user || processes.has(user)) continue;
+    processes.set(user, Promise.resolve().then(async () => (await connect(dir,user)).list()).catch(() => null));
+  }
   return Promise.all(bindings.map(async b => {
     if (b.manager === 'legacy') {
       const rows = await legacy;
       return {...statusRow(b,rows ? rows.find(r => r.name === b.name) : null,sshUnavailable),dashboard:null};
     }
     if (b.transport === 'sdk') {
-      const rows = await processes;
+      const rows = await processes.get(b.user!);
       const matches = rows?.filter(r => r.name === b.name);
       const row = matches ? sdkRow(b,matches.length === 1 ? matches[0]! : null) : statusRow(b,null,sdkUnavailable);
       return {...row,dashboard:null};
@@ -146,25 +153,29 @@ export async function remoteServiceResponse(req:Request, privateOwner:boolean, d
     if (b.transport === 'sdk') {
       // The page confirms the identity it displayed, never supplies a command, host or group.
       if (control && req.headers.get('origin') !== url.origin) return json({error:'Forbidden'},403);
-      if (control && (req.headers.get('x-arpeh-service') !== `${b.scope}/${b.name}` || await req.text())) return json({error:'Service link changed. Refresh status.'},409);
-      if (control && inFlight.has(b.name)) return json({error:'Service action already in progress.'},409);
-      if (control) inFlight.add(b.name);
+      if (control && (req.headers.get('x-arpeh-service') !== identity(b) || await req.text())) return json({error:'Service link changed. Refresh status.'},409);
+      const key = `${b.user}/${b.name}`;
+      if (control && inFlight.has(key)) return json({error:'Service action already in progress.'},409);
+      if (control) inFlight.add(key);
       try {
-        const sdk = connect(dir);
+        const sdk = await connect(dir,b.user!);
         const state = sdkRow(b,await sdk.get(b.name));
         if (state.issue) return json({error:state.issue},409);
         if (!control) {
-          const logs = await sdk.logs(b.name,{lines:100});
-          const output = stream === 'history' ? `${logs.stdout}\n${logs.stderr}` : stream === 'stdout' ? logs.stdout : logs.stderr;
+          // Never forward history metadata, which can include private command arguments.
+          const output = stream === 'history'
+            ? (await sdk.history(b.name,{limit:100})).reverse().map(({at,event,pid}) => `${at} · ${event}${pid ? ' · PID '+pid : ''}`).join('\n')
+            : (await sdk.logs(b.name,{lines:100}))[stream === 'stdout' ? 'stdout' : 'stderr'];
           return json({output:safeLogTail(output),status:state});
         }
         if ((action === 'start') !== (state.status === 'stopped')) return json({error:'State changed. Refresh status.'},409);
-        const proc = action === 'start' ? await sdk.startRegistered(b.name) : action === 'stop' ? await sdk.stop(b.name) : await sdk.restart(b.name);
+        // restart(name) also resumes a stopped registration using its saved settings.
+        const proc = action === 'stop' ? await sdk.stop(b.name) : await sdk.restart(b.name);
         const updated = sdkRow(b,proc);
         if (updated.status !== (action === 'stop' ? 'stopped' : 'running')) return json({error:'Could not confirm service state. Refresh status.'},502);
         return json({status:updated});
       } catch { return json({error:sdkUnavailable},503); }
-      finally { if (control) inFlight.delete(b.name); }
+      finally { if (control) inFlight.delete(key); }
     }
     if (control || b.manager === 'legacy') return json({error:'Status only until this app moves to bgrun.'},405);
     const origin = bridge(dir);

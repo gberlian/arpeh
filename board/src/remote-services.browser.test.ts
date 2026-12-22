@@ -8,7 +8,7 @@ import { projectPage } from './projects-page.ts';
 import { injectSidebar } from './personal-sidebar.ts';
 import { buildBoardClients } from './client-entry.ts';
 import type { RemoteBgrun, RegisteredProcess } from './remote-bgrun';
-import { remoteServiceResponse } from './remote-services.ts';
+import { remoteServiceResponse, serviceBindings } from './remote-services.ts';
 
 // Render the checkout client against the running board's read-only shell. The test bridge and both
 // log sources are ephemeral; the optional live smoke test reads the owner's two bindings without mutations.
@@ -32,7 +32,7 @@ async function check(ray:string,project:string,dir:string,fixture:boolean,manage
     async list(){if(disconnected) throw Error('private');return [{...proc,group},{...proc,name:'not-authorized'}];},
     async get(n){return n===name ? {...proc,group} : null;},
     async logs(n){expect(n).toBe(name);return {stdout:'SDK output\nToken=private',stderr:'SDK errors'};},
-    async startRegistered(n){return change(n,'start');},async stop(n){return change(n,'stop');},async restart(n){return change(n,'restart');},
+    async history(){return [{at:'2026-12-22',event:'guard_restart',pid:333}];},async stop(n){return change(n,'stop');},async restart(n){return change(n,proc.status==='stopped'?'start':'restart');},
   };
   const bridge = fixture ? Bun.serve({hostname:'127.0.0.1',port:0,fetch(req){
     const u = new URL(req.url);
@@ -44,7 +44,7 @@ async function check(ray:string,project:string,dir:string,fixture:boolean,manage
   if (bridge) {
     writeFileSync(path.join(dir,'remote-boards.json'), JSON.stringify([{name:'server',url:bridge.url.origin}]));
     writeFileSync(path.join(dir,'service-bindings.json'), JSON.stringify([
-      ...(managed ? [{workspace:ray,project,id:'ssh',label:'SDK app',host:'server',scope:'runtime',manager:'bgrun',transport:'sdk',name}] : []),
+      ...(managed ? [{workspace:ray,project,id:'ssh',label:'SDK app',host:'server',scope:'runtime',manager:'bgrun',transport:'sdk',user:'apps',name}] : []),
       {workspace:ray,project,id:'live',label:'catchup',host:'server',scope:'runtime',manager:'arpeh',name,site:'https://example.org'}]));
   }
   const assets = await buildBoardClients();
@@ -52,7 +52,7 @@ async function check(ray:string,project:string,dir:string,fixture:boolean,manage
   try {
     const page = await browser.newPage();
     const html = injectSidebar(injectTheme(projectPage(ray,'test'),readThemes(dir),true,false,ray),{guest:false,name:'Tester',workspace:null});
-    page.setDefaultTimeout(8500);
+    page.setDefaultTimeout(fixture ? 8500 : 20000);
     await page.setViewport({width:1380,height:880});
     const errors:string[] = [];
     page.on('dialog',d=>void d.accept());
@@ -89,10 +89,22 @@ async function check(ray:string,project:string,dir:string,fixture:boolean,manage
     await page.click('[data-project-detail=services]');
     await wait(row('server'),'Server · live');
     if (fixture) await wait(row('local'),'Mac preview');
+    if (!fixture && ray==='infra') {
+      const target=row('server');
+      await wait(target,'Manage');
+      expect(await page.$eval(target,x=>x.textContent)).toContain('claude-relay');
+      if(process.env.SERVICE_SHOT) await (await page.waitForSelector('#project-details'))!.screenshot({path:`${process.env.SERVICE_SHOT}/infra.png`});
+      await page.click(target+' button');
+      await page.click('[data-log-stream=history]');
+      await wait(log,'PID');
+      expect(await page.$eval('.service-detail',x=>x.textContent)).toContain('arpeh/nevacloud-dec11/claude-relay');
+      if(process.env.SERVICE_SHOT) await (await page.waitForSelector('.service-detail'))!.screenshot({path:`${process.env.SERVICE_SHOT}/events.png`});
+      expect(errors).toEqual([]);return;
+    }
     if (managed) {
       const url=origin+`/api/rays/${ray}/remote-services`;
       const api=(route:string,owner:boolean,method='GET',headers={})=>remoteServiceResponse(new Request(url+route,{method,headers}),owner,dir,()=>sdk);
-      const headers={origin,'x-arpeh-service':'runtime/'+name};
+      const headers={origin,'x-arpeh-service':'apps/runtime/'+name};
       for(const route of ['', '/ssh/logs?stream=stdout','/ssh/stop','/ssh/restart','/ssh/start']) {
         expect((await api(route,false,route && !route.includes('logs')?'POST':'GET',headers)).status).toBe(403);
       }
@@ -108,6 +120,7 @@ async function check(ray:string,project:string,dir:string,fixture:boolean,manage
       await page.click(target+' button'); await wait(log,'SDK output');
       expect(await page.$eval(log,x=>x.textContent)).not.toContain('private');
       await page.click('[data-log-stream=stderr]'); await wait(log,'SDK errors');
+      await page.click('[data-log-stream=history]'); await wait(log,'guard_restart');
       const click = async(action:string,word:string)=>{
         const selector=`[data-remote-action=${action}]`;
         await page.waitForSelector(selector+':enabled',{visible:true}); await page.click(selector); await wait('#svc-out',word);
@@ -139,10 +152,12 @@ async function check(ray:string,project:string,dir:string,fixture:boolean,manage
       console.log(ray,await page.$$eval('#project-details .host-service',xs=>xs.map(x=>x.textContent)));
       expect(await page.$eval(row('server'),x=>x.textContent)).toContain('Running');
       if(ray==='youtube2') expect(await page.$eval(row('server')+' a',a=>a.getAttribute('href'))).toBe('https://youtube2.xyz');
-      expect(await page.$eval(row('server'),x=>x.textContent)).toContain('Read only');
+      const readOnly=serviceBindings(ray,project,dir)[0]!.manager==='legacy';
+      expect(await page.$eval(row('server'),x=>!x.querySelector('button'))).toBe(readOnly);
+      await wait(row('server'),readOnly?'Read only':'Manage');
       if(process.env.SERVICE_SHOT) await (await page.waitForSelector('#project-details'))!.screenshot({path:`${process.env.SERVICE_SHOT}/${ray}.png`});
     }
-    if (!fixture) { expect(await page.$(row('server')+' button')).toBeNull();expect(errors).toEqual([]);return; }
+    if (!fixture) { expect(errors).toEqual([]);return; }
     const count = localLogs;
     await page.click(row('server')+' button'); await wait('.service-detail h2','Server · live');
     expect(await page.$('#svc-restart')).toBeNull();
@@ -172,6 +187,9 @@ test('Mac preview and live server have separate logs even at one name and port',
     console.log('Same name and port: Mac PID 111, server PID 222. Logs and refresh stay on the selected host. Bridge down → Unknown, never Mac logs.');
   } finally { rmSync(dir,{recursive:true,force:true}); }
 },30000);
+if(process.env.SDK_SMOKE_DIR) test('live SDK reads without mutations',async()=>{
+  await check('infra','e5f6fe5e-f87b-4b91-b4a5-f4c01c195a19',process.env.SDK_SMOKE_DIR!,false);
+},45000);
 if(smoke) test('live service reads',async()=>{
   await check('youtube2','029f19af-40e5-4469-8362-350da6a86fc8',smoke,false);
   await check('vpn-service-1','50c5dee6-4f39-4d89-a404-bd1666bcc781',smoke,false);

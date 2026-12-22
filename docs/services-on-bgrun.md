@@ -4,7 +4,7 @@
 |---|---|
 | Mac project preview | The existing manager until explicitly migrated. The SDK adapter is tested, not active. |
 | Existing server app without bgrun | Temporary read-only status on private SSH. Old server-board previews keep their read-only bridge until retired. |
-| Migrated server app | Arpeh → bgrun SDK → private SSH → server bgrun. The connector stays off until the remote SDK is available. No server Arpeh required. |
+| Migrated server app | Arpeh → bgrun SDK → private SSH → server bgrun. Each Linux account has a separate service list. No server Arpeh required. |
 
 ## Mac
 
@@ -21,8 +21,14 @@ For one app at a time:
 
 ## Server
 
-Infra moves one app at a time. Match the exact bgrun group and name, verify health and logs, then switch only its installation link. Revert that link if Infra rolls the app back. Remove temporary reads after Infra confirms the final migration.
+Infra moves one app at a time. Match the exact Linux account, bgrun group and name, verify health and logs, then switch only its installation link. Revert that link if Infra rolls the app back. Remove temporary reads after Infra confirms the final migration.
 
-![[../board/src/remote-bgrun.ts#RemoteBgrun]]
+**Start** resumes the stopped registration with the server’s saved settings. It never uploads a command or environment. **History** shows lifecycle events, not the command or its arguments. If the group changes or the name disappears, refresh the link before attempting another action.
+
+![[../board/src/remote-bgrun.ts#connectBgrun]]
+
+![[../board/src/remote-services.ts#remoteServices]]
+
+![[../board/src/remote-services.ts#remoteServiceResponse]]
 
 ![[../board/src/legacy-service-status.ts#legacyStatus]]

@@ -1,19 +1,32 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import type { BgrunLike, BgrunProc } from './service-backend';
 
-/** The SSH adapter must implement these operations on existing registrations only.
- * In particular start must not send a command or environment from the board. */
+export function serviceHost(dir: string): string {
+  const {host} = JSON.parse(readFileSync(path.join(dir, 'service-host.json'), 'utf8'));
+  if (typeof host !== 'string' || !/^(?:[a-z_][a-z0-9_-]*@)?[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$/.test(host)) throw Error('Invalid server.');
+  return host;
+}
+export const validAccount = (user:unknown): user is string => typeof user === 'string' && /^[a-z_][a-z0-9_-]{0,31}$/.test(user);
 export type RegisteredProcess = BgrunProc & { group: string | null };
 export type RemoteBgrun = Pick<BgrunLike, 'logs'> & {
   list(): Promise<RegisteredProcess[]>;
   get(name: string): Promise<RegisteredProcess | null>;
-  startRegistered(name: string): Promise<RegisteredProcess>;
   stop(name: string): Promise<RegisteredProcess>;
   restart(name: string): Promise<RegisteredProcess>;
+  history(name:string, options:{limit:number}): Promise<{at:string;event:string;pid:number|null}[]>;
 };
-export type ConnectBgrun = (dir: string) => RemoteBgrun;
+export type ConnectBgrun = (dir: string, user: string) => RemoteBgrun | Promise<RemoteBgrun>;
 
-// No CLI, remote board or local-process fallback. Wire the released SDK here.
-export const connectBgrun: ConnectBgrun = () => { throw Error('Remote bgrun SDK not installed.'); };
+/** The pinned GitHub release doesn't include dist. Bun runs its SDK source
+ * without executing a dependency build or installing tsc in production. */
+export async function connectBgrun(dir:string, user:string): Promise<RemoteBgrun> {
+  if (!validAccount(user)) throw Error('Invalid service account.');
+  const host = serviceHost(dir);
+  const source = new URL('./src/sdk.ts', import.meta.resolve('bgrun/package.json'));
+  const {createBgrun} = await import(source.href);
+  return createBgrun({host,user});
+}
 
 export function matchesProcess(p: RegisteredProcess | null, binding: {name:string; scope:string}): p is RegisteredProcess {
   return !!p && p.name === binding.name && p.group === binding.scope && ['running','stopped'].includes(p.status);

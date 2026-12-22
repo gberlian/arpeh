@@ -2,14 +2,7 @@
  * No lifecycle commands, journal, credentials or arbitrary SSH arguments. */
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-
-export function serviceHost(dir: string): string {
-  const {host} = JSON.parse(readFileSync(path.join(dir, 'service-host.json'), 'utf8'));
-  if (typeof host !== 'string' || !/^(?:[a-z_][a-z0-9_-]*@)?[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$/.test(host)) throw Error('Invalid server.');
-  return host;
-}
+import { serviceHost } from './remote-bgrun';
 
 export async function legacyStatus(dir: string, names: string[]) {
   if (!names.length || names.some(name => !/^[a-zA-Z0-9][\w.-]{0,127}$/.test(name))) throw Error('Invalid service.');
