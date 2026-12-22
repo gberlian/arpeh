@@ -123,6 +123,7 @@ export const projectCreateTool = () => jsx("tool", {
     jsx("param", { name:"purpose", type:"string", children:"Why the project exists, in the owner's words." }),
     jsx("param", { name:"expectations", type:"string", children:"What it must deliver, one expectation per line." }),
     jsx("param", { name:"requirements", type:"string", children:"Starting requirements the owner gave, one per line; each becomes a card on its board." }),
+    jsx("param", { name:"repository", type:"string", children:"Only when the owner names one: an existing folder (full path) or a GitHub URL to use instead of a new repository. It is never changed or re-initialized." }),
   ],
 }) as ToolNode;
 

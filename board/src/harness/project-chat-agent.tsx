@@ -83,6 +83,14 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
   };
   const noProject = (named: string) => "No project " + JSON.stringify(named) + ". Projects: " + boardProjects(root, ray).map(p => p.title).join(", ");
   // Owner 10 Dec and 20 Dec: a project's agent and the workspace agent create projects; starting requirements become cards.
+  // Owner 22 Dec: only the workspace agent in a turn the owner started may use an existing folder or GitHub repository;
+  // teammates and turns other agents started always get a new one. An existing repository is never changed.
+  const existingRepository = (raw: unknown) => {
+    const text = typeof raw === "string" ? raw.trim() : "";
+    if (!text) return undefined;
+    if (!(chat?.workspace && deps.ownerAccess === true)) throw new Error("Only the workspace agent in a turn the owner started can use an existing repository.");
+    return /^(https?:\/\/|git@)/i.test(text) || /^github\.com\//i.test(text) ? { kind: "github", url: text } : { kind: "folder", path: text };
+  };
   const createProject = async (args: Record<string, unknown>) => {
     try {
       const input = { id: randomUUID(), title: args.title, purpose: args.purpose, expectations: args.expectations };
@@ -90,7 +98,7 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
       const requirements = typeof args.requirements === "string"
         ? args.requirements.split(/\r?\n/).map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter(Boolean) : [];
       if (requirements.length > 24) return { content: "Give up to 24 starting requirements.", isError: true };
-      const repository = await provisionRepository(root, ray, input.id, String(args.title ?? ""), parseRepositoryChoice(undefined), { folder: deps.repoFolder });
+      const repository = await provisionRepository(root, ray, input.id, String(args.title ?? ""), parseRepositoryChoice(existingRepository(args.repository)), { folder: deps.repoFolder });
       const made = createDeliveryProject(root, ray, input, repository);
       if (readConfig(root, ray)) await enableDeliveryAgent(root, ray, made);
       for (const text of requirements) await addRequirement(root, ray, made.id, text);
