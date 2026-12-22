@@ -64,16 +64,22 @@ type Completed = {
   };
 };
 
+// A lost transport is different from a provider-declared failure or a cancellation.
+class TruncatedStream extends Error {
+  constructor() { super("The ChatGPT response ended before completion."); }
+}
+
 async function completedResponse(response: Response, progress: () => void): Promise<Completed> {
-  if (!response.body) throw Error("ChatGPT returned an empty response.");
+  if (!response.body) throw new TruncatedStream();
   const reader = response.body.getReader(), decoder = new TextDecoder();
   let buffer = "";
   function event(frame: string): Completed | undefined {
     const data = frame.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => line.slice(5).trimStart()).join("\n");
     if (!data || data === "[DONE]") return;
     const payload = JSON.parse(data) as { type?:string; response?:Completed };
-    if (payload.type === "response.completed" && payload.response) return payload.response;
-    if (payload.type === "response.failed" || payload.type === "response.incomplete" || payload.type === "error") {
+    if (payload.type === "response.completed" && payload.response && (!payload.response.status || payload.response.status === "completed")) return payload.response;
+    if (payload.type === "response.cancelled" || payload.type === "response.canceled") throw Error("ChatGPT cancelled this response.");
+    if (payload.type === "response.failed" || payload.type === "response.incomplete" || payload.type === "error" || payload.type === "response.completed") {
       const code = (payload as any).response?.error?.code ?? (payload as any).error?.code ?? (payload as any).code;
       if (/rate_limit|usage_limit|insufficient_quota/.test(code)) throw Error("Your ChatGPT plan reached its usage limit.");
       throw Error("ChatGPT ended this response before it was complete.");
@@ -81,7 +87,11 @@ async function completedResponse(response: Response, progress: () => void): Prom
   }
   try {
     for (;;) {
-      const chunk = await reader.read();
+      const chunk = await reader.read().catch(error => {
+        if (error?.name === "AbortError" || error?.name === "TimeoutError") throw error;
+        if (error instanceof TypeError || ["ECONNRESET", "EPIPE", "ConnectionClosed"].includes(error?.code)) throw new TruncatedStream();
+        throw error;
+      });
       if (chunk.value?.byteLength) progress();
       buffer += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream:true });
       const frames = buffer.split(/\r?\n\r?\n/);
@@ -91,9 +101,14 @@ async function completedResponse(response: Response, progress: () => void): Prom
         if (complete) return complete;
       }
       if (chunk.done) {
-        const complete = event(buffer);
-        if (complete) return complete;
-        throw Error("The ChatGPT response ended before completion.");
+        try {
+          const complete = event(buffer);
+          if (complete) return complete;
+        } catch (error) {
+          // EOF can split the final JSON frame. Never retry a complete error event.
+          if (!(error instanceof SyntaxError)) throw error;
+        }
+        throw new TruncatedStream();
       }
       if (buffer.length > 16 * 1024 * 1024) throw Error("The ChatGPT stream event was too large.");
     }
@@ -122,25 +137,37 @@ export function createChatGPTPlanCall({ fetcher = fetch, credential = chatGPTAcc
     progress();
     let raw: Completed;
     try {
-      const response = await fetcher(endpoint, {
-        method:"POST", redirect:"error", signal,
-        headers:{ authorization:"Bearer " + token, "content-type":"application/json", accept:"text/event-stream" },
-        body:JSON.stringify(body),
-      });
-      if (!response.ok) {
-        if (response.status === 429) {
-          const body = await response.json().catch(() => null);
-          const retry = response.headers.get("retry-after");
-          const reset = Number(body?.error?.resets_at)*1000 || (retry && (Number(retry) ? Date.now()+Number(retry)*1000 : Date.parse(retry)));
-          throw Object.assign(Error("Your ChatGPT plan reached its usage limit."), {resetAt:reset});
+      // Retry only this read once, inside the same silence/abort budget. The serialized
+      // history already contains completed tool results. Never restart the agent loop.
+      const serialized = JSON.stringify(body);
+      for (let attempt = 0; ; attempt++) {
+        signal.throwIfAborted();
+        const response = await fetcher(endpoint, {
+          method:"POST", redirect:"error", signal,
+          headers:{ authorization:"Bearer " + token, "content-type":"application/json", accept:"text/event-stream" },
+          body:serialized,
+        });
+        if (!response.ok) {
+          if (response.status === 429) {
+            const body = await response.json().catch(() => null);
+            const retry = response.headers.get("retry-after");
+            const reset = Number(body?.error?.resets_at)*1000 || (retry && (Number(retry) ? Date.now()+Number(retry)*1000 : Date.parse(retry)));
+            throw Object.assign(Error("Your ChatGPT plan reached its usage limit."), {resetAt:reset});
+          }
+          await response.body?.cancel();
+          throw Error(response.status === 401 || response.status === 403
+            ? "ChatGPT declined this model or authorization. Check the workspace connection and model."
+            : "ChatGPT Responses returned HTTP " + response.status + ".");
         }
-        await response.body?.cancel();
-        throw Error(response.status === 401 || response.status === 403
-          ? "ChatGPT declined this model or authorization. Check the workspace connection and model."
-          : "ChatGPT Responses returned HTTP " + response.status + ".");
+        try {
+          raw = await completedResponse(response, progress);
+          signal.throwIfAborted();
+          break;
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!(error instanceof TruncatedStream) || attempt !== 0) throw error;
+        }
       }
-      raw = await completedResponse(response, progress);
-      signal.throwIfAborted();
     } catch (error) {
       if (signal.aborted) throw signal.reason;
       throw error;
@@ -149,6 +176,7 @@ export function createChatGPTPlanCall({ fetcher = fetch, credential = chatGPTAcc
       options.signal?.removeEventListener("abort", stop);
     }
     const output = raw.output ?? [], tools = new Set(prepared.tools.map(tool => tool.name));
+    const seen = new Set(prepared.messages.filter(message => message.role === "tool").map(message => message.toolCallId));
     const toolCalls: ToolCall[] = [];
     let text = "";
     for (const item of output) {
@@ -163,6 +191,8 @@ export function createChatGPTPlanCall({ fetcher = fetch, credential = chatGPTAcc
           (item.namespace != null && item.namespace !== namespace) || typeof item.arguments !== "string") {
         throw Error("ChatGPT returned an unknown or incomplete tool call.");
       }
+      if (seen.has(item.call_id)) throw Error("ChatGPT repeated a tool call. The action was not repeated.");
+      seen.add(item.call_id);
       const args = JSON.parse(item.arguments) as JsonObject;
       if (!args || typeof args !== "object" || Array.isArray(args)) throw Error("ChatGPT returned invalid tool arguments.");
       toolCalls.push({ id:item.call_id, name:item.name, args,

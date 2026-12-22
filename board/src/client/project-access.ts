@@ -11,7 +11,7 @@ type Chat = { model?:string; effort?:string; provider?:string; busy:boolean; tur
 export function projectAccess(grant: ProjectAccess) {
   const { account, api, projectId } = grant;
   const prefix = `repo:${projectId}/`;
-  async function request<T>(route: string, message?: { text?:string; images?:Upload[]; model?:string; effort?:string }): Promise<T> {
+  async function request<T>(route: string, message?: { resumeTurnId?:string; text?:string; images?:Upload[]; model?:string; effort?:string }): Promise<T> {
     const headers = new Headers({ "x-expected-account":account });
     if (message !== undefined) headers.set("content-type", "application/json");
     const response = await fetch(api + route, { cache:"no-store", headers, signal:AbortSignal.timeout(message?.images?.length ? 180000 : 12000),
@@ -36,6 +36,7 @@ export function projectAccess(grant: ProjectAccess) {
       return { id:account, projectId, busy, model, effort, provider, turns:turns.map(turn => ({ ...turn, images:turn.images?.map(image => ({ ...image, url:api + "/files/" + encodeURIComponent(image.file) })), answer:turn.reply, by:turn.by, events:[],
         ms:turn.endedAt && turn.at ? Date.parse(turn.endedAt) - Date.parse(turn.at) : undefined })) };
     },
+    retry: (resumeTurnId:string) => request("",{resumeTurnId}),
     send: (message:string, images?:Upload[]) => request("", images?.length ? { text:message, images } : { text:message }),
     async document(source:string) {
       if (!source.startsWith(prefix)) throw Error("Document not found.");

@@ -4,7 +4,7 @@ import { checkWriterModel, withTimeout } from './board-validator.ts';
 import { boardProjects } from './delivery-projects.ts';
 import { createChatGPTPlanCall } from './harness/chatgpt-responses.ts';
 import { callClaudeCode } from './harness/claude-code.ts';
-import { ChatError, ensureWorkspaceAgent, listProjectChats, workspaceFeed } from './harness/project-chats.ts';
+import { ChatError, ensureWorkspaceAgent, linkedChat, listProjectChats, workspaceFeed } from './harness/project-chats.ts';
 import { callOptions, readConfig, usesChatGPTPlan, usesClaudeCode } from './harness/provider.ts';
 
 /** Owner 18 Dec: the workspace page's one chat. /feed: the messages sent from the workspace view and their replies (owner 19 Dec: separate from the project chats); /route: the project a message is about. */
@@ -75,6 +75,8 @@ export async function handleWorkspaceChat(url: URL, root: string, ray: string, k
     catch (error) { return Response.json({ error: (error as Error).message }, { status: error instanceof ChatError ? error.status : 500, headers }); }
   }
   if (kind === 'feed') {
+    const turn = url.searchParams.get('turn');
+    if (turn) return Response.json({target:linkedChat(root,ray,turn)}, {headers});
     const titles = new Map(boardProjects(root, ray).map(p => [p.id, p.title]));
     const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit')) || 60));
     return Response.json({ turns: workspaceFeed(root, ray, limit).map(t => ({ ...t, title: titles.get(t.projectId) ?? '' })) }, { headers });

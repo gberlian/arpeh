@@ -511,6 +511,24 @@ function readEvents(dir: string, id: string): ChatEvent[] {
   } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
 }
 
+// A continuation can itself stop before the model answers. Walk its chain so a second
+// Continue still includes the last completed work, even if the newest trace is empty.
+function progressEvents(dir:string, id:string) {
+  const seen = new Set<string>(), batches:ChatEvent[][] = [];
+  let current:string|undefined = id, ends = 0;
+  while (current && CHAT_ID.test(current) && !seen.has(current) && ends < 12) {
+    seen.add(current);
+    const events = readEvents(dir,current);
+    batches.unshift(events);
+    ends += events.filter(e => e.kind === "end").length;
+    current = read<Turn>(turnFile(dir,current))?.continuedFrom;
+  }
+  return batches.flat();
+}
+function hasProgress(dir:string, id:string) {
+  return progressEvents(dir,id).some(e => e.kind === "start" && e.name !== "context_fold" && e.name !== "no_progress");
+}
+
 export function continuationMessage(original: string, events: ChatEvent[]) {
   const starts = new Map(events.flatMap(event => event.kind === "start" ? [[event.id, event] as const] : []));
   const results = events.flatMap(event => {
@@ -520,7 +538,7 @@ export function continuationMessage(original: string, events: ChatEvent[]) {
     return [`- ${start.title || start.name}${event.failed ? " (failed)" : ""}${tail ? "\n  " + tail : ""}`];
   }).slice(-12);
   return [
-    "Resume the interrupted turn in the existing checkout. Use the recorded progress and finish the remaining work. Only repeat checks that you need to verify the current state.",
+    "Resume the interrupted turn in the existing checkout. Use the recorded progress and finish the remaining work. Do not repeat completed actions. Verify uncertain results before acting.",
     "Original request:\n" + (original || "Look at the attached image."),
     ...(results.length ? ["Recent tool results from the interrupted turn:\n" + results.join("\n")] : []),
   ].join("\n\n");
@@ -557,7 +575,7 @@ export function projectChatRevision(root: string, ray: string, id: string): stri
   return parts.join("|");
 }
 
-export async function projectChatView(root: string, ray: string, id: string) {
+export async function projectChatView(root: string, ray: string, id: string, linked?: string) {
   const chat = getProjectChat(root, ray, id);
   const dir = directory(root, ray, id), checkout = checkoutPath(root, ray, id);
   const turns = getTurns(dir);
@@ -573,10 +591,11 @@ export async function projectChatView(root: string, ray: string, id: string) {
     // A working copy being made for this chat's project, shown as "Preparing working copy · 70%" (owner 7 Dec).
     preparing:(() => { const all = preparingProjects(root, ray); return all[chat.projectId ?? ""] ?? all[id]; })(),
     // Owner 6 Dec: each message shows how long it took and its API price estimate.
-    turns: turns.slice(-50).map(({ id, at, endedAt, text, answer, error, source, stopped, provider, auth, images, continuedFrom, by, author, model, effort, switchReason, waitUntil }) => {
+    turns: turns.filter((t,i) => i >= turns.length - 50 || t.id === linked).map(({ id, at, endedAt, text, answer, error, source, stopped, provider, auth, images, continuedFrom, by, author, model, effort, switchReason, waitUntil }) => {
       const trace = read<ChatTrace>(traceFile(dir, id)), events = readEvents(dir, id);
       const usd = trace?.usage ? modelUsage({ provider: trace.provider, model: trace.model, usage: trace.usage }).estimate : null;
       return { id, at, endedAt, text, answer, author, model:trace?.model || model, effort, switchReason, waitUntil, error:error ? turnErrorSummary(error) : undefined, source, stopped, provider:trace?.provider ?? provider, auth:trace?.auth ?? auth,
+        hasSteps:error && continuedFrom && id===turns.at(-1)?.id ? hasProgress(dir,id) : undefined,
         ...(images?.length && !continuedFrom ? { images:chatImageView(images) } : {}),
         stopping: busy(turns.at(-1)) && id === turns.at(-1)!.id && existsSync(stopFile(dir, id)) || undefined,
         by, events, produced: turnProduced(events, readChanged(dir, id), ray, chat.projectId, () => { try { return boardProjects(root, ray); } catch { return []; } }, (project, text) => forwardedTurn(root, ray, project, text)),
@@ -727,7 +746,9 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
     return waitForTurnEnd(root, ray, id, dir, { id:input.id, text, ...(input.by ? { by:input.by, author:input.author } : input.ownerAccess === true ? { ownerAccess:true as const } : {}),
       ...(input.via === "workspace" ? { via:"workspace" as const } : {}), model:cfg.model, effort:cfg.effort, override:!!input.model }, input.uploads ?? []);
   }
+  if (resume && entries(queuedDir(dir)).some(f => f.endsWith(".json"))) throw new ChatError("Messages are waiting. Review the latest reply before continuing.", 409);
   if (resume && (last?.id !== resume || !last.error)) throw new ChatError("Only the last interrupted turn can be continued.", 409);
+  if (resume && last?.originTurn && !existsSync(turnFile(dir,last.originTurn))) throw new ChatError("The original request was deleted. Send a new message instead.", 409);
   const uploaded = saveChatImages(root, ray, input.uploads ?? []);
   const images = resume ? last?.images ?? [] : input.retainedImages ?? uploaded;
   const at = new Date().toISOString(), turn: Turn = { id:input.id, text, at, model:cfg.model, effort:cfg.effort, provider:cfg.provider,
@@ -906,7 +927,7 @@ export async function runProjectChatTurn(
     const attachments = chatImageAttachments(root, ray, turn.images);
     const original = turn.originTurn && read<Turn>(turnFile(dir, turn.originTurn));
     const request = turn.continuedFrom && original
-      ? continuationMessage(original.text, readEvents(dir, turn.continuedFrom))
+      ? (turn.by ? "[" + turn.by + "] " : "") + continuationMessage((original.by ? "[" + original.by + "] " : "") + original.text, progressEvents(dir, turn.continuedFrom))
       : (turn.by ? "[" + turn.by + "] " : "") + (turn.text || "Look at the attached image."); // owner 11 Dec: the agent sees who wrote
     const message = conflictNote(readMerges(dir)) + outsideCommitsSection(outside) + request + chatFileNote(root, ray, turn.images);
     let answer = await reply({ ownerAccess:turn.ownerAccess === true && !turn.by, context, message, heading, history:contextHistory(context, message, heading), model:turn.model, effort:turn.effort, provider:turn.provider === "claude" || turn.provider === "codex" ? turn.provider : undefined, auth:turn.auth,
@@ -1124,10 +1145,28 @@ export function workspaceFeed(root: string, ray: string, limit = 60) {
   return entries(chatRoot(root, ray)).filter(id => CHAT_ID.test(id)).flatMap(id => {
     const dir = directory(root, ray, id), chat = read<ProjectChat>(path.join(dir, "chat.json"));
     if (!chat?.projectId) return [];
-    const projectId = chat.projectId;
-    return getTurns(dir).filter(t => t.via === "workspace").slice(-limit).map(t => ({ chat: id, projectId, turn: t.id, at: t.at, endedAt: t.endedAt, text: t.text, by: t.by,
+    const projectId = chat.projectId, turns = getTurns(dir), last = turns.at(-1);
+    // Eligibility belongs to the complete source chat, not the filtered feed or Mine.
+    const pending = turns.some(busy) ? "busy" : publicWait(dir) ? "quota" : entries(queuedDir(dir)).some(f => f.endsWith(".json")) ? "queued" : undefined;
+    return turns.filter(t => t.via === "workspace").slice(-limit).map(t => ({ chat: id, projectId, turn: t.id, at: t.at, endedAt: t.endedAt, text: t.text, by: t.by, author:t.author,
+      latest:last?.id, pending, model:t.model, effort:t.effort, waitUntil:t.waitUntil,
       answer: t.answer?.slice(0, 20_000), error: t.error ? turnErrorSummary(t.error) : undefined, busy: busy(t), source: t.source }));
-  }).sort((a, b) => a.at.localeCompare(b.at)).slice(-limit);
+  }).sort((a, b) => a.at.localeCompare(b.at)).slice(-limit).map(row => ({...row,
+    hasSteps:row.error && row.latest === row.turn ? hasProgress(directory(root,ray,row.chat),row.turn) : undefined }));
+}
+
+/** A shared #turn link predates the project query parameter. Search only this workspace,
+ * including turns older than the feed and turns written directly on a project. */
+export function linkedChat(root:string, ray:string, turn:string) {
+  if (!CHAT_ID.test(turn)) return null;
+  for (const id of entries(chatRoot(root,ray))) {
+    if (!CHAT_ID.test(id)) continue;
+    const dir = directory(root,ray,id);
+    if (!existsSync(turnFile(dir,turn))) continue;
+    const chat = read<ProjectChat>(path.join(dir,"chat.json"));
+    if (chat?.projectId || chat?.workspace) return { chat:id, projectId:chat.projectId };
+  }
+  return null;
 }
 
 /** Owner 19 Dec: the workspace page's own agent has one fixed chat per workspace. */

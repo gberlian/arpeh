@@ -270,6 +270,18 @@ The chat picker groups Claude and GPT. Choosing a model changes this chat only; 
 ![[../../board/src/harness/chat-models.ts#chatModels]]
 ![[../../board/src/harness/project-chats.ts#startQueuedTurn]]
 
+## Continuing a stopped request
+
+A shared turn link opens the source project. **Continue** uses its saved progress; **Retry** is for a request with no tool work. Both create a follow-up as the signed-in sender, never with more access than the original. Mine and Everyone change visibility only. Check the latest reply instead if the chat has moved on.
+
+![[../../board/src/harness/project-chats.ts#linkedChat]]
+![[../../board/src/harness/project-chats.ts#workspaceFeed]]
+![[../../board/src/harness/project-chats.ts#continuationMessage]]
+
+ChatGPT gets one more attempt at an interrupted response. Partial tool calls are discarded. Completed steps stay in the request; Stop, quota and explicit provider failures do not trigger this retry.
+
+![[../../board/src/harness/chatgpt-responses.ts#createChatGPTPlanCall]]
+
 ## Waiting for quota
 
 In Settings, picking a specific workspace subscription pins that profile. Board default allows automatic choice, preferring the chat’s previous eligible profile. A host can restrict the pool in its private `subscriptions/routing.json`: `{"*":{"codex":["own"],"claude":[]},"velenie":{"claude":["own","profile-id"]}}`. Use only profile IDs from owner Settings. When this file exists, a missing grant denies access; the workspace pin cannot expand a grant.

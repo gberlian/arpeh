@@ -1,7 +1,7 @@
 import { memberName, memberAuthor } from "./people.ts";
 import { validName } from "./projects.ts";
 import { answerByRevision } from "./conditional.ts";
-import { ChatError, createProjectChat, listProjectChats, preparingProjects, projectChatContext, projectChatRevision, deleteChatTurn, projectChatTurnDetails, projectChatView, queueProjectChat, resetDeliveryChat, saveChatContext, stopAllTurns, stopProjectChatTurn, updateProjectChatModel } from "./harness/project-chats.ts";
+import { CHAT_ID, ChatError, createProjectChat, listProjectChats, preparingProjects, projectChatContext, projectChatRevision, deleteChatTurn, projectChatTurnDetails, projectChatView, queueProjectChat, resetDeliveryChat, saveChatContext, stopAllTurns, stopProjectChatTurn, updateProjectChatModel } from "./harness/project-chats.ts";
 import { modelChoice, onceModel, projectModelOptions, workspaceModel } from "./harness-routes.ts";
 import { readConfig } from "./harness/provider.ts";
 import { DeliveryError, hasDeliveryProjects } from "./delivery-projects.ts";
@@ -21,7 +21,11 @@ export async function handleProjectChats(req: Request, root: string, names: stri
         return Response.json({ enabled: !!cfg, chats: listProjectChats(root, ray), preparing: preparingProjects(root, ray) });
       }
       // Polled every 2 s by an open project page: an unchanged chat is a 304, built from file stamps only.
-      if (!section) return await answerByRevision(req, "chat:" + ray + ":" + id, projectChatRevision(root, ray, id), () => projectChatView(root, ray, id));
+      if (!section) {
+        const turn = new URL(req.url).searchParams.get("turn") ?? "";
+        const linked = CHAT_ID.test(turn) ? turn : undefined;
+        return await answerByRevision(req, "chat:" + ray + ":" + id, projectChatRevision(root, ray, id) + (linked ? ":" + linked : ""), () => projectChatView(root, ray, id, linked));
+      }
       throw new ChatError("Not found.", 404);
     }
     if (id && section === "context" && !turnId) {

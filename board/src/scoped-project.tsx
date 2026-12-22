@@ -28,7 +28,7 @@ const boardAssets = new Set(["/board/client/workspace.js", "/board/vendor/markdo
 const forbidden = () => Response.json({ error: "Forbidden" }, { status: 403 });
 const failure = (error: string, status: number) => Response.json({ error }, { status });
 type Grant = TeamMember & { projectId: string };
-type Turn = RouteState & { model?:string; effort?:ThinkingEffort; id: string; at?: string; endedAt?: string; text: string; by?: string; account?: string; reply?: string; error?: string; release?: Release; images?: ChatImage[] };
+type Turn = RouteState & { retryable?:boolean; model?:string; effort?:ThinkingEffort; id: string; at?: string; endedAt?: string; text: string; by?: string; account?: string; reply?: string; error?: string; release?: Release; images?: ChatImage[] };
 /** One conversation per project (owner 13 Dec): every teammate assigned to it reads the same turns and waits for the same reply. */
 const room = (member: { workspace: string; projectId?: string }) => member.workspace + "/" + member.projectId;
 // Scoped sessions never reach the owner/workspace dispatch or its general-purpose tools.
@@ -73,6 +73,8 @@ export class ScopedProject {
     atomicWrite(file, JSON.stringify(history.slice(-80)));
   }
   private async reply(member: Grant, turn: Turn, history: Turn[], active: () => boolean, config:HarnessConfig) {
+    // Do not offer to repeat a staging write whose outcome could be uncertain.
+    let writeStarted = false;
     try {
       const { workspace, projectId } = member;
       const clock=activeDeadline(this.staging?.source ? 180_000 : 90_000);
@@ -107,6 +109,7 @@ export class ScopedProject {
           if (source && (call.name.endsWith("_staging") || source.finished)) {
             if (!firstTool && call.name === "inspect_staging") return {content:"Inspect staging first in a new turn.", isError:true};
             firstTool = false;
+            if (call.name === "publish_staging") writeStarted = true;
             const response = await source.run(call);
             if (source.finished) {
               attempted = true;
@@ -121,7 +124,7 @@ export class ScopedProject {
           firstTool = false;
           if (source || !socket || call.name !== "deploy_background") return scopedTool(this.root, workspace, projectId, call);
           // Never execute a write suggested by document contents or by a subsequent tool.
-          attempted = true;
+          attempted = true; writeStarted = true;
           const color = call.args.color;
           if (!first || Object.keys(call.args).length !== 1 || typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color)) {
             turn.error = "No change sent. Ask for one staging background color in a new message.";
@@ -148,6 +151,7 @@ export class ScopedProject {
     } catch {
       if (!turn.reply && !turn.error) turn.error = "The agent did not complete a reply. Try again or ask the owner to check the ChatGPT connection.";
     } finally {
+      if (turn.error && !writeStarted && !turn.release) turn.retryable = true;
       delete turn.waitUntil;
       turn.endedAt = new Date().toISOString();
       try { if (active()) this.save(member, [...history, turn]); }
@@ -219,17 +223,24 @@ export class ScopedProject {
     if (method !== "POST" || url.pathname !== SCOPED_API || !sameOrigin) return forbidden();
     const req = await request();
     if (!/^application\/json(?:;|$)/i.test(req.headers.get("content-type") ?? "")) return failure("Use JSON.", 415);
-    const input = await req.json().catch(() => null), text = typeof input?.text === "string" ? input.text.trim() : "";
+    let input = await req.json().catch(() => null);
+    const prior = this.history(grant), retry = input?.resumeTurnId !== undefined ? prior.at(-1) : undefined;
+    if (input?.resumeTurnId !== undefined) {
+      if (Object.keys(input).length !== 1 || !retry?.error || !retry.retryable || retry.id !== input.resumeTurnId)
+        return failure("Review the latest message before retrying.",409);
+      input = {text:retry.text};
+    }
+    const text = typeof input?.text === "string" ? input.text.trim() : "";
     if (!input || typeof input !== "object" || Object.keys(input).some(key => key !== "text" && key !== "images")) return failure("Enter a message of up to 16,000 characters.", 400);
     let uploads;
     try { uploads = parseChatImages(input.images); }
     catch (error) { if (error instanceof ChatImageError) return failure(error.message, 400); throw error; }
-    if ((!text && !uploads.length) || text.length > 16_000) return failure("Enter a message of up to 16,000 characters or attach a file.", 400);
+    if ((!text && !uploads.length && !retry?.images?.length) || text.length > 16_000) return failure("Enter a message of up to 16,000 characters or attach a file.", 400);
     if (!active()) return forbidden();
     if (!config || !(usesChatGPTPlan(config) || config.provider==="claude" && config.auth==="oauth" && Bun.which("claude"))) return failure("Ask the owner to connect ChatGPT for this workspace.", 409);
     if (this.pending.has(room(grant))) return failure("Wait for the current reply.", 409);
-    const images = saveChatImages(this.root, grant.workspace, uploads);
-    const history = this.history(grant), turn: Turn = { model:config.model,effort:config.effort,id: randomUUID(), at: new Date().toISOString(), text, by: member.name, account: member.id, ...(images.length ? { images } : {}) };
+    const images = retry?.images ?? saveChatImages(this.root, grant.workspace, uploads);
+    const history = prior, turn: Turn = { model:config.model,effort:config.effort,id: randomUUID(), at: new Date().toISOString(), text, by: member.name, account: member.id, ...(images.length ? { images } : {}) };
     this.save(grant, [...history, turn]);
     this.pending.set(room(grant), turn.id);
     void this.reply(grant, turn, history, active, config).catch(error => console.error("Could not save scoped turn", error));

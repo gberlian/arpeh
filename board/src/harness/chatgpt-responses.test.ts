@@ -120,3 +120,43 @@ test('independent inactivity windows keep active responses alive across steps, n
   expect(signals[3]?.reason).toBe(deadline.reason);
   expect(turn.aborted).toBe(false);
 });
+
+test('truncated stream retries only the unfinished step with completed tool results intact', async () => {
+  const bodies:string[] = [], ran:string[] = [];
+  const call = createChatGPTPlanCall({ credential, fetcher:(async (_:string, init:RequestInit) => {
+    bodies.push(String(init.body));
+    if (bodies.length === 2) return new Response(frame({type:'response.output_item.done',item:output[2]})+'data: {"type":"res');
+    return new Response(frame({type:'response.completed',response:{status:'completed',output:bodies.length===1 ? [output[1]] : answer}}));
+  }) as unknown as typeof fetch });
+  const result = await runAgent({call,history:[],buildPrompt:h=>request([...h]),callOptions:{model:'gpt-plan-test'},nativeToolExecution:false,
+    executeTool:async tool=>{ran.push(tool.id);return {content:'saved once'};}});
+  expect(bodies).toHaveLength(3);
+  expect(bodies[2]).toBe(bodies[1]);
+  expect(JSON.parse(bodies[2]!).input.at(-1)).toEqual({type:'function_call_output',call_id:'call-a',output:'saved once'});
+  expect(ran).toEqual(['call-a']);
+  expect(result.steps.at(-1)?.response.text).toBe('Both files read.');
+});
+
+test('truncated stream recovery stops after one retry and skips cancellation, explicit failures and quota', async () => {
+  for (const kind of ['eof','reset','stop','cancelled','failed','incomplete','quota','429']) {
+    const controller=new AbortController();let count=0;
+    const call=createChatGPTPlanCall({credential,fetcher:(async()=>{
+      count++;
+      if(kind==='stop') controller.abort(Error('explicit stop'));
+      if(kind==='429') return new Response(null,{status:429});
+      if(kind==='quota') return new Response(frame({type:'error',code:'rate_limit_exceeded'}));
+      if(kind==='reset') return new Response(new ReadableStream({start(c){c.error(new TypeError('socket closed'));}}));
+      return new Response(kind==='failed'||kind==='incomplete'||kind==='cancelled'?frame({type:'response.'+kind}):'');
+    }) as unknown as typeof fetch});
+    await expect(call(request(),{model:'gpt-plan-test',signal:controller.signal})).rejects.toThrow(kind==='stop'?'explicit stop':kind==='cancelled'?'cancelled':kind==='quota'||kind==='429'?'usage limit':'before');
+    expect(count).toBe(kind==='eof'||kind==='reset'?2:1);
+  }
+});
+
+test('truncated stream cannot replay an already completed call ID',async()=>{
+  let requests=0, writes=0;
+  const call=createChatGPTPlanCall({credential,fetcher:(async()=>new Response(++requests===2?'':frame({type:'response.completed',response:{status:'completed',output:[output[1]]}}))) as unknown as typeof fetch});
+  await expect(runAgent({call,history:[],buildPrompt:h=>request([...h]),callOptions:{model:'gpt-plan-test'},nativeToolExecution:false,
+    executeTool:async()=>{writes++;return {content:'saved once'};}})).rejects.toThrow('action was not repeated');
+  expect(requests).toBe(3);expect(writes).toBe(1);
+});

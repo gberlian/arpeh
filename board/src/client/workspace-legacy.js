@@ -3104,7 +3104,7 @@ async function loadParallelChat() {
   if (!id) return;
   const request = ++parallelRequest;
   try {
-    const response = access ? {ok:true, data:await access.chat()} : await pollJson(thisChatUrl(id), { signal: AbortSignal.timeout(5000) });
+    const response = access ? {ok:true, data:await access.chat()} : await pollJson(thisChatUrl(id) + (turnHash() ? "?turn=" + turnHash() : ""), { signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw Error("Could not load this chat.");
     if (request !== parallelRequest) return;
     const data = withSentMessage(response.data, id);
@@ -3285,9 +3285,25 @@ function toolActivityNode(t, registry) {
       bad ? h("span", { key:"bad" }, " · ", h("span", { class:"bad" }, bad + " failed")) : null),
     h("div", { key:"steps", class:"tsteps scroll-pane follow", tabindex:"0", "aria-label":"Tool activity", "data-scroll-key":id }, rows));
 }
-function chatTurnNode(data, turn, isLast) {
-  const live = data.busy && isLast;
-  const canResume = !access && !data.feed && isLast && !data.busy && (P?.editEnabled || window.__arpehMe?.guest);
+function stoppedAction(data, turn, current) {
+  const latest = data.feed ? turn.latest : current?.id;
+  const pending = data.feed ? turn.pending : data.busy ? "busy" : data.quotaWait ? "quota" : data.waiting?.length ? "queued" : null;
+  const reason = pending === "quota" ? "Waiting for quota. This chat resumes automatically."
+    : pending === "busy" ? "The agent is working. Wait for its reply."
+    : pending === "queued" ? "Messages are waiting. Let the agent finish first."
+    : latest !== turn.id ? "There’s a newer message in this chat. Review it before sending a follow-up."
+    : access && !turn.retryable ? "Check the last action before sending a new message."
+    : !(access || P?.editEnabled || window.__arpehMe?.guest) ? "Sign in to continue this request." : "";
+  if (!reason) return null;
+  const next = latest && latest !== turn.id;
+  const href = data.feed ? "/board/p/" + encodeURIComponent(RAY) + "?project=" + encodeURIComponent(turn.projectId) + "#turn-" + latest : "#turn-" + latest;
+  return h("p", {key:"why", class:"mute", "data-resume-note":""}, reason,
+    next || data.feed ? h("a", {href}, next ? " View latest message" : " Open project") : null);
+}
+function chatTurnNode(data, turn, current) {
+  const live = data.feed ? turn.busy : data.busy && turn === current;
+  const blocked = turn.error && stoppedAction(data, turn, current);
+  const canResume = !blocked;
   const direct = turn.auth === "chatgpt-plan";
   const starts = turn.events.filter(event => event.kind === "start" && !["context_fold", "no_progress"].includes(event.name));
   let tools = null;
@@ -3323,13 +3339,14 @@ function chatTurnNode(data, turn, isLast) {
     const key = "message:" + who + ":" + turn.id;
     return h("div", { key:who, class:"msg" + (openMessages.has(key) ? " open" : ""), "data-scroll-key":key, ref:rawHtml(html) });
   };
+  const sender = data.feed && turn.title ? turn.title + (turn.by ? " · " + turn.by : "") : turn.by;
   const incoming = () => cachedChatHtml("owner:" + turn.id, (turn.source || "") + "|" + turn.text + "|" + (turn.images?.length || 0),
     () => (turn.source ? agentEventHtml(turn) : chatMd(turn.text)) + chatImagesHtml(turn.images));
   const reply = () => cachedChatHtml("reply:" + turn.id, turn.answer + "|" + (turn.events?.length || 0), () => linkAskedDecisions(chatMd(turn.answer, { project:data.projectId }), turn));
   const start = data.projectId && turn.id === data.projectId;
   const folds = (turn.events || []).filter(e => e.kind === "start" && e.name === "context_fold" && e.title);
   return h("div", { key:turn.id, class:"ex", id:"turn-" + turn.id, "data-agent-turn":turn.id },
-    start ? null : h("div", { key:"asked", class:"turn " + (turn.source ? "board-event" : "owner") }, (turn.by || data.shared) ? h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, turn.by || "Owner") : null, message("owner", incoming())),
+    start ? null : h("div", { key:"asked", class:"turn " + (turn.source ? "board-event" : "owner") }, (sender || data.shared) ? h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, sender || "Owner") : null, message("owner", incoming())),
     h("div", { key:"session", class:"turn session" },
       h("div", { key:"meta", class:"agent-turn-activity" }, access ? h("small", null, [...facts,stamp].filter(Boolean).join(" · ")) : h("button", { key:"open", type:"button", "data-chat-turn":turn.id, "data-turn-chat":turn.chat, title:"Open what happened in this turn" },
         facts.join(" · ") + (facts.length ? " · " : ""), h("time", { datetime:at }, stamp)),
@@ -3344,7 +3361,8 @@ function chatTurnNode(data, turn, isLast) {
       turn.answer ? message("reply", reply()) : null,
       turn.answer && !live && turn.produced?.length ? producedNode(turn.produced) : null,
       turn.error ? h("p", canResume ? { key:"error", class:"bad", role:"status" } : { key:"error", class:"mute" }, plainStop(turn.error)) : null,
-      turn.error && canResume ? h("button", { key:"continue", type:"button", class:"quiet", "data-continue-turn":turn.id }, starts.length ? "Continue" : "Retry") : null,
+      blocked || null,
+      turn.error && canResume ? h("button", { key:"continue", type:"button", class:"quiet", "data-continue-turn":turn.id, "data-resume-chat":turn.chat || data.id }, starts.length || turn.hasSteps ? "Continue" : "Retry") : null,
       turn.error && canResume ? h("output", { key:"continue-out", class:"mute", "aria-live":"polite" }) : null,
       null));
 }
@@ -3359,7 +3377,7 @@ async function loadFeedChat() {
 function feedView(data) {
   if (!workspaceView || access || workspaceAgentChat || data.feed || !lastFeed) return data;
   const sent = withSentMessage.sent?.turn, project = deliveryData?.projects.find(item => item.id === selectedProject);
-  return sent && !lastFeed.turns.some(turn => turn.id === sent.id) ? { ...lastFeed, busy:true, turns:[...lastFeed.turns, { ...sent, by:(project?.title || "") + (sent.by ? " · " + sent.by : "") }] } : lastFeed;
+  return sent && !lastFeed.turns.some(turn => turn.id === sent.id) ? { ...lastFeed, busy:true, turns:[...lastFeed.turns, { ...sent, title:project?.title, busy:true, optimistic:true }] } : lastFeed;
 }
 // Owner 20 Dec: a message sent while the agent works shows below the running reply as waiting; it joins the next turn.
 function waitingTurnNode(item, data) {
@@ -3376,9 +3394,9 @@ const audience = new Map();
 function chatAudience(data) {
   const me = window.__arpehMe;
   if (!access && !me?.guest && !me?.shared) return null;
-  const mine = item => item === withSentMessage.sent?.turn || (access ? item.mine : me?.guest
+  const mine = item => item === withSentMessage.sent?.turn || (item.optimistic && item.id === withSentMessage.sent?.turn.id) || (access ? item.mine : me?.guest
     ? (item.author ? item.author === me.author : !!item.by && item.by === me.name) : !item.by && !item.author);
-  const key = data.id || activeChat;
+  const key = data.feed ? "feed" : data.id || activeChat;
   const linked = location.hash.startsWith("#turn-") && data.turns.find(t => "#turn-" + t.id === location.hash);
   if (linked && !mine(linked) && linkedTurnShown !== location.hash) audience.set(key,true);
   const everyone = !!audience.get(key);
@@ -3397,15 +3415,14 @@ function drawParallelChat(data) {
   // Owner 7 Dec: no Review changes link; the agent merges its own work and the Repo tab lists the commits.
   const where = data.projectId || data.workspace ? null : h("div", { key:"checkout", class:"checkout-location", tabindex:"0", "aria-label":"Checkout path", "data-scroll-key":"checkout:" + data.id },
     "Checkout ", h("code", null, data.checkout));
-  const scope = chatAudience(data), current = data.turns.at(-1);
+  const scope = chatAudience(data), current = data.turns.at(-1), working = data.feed ? data.turns.find(t => t.busy) : current;
   if (scope) data = { ...data, shared:true, turns:data.turns.filter(scope.show), waiting:data.waiting?.filter(scope.show) };
-  const hiddenWork = scope && data.busy && current && !scope.show(current) ? h("span",{role:"status"}, current.waitUntil ? "Waiting for quota" : "Agent working for " + (current.by || "Owner") + "…") : null;
+  const hiddenWork = scope && data.busy && working && !scope.show(working) ? h("span",{role:"status"}, working.waitUntil ? "Waiting for quota" : "Agent working for " + (working.by || "Owner") + "…") : null;
   tradRender(h(Fragment, null, scope?.node, hiddenWork, brief, where), parallelMeta);
   parallelMeta.hidden = !(scope || brief || where);
   const keptTop = parallelLog.scrollTop, keptFollow = followLog;
   drawGuard = performance.now() + 250;
-  const last = current;
-  renderKeepingScroll(parallelLog, data.turns.length || data.waiting?.length ? h(Fragment, null, [...data.turns.map(turn => chatTurnNode(data, turn, turn === last)), ...(data.waiting || []).map(item => waitingTurnNode(item, data))])
+  renderKeepingScroll(parallelLog, data.turns.length || data.waiting?.length ? h(Fragment, null, [...data.turns.map(turn => chatTurnNode(data, turn, current)), ...(data.waiting || []).map(item => waitingTurnNode(item, data))])
     : h("p", { class:"mute" }, data.card ? "Tell the chat how you’d like it to work on this card." : data.feed ? "This is the workspace chat. A message sent here goes to the project it is about, and its reply shows here. Each project keeps its own chat on its page." : "Send a message to start this chat."));
   const linked = location.hash.startsWith("#turn-") && document.getElementById(location.hash.slice(1));
   if (linked && linkedTurnShown !== location.hash) {
@@ -3474,6 +3491,27 @@ parallelLog.addEventListener("click", event => {
 });
 // A copied reference is a link to the message (#turn-<id>); opening it scrolls the chat to that message once.
 let linkedTurnShown = "";
+const turnHash = () => /^#turn-([a-f0-9-]{36})$/.exec(location.hash)?.[1];
+async function resolveTurnLink() {
+  const turn = turnHash();
+  if (!turn || !workspaceView || access || TASK_BOARD) return;
+  const url = new URL(location.href);
+  try {
+    const res = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/feed?turn=" + turn, { cache:"no-store", signal:AbortSignal.timeout(8000) });
+    if (!res.ok) return;
+    const {target} = await res.json();
+    if (target?.projectId && url.href === location.href) {
+      url.searchParams.set("project", target.projectId);
+      location.replace(url.href);
+    }
+  } catch { /* The workspace feed can still open a recent turn offline from the lookup. */ }
+}
+window.addEventListener("hashchange", () => {
+  linkedTurnShown = "";
+  chatSignature = "";
+  void resolveTurnLink();
+  void loadParallelChat();
+});
 // Owner 6 Dec: a reply that stopped early says plainly what happened (older turns kept the agent's own wording) and
 // the last one offers one Continue, which sends the same request as typing it.
 function plainStop(error) {
@@ -3488,8 +3526,24 @@ parallelLog.addEventListener("click", async event => {
   const out = button.nextElementSibling;
   const label = button.textContent;
   button.disabled = true; button.textContent = label === "Retry" ? "Retrying…" : "Continuing…"; if (out) out.textContent = "";
-  try { await sendParallelMessage(activeChat, "Continue", composerState(activeChat), undefined, { resumeTurnId:button.dataset.continueTurn }); }
-  catch (error) { button.disabled = false; button.textContent = label; if (out) out.textContent = error.message; }
+  // A feed row can belong to a different chat than the composer. Never reroute the
+  // word Continue, or overwrite the draft, attachments or pending send in either chat.
+  const target = button.dataset.resumeChat, resumeTurnId = button.dataset.continueTurn;
+  try {
+    if (access) await access.retry(resumeTurnId);
+    else {
+      if (!target) throw Error("Open the project to continue.");
+      const response = await withPageToken(thisChatUrl(target), JSON.stringify({id:crypto.randomUUID(),resumeTurnId}), AbortSignal.timeout(15000));
+      if (!response.ok) throw Error((await response.json().catch(()=>null))?.error || "Could not continue. Check the latest message.");
+    }
+    followLog = true;
+    await loadParallelChat();
+    void loadParallelChats();
+  } catch (error) {
+    button.disabled = false; button.textContent = label;
+    if (out) out.textContent = error.message;
+    void loadParallelChat();
+  }
 });
 async function deleteChatTurn(turn) {
   if (!activeChat || !confirm("Delete this message and its reply? The agent will no longer see it.")) return false;
@@ -3857,6 +3911,7 @@ if (askedProject) { selectedProject = askedProject; try { sessionStorage.setItem
 // stays the project chat; in the workspace view each message first goes to the project it is about.
 let workspaceView = !TASK_BOARD && !access && !askedProject, workspaceTarget = "", lastRouted = "";
 document.body.classList.toggle("workspace-view", workspaceView);
+void resolveTurnLink();
 document.body.classList.toggle("in-project", !TASK_BOARD && !access && !workspaceView);
 if (!TASK_BOARD && !access) fetch("/api/rays/" + encodeURIComponent(RAY) + "/agent", { cache:"no-store" }).then(r => r.ok ? r.json() : null).then(d => {
   if (!d?.id) return;
