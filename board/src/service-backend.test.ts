@@ -17,7 +17,7 @@ test("services run through the bgrun backend with ownership by project", async (
   const { b, calls } = fake(), be = new BgrunBackend(b);
   const r = await be.start("p1", { name: "web", command: "bun x" }, { cwd: "/tmp", port: 4100, stdout: "/o", stderr: "/e" });
   expect(r).toEqual({ name: "web", running: true, pid: 101, port: 4100 });
-  expect(calls[0].name).toBe("p1.web");
+  expect(calls[0]).toMatchObject({name:"p1.web",group:"p1",detached:true,env:{PORT:"4100"}});
   await be.start("p2", { name: "web", command: "bun y" }, { cwd: "/tmp", port: null, stdout: "/o", stderr: "/e" });
   expect((await be.list("p1")).map(x => x.name)).toEqual(["web"]);
   expect((await be.restart("p1", "web")).pid).toBe(103);

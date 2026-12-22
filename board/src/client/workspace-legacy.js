@@ -1936,12 +1936,13 @@ function serviceRowNodes(d) {
       return h('div', {key, class:'lrow srow host-service' + (x.status === 'running' ? ' up' : x.status === 'crashed' ? ' bad' : ''), 'data-host':x.host},
         h('div',{key:'details',class:'host-details'},
           h('div',{key:'name'},h('strong',{},location),' · ',String(x.label || x.name)),
-          h('div',{key:'facts',class:'host-facts'}, serviceInfo(x)),
-          x.issue ? h('div',{key:'issue',class:'host-issue'},x.issue) : null,
+          h('div',{key:'facts',class:'host-facts'}, serviceInfo(x), x.controls ? ' · bgrun' : x.binding && !x.issue ? ' · Read only' : ''),
+          x.issue ? h('div',{key:'issue',class:'host-issue'},x.outdated ? 'Check the saved name and manager for ' + x.name + '.' : x.issue) : null,
           x.dashboard && ['localhost','127.0.0.1','[::1]'].includes(window.location.hostname) ? h('a',{key:'dashboard',class:'addr',href:x.dashboard,target:'_blank',rel:'noopener noreferrer'},'Private server project') : null,
           x.address ? h('a',{key:'url',class:'addr',href:x.address,target:'_blank',rel:'noopener noreferrer'},String(host)) : null),
-        h('span',{key:'state',class:'hs'},serviceState(x.status)),
-        h('button',{key:'logs',type:'button','data-svc':key,'aria-label':'Logs · ' + location + ' · ' + (x.label || x.name)},'Logs'));
+        h('span',{key:'state',class:'hs'},x.outdated ? 'Outdated link' : serviceState(x.status)),
+        x.logs === false ? null :
+        h('button',{key:'logs',type:'button','data-svc':key,'aria-label':(x.controls ? 'Manage · ' : 'Logs · ') + location + ' · ' + (x.label || x.name)},x.controls ? 'Manage' : 'Logs'));
     }
     // Board design: a service row is its name, address and state; the command, folder and PID are in the opened service.
     return h("div", { key:p.ray + ":" + x.name, class:"lrow srow" + (x.status === "running" ? " up" : x.status === "crashed" ? " bad" : "") },
@@ -1951,8 +1952,44 @@ function serviceRowNodes(d) {
       h("span", { key:"state", class:"hs" }, String(serviceState(x.status))));
   }));
 }
+function updateServiceControls(session, state) {
+  if (panelCard !== session || !session.controls) return;
+  session.state = state;
+  for (const button of pbody.querySelectorAll('[data-remote-action]')) {
+    const start = button.dataset.remoteAction === 'start';
+    button.hidden = start !== (state === 'stopped');
+    button.disabled = !!session.pending || !['running','stopped'].includes(state);
+  }
+}
+async function remoteServiceAction(session, action) {
+  if (session.pending || !session.controls) return;
+  if (action !== 'start' && !confirm((action === 'stop' ? 'Stop ' : 'Restart ') + session.service + ' on the live server?')) return;
+  session.pending = true;
+  session.revision++;
+  updateServiceControls(session, session.state);
+  const out = pbody.querySelector('#svc-out');
+  out.textContent = 'Waiting for server…';
+  try {
+    const response = await fetch(session.url + '/' + action, { method:'POST', headers:{'x-arpeh-service':session.controls}, signal:AbortSignal.timeout(20000) });
+    const data = await response.json();
+    if (!response.ok) throw Error(data.error || 'Could not confirm service state.');
+    if (panelCard !== session) return;
+    session.state = data.status.status;
+    pbody.querySelector('[data-service-state]').textContent = [serviceState(session.state),serviceInfo(data.status)].filter(Boolean).join(' · ');
+    out.textContent = action === 'restart' ? 'Restarted' : serviceState(session.state);
+  } catch (error) {
+    session.state = 'unknown';
+    out.textContent = error.message || 'Refresh status before trying again.';
+  } finally {
+    session.pending = false;
+    updateServiceControls(session,session.state);
+    void loadServices();
+    void loadServiceLog(session);
+  }
+}
 async function loadServiceLog(session) {
-  if (panelCard !== session || session.loading) return;
+  if (panelCard !== session || session.loading || session.pending) return;
+  const revision = session.revision;
   session.loading = true;
   const stream = session.stream;
   const pre = pbody.querySelector("[data-service-log]");
@@ -1961,8 +1998,9 @@ async function loadServiceLog(session) {
     const response = await fetch(session.url + "/logs?stream=" + stream, { cache:"no-store", signal:AbortSignal.timeout(6000) });
     const data = await response.json();
     if (!response.ok) throw Error(data.error || "Could not read the logs.");
-    if (panelCard !== session || stream !== session.stream) return;
+    if (panelCard !== session || stream !== session.stream || revision !== session.revision) return;
     if (session.remote && data.status) {
+      updateServiceControls(session, data.status.controls === session.controls ? data.status.status : 'unknown');
       pbody.querySelector('[data-service-state]').textContent = [serviceState(data.status.status),serviceInfo(data.status)].filter(Boolean).join(' · ');
     }
     const keepTail = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 30;
@@ -1972,17 +2010,18 @@ async function loadServiceLog(session) {
     notice.hidden = !data.notice;
     if (keepTail) pre.scrollTop = pre.scrollHeight;
   } catch (error) {
-    if (panelCard === session && stream === session.stream) {
+    if (panelCard === session && stream === session.stream && revision === session.revision) {
       if (session.remote) {
         pre.textContent = 'Server logs unavailable.';
+        updateServiceControls(session,'unknown');
         pbody.querySelector('[data-service-state]').textContent = 'Unknown · Checked ' + new Date().toLocaleTimeString();
       }
-      notice.textContent = session.remote ? 'Server unavailable. Check the private bridge or service binding.' : error.message;
+      notice.textContent = error.message;
       notice.hidden = false;
     }
   } finally {
     session.loading = false;
-    if (panelCard === session && stream !== session.stream) void loadServiceLog(session);
+    if (panelCard === session && (stream !== session.stream || revision !== session.revision)) void loadServiceLog(session);
   }
 }
 function openService(ray, name, selected) {
@@ -1991,12 +2030,13 @@ function openService(ray, name, selected) {
   if (!s) return;
   const remote = !!s.binding;
   const route = remote ? '/remote-services/' + encodeURIComponent(s.binding) : '/services/' + encodeURIComponent(name);
-  const session = { service:name, remote, url:'/api/rays/' + encodeURIComponent(ray) + route, stream:(s.managed || remote) && !s.separateLogs ? 'history' : 'stdout', managed:!remote && s.managed };
+  const session = { service:name, remote, controls:remote && s.controls, revision:0, url:'/api/rays/' + encodeURIComponent(ray) + route, stream:(s.managed || remote) && !s.separateLogs ? 'history' : 'stdout', managed:!remote && s.managed };
   beginPanel(session);
   panel.classList.add("wide");
   const status = [serviceState(s.status), s.pid ? "PID " + s.pid : "", s.since ? "Started " + plainTime(s.since) : "", s.restarts ? s.restarts + (s.restarts === 1 ? " restart" : " restarts") : ""].filter(Boolean);
   const tabs = [["stdout", "Output (stdout)"], ["stderr", "Errors (stderr)"], ["history", "History"]];
-  const title = s.host ? 'Logs · ' + serviceLocation(s) + ' · ' + (s.label || s.name) : String(s.label || s.name);
+  if (session.controls) tabs.pop();
+  const title = s.host ? (session.controls ? 'Manage · ' : 'Logs · ') + serviceLocation(s) + ' · ' + (s.label || s.name) : String(s.label || s.name);
   panelRender(h("div", { class:"pcard service-detail" }, h("h2", { key:"title" }, title), h("p", { key:"status", class:"ctx", 'data-service-state':'1' }, remote ? [serviceState(s.status),serviceInfo(s)].filter(Boolean).join(' · ') : status.join(" · ")),
     s.host ? h('code',{key:'identity',class:'host-facts'},s.name) : null,
     s.address ? h("p", { key:"addr" }, h("a", { href:s.address, target:"_blank", rel:"noopener" }, s.address)) : null,
@@ -2008,8 +2048,12 @@ function openService(ray, name, selected) {
       h("button", { key:"refresh", type:"button", "data-log-refresh":"1" }, "Refresh")),
     h("p", { key:"notice", class:"service-log-notice", "data-service-log-notice":"1" }),
     h("pre", { key:"log", class:"service-log", "data-service-log":"1", tabindex:"0", "aria-label":"Service log" }, "Loading…"),
+    session.controls ? h('div',{key:'remote',class:'service-log-controls'},
+      h('output',{id:'svc-out','aria-live':'polite'}),
+      ...['Start','Stop','Restart'].map(label => h('button',{type:'button',key:label,'data-remote-action':label.toLowerCase()},label))) : null,
     session.managed ? h("div", { key:"row", class:"row" }, h("output", { key:"out", id:"svc-out", "aria-live":"polite" }), h("button", { key:"restart", type:"button", id:"svc-restart" }, "Restart")) : null));
   pbody.querySelector("[data-service-log-notice]").hidden = true;
+  updateServiceControls(session,s.status);
   if (!canEdit()) pbody.querySelector("#svc-restart")?.setAttribute("disabled", "");
   showPanel();
   void loadServiceLog(session);
@@ -2035,6 +2079,8 @@ pbody.addEventListener("click", async e => {
     return;
   }
   if (e.target.closest("[data-log-refresh]")) { void loadServiceLog(session); return; }
+  const action = e.target.closest('[data-remote-action]');
+  if (action && session.controls) { void remoteServiceAction(session,action.dataset.remoteAction); return; }
   const b = e.target.closest("#svc-restart");
   if (!b || !session.managed) return;
   const out = document.getElementById("svc-out");
@@ -6004,8 +6050,8 @@ async function loadServices() {
       }
     } catch {
       if (remote) {
-        serverServices = serverServices.map(s => ({...s,status:'unknown',pid:null,dashboard:null,checkedAt:new Date().toISOString()}));
-        serverError = 'Server status unknown. Check the private bridge.';
+        serverServices = serverServices.map(s => ({...s,status:'unknown',pid:null,controls:null,outdated:false,issue:null,logs:false,dashboard:null,checkedAt:new Date().toISOString()}));
+        serverError = 'Server status unknown. Check the private connection.';
       } else { boardServices = []; boardServicesError = 'Local services unavailable.'; }
     } finally { renderProjectDetails(); }
   };

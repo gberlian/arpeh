@@ -178,6 +178,7 @@ export const NO_FILLER_LINE = "Every word in what you produce (documents, web ap
 
 /** Owner 17 Dec: each project keeps a main document that says exactly how it works, one per service for its code, and they
  * reference the exact functions by transclusion. */
+export const APP_SERVICE_LINE = "Use Arpeh’s service tools for previews and the bgrun SDK for app services on both hosts (private SSH for server bgrun, no second board). Never create per-app systemd units or a parallel supervisor. Leave unmigrated server apps read-only until Infra moves them. If the SDK cannot do it, report the gap instead of launching a duplicate.";
 export const HOW_IT_WORKS_LINE = "Every project keeps one main document, docs/how-it-works.md, that says exactly how the project works now: what it delivers, its parts, and how a request or a piece of data passes through them. Every service the project runs has its own document, docs/services/<service name>.md, that says exactly how that service's code works; the main document embeds each one. These documents show the code itself, never a copy or a paraphrase of it: embed the function, class, constant or type by its name on a line of its own, with the file's path relative to the document, ![[../src/file.ts#functionName]] (a line range, #L10-L20, only for code that has no name; ![[../site/page.html]] with no name shows the web page itself), so the document always shows the current code. When a turn changes how something works, bring these documents up to date in the same turn; when one is missing, write it for the part you touched.";
 
 export const PLAIN_REPLY_LINE = "Reply in the owner's terms: what they will see, what you verified and what is still open. Leave out file, function and field names and system tools unless the owner asks how it works, and explain in a few words any term the owner has not used. Describe what the product does now, never the old code you found on the way.";
@@ -213,6 +214,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
       "Use bash (run) in your own checkout. Give a test run or a build the time it needs (up to 1800 s, named in reason), everything else 60 s or less. The inbox, cards, checks and decisions the owner asks about are the Apetown board: read them with board_status, not files in the checkout.",
       BATCH_LINE,
       DELIVERY_LINE,
+      APP_SERVICE_LINE,
       PUBLISH_LINE,
       PLAIN_REPLY_LINE,
       NO_FILLER_LINE,
@@ -324,6 +326,7 @@ function workspaceAgentPrompt(ray: string, chat: ProjectChat, checkout: string, 
   const projects = boardProjects(root, ray).map(p => "- " + p.title + " (ID " + p.id + ")" + (p.purpose ? ": " + p.purpose : "")).join("\n");
   const system = [
     "You are the workspace agent of the Apetown workspace " + ray + ". The owner writes to you on the workspace page, above all its projects.",
+    APP_SERVICE_LINE,
     "Answer questions about the workspace yourself: read a project's board with board_status (its ID or title; without one it lists the projects) and its repository, documents and Result with run. Do not edit files, commit or start services: the projects' agents do the work.",
     "The owner's board edits you make yourself, never saying you cannot: create a project with project_create (its name, a one-line purpose, and the starting requirements the owner gives); rename it or change its purpose with project_edit; add a requirement with board_requirement_add, reword one with requirement_edit, and delete one or regenerate its check with board_card. Before deleting a requirement, name it in your reply and ask the owner to confirm; delete it only after they do. Rename this workspace with workspace_rename when the owner asks. Delete a project with project_delete only after naming it in your reply and the owner confirming it. Move a project to another workspace of this board with project_move; moving one to another board, such as the server board, is not built yet: say so.",
     "When the owner asks for work, send each project concerned one project_message, rewritten so it stands alone for that agent. Then reply in a few lines: what you answered, or which project got which request. Each project's agent replies in its own chat.",

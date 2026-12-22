@@ -1,5 +1,8 @@
 # Isolated Linux board for a cofounder
 
+> Historical isolated test kit only. Do not use these unit installation steps for Arpeh apps. Manage apps with the bgrun SDK; existing infrastructure stays in place until Infra migrates it.
+
+
 ## Host and release
 
 Use isolated **Ubuntu 24.04 LTS amd64 (x86-64)**, separate from the Mac and from Velenie's production and test bot services. The teammate hostname is **`velenie-board.arpeh.xyz`**. **2 vCPU, 4 GiB RAM, 40 GB SSD** is a proposed dedicated size, not a measured minimum. Do not install this kit beside production on the existing 1 vCPU / 1 GiB VPS. For the smaller size, measure a non-production replica first; a memory cap alone does not isolate the agent from local services.

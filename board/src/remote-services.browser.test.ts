@@ -7,6 +7,7 @@ import { injectTheme, readThemes } from './themes.ts';
 import { projectPage } from './projects-page.ts';
 import { injectSidebar } from './personal-sidebar.ts';
 import { buildBoardClients } from './client-entry.ts';
+import type { RemoteBgrun, RegisteredProcess } from './remote-bgrun';
 import { remoteServiceResponse } from './remote-services.ts';
 
 // Render the checkout client against the running board's read-only shell. The test bridge and both
@@ -14,10 +15,25 @@ import { remoteServiceResponse } from './remote-services.ts';
 const origin = 'http://127.0.0.1:' + (process.env.APETOWN_BOARD_PORT || '5197');
 const smoke = process.env.SERVICE_SMOKE_DIR;
 const chrome = process.env.HARNESS_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-async function check(ray:string,project:string,dir:string,fixture:boolean) {
+async function check(ray:string,project:string,dir:string,fixture:boolean,managed=false) {
   const name = 'preview-catchup-f1bc3357cb07578d';
   const local = {name,label:'catchup',directory:`/chats/${project}/checkout`,address:'http://127.0.0.1:42745/',pid:111,status:'running',managed:true,separateLogs:true};
   let reads = 0, disconnected = false, localLogs = 0;
+  const calls:string[] = [];
+  let group='runtime';
+  const proc:RegisteredProcess = {name,group,pid:333,status:'running',ports:[42745]};
+  function change(s:string,action:string) {
+    expect(s).toBe(name);
+    calls.push(action);
+    proc.status=action==='stop'?'stopped':'running'; proc.pid=action==='stop'?null:444;
+    return {...proc};
+  }
+  const sdk:RemoteBgrun = {
+    async list(){if(disconnected) throw Error('private');return [{...proc,group},{...proc,name:'not-authorized'}];},
+    async get(n){return n===name ? {...proc,group} : null;},
+    async logs(n){expect(n).toBe(name);return {stdout:'SDK output\nToken=private',stderr:'SDK errors'};},
+    async startRegistered(n){return change(n,'start');},async stop(n){return change(n,'stop');},async restart(n){return change(n,'restart');},
+  };
   const bridge = fixture ? Bun.serve({hostname:'127.0.0.1',port:0,fetch(req){
     const u = new URL(req.url);
     if (disconnected) return new Response('',{status:503});
@@ -27,7 +43,9 @@ async function check(ray:string,project:string,dir:string,fixture:boolean) {
   }}) : null;
   if (bridge) {
     writeFileSync(path.join(dir,'remote-boards.json'), JSON.stringify([{name:'server',url:bridge.url.origin}]));
-    writeFileSync(path.join(dir,'service-bindings.json'), JSON.stringify([{workspace:ray,project,id:'live',label:'catchup',host:'server',scope:'runtime',manager:'arpeh',name,site:'https://example.org'}]));
+    writeFileSync(path.join(dir,'service-bindings.json'), JSON.stringify([
+      ...(managed ? [{workspace:ray,project,id:'ssh',label:'SDK app',host:'server',scope:'runtime',manager:'bgrun',transport:'sdk',name}] : []),
+      {workspace:ray,project,id:'live',label:'catchup',host:'server',scope:'runtime',manager:'arpeh',name,site:'https://example.org'}]));
   }
   const assets = await buildBoardClients();
   const browser = await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']});
@@ -37,12 +55,13 @@ async function check(ray:string,project:string,dir:string,fixture:boolean) {
     page.setDefaultTimeout(8500);
     await page.setViewport({width:1380,height:880});
     const errors:string[] = [];
+    page.on('dialog',d=>void d.accept());
     page.on('pageerror',e => errors.push(String(e).slice(0,120)));
     await page.setRequestInterception(true);
     page.on('request', async r => {
       try {
         const u = new URL(r.url());
-        if (u.origin !== origin || r.method() !== 'GET') return await r.abort();
+        if (u.origin !== origin || (r.method() !== 'GET' && !(managed && r.method()==='POST' && u.pathname.startsWith(`/api/rays/${ray}/remote-services/ssh/`)))) return await r.abort();
         const p = u.pathname;
         if (p === '/board/p/'+ray) return await r.respond({contentType:'text/html',body:html});
         const bundle = assets.get(p);
@@ -52,7 +71,7 @@ async function check(ray:string,project:string,dir:string,fixture:boolean) {
           return await r.respond({contentType:'application/json',body:JSON.stringify({...data,localHost:'Mac'})});
         }
         if (p.startsWith(`/api/rays/${ray}/remote-services`)) {
-          const res = await remoteServiceResponse(new Request(u),true,dir);
+          const res = await remoteServiceResponse(new Request(u,{method:r.method(),headers:r.headers()}),true,dir,managed?()=>sdk:undefined);
           return await r.respond({status:res.status,contentType:'application/json',body:await res.text()});
         }
         if (p.includes('/services/') && p.endsWith('/logs')) {
@@ -69,7 +88,46 @@ async function check(ray:string,project:string,dir:string,fixture:boolean) {
     await page.waitForSelector('[data-project-detail=services]',{visible:true});
     await page.click('[data-project-detail=services]');
     await wait(row('server'),'Server · live');
-    if (fixture || ray==='youtube2') await wait(row('local'),'Mac preview');
+    if (fixture) await wait(row('local'),'Mac preview');
+    if (managed) {
+      const url=origin+`/api/rays/${ray}/remote-services`;
+      const api=(route:string,owner:boolean,method='GET',headers={})=>remoteServiceResponse(new Request(url+route,{method,headers}),owner,dir,()=>sdk);
+      const headers={origin,'x-arpeh-service':'runtime/'+name};
+      for(const route of ['', '/ssh/logs?stream=stdout','/ssh/stop','/ssh/restart','/ssh/start']) {
+        expect((await api(route,false,route && !route.includes('logs')?'POST':'GET',headers)).status).toBe(403);
+      }
+      expect((await api('/ssh/stop',true,'POST',{...headers,origin:'https://elsewhere.org'})).status).toBe(403);
+      expect((await api('/ssh/stop',true,'POST',{})).status).toBe(403);
+      expect((await api('/ssh/stop',true,'POST',{origin})).status).toBe(409);
+      expect((await api('/live/stop',true,'POST',headers)).status).toBe(405);
+      expect((await api('/not-authorized/start',true,'POST',headers)).status).toBe(404);
+      expect(await (await api('',true)).text()).not.toContain('not-authorized');
+      const target=row('server');
+      await wait(target,'PID 333');
+      expect(await page.$$eval(target+' button',buttons=>buttons.map(b=>b.textContent))).toEqual(['Manage','Logs']);
+      await page.click(target+' button'); await wait(log,'SDK output');
+      expect(await page.$eval(log,x=>x.textContent)).not.toContain('private');
+      await page.click('[data-log-stream=stderr]'); await wait(log,'SDK errors');
+      const click = async(action:string,word:string)=>{
+        const selector=`[data-remote-action=${action}]`;
+        await page.waitForSelector(selector+':enabled',{visible:true}); await page.click(selector); await wait('#svc-out',word);
+      };
+      await click('restart','Restarted'); await click('stop','Stopped'); await click('start','Running');
+      expect(calls).toEqual(['restart','stop','start']); expect(localLogs).toBe(0);
+      if(process.env.SERVICE_SHOT) await (await page.waitForSelector('.service-detail'))!.screenshot({path:`${process.env.SERVICE_SHOT}/controls.png`});
+      group='wrong';
+      expect((await api('/ssh/stop',true,'POST',headers)).status).toBe(409);
+      expect((await api('/ssh/logs?stream=stdout',true)).status).toBe(409);
+      expect(calls).toHaveLength(3);
+      await page.keyboard.press('Escape');
+      const refresh=async()=>{await page.waitForSelector('[data-services-refresh]:enabled'); await page.click('[data-services-refresh]');};
+      await refresh(); await wait(target,'Outdated link');
+      expect(await page.$eval(target,x=>!!x.querySelector('button'))).toBe(false);
+      if(process.env.SERVICE_SHOT) await (await page.waitForSelector('#project-details'))!.screenshot({path:`${process.env.SERVICE_SHOT}/outdated.png`});
+      disconnected=true; await refresh(); await wait(target,'Unknown'); await wait(target,'SSH');
+      expect(await page.$eval(target,x=>x.textContent)).not.toContain('Outdated');
+      expect(errors).toEqual([]);return;
+    }
     if (fixture) {
       await wait(row('local'),'PID 111'); await wait(row('server'),'PID 222');
       for (const host of ['server','local']) await wait(row(host),'42745');
@@ -81,31 +139,25 @@ async function check(ray:string,project:string,dir:string,fixture:boolean) {
       console.log(ray,await page.$$eval('#project-details .host-service',xs=>xs.map(x=>x.textContent)));
       expect(await page.$eval(row('server'),x=>x.textContent)).toContain('Running');
       if(ray==='youtube2') expect(await page.$eval(row('server')+' a',a=>a.getAttribute('href'))).toBe('https://youtube2.xyz');
-      if (ray==='vpn-service-1') expect(await page.$eval(row('server')+' a',a=>a.getAttribute('href'))).toBe('http://127.0.0.1:5195/board/p/vpn-service-1?project='+project);
+      expect(await page.$eval(row('server'),x=>x.textContent)).toContain('Read only');
       if(process.env.SERVICE_SHOT) await (await page.waitForSelector('#project-details'))!.screenshot({path:`${process.env.SERVICE_SHOT}/${ray}.png`});
     }
+    if (!fixture) { expect(await page.$(row('server')+' button')).toBeNull();expect(errors).toEqual([]);return; }
     const count = localLogs;
     await page.click(row('server')+' button'); await wait('.service-detail h2','Server · live');
     expect(await page.$('#svc-restart')).toBeNull();
     for (const stream of ['stdout','stderr']) {
       await page.click(`[data-log-stream=${stream}]`);
-      if (fixture) {
-        await wait(log,'Server '+stream);
-        expect(await page.$eval(log,x=>x.textContent)).not.toContain('private');
-      } else {
-        await page.waitForFunction(sel=>{const text=document.querySelector(sel)?.textContent;return text && text!=='Loading…' && !text.includes('unavailable') && !text.startsWith('No ');},{},log);
-        console.log(ray,stream,await page.$eval(log,x=>x.textContent?.length),'characters displayed');
-      }
+      await wait(log,'Server '+stream);
+      expect(await page.$eval(log,x=>x.textContent)).not.toContain('private');
     }
-    if (fixture) {
-      const before = reads;
-      await page.click('[data-log-refresh]'); await wait(log,`Server stderr ${before+1}`);
-      disconnected = true;
-      await page.click('[data-log-refresh]'); await wait(log,'Server logs unavailable');
-      await wait('[data-service-state]','Unknown');
-      await page.keyboard.press('Escape');
-      await page.click('[data-services-refresh]'); await wait(row('server'),'Unknown'); await wait(row('local'),'Running');
-    }
+    const before = reads;
+    await page.click('[data-log-refresh]'); await wait(log,`Server stderr ${before+1}`);
+    disconnected = true;
+    await page.click('[data-log-refresh]'); await wait(log,'Server logs unavailable');
+    await wait('[data-service-state]','Unknown');
+    await page.keyboard.press('Escape');
+    await page.click('[data-services-refresh]'); await wait(row('server'),'Unknown'); await wait(row('local'),'Running');
     expect(localLogs).toBe(count);
     expect(errors).toEqual([]);
   } finally { await browser.close(); bridge?.stop(true); }
@@ -124,3 +176,12 @@ if(smoke) test('live service reads',async()=>{
   await check('youtube2','029f19af-40e5-4469-8362-350da6a86fc8',smoke,false);
   await check('vpn-service-1','50c5dee6-4f39-4d89-a404-bd1666bcc781',smoke,false);
 },45000);
+
+test('owner controls only linked remote bgrun services', async()=>{
+  const dir=mkdtempSync(path.join(tmpdir(),'services-sdk-ui-'));
+  try {
+    const ray=process.env.APETOWN_BOARD_WORKSPACE || 'arpeh';
+    const project=(await (await fetch(`${origin}/api/rays/${ray}/projects`)).json()).projects[0].id;
+    await check(ray,project,dir,true,true);
+  } finally {rmSync(dir,{recursive:true,force:true});}
+},30000);

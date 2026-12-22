@@ -380,7 +380,7 @@ The workspace agent creates a workspace with workspace_create, only when the own
 
 ## Server services on the Mac
 
-Opening **Services** checks this Mac and the private server separately. **Logs** opens the chosen host’s last 100 lines, with Output, Errors, History and Refresh. A disconnected bridge means **Unknown**, not **Stopped**. Remote rows have no restart action.
+**Services** checks the Mac and server separately. **Outdated link** means a successful check found no exact match. **Unknown** means no reliable state was received. Neither allows controls. **Manage** opens live output, errors and state-specific controls for linked bgrun apps. Stop and Restart ask for confirmation.
 
 ![[../../board/src/client/workspace-legacy.js#loadServices]]
 
@@ -388,13 +388,23 @@ Opening **Services** checks this Mac and the private server separately. **Logs**
 
 ![[../../board/src/client/workspace-legacy.js#openService]]
 
-The board owner sets `service-bindings.json` in the installation data folder, beside `remote-boards.json`. Each entry in the array links a local workspace and project ID to one named service in a server workspace (`scope`). The binding ID is unique within the local workspace. `manager` is `arpeh` for board services or `bgrun` for an independent process listed by the server board. Neither requires a server development project. `site` is an optional public HTTPS origin, never a console. `dashboardProject` optionally links the private server project on this Mac. A server loopback port is not a link to the app on this Mac. `serverOnly` blocks local previews for the project even if the server is unreachable.
+`service-bindings.json` in the private installation folder links workspace, project ID and unique binding ID to a server service. The service name is exact, not inferred from a port. `site` is an optional public HTTPS origin. `serverOnly` blocks local previews even during disconnection.
+
+| Link | Meaning |
+|---|---|
+| `manager: legacy` | Temporary status only, through the installation's `service-host.json` (`host`: SSH destination). No app commands. |
+| `manager: arpeh` or `bgrun` without transport | Old read-only bridge into the server workspace named by `scope`. |
+| `manager: bgrun`, `transport: sdk` | `scope` must be the bgrun ownership group. The SDK connector is pending; no CLI or bridge fallback. |
 
 ![[../../board/src/remote-services.ts#ServiceBinding]]
 
 ![[../../board/src/remote-services.ts#serviceBindings]]
 
-Only the private owner listener accepts server reads. Each log request resolves the saved binding and verifies its service name and manager with the server through the loopback bridge. The browser cannot choose a destination, pass headers, follow a redirect or issue a service command through this route.
+Only the private owner listener accepts these requests. Actions require same-origin POST, confirmation of the displayed service identity and a fresh group, name and state check. The browser never supplies an SSH destination, command or environment. The board does not retry an uncertain mutation.
+
+![[../../board/src/remote-services.ts#remoteServices]]
+
+![[../../board/src/client/workspace-legacy.js#remoteServiceAction]]
 
 ![[../../board/src/remote-services.ts#remoteServiceResponse]]
 

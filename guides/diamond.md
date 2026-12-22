@@ -123,35 +123,7 @@ working directory is the project root. Adjust paths for your deployment.
 */5 * * * * cd /opt/arpe && node tools/diamond.mjs scan --inbox inbox --repos repos >> /tmp/diamond-scan.log 2>&1
 ```
 
-**systemd user timer (Linux)** — create
-`~/.config/systemd/user/diamond-scan.service`:
-
-```ini
-[Unit]
-Description=Diamond reply scan
-[Service]
-Type=oneshot
-WorkingDirectory=/opt/arpe
-ExecStart=/usr/bin/node tools/diamond.mjs scan --inbox inbox --repos repos
-```
-
-Create `~/.config/systemd/user/diamond-scan.timer`:
-
-```ini
-[Unit]
-Description=Scan diamond inbox every five minutes
-[Timer]
-OnBootSec=1min
-OnUnitActiveSec=5min
-[Install]
-WantedBy=timers.target
-```
-
-Then enable it with
-`systemctl --user daemon-reload` and
-`systemctl --user enable --now diamond-scan.timer`.
-A nonzero service exit is recorded by systemd; review `journalctl --user
--u diamond-scan.service`.
+**Linux** — use the bgrun SDK for the scheduled worker. Do not install a separate per-app service or timer.
 
 **Windows Task Scheduler** — create a basic task named `Diamond scan`
 with a five-minute repeat trigger. Use `node.exe` as the **Program/script**,

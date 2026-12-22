@@ -27,7 +27,7 @@ export class ManagerBackend implements ServiceBackend {
 /** The part of the bgrun SDK Arpeh uses (bgrun/src/sdk.ts), so a fake can stand in for tests. */
 export type BgrunProc = { name: string; status: "running" | "stopped"; pid: number | null; ports: number[] };
 export type BgrunLike = {
-  start(o: { name: string; command: string; cwd?: string; env?: Record<string, string>; stdout?: string; stderr?: string }): Promise<BgrunProc>;
+  start(o: { name: string; command: string; cwd?: string; detached?: boolean; group?: string; env?: Record<string, string>; stdout?: string; stderr?: string }): Promise<BgrunProc>;
   restart(name: string): Promise<BgrunProc>;
   stop(name: string): Promise<BgrunProc>;
   list(o?: { group?: string }): Promise<BgrunProc[]>;
@@ -42,8 +42,8 @@ export class BgrunBackend implements ServiceBackend {
   static id = (ray: string, name: string) => `${ray}.${name}`;
   private row = (n: string, p: BgrunProc): BackendRow => ({ name: n, running: p.status === "running", pid: p.pid, port: p.ports[0] ?? null });
   async start(ray: string, spec: ServiceSpec, ctx: { cwd: string; port: number | null; stdout: string; stderr: string }) {
-    const env = { ...(spec.env ?? {}), ...(ctx.port ? { PORT: String(ctx.port) } : {}) };
-    return this.row(spec.name, await this.b.start({ name: BgrunBackend.id(ray, spec.name), command: spec.command, cwd: ctx.cwd, env, stdout: ctx.stdout, stderr: ctx.stderr }));
+    const env = { ...(ctx.port ? { PORT: String(ctx.port) } : {}), ...(spec.env ?? {}) };
+    return this.row(spec.name, await this.b.start({ name: BgrunBackend.id(ray, spec.name), group: ray, detached: true, command: spec.command, cwd: ctx.cwd, env, stdout: ctx.stdout, stderr: ctx.stderr }));
   }
   async stop(ray: string, name: string) { return this.row(name, await this.b.stop(BgrunBackend.id(ray, name))); }
   async restart(ray: string, name: string) { return this.row(name, await this.b.restart(BgrunBackend.id(ray, name))); }

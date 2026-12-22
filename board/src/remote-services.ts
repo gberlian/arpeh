@@ -1,13 +1,15 @@
-/** Owner-only, read-only links. Both ends are selected in the installation, never by
+/** Owner-only service links. Both ends are selected in the installation, never by
  * repository files, process discovery, a client URL, a port or a matching project name. */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { installDir } from './config.ts';
+import { legacyStatus } from './legacy-service-status';
+import { connectBgrun, matchesProcess, type ConnectBgrun, type RegisteredProcess } from './remote-bgrun';
 import { remoteBoards } from './remote-boards.ts';
 
 export type ServiceBinding = {
   workspace: string; project: string; id: string; label: string;
-  host: 'server'; manager: 'arpeh' | 'bgrun'; scope: string; name: string;
+  host: 'server'; manager: 'arpeh' | 'bgrun' | 'legacy'; transport?: 'sdk'; port?: number; scope: string; name: string;
   site?: string; serverOnly?: boolean; dashboardProject?: string;
 };
 const slug = /^[a-z0-9][a-z0-9-]{0,80}$/;
@@ -22,7 +24,9 @@ export function serviceBindings(workspace: string, project?: string, dir = insta
   return rows.filter(b => b?.workspace === workspace && (!project || b.project === project)).map(b => {
     if (!valid(workspace, slug) || !valid(b.project, slug) || !valid(b.id, slug) || seen.has(b.id) ||
         !valid(b.scope, slug) || !valid(b.name, service) || !valid(b.label, /^[\w .&()-]{1,80}$/) ||
-        b.host !== 'server' || !['arpeh','bgrun'].includes(b.manager) ||
+        b.host !== 'server' || !['arpeh','bgrun','legacy'].includes(b.manager) ||
+        (b.transport !== undefined && (b.transport !== 'sdk' || b.manager !== 'bgrun')) ||
+        (b.port !== undefined && (!Number.isInteger(b.port) || b.port < 1 || b.port > 65535)) ||
         (b.dashboardProject !== undefined && !valid(b.dashboardProject, slug)) ||
         (b.site !== undefined && !valid(b.site, /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}\/?$/))) throw Error('Invalid service binding.');
     seen.add(b.id);
@@ -58,7 +62,7 @@ async function read(origin: string | null, route: string) {
     return JSON.parse(text + decoder.decode());
   } finally { await reader.cancel().catch(() => {}); }
 }
-type RemoteRow = {name:string; managed:boolean; status:string; pid?:number; address?:string; separateLogs?:boolean};
+type RemoteRow = {name:string; managed?:boolean; status:string; pid?:number|null; port?:number; address?:string; separateLogs?:boolean};
 async function inventory(origin: string | null, scope: string): Promise<RemoteRow[] | null> {
   try {
     const data = await read(origin, '/api/board/shared/services?project=' + scope);
@@ -66,29 +70,51 @@ async function inventory(origin: string | null, scope: string): Promise<RemoteRo
     return Array.isArray(rows) ? rows : null;
   } catch { return null; }
 }
-function match(b: ServiceBinding, list: RemoteRow[] | null) {
-  const found = list?.filter(r => r?.name === b.name);
-  if (found?.length === 1 && found[0]?.managed === (b.manager === 'arpeh')) return found[0];
-}
 const unavailable = 'Server unavailable. Check the private bridge.';
-function statusRow(b: ServiceBinding, list: RemoteRow[] | null) {
-  const row = match(b,list);
+const sshUnavailable = 'Status unavailable. Check the private SSH connection.';
+const sdkUnavailable = 'Remote bgrun unavailable. Check the SDK and private SSH connection.';
+const outdated = 'Outdated link. Check the saved service name and manager.';
+
+function statusRow(b: ServiceBinding, row: RemoteRow | null | undefined, error = unavailable) {
+  // null = no trustworthy reply; undefined = successful inventory but no exact match.
   const status = row && ['running','stopped','crashed','starting'].includes(row.status) ? row.status : 'unknown';
-  const port = /^http:\/\/(?:localhost|127\.0\.0\.1):(\d{1,5})\/?$/.exec(row?.address ?? '')?.[1];
-  // Never send server loopback links, process arguments, environment or raw responses to the browser.
-  return { host:b.host, binding:b.id, project:b.project, name:b.name, label:b.label, status, manager:b.manager,
-    port:port ? Number(port) : null, pid:Number.isSafeInteger(row?.pid) ? row!.pid : null,
+  const port = row?.port ?? Number(/^http:\/\/(?:localhost|127\.0\.0\.1):(\d{1,5})\/?$/.exec(row?.address ?? '')?.[1]);
+  const issue = row === undefined ? outdated : row === null ? error : status === 'unknown' ? 'Server did not report a state.' : null;
+  return {host:b.host, binding:b.id, project:b.project, name:b.name, label:b.label, status, manager:b.manager,
+    port:row && Number.isInteger(port) && port > 0 && port <= 65535 ? port : row ? b.port ?? null : null,
+    pid:Number.isSafeInteger(row?.pid) ? row!.pid : null, outdated:row === undefined,
+    controls:b.transport === 'sdk' && !issue ? `${b.scope}/${b.name}` : null, logs:b.manager !== 'legacy' && !issue,
     separateLogs:b.manager === 'bgrun' || row?.separateLogs !== false, address:b.site ?? null,
-    checkedAt:new Date().toISOString(), issue:status !== 'unknown' ? null : list ? 'Bound service not found or changed.' : unavailable };
+    checkedAt:new Date().toISOString(), issue};
 }
-export async function remoteServices(ray: string, project?: string, dir = installDir()) {
+function boardRow(b: ServiceBinding, list: RemoteRow[] | null) {
+  const found = list?.filter(r => r?.name === b.name);
+  return statusRow(b, !found ? null : found.length === 1 && found[0]?.managed === (b.manager === 'arpeh') ? found[0] : undefined);
+}
+function sdkRow(b: ServiceBinding, proc: RegisteredProcess | null) {
+  return statusRow(b, matchesProcess(proc,b) ? {name:proc.name, pid:proc.pid, status:proc.status, port:proc.ports[0]} : undefined);
+}
+export async function remoteServices(ray: string, project?: string, dir = installDir(), connect: ConnectBgrun = connectBgrun) {
   const bindings = serviceBindings(ray,project,dir);
   if (!bindings.length) return [];
-  const origin = bridge(dir), scopes = new Map<string,ReturnType<typeof inventory>>();
+  const scopes = new Map<string,ReturnType<typeof inventory>>();
+  const names = [...new Set(bindings.filter(b => b.manager === 'legacy').map(b => b.name))];
+  const legacy = names.length ? legacyStatus(dir,names).catch(() => null) : null;
+  const processes = bindings.some(b => b.transport === 'sdk') ? Promise.resolve().then(() => connect(dir).list()).catch(() => null) : null;
   return Promise.all(bindings.map(async b => {
+    if (b.manager === 'legacy') {
+      const rows = await legacy;
+      return {...statusRow(b,rows ? rows.find(r => r.name === b.name) : null,sshUnavailable),dashboard:null};
+    }
+    if (b.transport === 'sdk') {
+      const rows = await processes;
+      const matches = rows?.filter(r => r.name === b.name);
+      const row = matches ? sdkRow(b,matches.length === 1 ? matches[0]! : null) : statusRow(b,null,sdkUnavailable);
+      return {...row,dashboard:null};
+    }
+    const origin = bridge(dir);
     if (!scopes.has(b.scope)) scopes.set(b.scope,inventory(origin,b.scope));
-    const row = statusRow(b,await scopes.get(b.scope)!);
-    // An optional private board project, never the server's own localhost app address.
+    const row = boardRow(b,await scopes.get(b.scope)!);
     const dashboard = b.dashboardProject && origin && !row.issue ? `${origin}/board/p/${b.scope}?project=${b.dashboardProject}` : null;
     return {...row,dashboard};
   }));
@@ -101,22 +127,48 @@ export function safeLogTail(text: string) {
   return cleaned.split(/\r\n?|\n/).slice(-100).map(line => sensitive.test(line) ? '[redacted]' : line).join('\n').slice(-32768);
 }
 const json = (body:unknown,status=200) => Response.json(body,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
-export async function remoteServiceResponse(req:Request, privateOwner:boolean, dir=installDir()) {
+const inFlight = new Set<string>();
+export async function remoteServiceResponse(req:Request, privateOwner:boolean, dir=installDir(), connect: ConnectBgrun = connectBgrun) {
   const url = new URL(req.url);
   if (!privateOwner || req.headers.has('x-arpeh-member') || (req.headers.has('sec-fetch-site') && req.headers.get('sec-fetch-site') !== 'same-origin') ||
       (req.headers.has('origin') && req.headers.get('origin') !== url.origin)) return json({error:'Forbidden'},403);
-  if (req.method !== 'GET') return json({error:'Read only.'},405);
-  const parts = /^\/api\/rays\/([a-z0-9-]+)\/remote-services(?:\/([a-z0-9-]+)\/logs)?$/.exec(url.pathname);
+  const parts = /^\/api\/rays\/([a-z0-9-]+)\/remote-services(?:\/([a-z0-9-]+)\/(logs|start|stop|restart))?$/.exec(url.pathname);
   if (!parts) return json({error:'Not found.'},404);
-  const [,ray,id] = parts;
+  const [,ray,id,action] = parts;
+  const control = !!action && action !== 'logs';
+  if (req.method !== (control ? 'POST' : 'GET')) return json({error:'Method not allowed.'},405);
   try {
-    if (!id && !url.search) return json({services:await remoteServices(ray!,undefined,dir)});
+    if (!id && !url.search) return json({services:await remoteServices(ray!,undefined,dir,connect)});
     const stream = url.searchParams.get('stream');
-    if (!id || [...url.searchParams].length !== 1 || !['stdout','stderr','history'].includes(stream ?? '')) return json({error:'Invalid request.'},400);
+    if (!id || (control ? !!url.search : [...url.searchParams].length !== 1 || !['stdout','stderr','history'].includes(stream ?? ''))) return json({error:'Invalid request.'},400);
     const b = serviceBindings(ray!,undefined,dir).find(x => x.id === id);
     if (!b) return json({error:'No such binding.'},404);
+    if (b.transport === 'sdk') {
+      // The page confirms the identity it displayed, never supplies a command, host or group.
+      if (control && req.headers.get('origin') !== url.origin) return json({error:'Forbidden'},403);
+      if (control && (req.headers.get('x-arpeh-service') !== `${b.scope}/${b.name}` || await req.text())) return json({error:'Service link changed. Refresh status.'},409);
+      if (control && inFlight.has(b.name)) return json({error:'Service action already in progress.'},409);
+      if (control) inFlight.add(b.name);
+      try {
+        const sdk = connect(dir);
+        const state = sdkRow(b,await sdk.get(b.name));
+        if (state.issue) return json({error:state.issue},409);
+        if (!control) {
+          const logs = await sdk.logs(b.name,{lines:100});
+          const output = stream === 'history' ? `${logs.stdout}\n${logs.stderr}` : stream === 'stdout' ? logs.stdout : logs.stderr;
+          return json({output:safeLogTail(output),status:state});
+        }
+        if ((action === 'start') !== (state.status === 'stopped')) return json({error:'State changed. Refresh status.'},409);
+        const proc = action === 'start' ? await sdk.startRegistered(b.name) : action === 'stop' ? await sdk.stop(b.name) : await sdk.restart(b.name);
+        const updated = sdkRow(b,proc);
+        if (updated.status !== (action === 'stop' ? 'stopped' : 'running')) return json({error:'Could not confirm service state. Refresh status.'},502);
+        return json({status:updated});
+      } catch { return json({error:sdkUnavailable},503); }
+      finally { if (control) inFlight.delete(b.name); }
+    }
+    if (control || b.manager === 'legacy') return json({error:'Status only until this app moves to bgrun.'},405);
     const origin = bridge(dir);
-    const state = statusRow(b,await inventory(origin,b.scope));
+    const state = boardRow(b,await inventory(origin,b.scope));
     if (state.issue) return json({error:state.issue},503);
     const data = await read(origin,`/api/rays/${b.scope}/services/${b.name}/logs?stream=${stream}`);
     if (typeof data.output !== 'string') throw Error();
@@ -133,6 +185,6 @@ export function remoteServiceHint(ray:string,project?:string,dir=installDir()) {
 export async function remoteStatusText(ray:string,project?:string,dir=installDir()) {
   try {
     const rows = await remoteServices(ray,project,dir);
-    return rows.map(r => `Server · live · ${r.label} (${r.project}, ${r.name}): ${r.status}${r.pid ? ' PID '+r.pid : ''}${r.issue ? ' — '+r.issue : ''}, checked ${r.checkedAt}. Never start a duplicate.\n`).join('');
+    return rows.map(r => `Server · live · ${r.label} (${r.project}, ${r.name}): ${r.outdated ? 'outdated link' : r.status}${r.pid ? ' PID '+r.pid : ''}${r.issue ? ' — '+r.issue : ''}, checked ${r.checkedAt}. Never start a duplicate.\n`).join('');
   } catch { return 'Server status unknown. Check bindings; never start a duplicate.\n'; }
 }

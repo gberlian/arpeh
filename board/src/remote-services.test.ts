@@ -64,3 +64,22 @@ test('log tail suppresses common credentials and limits output', () => {
   expect(safeLogTail(lines.join('\n'))).not.toContain('ABC');
   expect(safeLogTail('old\n'+'ok\n'.repeat(100))).not.toContain('old');
 });
+
+test('legacy migration has no write or log path and missing SDK never reaches the old board',async()=>{
+  const dir=mkdtempSync(path.join(tmpdir(),'services-legacy-'));
+  try {
+    const b:ServiceBinding={workspace:'demo',project:'app',id:'live',host:'server',scope:'demo',manager:'legacy',name:'youtube2-app',label:'app'};
+    const file=path.join(dir,'service-bindings.json');
+    const ask=(suffix='',method='GET')=>remoteServiceResponse(new Request('http://localhost/api/rays/demo/remote-services'+suffix,{method,headers:{origin:'http://localhost'}}),true,dir);
+    writeFileSync(file,JSON.stringify([b]));
+    for (const action of ['stop','start','restart']) expect((await ask('/live/'+action,'POST')).status).toBe(405);
+    expect((await ask('/live/logs?stream=stdout')).status).toBe(405);
+    expect((await (await ask()).json()).services[0]).toMatchObject({status:'unknown',controls:null,outdated:false,logs:false});
+    writeFileSync(file,JSON.stringify([{...b,manager:'bgrun',transport:'sdk'}]));
+    expect((await (await ask()).json()).services[0]).toMatchObject({status:'unknown',controls:null,outdated:false,logs:false});
+    expect((await ask('/live/logs?stream=stdout')).status).toBe(503);
+    const {parseStatus}=await import('./legacy-service-status');
+    expect(parseStatus('Id=app.service\nMainPID=11\nLoadState=loaded\nActiveState=active\n\nId=old.service\nLoadState=not-found\nActiveState=inactive')).toEqual([{name:'app',pid:11,status:'running'}]);
+    expect(()=>parseStatus('')).toThrow();
+  } finally {rmSync(dir,{recursive:true,force:true});}
+});

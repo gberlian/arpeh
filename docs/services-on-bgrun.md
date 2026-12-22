@@ -1,24 +1,28 @@
 # Moving services to bgrun
 
-Nothing moves before bgrun 4.3.0 is published and passes on macOS and Linux.
-
-## bgrun watcher (read from source, not run)
-| Case | Behaviour |
+| Service | How the board reaches it |
 |---|---|
-| Crash | A guard process polls every 5 s and restarts at once; after 5 restarts it backs off 30 s, doubling to 5 min. |
-| Memory | Restart after 3 polls over the limit. |
-| Reboot | No. bgrun does not install itself; an OS service (launchd, systemd) must start it. |
+| Mac project preview | The existing manager until explicitly migrated. The SDK adapter is tested, not active. |
+| Existing server app without bgrun | Temporary read-only status on private SSH. Old server-board previews keep their read-only bridge until retired. |
+| Migrated server app | Arpeh → bgrun SDK → private SSH → server bgrun. The connector stays off until the remote SDK is available. No server Arpeh required. |
 
-## Order, one service at a time
-1. 4.3.0 installed on the Mac and the server; its macOS start test passes.
-2. Pick the least important service. Record its port, data folder and command.
-3. Adopt the running process into bgrun (need 10), no restart; address and data stay.
-4. Check the port answers, the logs read and Stop and Start work.
-5. Mark it `bgrun` in the per-service choice; the Services tab reads through the bgrun backend.
-6. Wait a day; then the next service.
+## Mac
 
-## Way back
-Mark the service `manager` again. The manager's state file is never deleted, so it adopts the process by its port, as it does after a board restart.
+![[../board/src/service-backend.ts#BgrunBackend]]
 
-## Last step
-When every service has run on bgrun for a week, remove the manager's process handling.
+![[../board/src/service-backend.ts#pickBackend]]
+
+For one app at a time:
+
+1. Record the running PID and birth identity, command, working directory, data location, port, environment source, both log paths, desired state and health probe. Never put credentials in a service link.
+2. Verify that bgrun can store the restart command separately from the current process command line, preserve the port and environment, and release the registration without killing the app. Test a disposable app first, including crash recovery and intentional stop across reboot.
+3. Suspend the old manager's restart loop for that app only. Adopt without changing PID or port. A conflicting registration, changed identity or missing rollback blocks the move. Never let both supervisors launch it.
+4. Check the original PID, HTTP response, logs and ownership, then switch the app to bgrun. Verify the next planned restart before proceeding. A failed check means release the registration without stopping the app and return control to the old manager, verifying the listener again.
+
+## Server
+
+Infra moves one app at a time. Match the exact bgrun group and name, verify health and logs, then switch only its installation link. Revert that link if Infra rolls the app back. Remove temporary reads after Infra confirms the final migration.
+
+![[../board/src/remote-bgrun.ts#RemoteBgrun]]
+
+![[../board/src/legacy-service-status.ts#legacyStatus]]
