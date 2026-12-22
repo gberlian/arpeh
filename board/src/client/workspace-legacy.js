@@ -3330,7 +3330,7 @@ function chatTurnNode(data, turn, isLast) {
     h("div", { key:"session", class:"turn session" },
       h("div", { key:"meta", class:"agent-turn-activity" }, access ? h("small", null, [...facts,stamp].filter(Boolean).join(" · ")) : h("button", { key:"open", type:"button", "data-chat-turn":turn.id, "data-turn-chat":turn.chat, title:"Open what happened in this turn" },
         facts.join(" · ") + (facts.length ? " · " : ""), h("time", { datetime:at }, stamp)),
-        mergedTo ? h("a", { key:"commit", "data-turn-commit":mergedTo, title:"Open the commit this message made", href:"/board/diff?" + new URLSearchParams({ ray:RAY, project:data.projectId, hash:mergedTo }).toString(),
+        mergedTo ? h("a", { key:"commit", "data-turn-commit":mergedTo, "data-produced-text":"Commit " + mergedTo + "\nOpen the commit this message made", href:"/board/diff?" + new URLSearchParams({ ray:RAY, project:data.projectId, hash:mergedTo }).toString(),
           onClick:e => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); openCommitDiff(e.currentTarget); } }, "commit " + mergedTo.slice(0, 7)) : null,
         // Owner 11 Dec: Delete sits in a three-dot menu that shows when the pointer is on this row.
         !live && P?.editEnabled && !data.feed ? h("details", { key:"menu", class:"row-menu turn-menu" }, h("summary", { key:"s", "aria-label":"Message actions" }, "⋯"),
@@ -3410,10 +3410,10 @@ function producedNode(items) {
     if (item.kind === "more") return h("span", { key:"more", class:"turn-produced-more" }, item.count + " more");
     const kind = item.kind === "decision" ? (item.answered ? "Answer read" : "Decision") : item.kind === "message" ? "Sent to" : item.result ? "Result" : ({ added:"Added", edited:"Edited", deleted:"Deleted" })[item.change] || "Document";
     // Owner 21 Dec: a document link says whether the turn added, edited or deleted it and opens its History at that change.
-    const attrs = item.kind === "decision" ? { class:"dec", "data-decision":item.id, href:"?decision=" + encodeURIComponent(item.id) }
+    const attrs = item.kind === "decision" ? { class:"dec", "data-decision":item.id, "data-produced-text":kind + ": " + item.title, href:"?decision=" + encodeURIComponent(item.id) }
       : item.kind === "message" ? (item.href ? { href:item.href, target:"_blank", rel:"noopener", "data-produced-text":item.text || "" }
         : { "data-produced-project":item.projectId, "data-produced-turn":item.turn, "data-produced-text":item.text || "", href:"/board/p/" + encodeURIComponent(RAY) + "?project=" + encodeURIComponent(item.projectId) + "#turn-" + item.turn })
-      : { "data-produced-doc":item.ref, "data-produced-change":item.change || "", "data-produced-from":item.from || "", "data-produced-to":item.to || "", class:item.change ? "doc-" + item.change : undefined, href:"#" };
+      : { "data-produced-text":kind + ": " + item.name + (item.ref ? "\n" + item.ref : ""), "data-produced-doc":item.ref, "data-produced-change":item.change || "", "data-produced-from":item.from || "", "data-produced-to":item.to || "", class:item.change ? "doc-" + item.change : undefined, href:"#" };
     return h("a", { key:"p" + i, ...attrs }, h("small", { key:"kind" }, kind), " " + (item.kind === "decision" ? item.title : item.kind === "message" ? item.project : item.name));
   }));
 }
@@ -4141,8 +4141,8 @@ function taskNode(task) {
 }
 const writingChecks = new Set();
 // Owner 17 Dec: hovering a card shows its whole check and its latest output, so the card's window need not be opened.
-let cardHover = null, cardHoverCard = null, cardHoverTimer = 0;
-function hideCardHover() { clearTimeout(cardHoverTimer); cardHover?.remove(); cardHover = null; }
+let cardHover = null, cardHoverCard = null, cardHoverTimer = 0, cardHoverClose = 0;
+function hideCardHover() { clearTimeout(cardHoverTimer); clearTimeout(cardHoverClose); cardHover?.remove(); cardHover = null; }
 function showCardHover(card) {
   hideCardHover();
   if (!card.isConnected) return;
@@ -4150,7 +4150,7 @@ function showCardHover(card) {
   const run = task && taskRuns(task).at(-1);
   if (!task || !task.script && !run) return;
   const box = document.createElement("div");
-  box.className = "card-hover"; box.setAttribute("role", "tooltip");
+  box.className = "card-hover tip-scroll"; box.setAttribute("role", "tooltip"); box.dataset.cardPreview = "1"; box.tabIndex = 0; box.style.zIndex = "10000";
   if (task.script) {
     const pre = document.createElement("pre");
     pre.className = "check-log"; pre.dataset.hoverScript = "1"; pre.textContent = String(task.script); highlightBash(pre); box.append(pre);
@@ -4170,13 +4170,26 @@ function showCardHover(card) {
   box.style.top = (under ? r.bottom + 4 : Math.max(8, r.top - 4 - box.offsetHeight)) + "px";
   box.style.left = Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + "px";
 }
+// Owner 22 Dec: the card preview behaves like the badge tooltip: it stays while the cursor is on the card or on it and scrolls.
 document.addEventListener("mouseover", e => {
+  if (cardHover?.contains(e.target)) { clearTimeout(cardHoverClose); return; }
   const card = e.target.closest?.(".card-menu") ? null : e.target.closest?.(".board-task-card") || null;
-  if (card === cardHoverCard) return;
-  cardHoverCard = card; hideCardHover();
+  if (card === cardHoverCard) { clearTimeout(cardHoverClose); return; }
+  cardHoverCard = card; clearTimeout(cardHoverTimer);
+  if (cardHover) { clearTimeout(cardHoverClose); cardHoverClose = setTimeout(() => { cardHover?.remove(); cardHover = null; }, 250); }
   if (card) cardHoverTimer = setTimeout(() => showCardHover(card), 300);
 });
-for (const kind of ["mousedown", "wheel", "keydown"]) document.addEventListener(kind, hideCardHover, { capture:true, passive:true });
+document.addEventListener("wheel", e => {
+  if (!cardHover) return;
+  if (!cardHover.contains(e.target)) { hideCardHover(); return; }
+  e.preventDefault(); cardHover.scrollTop += e.deltaY;
+}, { capture:true, passive:false });
+document.addEventListener("mousedown", e => { if (cardHover && !cardHover.contains(e.target)) hideCardHover(); }, { capture:true, passive:true });
+document.addEventListener("keydown", e => {
+  if (!cardHover) return;
+  if (cardHover.contains(document.activeElement) && ["ArrowDown","ArrowUp","PageDown","PageUp"].includes(e.key)) { e.preventDefault(); cardHover.scrollTop += { ArrowDown:40, ArrowUp:-40, PageDown:cardHover.clientHeight - 20, PageUp:20 - cardHover.clientHeight }[e.key]; return; }
+  hideCardHover();
+}, { capture:true });
 // Owner 21 Dec: hovering a "Sent to" link under a reply shows the request that was sent, like a card's preview.
 let sentHover = null, sentHoverLink = null, sentHoverTimer = 0, sentHoverClose = 0;
 // Owner 22 Dec: a badge tooltip under a reply stays while the cursor is on the badge or on it, scrolls with the wheel or

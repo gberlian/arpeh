@@ -1052,6 +1052,14 @@ test("a long tooltip under a reply scrolls to its end, leaves the chat still and
       expect(st.end).toBe(true);
       expect(st.inside).toBe(true);
       expect(st.log).toBe(before);
+      const at = await page.evaluate('document.querySelector("[data-sent-preview]").scrollTop') as number;
+      await page.evaluate('(() => { const l = document.querySelector("#parallel-log a[data-produced-text]"); l.replaceWith(l.cloneNode(true)); })()');
+      await new Promise(r => setTimeout(r, 600));
+      expect(await page.evaluate('document.querySelector("[data-sent-preview]")?.scrollTop ?? -1')).toBe(at);
+      for (let i = 0; i < 60; i++) await page.mouse.wheel({ deltaY:-400 });
+      await new Promise(r => setTimeout(r, 300));
+      expect(await page.evaluate('document.querySelector("[data-sent-preview]").scrollTop')).toBe(0);
+      expect(await page.evaluate('document.querySelector("#parallel-log").scrollTop')).toBe(before);
       await page.mouse.move(5, 5, { steps:4 });
       await page.waitForFunction('!document.querySelector("[data-sent-preview]")', { timeout:5000 });
     });
