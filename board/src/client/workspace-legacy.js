@@ -2743,16 +2743,31 @@ window.addEventListener("pagehide", () => cancelChatDictation());
 
 // 6 Dec idle CPU: a poll sends back the ETag of the answer it holds; 304 means unchanged (no body to send or parse),
 // and the held answer is given again with changed: false.
-async function pollJson(url, init = {}) {
+// Owner 23 Dec ("null is not an object"): an answer cut off partway is a failed load. It is never returned or kept.
+// With stallMs a load may take as long as it needs while data keeps arriving; it ends after that long without any.
+async function pollJson(url, { stallMs, ...init } = {}) {
   const held = (pollJson.held ??= new Map()), last = held.get(url);
+  const stall = stallMs ? new AbortController() : null;
+  let timer;
+  const alive = () => { if (stall) { clearTimeout(timer); timer = setTimeout(() => stall.abort(), stallMs); } };
+  if (stall) init.signal = stall.signal;
+  try {
+  alive();
   const headers = new Headers(init.headers || {});
   if (last) headers.set("if-none-match", last.tag);
   const response = await fetch(url, { cache: "no-store", ...init, headers });
   if (response.status === 304 && last) return { ok: true, status: 200, data: last.data, changed: false };
-  if (response.status === 304) { held.delete(url); return pollJson(url, init); }
-  const data = await response.json().catch(() => null), tag = response.headers.get("etag");
+  if (response.status === 304) { held.delete(url); return await pollJson(url, { stallMs, ...init }); }
+  const parts = [], reader = response.body?.getReader();
+  for (let part; reader && !(part = await reader.read()).done;) { alive(); parts.push(part.value); }
+  let data = null;
+  try { data = JSON.parse(await new Blob(parts).text()); } catch (error) { if (response.ok) throw error; }
+  if (response.ok && data === null) throw Error("Empty answer.");
+  const tag = response.headers.get("etag");
   if (response.ok && tag) held.set(url, { tag, data }); else held.delete(url);
   return { ok: response.ok, status: response.status, data, changed: true };
+  } catch (error) { throw Error("Could not finish loading. Trying again.", { cause:error }); }
+  finally { clearTimeout(timer); }
 }
 const chatListUrl = "/api/rays/" + encodeURIComponent(RAY) + "/chats";
 const chatPicker = document.getElementById("workspace-chats");
@@ -3184,12 +3199,15 @@ function openBoardAgent(id, turn = "") {
 }
 
 let lastRelease;
+// The poll waits for a load still under way instead of starting another that would replace it.
+let parallelLoading = 0;
 async function loadParallelChat() {
   const id = activeChat;
   if (!id) return;
   const request = ++parallelRequest;
+  parallelLoading = request;
   try {
-    const response = access ? {ok:true, data:await access.chat()} : await pollJson(thisChatUrl(id) + (turnHash() ? "?turn=" + turnHash() : ""), { signal: AbortSignal.timeout(5000) });
+    const response = access ? {ok:true, data:await access.chat()} : await pollJson(thisChatUrl(id) + (turnHash() ? "?turn=" + turnHash() : ""), { stallMs:10000 });
     if (!response.ok) throw Error("Could not load this chat.");
     if (request !== parallelRequest) return;
     const data = withSentMessage(response.data, id);
@@ -3242,10 +3260,11 @@ async function loadParallelChat() {
     if (completed && !TASK_BOARD) void load();
     revealAgentTurn();
   } catch (error) {
+    console.error("Chat load:", error);
     if (request === parallelRequest && !activeChatData) {
-      tradRender(h("p", { class:"mute", role:"status" }, error.message), parallelLog);
+      tradRender(h("p", { class:"mute", role:"status" }, error.message === "Could not load this chat." ? error.message : "This chat is taking longer to load. Trying again."), parallelLog);
     }
-  }
+  } finally { if (parallelLoading === request) parallelLoading = 0; }
 }
 // The bar right above the message box (owner 7 Dec): the working copy being prepared, or the step running now with its
 // time and Stop beside it; nothing when idle.
@@ -6347,7 +6366,7 @@ const whenShown = (fn) => () => { if (document.visibilityState !== "hidden") fn(
 if (TASK_BOARD) { primeChat(); loadChat(); loadShared("workers"); setInterval(whenShown(loadChat), 2000); }
 setInterval(whenShown(load), 15000);
 setInterval(whenShown(loadDeliveryBoard), 2000);
-setInterval(whenShown(loadParallelChat), 2000);
+setInterval(whenShown(() => { if (!parallelLoading) void loadParallelChat(); }), 2000);
 setInterval(whenShown(loadParallelChats), 5000);
 // The switcher light follows running turns in every workspace; a rename being typed in the menu is left alone.
 setInterval(whenShown(() => { if (!pickMenu.contains(document.activeElement)) tabs().catch(() => {}); }), 5000);

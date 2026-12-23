@@ -449,6 +449,10 @@ Opening a step loads its input and output:
 
 ![[../../board/src/harness/project-chats.ts#projectChatTool]]
 
+An answer cut off partway counts as a failed load and is never kept. A slow load continues while data keeps arriving, and only one chat load runs at a time:
+
+![[../../board/src/client/workspace-legacy.js#pollJson]]
+
 ## Tests end their own processes
 
 Every test run gets its own temporary folder and a watcher. When the run ends, is killed or loses the shell that started it, the watcher ends everything the run started and removes the folder:
