@@ -1,7 +1,7 @@
 import type { ProjectAccess } from "./client/project-access";
 import { clientEntry } from "./client-entry.ts";
 import { boardNav } from "./board-nav.ts";
-import { REPLY_LANGUAGES, type ReplyLanguage } from "./harness/reply-language.ts";
+import type { ReplyLanguage } from "./harness/reply-language.ts";
 import { DOC_STYLE } from "./docs-page.ts";
 import { DELIVERY_BOARD_CSS, DELIVERY_DIALOG } from "./delivery-board-client.ts";
 import { ROW_MENU_CSS } from "./row-menu.ts";
@@ -86,38 +86,10 @@ dialog { background:var(--row); color:var(--text); border:1px solid var(--rule);
 dialog::backdrop { background:var(--backdrop); }
 dialog label { display:block; color:var(--mute); font-size:calc(13px * var(--font-scale)); margin:8px 0 2px; }
 dialog input, dialog textarea, dialog select { width:100%; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; padding:6px 8px; font:inherit; }
-dialog#dlg { width:min(560px, calc(100vw - 32px)); } dialog#dlg textarea { resize:vertical; line-height:1.45; } dialog .seg { display:inline-flex; border:1px solid var(--rule); border-radius:6px; overflow:hidden; } dialog .seg label { display:inline-flex; align-items:center; gap:6px; margin:0; padding:6px 14px; color:var(--text); cursor:pointer; } dialog .seg label:has(input:checked) { background:var(--card); } dialog .seg input { width:auto; margin:0; accent-color:var(--busy); } dialog #test-connection { margin-top:10px; }
+dialog .seg { display:inline-flex; border:1px solid var(--rule); border-radius:6px; overflow:hidden; } dialog .seg label { display:inline-flex; align-items:center; gap:6px; margin:0; padding:6px 14px; color:var(--text); cursor:pointer; } dialog .seg label:has(input:checked) { background:var(--card); } dialog .seg input { width:auto; margin:0; accent-color:var(--busy); } dialog #test-connection { margin-top:10px; }
 dialog button:disabled { opacity:.45; cursor:default; }
 dialog .row { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; align-items:center; }
 .err { color:var(--hot); font-size:calc(13px * var(--font-scale)); flex:1; }
-/* Owner 2 Dec: one screen to start a project: what to build, why, which model answers, Create. */
-.onb { max-width:560px; margin:12vh auto 0; padding:0 16px; }
-dialog#dlg { box-sizing:border-box; width:min(560px, calc(100vw - 32px)); max-height:calc(100dvh - 32px); padding:24px; } dialog#dlg .onb { margin:0; padding:0; max-width:none; }
-.onb h1 { font-size:calc(24px * var(--font-scale)); font-weight:600; margin:0 0 14px; }
-.onb textarea, .onb input { display:block; width:100%; box-sizing:border-box; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:6px; padding:9px 12px; font:inherit; }
-.onb textarea { font-size:calc(17px * var(--font-scale)); resize:vertical; min-height:3.2em; }
-.onb-field { display:block; margin:0 0 16px; color:var(--soft); font-size:14px; }
-.onb-field > :is(input,textarea,select) { margin-top:6px; }
-.onb-field > span { color:var(--mute); }
-.onb-field select { box-sizing:border-box; width:100%; color:var(--text); background:var(--ink); border:1px solid var(--rule); border-radius:6px; font:inherit; padding:9px 12px; }
-.onb-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
-@media (max-width:440px) { .onb-fields { grid-template-columns:1fr; gap:0; } }
-.onb-meta { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin-top:12px; color:var(--mute); font-size:calc(13px * var(--font-scale)); }
-.onb .onb-name { display:flex; align-items:center; gap:6px; margin:0; color:var(--mute); }
-.onb .onb-name input { width:200px; padding:3px 8px; font-size:calc(13px * var(--font-scale)); }
-.onb-prov { display:flex; gap:14px; flex:1; } .onb-prov span { white-space:nowrap; cursor:default; color:var(--mute); } .onb-prov i { font-style:normal; margin-left:4px; }
-.onb-prov .ok i { color:var(--done); } .onb-prov .no { color:var(--dim); } .onb-prov .no i { color:var(--hot); }
-.onb-prov button { padding:5px 10px; border-radius:6px; }
-.onb-prov button[aria-pressed="true"] { color:var(--text); border-color:var(--done); }
-.onb-prov button:disabled { opacity:.65; }
-.onb-fix { color:var(--hot); }
-.onb .row { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; align-items:center; }
-.onb #create { background:var(--done); color:var(--ink); border:0; border-radius:6px; padding:7px 20px; font-weight:600; display:inline-flex; align-items:center; gap:8px; }
-.onb #create:disabled { opacity:.45; }
-.onb .spin { display:none; width:12px; height:12px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:onbspin .8s linear infinite; }
-.onb.busy .spin { display:inline-block; }
-@keyframes onbspin { to { transform:rotate(360deg); } }
-.onb:not(.in-dlg) #cancel { display:none; }
 /* project */
 .tabs { display:flex; gap:2px; overflow-x:auto; padding:0 12px; border-bottom:1px solid var(--rule); background:var(--row); scrollbar-width:thin; }
 .tabs a { padding:8px 10px; color:var(--mute); text-decoration:none; white-space:nowrap; border-bottom:2px solid transparent; }
@@ -688,22 +660,7 @@ ${boardNav('workspaces', '<button id="new" hidden>New workspace</button>')}
 <section class="home-section" id="home-subscriptions"><h2>Default subscriptions</h2><p class="home-note">Every workspace sends its requests through the one marked Board default, unless it picked its own in its settings.</p>
 <div id="board-subscriptions"></div>
 <output id="board-subscriptions-status" role="status"></output></section>
-<dialog id="dlg"></dialog>
-<section class="onb" id="onb" hidden><form id="form" autocomplete="off">
-<h1>Create a workspace</h1>
-<label class="onb-field">What do you want to build?
-<textarea name="mission" id="onb-mission" rows="3" maxlength="500" required placeholder="Describe what you want to make"></textarea></label>
-<label class="onb-field">Purpose <span>(optional)</span>
-<input name="purpose" maxlength="500" placeholder="Why does it matter?"></label>
-<div class="onb-fields">
-<label class="onb-field">Workspace name <input name="name" required pattern="[a-z0-9][a-z0-9\\-]*" maxlength="64" spellcheck="false"></label>
-<label class="onb-field">Reply language <select name="replyLanguage" id="onb-language">
-${Object.entries(REPLY_LANGUAGES).map(([code, label]) => `<option value="${code}">${label}</option>`).join("")}
-</select></label>
-</div>
-<div class="onb-meta"><span class="onb-prov" id="onb-prov" aria-live="polite"></span><a class="onb-fix" id="onb-fix" href="/board/connect" target="_blank" rel="noopener" hidden>Connect account</a></div>
-<div class="row"><span class="err" id="err" aria-live="polite"></span><button type="button" id="cancel">Cancel</button><button type="submit" id="create" disabled><span class="spin" aria-hidden="true"></span>Create</button></div>
-</form></section>
+<section class="new-workspace-inline" id="onb" hidden></section>
 ${clientEntry("home", { token })}</body></html>`;
 }
 

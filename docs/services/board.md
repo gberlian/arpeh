@@ -371,12 +371,39 @@ An agent has four history tools, one job each. message_search finds words in ear
 ![[../../board/src/harness/history-search.ts#historyTool]]
 ![[../../board/src/harness/project-chat-prompt.ts#historyTools]]
 
+## New workspace dialog
+
+The workspace switcher, the home page button and the old link /board/projects?new=1 open one dialog over the current page. Cancel, Escape and Back close it and leave the chat, scroll position and draft as they were. A board without workspaces shows the same form on the page itself.
+
+![[../../board/src/client/new-workspace.tsx#openNewWorkspace]]
+
+![[../../board/src/client/new-workspace.tsx#onPop]]
+
+The name comes from the answer to What do you want to build? until the owner edits it.
+
+![[../../board/src/client/new-workspace.tsx#workspaceName]]
+
+![[../../board/src/client/new-workspace.tsx#mountForm]]
+
+![[../../board/src/new-project.ts#createNewProject]]
+
 ## Creating a workspace and moving a project
 
 The workspace agent creates a workspace with workspace_create, only when the owner asks, through the New workspace form's code; it starts on the default model from Settings. project_move refuses while the project's agent is replying or has waiting messages. It carries the project's cards (their checks' board addresses rewritten), chats, decisions, documents, Result and the state of its running previews, which keep running. A record of the move makes the old links forward: the project page, its documents, its Result and API addresses, a pasted turn link, and a workspace_message naming the old workspace.
 
 ![[../../board/src/workspace-admin.ts#moveProject]]
 ![[../../board/src/workspace-admin.ts#movedProjectLocation]]
+
+## Bun version
+
+| Bun | Leaving a page while it is still loading |
+|---|---|
+| 1.2.21, 1.2.23 | can crash the whole board |
+| 1.5.0 | no crash in repeated tests |
+
+Run the board on Bun 1.5.0 or newer.
+
+![[../../board/src/leave-loading-page.browser.test.ts]]
 
 ## Restarting the board
 

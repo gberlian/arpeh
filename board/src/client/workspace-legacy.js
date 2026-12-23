@@ -15,6 +15,7 @@ import { mountDocumentTabs } from "./document-tabs";
 import { WorkspaceGrid, workspaceGroups, feedChat, WorkspaceRepo, serviceGroups } from "./workspace-view";
 import { WorkspaceSubscriptionList, readUsage, loadingSubscriptions } from "./subscription-usage";
 import { openFileExplorer } from "./file-explorer";
+import { openNewWorkspace } from './new-workspace';
 export async function mountWorkspaceLegacy({ ray: RAY, token, view, taskBoard, access }) {
 const TASK_BOARD = !access && (taskBoard || location.hash.startsWith("#card"));
 let VIEW = view, DECISION_TOKEN = token;
@@ -369,8 +370,14 @@ async function tabs() {
   pickMenu.replaceChildren(...tradNodes(
     ...[...d.projects].sort((a, b) => (Number(b.lastActivity) || 0) - (Number(a.lastActivity) || 0)).map((p) => h("a", { key:"p:" + p.ray, href:"/board/w/" + encodeURIComponent(p.ray), class:p.ray === RAY ? "on" : undefined, title:p.ray + (p.turns ? " · agent responding" : " · no agent responding") }, h("span", { class:"dot" + (p.turns ? " running" : "") }), String(p.name || p.ray))),
     d.editEnabled ? h("hr", { key:"rule" }) : null,
-    d.editEnabled ? h("a", { key:"new", href:"/board/projects?new=1" }, "+ New workspace") : null));
+    d.editEnabled ? h("a", { key:"new", href:"/board/projects?new=1", "data-new-workspace":"" }, "+ New workspace") : null));
 }
+// Owner 23 Dec: New workspace opens over this chat; Cmd-click still opens its own page in a new tab.
+pickMenu.addEventListener('click', e => {
+  if (!e.target.closest('[data-new-workspace]') || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button) return;
+  e.preventDefault(); pickMenu.hidden = true; pickBtn.setAttribute('aria-expanded', 'false');
+  pickBtn.focus({ preventScroll:true }); openNewWorkspace(withPageToken);
+});
 pickBtn.onclick = (e) => { e.stopPropagation(); pickMenu.hidden = !pickMenu.hidden; pickBtn.setAttribute("aria-expanded", String(!pickMenu.hidden)); };
 document.addEventListener("click", (e) => { if (!pickMenu.hidden && !e.target.closest(".pick")) { pickMenu.hidden = true; pickBtn.setAttribute("aria-expanded", "false"); } });
 // Inline editing: click, type, Enter or leaving the field saves; Escape cancels.

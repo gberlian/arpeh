@@ -123,7 +123,7 @@ Open a new terminal for the `apetown` command. `arpe` is also available as an al
 ### Create a project and an agent
 
 1. Open the [local board](http://localhost:5195/board) or run `apetown board`.
-2. Choose **New workspace**, select Claude or ChatGPT, and set the reply language.
+2. Choose **New workspace** and describe what you want to build. The purpose and reply language are under **More options**.
 3. Select **+** next to the projects to create one. Add tasks as short text in its Inbox.
 4. Open **Chat** for the project's agent and send it a message. When its turn ends, its branch is merged and the project's checks run again.
 5. Open a card to read its validator and the last output. Open the corresponding chat if you need to see its model steps, tool calls, or branch changes.

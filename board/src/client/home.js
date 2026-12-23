@@ -1,4 +1,5 @@
 import { mountSubscriptions } from "./subscriptions.js";
+import { mountNewWorkspaceInline, openNewWorkspace } from './new-workspace';
 import { h, render as tradRender, Fragment } from "tradjs/client";
 import { esc, ago, post } from "./page-shared.js";
 export function mountHome({token}) {
@@ -9,69 +10,18 @@ const list = document.getElementById("list");
 async function load() {
   const d = await (await fetch("/api/board/projects", { cache: "no-store" })).json();
   document.getElementById("new").hidden = !d.editEnabled;
-  taken = new Set(d.projects.map((p) => p.ray));
   homeBoard(d);
   // Owner 2 Dec: a board with no projects opens on the new-project screen itself.
-  if (!d.projects.length && d.editEnabled) { tradRender(null, list); if (onb.hidden || onb.classList.contains("in-dlg")) showOnboard(false); return; }
-  if (!onb.classList.contains("in-dlg") && !onb.hidden) { onb.hidden = true; }
+  if (!d.projects.length && d.editEnabled) { tradRender(null, list); if (onb.hidden) { onb.hidden = false; mountNewWorkspaceInline(onb, withPageToken); } return; }
+  onb.hidden = true;
   tradRender(h(Fragment, null, d.projects.map(p => h("a", { class: "prow", key: p.ray, href: "/board/w/" + encodeURIComponent(p.ray) },
     h("span", { class: "name" }, p.ray),
     h("span", { class: "vision", title: p.vision }, p.vision),
     h("span", { class: "ago" }, ago(p.lastActivity))))), list);
 }
-const dlg = document.getElementById("dlg"), form = document.getElementById("form"), onb = document.getElementById("onb");
-const create = document.getElementById("create"), err = document.getElementById("err"), provEl = document.getElementById("onb-prov"), fixEl = document.getElementById("onb-fix");
-const missionEl = form.elements.mission, nameEl = form.elements.name;
-let providers = null, pick = null, creating = false, nameTouched = false, taken = new Set(), probing = false;
-const STOP = new Set("a an the to for of and or in on at with my our your we i me that this which build make create want app tool".split(" "));
-// The folder name comes from the sentence: its first few meaningful words, lowercase, joined by dashes.
-function slug(text) {
-  const words = String(text).toLowerCase().replace(/[^a-z0-9\s-]/g, " ").split(/\s+/).filter(Boolean);
-  const keep = words.filter((w) => !STOP.has(w)); const pickW = (keep.length ? keep : words).slice(0, 3);
-  let base = pickW.join("-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "";
-  if (!base) return ""; let name = base, n = 2; while (taken.has(name)) name = base + "-" + n++; return name;
-}
-function ready() { create.disabled = creating || !pick || !missionEl.value.trim() || !nameEl.value || !nameEl.checkValidity(); }
-missionEl.addEventListener("input", () => { if (!nameTouched) nameEl.value = slug(missionEl.value); err.textContent = ""; ready(); });
-missionEl.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!create.disabled) form.requestSubmit(); } });
-nameEl.addEventListener("input", () => { nameTouched = !!nameEl.value; err.textContent = ""; ready(); });
-form.addEventListener("input", ready);
-// Owner 21 Dec: no Agent choice: a new workspace uses the board's default connection, changed later in its Settings.
-function drawProviders() {
-  const text = !providers ? "Checking the AI account…" : pick ? "" : "No AI account answers on this board.";
-  tradRender(text ? h("span", null, text) : null, provEl);
-  fixEl.hidden = !providers || !!pick;
-}
-provEl.addEventListener("click", (e) => { const s = e.target.closest("[data-pick]"); if (!s) return; pick = providers[Number(s.dataset.pick)]; drawProviders(); provEl.querySelector('[data-pick="' + s.dataset.pick + '"]')?.focus(); ready(); });
-async function probe() {
-  if (probing) return; probing = true; providers = null; pick = null; drawProviders(); ready();
-  try { const out = await projectPost("/api/projects/providers", {}); providers = out.providers || []; pick = providers.find((p) => p.ok) || null; }
-  catch (e) { providers = []; err.textContent = e.message; } finally { probing = false; drawProviders(); ready(); }
-}
-fixEl.addEventListener("click", () => setTimeout(() => { addEventListener("focus", () => probe(), { once: true }); }, 0));
-async function projectPost(url, body) {
-  const r = await fetch(url, {method:"POST", headers:{"content-type":"application/json", "x-decision-token":token}, body:JSON.stringify(body)});
-  const out = await r.json(); if (!r.ok) throw Error(out.error || "Request failed"); return out;
-}
-const initialReplyLanguage = navigator.language?.split("-")[0];
-const replyLanguageSelect = document.getElementById("onb-language");
-if ([...replyLanguageSelect.options].some(option => option.value === initialReplyLanguage)) replyLanguageSelect.value = initialReplyLanguage;
-function showOnboard(inDialog) {
-  onb.hidden = false; onb.classList.toggle("in-dlg", inDialog);
-  if (inDialog) { dlg.append(onb); if (!dlg.open) dlg.showModal(); } else { list.after(onb); }
-  if (!probing) probe(); ready(); missionEl.focus();
-}
-document.getElementById("new").onclick = () => showOnboard(true);
-document.getElementById("cancel").onclick = () => { if (!creating) dlg.close(); };
-dlg.addEventListener("cancel", e => { if (creating) e.preventDefault(); });
-form.addEventListener("submit", async (e) => {
-  e.preventDefault(); if (creating || create.disabled) return;
-  const body = { name: nameEl.value, mission: missionEl.value.replace(/\s+/g, " ").trim(), purpose: form.elements.purpose.value.replace(/\s+/g, " ").trim(), provider: pick.provider, auth: pick.auth, replyLanguage: form.elements.replyLanguage.value };
-  creating = true; onb.classList.add("busy"); ready(); err.textContent = "";
-  for (const el of form.elements) el.disabled = true;
-  try { const out = await projectPost("/api/projects/create", body); location.href = out.href; }
-  catch (e2) { for (const el of form.elements) el.disabled = false; creating = false; onb.classList.remove("busy"); ready(); err.textContent = e2.message; }
-});
+const onb = document.getElementById('onb');
+list.after(onb);
+document.getElementById('new').onclick = () => { if (onb.hidden) openNewWorkspace(withPageToken); else onb.querySelector('textarea').focus(); };
 // Owner 10 Dec: a real home page: the workspaces, the board-wide settings and the default subscriptions on the page itself.
 const HOME_TOKEN = token;
 async function withPageToken(url, body, signal) { return fetch(url, { method:"POST", signal, body, headers:{ "content-type":"application/json", "x-decision-token":HOME_TOKEN } }); }
@@ -157,6 +107,10 @@ floorForm.addEventListener("change", async (e) => {
   finally { input.disabled = false; }
 });
 async function loadConnections(){try{const r=await fetch('/api/companies/connections',{cache:'no-store'});if(!r.ok)return;const d=await r.json();const parent=document.getElementById('connected-companies');parent.replaceChildren();for(const c of d.cards){const row=document.createElement('div');row.className='result';const a=document.createElement('a');a.href='/api/companies/connections/'+encodeURIComponent(c.id)+'/open';a.textContent=c.name+' · connected';row.append(a);const p=document.createElement('p');p.textContent=c.error||c.vision;row.append(p);parent.append(row)}}catch{}}loadConnections();setInterval(loadConnections,30000);
-load().then(() => { if (new URLSearchParams(location.search).get("new") && !document.getElementById("new").hidden) document.getElementById("new").click(); }); setInterval(() => { if (document.visibilityState !== "hidden") load(); }, 15000);
+load().then(() => {
+  const here = new URL(location.href); if (!here.searchParams.get('new')) return;
+  here.searchParams.delete('new'); history.replaceState(history.state, '', here);
+  if (!document.getElementById('new').hidden && onb.hidden) openNewWorkspace(withPageToken);
+}); setInterval(() => { if (document.visibilityState !== "hidden") load(); }, 15000);
 
 }

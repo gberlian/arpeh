@@ -7,7 +7,7 @@
 | Strict type-check, 0 errors | 280 server files | `cd board && bun run check:types`, run by a requirement card after every turn |
 | Strict type-check, 0 errors | 20 browser files | `bun run check:client`, same card |
 | No silent fall-through in `switch`; `override` is explicit | server files | compiler options |
-| Bun and Node APIs are typed | server files | `@types/bun` pinned to 1.2.21, the Bun the board runs on |
+| Bun and Node APIs are typed | server files | `@types/bun` pinned to 1.2.21 |
 | The embed parser has types | `vendor/md-embed.js` | `vendor/md-embed.d.ts` |
 | All tests pass | 277 tests | `cd board && bun test` |
 | A check's own exit code decides its verdict | requirement cards | no `\| tail` after a test command |
