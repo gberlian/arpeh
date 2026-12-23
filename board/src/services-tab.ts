@@ -11,7 +11,7 @@ import { readPort, LOOPBACK } from "./project-port.ts";
 import { pidAlive, readSpecs, readState, readTailnet, serviceCwd } from "./services.ts";
 
 export type BgProc = { name: string; status: string; pid?: number; directory?: string; workdir?: string; command?: string; timestamp?: string; env?: Record<string, string> };
-export type ServiceRow = { name: string; label?: string; status: string; pid: number | null; since: string | null; directory: string; command: string; address: string | null;
+export type ServiceRow = { backend?: "bgrun"; name: string; label?: string; status: string; pid: number | null; since: string | null; directory: string; command: string; address: string | null;
   restarts?: number; lastExit?: string | null; separateLogs?: boolean; /** The server port this ssh forward leads to: no app runs here. */ forward?: number };
 
 let listCache: { at: number; rows: BgProc[] } | null = null;
@@ -94,7 +94,7 @@ export function boardServices(projectDir: string): ServiceRow[] {
   let specs: ReturnType<typeof readSpecs>; try { specs = readSpecs(projectDir); } catch { return []; }
   return specs.map((s) => {
     const st = readState(projectDir, s.name), alive = pidAlive(st?.pid), port = s.env?.PORT ? Number(s.env.PORT) : readPort(projectDir);
-    return { name: s.name, label:s.label, status: st?.wanted === "down" ? "stopped" : alive ? "running" : st?.status === "crashed" ? "crashed" : "starting", pid: alive ? st!.pid : null,
+    return { name: s.name, backend:st?.backend, label:s.label, status: st?.wanted === "down" ? "stopped" : alive ? "running" : st?.status === "crashed" ? "crashed" : "starting", pid: alive ? st!.pid : null,
       since: st?.startedAt ?? null, directory: serviceCwd(projectDir, s), command: s.command, address: readTailnet(projectDir, s.name)?.url ?? (port ? `http://${LOOPBACK}:${port}/` : null),
       restarts: st?.restarts ?? 0, lastExit: st?.lastExit, separateLogs: st?.separateLogs, forward: forwardedPort(s.command) };
   });

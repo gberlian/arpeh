@@ -357,7 +357,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     } else if(/^\/api\/rays\/[\w.-]+\/remote-services(\/|$)/.test(p)) {
       r=await remoteServiceResponse(await request(req),!team&&!member&&!tailnet,config.dataDir);
     } else if(/^\/api\/rays\/[\w.-]+\/services(\/|$)/.test(p)) {
-      r=(await handleServicesApi(await request(req),s.root,activeServices(),owner))??new Response('not found',{status:404});
+      r=(await handleServicesApi(await request(req),s.root,activeServices(),owner,!team&&!member&&!tailnet))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/docs$/.test(p)) {
       r=handleDocsList(await request(req),s.root)??new Response('not found',{status:404});
     } else if((p==='/api/projects/test-connection'||p==='/api/projects/create'||p==='/api/projects/providers'||p==='/board/connect'||/^\/board\/(?:skills|workers|code|services|docs|decisions|settings)$/.test(p)||p==='/api/board/projects'||p==='/api/board/folders'||p==='/api/board/repository-folders'||p.startsWith('/api/board/project/')||p.startsWith('/board/p/'))&&!/\/chat$|\/usage$/.test(p)) {

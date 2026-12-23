@@ -3,7 +3,7 @@
  * disk and wait for the board's keep-alive loop (every 3 s) to act on it. */
 import path from "node:path";
 import { ensurePort } from "../project-port.ts";
-import { activeServices, killTree, pidAlive, readSpecs, readState, servicesStatus, writeSpec, type ServiceSpec } from "../services.ts";
+import { requestPreviewControl, activeServices, killTree, pidAlive, readSpecs, readState, servicesStatus, writeSpec, type ServiceSpec } from "../services.ts";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { servicesDir } from "../services.ts";
 
@@ -47,6 +47,7 @@ export async function serviceRestart(raysRoot: string, ray: string, name: unknow
   else {
     // Not in the board process: kill it; the board's loop starts it again within seconds.
     const st = readState(dir, n);
+    if(st?.backend){await requestPreviewControl(dir,n,"restart");return waitUp(dir,n);}
     mkdirSync(servicesDir(dir), { recursive: true });
     if (st?.wanted === "down") writeFileSync(path.join(servicesDir(dir), `${n}.json`), JSON.stringify({ ...st, wanted: "up" }, null, 2));
     if (st?.pid) (await import("../services.ts")).killTree(st.pid);
@@ -63,6 +64,7 @@ export async function serviceControl(raysRoot: string, ray: string, name: string
   if (m) { if (action === "stop") await m.stop(ray, name); else await m.startService(ray, name); }
   else {
     const st = readState(dir, name);
+    if(st?.backend){await requestPreviewControl(dir,name,action);return statusText(dir,name);}
     mkdirSync(servicesDir(dir), { recursive: true });
     if (st) writeFileSync(path.join(servicesDir(dir), `${name}.json`), JSON.stringify({ ...st, wanted: action === "stop" ? "down" : "up" }, null, 2));
     if (action === "stop" && st?.pid) killTree(st.pid);

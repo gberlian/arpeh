@@ -7,9 +7,9 @@ import { readSpecs, readState, serviceLogs, servicesStatus, type ServiceManager 
 import { bgrunLogs, projectServices } from "./services-tab.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
-export const SERVICES_ROUTE = /^\/api\/rays\/([\w.-]+)\/services(?:\/([a-z0-9][\w.-]*)\/(start|stop|restart|logs))?$/i;
+export const SERVICES_ROUTE = /^\/api\/rays\/([\w.-]+)\/services(?:\/([a-z0-9][\w.-]*)\/(start|stop|restart|logs|adopt|release))?$/i;
 
-export async function handleServicesApi(req: Request, raysRoot: string, manager: ServiceManager | null, owner: () => boolean): Promise<Response | null> {
+export async function handleServicesApi(req: Request, raysRoot: string, manager: ServiceManager | null, owner: () => boolean, privateOwner = false): Promise<Response | null> {
   const url = new URL(req.url);
   const m = url.pathname.match(SERVICES_ROUTE);
   if (!m) return null;
@@ -39,6 +39,11 @@ export async function handleServicesApi(req: Request, raysRoot: string, manager:
     if (!owner()) return json({ error: "owner only" }, 403);
     if (!manager) return json({ error: "services are not run by this board process" }, 503);
     try {
+      if(action==='adopt'||action==='release') {
+        if(!privateOwner||!/^[-\w]+$/.test(ray!))return json({error:'private owner only'},403);
+        const state=await manager.transfer(ray!,name!,action,Number(req.headers.get('x-arpeh-preview-pid')));
+        return json({ok:true,pid:state.pid,backend:state.backend??'manager'});
+      }
       const state = action === "stop" ? await manager.stop(ray!, name!) : action === "start" ? await manager.startService(ray!, name!) : await manager.restart(ray!, name!);
       return json({ ok: true, state });
     } catch (e) { return json({ error: e instanceof Error ? e.message : String(e) }, 400); }

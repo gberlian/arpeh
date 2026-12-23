@@ -7,7 +7,7 @@
     "check:client": "tsc -p tsconfig.client.json"
   },
   "dependencies": {
-    "bgrun": "github:gberlian/bgrun#874306c407b66f02f0a830a01065394079a6e971",
+    "bgrun": "github:gberlian/bgrun#d24109b22e94c8ab0c20ad827aa9c0d08b9e7aa3",
     "highlight.js": "11.11.1",
     "jsx-ai": "^0.23.1",
     "markdown-it": "^15.0.3",

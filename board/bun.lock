@@ -4,7 +4,7 @@
     "": {
       "name": "apetown-board",
       "dependencies": {
-        "bgrun": "github:gberlian/bgrun#874306c407b66f02f0a830a01065394079a6e971",
+        "bgrun": "github:gberlian/bgrun#d24109b22e94c8ab0c20ad827aa9c0d08b9e7aa3",
         "highlight.js": "11.11.1",
         "jsx-ai": "^0.23.1",
         "markdown-it": "^15.0.3",
@@ -108,7 +108,7 @@
 
     "baseline-browser-mapping": ["baseline-browser-mapping@2.11.44", "", { "bin": { "baseline-browser-mapping": "dist/cli.cjs" } }, "sha512-PLpJYAY52EQ4M5wQLvf3P4xUN5YkMKgvSj4blxNwUphH7AqgHzXSscLg1xGVHJp0Q7bWAONvTQ8NjUo3R5ERIw=="],
 
-    "bgrun": ["bgrun@github:gberlian/bgrun#874306c", { "dependencies": { "boxen": "^8.0.1", "chalk": "^5.4.1", "dedent": "^1.5.3", "melina": "2.5.2", "react": "^19.2.4", "react-dom": "^19.2.4", "sqlite-zod-orm": "3.26.1" }, "peerDependencies": { "typescript": "^5.0.0" }, "bin": { "bgrun": "./bin/bgrun.cjs", "bgr": "./bin/bgrun.cjs" } }, "gberlian-bgrun-874306c"],
+    "bgrun": ["bgrun@github:gberlian/bgrun#d24109b", { "dependencies": { "boxen": "^8.0.1", "chalk": "^5.4.1", "dedent": "^1.5.3", "melina": "2.5.2", "react": "^19.2.4", "react-dom": "^19.2.4", "sqlite-zod-orm": "3.26.1" }, "peerDependencies": { "typescript": "^5.0.0" }, "bin": { "bgrun": "./bin/bgrun.cjs", "bgr": "./bin/bgrun.cjs" } }, "gberlian-bgrun-d24109b"],
 
     "boxen": ["boxen@8.0.1", "", { "dependencies": { "ansi-align": "^3.0.1", "camelcase": "^8.0.0", "chalk": "^5.3.0", "cli-boxes": "^3.0.0", "string-width": "^7.2.0", "type-fest": "^4.21.0", "widest-line": "^5.0.0", "wrap-ansi": "^9.0.0" } }, "sha512-F3PH5k5juxom4xktynS7MoFY+NUWH5LC4CnH11YB8NPew+HLpmBLCybSAEyb2F+4pRXhuhWqFesoQd6DAyc2hw=="],
 

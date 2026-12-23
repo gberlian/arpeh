@@ -3,7 +3,7 @@
 | Part | Does |
 |---|---|
 | Board | One server on this computer: workspaces, projects, chats, requirement cards, Results, subscriptions |
-| Services | The owner checks local previews and linked server apps. Only confirmed bgrun links can offer remote controls |
+| Services | The owner checks local previews and linked server apps. The board can transfer a running Mac preview to bgrun. Only confirmed bgrun links offer remote controls |
 | Project agent | One chat per project, working in its own checkout and merging into the project's main branch |
 | Checks | One bash command per requirement card, run after every turn |
 

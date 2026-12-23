@@ -3,6 +3,9 @@
  * it when it exits (backoff 1 s doubling to 60 s, reset after a minute up), adopts it again after a board restart (its
  * pid and wanted state live in .board/scratch/services/<name>.json; output goes to <name>.log there, so a restart loses
  * nothing), and stops it when its entry is removed or the owner stops it. Same on Windows, macOS and Linux. */
+import { managePreview, previewSdk, takePreview, type PreviewOp } from "./local-bgrun";
+import { atomicWrite } from "./harness/tasks";
+import { randomUUID } from "node:crypto";
 import { execFile, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
@@ -15,8 +18,8 @@ import { deliveryStore, readDeliveryPreviews } from "./delivery-projects.ts";
 
 export type ServiceSpec = { name: string; label?: string; command: string; cwd?: string; env?: Record<string, string> };
 export type ServiceState = { name: string; pid: number | null; wanted: "up" | "down"; status: "running" | "starting" | "crashed" | "stopped";
-  restarts: number; startedAt: string | null; lastExit: string | null; signature: string; separateLogs?: boolean };
-export type ServiceRow = { name: string; status: string; pid: number | null; port: number | null; url: string | null; listening: boolean;
+  restarts: number; startedAt: string | null; lastExit: string | null; signature: string; separateLogs?: boolean; backend?: "bgrun" };
+export type ServiceRow = { backend?: "bgrun"; name: string; status: string; pid: number | null; port: number | null; url: string | null; listening: boolean;
   restarts: number; startedAt: string | null; lastExit: string | null; command: string; log: string[]; tailnetUrl: string | null; tailnetDetail: string | null };
 
 const NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
@@ -31,7 +34,7 @@ const tailnetFile = (projectDir: string, name: string) => path.join(servicesDir(
 export type TailnetState = { port: number; url: string | null; detail: string; at: string };
 export function readTailnet(projectDir: string, name: string): TailnetState | null { try { return JSON.parse(readFileSync(tailnetFile(projectDir, name), "utf8")); } catch { return null; } }
 const specPort = (projectDir: string, s: ServiceSpec) => (s.env?.PORT ? Number(s.env.PORT) : readPort(projectDir));
-const signature = (s: ServiceSpec) => JSON.stringify([s.command, s.cwd ?? "", s.env ?? {}]);
+export const signature = (s: ServiceSpec) => JSON.stringify([s.command, s.cwd ?? "", s.env ?? {}]);
 
 function readWorkspaceSpecs(projectDir: string): ServiceSpec[] {
   const f = servicesFile(projectDir);
@@ -64,7 +67,7 @@ export function readState(projectDir: string, name: string): ServiceState | null
 }
 function saveState(projectDir: string, st: ServiceState) {
   mkdirSync(servicesDir(projectDir), { recursive: true });
-  writeFileSync(stateFile(projectDir, st.name), JSON.stringify(st, null, 2) + "\n");
+  atomicWrite(stateFile(projectDir, st.name), JSON.stringify(st, null, 2) + "\n");
 }
 
 export const pidAlive = (pid: number | null | undefined) => {
@@ -144,16 +147,31 @@ function shellArgs(command: string): [string, string[]] {
 export function serviceLogs(projectDir: string, name: string, stream: "stdout" | "stderr" | "history", lines = 100): string[] {
   if (stream !== "history") return logTail(streamFile(projectDir, name, stream), lines);
   const history = logTail(logFile(projectDir, name), lines);
-  if (serviceBash()) return history;
+  if (serviceBash() && !readState(projectDir,name)?.backend) return history;
   return [...history, ...(["stdout", "stderr"] as const).flatMap(channel => {
     const output = logTail(streamFile(projectDir, name, channel), lines);
     return output.length ? [`--- ${channel}`, ...output] : [];
   })];
 }
 
+// Out-of-process agents cannot signal an SDK-owned PID or change its desired state directly.
+const requestFile=(dir:string,name:string)=>path.join(servicesDir(dir),name+'.control');
+export async function requestPreviewControl(dir:string,name:string,action:'stop'|'start'|'restart') {
+  const file=requestFile(dir,name),id=randomUUID(),reply=file+'.'+id;
+  writeFileSync(file,JSON.stringify({id,action,expires:Date.now()+12000}),{flag:'wx',mode:0o600});
+  for(let i=0;i<150;i++) {
+    await new Promise(resolve=>setTimeout(resolve,200));
+    if(!existsSync(reply))continue;
+    const result=readFileSync(reply,'utf8');rmSync(reply,{force:true});
+    if(result!=='ok')throw Error(result);
+    return;
+  }
+  throw Error('The board has not confirmed the action. Check preview status.');
+}
+
 type Entry = { ray: string; dir: string; spec: ServiceSpec; child?: ChildProcess; timer?: ReturnType<typeof setTimeout>; crashes: number; nextRestarts?: number };
 
-type ManagerOptions = { pollMs?: number; maxBackoffMs?: number; baseBackoffMs?: number; rays?: () => string[]; tailnet?: Tailnet | null; serializedServices?: boolean; adoptServiceOnExit?: boolean; probe?: typeof portListening; owner?: typeof portOwner };
+type ManagerOptions = { previewHome?: string; pollMs?: number; maxBackoffMs?: number; baseBackoffMs?: number; rays?: () => string[]; tailnet?: Tailnet | null; serializedServices?: boolean; adoptServiceOnExit?: boolean; probe?: typeof portListening; owner?: typeof portOwner };
 
 export class ServiceManager {
   private entries = new Map<string, Entry>();
@@ -179,7 +197,7 @@ export class ServiceManager {
   close(kill = false) {
     this.closed = true;
     if (this.tick) clearInterval(this.tick);
-    for (const e of this.entries.values()) { if (e.timer) clearTimeout(e.timer); if (kill) { const st = readState(e.dir, e.spec.name); if (st?.pid) killTree(st.pid); } }
+    for (const e of this.entries.values()) { if (e.timer) clearTimeout(e.timer); if (kill) { const st = readState(e.dir, e.spec.name); if (!st?.backend && st?.pid) killTree(st.pid); } }
     this.entries.clear();
   }
 
@@ -211,20 +229,90 @@ export class ServiceManager {
     this.syncRunning.set(ray, work);
     return work;
   }
+  // Serialize adoption, rollback, periodic status and explicit control for the same preview.
+  private busy = new Map<string,Promise<ServiceState>>();
+  private operate(ray:string,spec:ServiceSpec,op:PreviewOp|'adopt',pid?:number) {
+    const dir=this.projectDir(ray), key=this.key(ray,spec.name);
+    const work=(this.busy.get(key)??Promise.resolve()).catch(()=>{}).then(async()=>{
+      const st=readState(dir,spec.name);
+      if(!st||this.closed)throw Error('No running preview.');
+      const sdk=await previewSdk(this.opts.previewHome);
+      if(this.closed)throw Error('Service manager closed.');
+      if(op==='adopt') {
+        const e=this.entries.get(key);
+        if(st.backend||!pid||pid!==st.pid||!e||e.timer||signature(e.spec)!==signature(spec))throw Error('Preview is not ready for transfer.');
+        if(await sdk.get(`${ray}.${spec.name}`))throw Error('Preview registration conflict.');
+        // Detach exit/retry handling and persist the exclusion BEFORE registering the guard.
+        e.child=undefined;
+        saveState(dir,{...st,backend:'bgrun'});
+        try {
+          const next=await takePreview(sdk,dir,spec,st,pid);
+          saveState(dir,next);return next;
+        }catch(error){
+          // Never let the old manager launch while an SDK registration might still exist.
+          if(!await sdk.get(`${ray}.${spec.name}`))saveState(dir,st);
+          throw error;
+        }
+      }
+      if(!st.backend)throw Error('Preview is not managed by bgrun.');
+      const next=await managePreview(sdk,dir,spec,st,op,pid);
+      if(JSON.stringify(st)!==JSON.stringify(next))saveState(dir,next);
+      return next;
+    }).finally(()=>{if(this.busy.get(key)===work)this.busy.delete(key);});
+    this.busy.set(key,work);
+    return work;
+  }
+  transfer(ray:string,name:string,op:'adopt'|'release',pid:number) {
+    const specs=readDeliveryPreviews(this.projectDir(ray)).filter(s=>s.name===name);
+    if(specs.length!==1||!Number.isSafeInteger(pid)||pid<=1)throw Error('Choose a single running project preview.');
+    return this.operate(ray,specs[0]!,op,pid);
+  }
+  private controlled(ray:string,name:string,op:'stop'|'start'|'restart') {
+    const dir=this.projectDir(ray);
+    if(this.busy.has(this.key(ray,name))||readState(dir,name)?.backend){
+      const spec=readSpecs(dir).find(s=>s.name===name);
+      if(!spec)throw Error('No such preview.');
+      return this.operate(ray,spec,op);
+    }
+  }
+  private async syncManaged(ray:string,dir:string,spec:ServiceSpec){
+    const file=requestFile(dir,spec.name);
+    if(!existsSync(file))return this.operate(ray,spec,'sync');
+    const {action,id,expires}=JSON.parse(readFileSync(file,'utf8'));
+    if(typeof id!=='string'||!/^[-a-f0-9]{36}$/.test(id)||!['start','restart','stop'].includes(action))throw Error('Invalid preview request.');
+    // Consume before dispatch: a board restart must never replay a lifecycle action.
+    rmSync(file);
+    if(!(expires>Date.now()))return;
+    try{await this.operate(ray,spec,action);atomicWrite(file+'.'+id,'ok');}
+    catch(error){atomicWrite(file+'.'+id,'Preview action failed. Check service logs.');throw error;}
+  }
   private current(e: Entry): boolean {
-    return !this.closed && this.entries.get(this.key(e.ray, e.spec.name)) === e && readState(e.dir,e.spec.name)?.wanted !== "down";
+    const state=readState(e.dir,e.spec.name);
+    return !this.closed && !state?.backend && !this.busy.has(this.key(e.ray,e.spec.name)) && this.entries.get(this.key(e.ray, e.spec.name)) === e && state?.wanted !== "down";
   }
   private async syncNow(ray: string): Promise<void> {
     if (this.closed) return;
     const dir = this.projectDir(ray);
     const specs = readSpecs(dir);
     const names = new Set(specs.map((s) => s.name));
-    for (const [k, e] of this.entries) if (e.ray === ray && !names.has(e.spec.name)) { this.halt(e, "removed"); this.entries.delete(k); }
+    for (const [k, e] of this.entries) if (e.ray === ray && !names.has(e.spec.name)) {
+      if(this.busy.has(k))continue;
+      if(readState(e.dir,e.spec.name)?.backend)await this.operate(ray,e.spec,'remove');
+      else this.halt(e, "removed");
+      this.entries.delete(k);
+    }
     if (!specs.length) { await this.tailnetSync(ray, dir, specs); return; }
     ensurePort(dir);
     for (const spec of specs) {
       const k = this.key(ray, spec.name);
+      if(this.busy.has(k))continue;
       let e = this.entries.get(k);
+      if(readState(dir,spec.name)?.backend){
+        this.entries.set(k,{ray,dir,spec,crashes:0});
+        try {await this.syncManaged(ray,dir,spec);}
+        catch(error){console.error(`Cannot refresh bgrun preview ${ray}/${spec.name}:`,(error as Error).message);}
+        continue;
+      }
       if (e && signature(e.spec) !== signature(spec)) { this.halt(e, "changed"); this.entries.delete(k); e = undefined; }
       if (!e) { e = { ray, dir, spec, crashes: 0 }; this.entries.set(k, e); }
       const st = readState(dir, spec.name);
@@ -353,6 +441,7 @@ export class ServiceManager {
 
   /** Owner or harness: stop a service and keep it stopped (also across board restarts) until started again. */
   async stop(ray: string, name: string): Promise<ServiceState> {
+    const managed=this.controlled(ray,name,"stop"); if(managed)return managed;
     const dir = this.projectDir(ray);
     if (!readSpecs(dir).some((s) => s.name === name)) throw new Error(`no service ${name} in ${ray}`);
     const st = readState(dir, name);
@@ -364,6 +453,7 @@ export class ServiceManager {
     return readState(dir, name)!;
   }
   async startService(ray: string, name: string): Promise<ServiceState> {
+    const managed=this.controlled(ray,name,"start"); if(managed)return managed;
     const dir = this.projectDir(ray);
     if (!readSpecs(dir).some((s) => s.name === name)) throw new Error(`no service ${name} in ${ray}`);
     const st = readState(dir, name);
@@ -373,6 +463,7 @@ export class ServiceManager {
     return readState(dir, name)!;
   }
   async restart(ray: string, name: string): Promise<ServiceState> {
+    const managed=this.controlled(ray,name,"restart"); if(managed)return managed;
     const dir = this.projectDir(ray);
     const st = readState(dir, name);
     const e = this.entries.get(this.key(ray, name));
@@ -392,7 +483,7 @@ export async function servicesStatus(projectDir: string, lines = 20): Promise<{ 
     const alive = pidAlive(st?.pid);
     const p = s.env?.PORT ? Number(s.env.PORT) : port;
     const status = st?.wanted === "down" ? "stopped" : alive ? "running" : st?.status === "crashed" ? "crashed" : st ? "starting" : "not started";
-    return { name: s.name, status, pid: alive ? st!.pid : null, port: p, url: p ? `http://${LOOPBACK}:${p}/` : null, listening: !!(p && alive && (await portListening(p))),
+    return { name: s.name, backend:st?.backend, status, pid: alive ? st!.pid : null, port: p, url: p ? `http://${LOOPBACK}:${p}/` : null, listening: !!(p && alive && (await portListening(p))),
       restarts: st?.restarts ?? 0, startedAt: st?.startedAt ?? null, lastExit: st?.lastExit ?? null, command: s.command, log: serviceLogs(projectDir, s.name, "history", lines),
       tailnetUrl: readTailnet(projectDir, s.name)?.url ?? null, tailnetDetail: readTailnet(projectDir, s.name)?.detail ?? null };
   }));

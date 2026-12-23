@@ -1959,7 +1959,7 @@ function serviceRowNodes(d) {
       return h('div', {key, class:'lrow srow host-service' + (x.status === 'running' ? ' up' : ['crashed','unavailable'].includes(x.status) ? ' bad' : ''), 'data-host':x.host},
         h('div',{key:'details',class:'host-details'},
           h('div',{key:'name'},h('strong',{},location),' · ',String(x.label || x.name)),
-          h('div',{key:'facts',class:'host-facts'}, serviceInfo(x), x.controls ? ' · bgrun' : x.binding && !x.issue ? ' · Read only' : ''),
+          h('div',{key:'facts',class:'host-facts'}, serviceInfo(x), x.controls || x.backend === 'bgrun' ? ' · bgrun' : x.binding && !x.issue ? ' · Read only' : ''),
           x.issue ? h('div',{key:'issue',class:'host-issue'},x.outdated ? 'Check the saved name and manager for ' + x.name + '.' : x.issue) : null,
           x.dashboard && ['localhost','127.0.0.1','[::1]'].includes(window.location.hostname) ? h('a',{key:'dashboard',class:'addr',href:x.dashboard,target:'_blank',rel:'noopener noreferrer'},'Private server project') : null,
           x.address ? h('a',{key:'url',class:'addr',href:x.address,target:'_blank',rel:'noopener noreferrer'},String(host)) : null,

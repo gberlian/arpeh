@@ -396,6 +396,10 @@ Running turns finish. A new request waits in its chat, marked **starts when the 
 
 ## Server services on the Mac
 
+The board can hand one running Mac preview to bgrun without stopping it. Before the first restart, it can hand the same process back.
+
+![[../services-on-bgrun.md#Mac]]
+
 **Services** checks the Mac and server separately. **Outdated link** means a successful check found no exact match. **Unknown** means no reliable state was received. Neither allows controls. **Manage** opens live output, errors and state-specific controls for linked bgrun apps. Stop and Restart ask for confirmation.
 
 ![[../../board/src/client/workspace-legacy.js#loadServices]]

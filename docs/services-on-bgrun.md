@@ -2,22 +2,27 @@
 
 | Service | How the board reaches it |
 |---|---|
-| Mac project preview | The existing manager until explicitly migrated. The SDK adapter is tested, not active. |
+| Mac project preview | The board transfers one running preview at a time. A transferred preview uses the bgrun SDK in a separate board-owned home. |
 | Existing server app without bgrun | Temporary read-only status on private SSH. Old server-board previews keep their read-only bridge until retired. |
 | Migrated server app | Arpeh → bgrun SDK → private SSH → server bgrun. Each Linux account has a separate service list. No server Arpeh required. |
 
 ## Mac
 
-![[../board/src/service-backend.ts#BgrunBackend]]
+The private board accepts a transfer for one declared preview, not a shell command. The caller must confirm the current PID. Check the app’s data and environment before the move: a guarded restart does not inherit the board’s private variables. Previews with custom environment settings, no separate logs or a root URL that fails the health check do not qualify.
 
-![[../board/src/service-backend.ts#pickBackend]]
+| Operation | What to check |
+|---|---|
+| `POST /api/rays/<workspace>/services/<name>/adopt` | Same origin on the private owner listener. Send `X-Arpeh-Preview-Pid` with the PID shown in Services. Verify the original PID, port, HTTP response and logs. |
+| `POST /api/rays/<workspace>/services/<name>/release` | Same header. Hand the original running process back before its first restart. Neither process nor logs are removed. |
+| Stop, Start or Restart | Use the normal service controls. The board routes them to the selected manager. A missing SDK registration is never a reason to launch another copy. |
 
-For one app at a time:
+![[../board/src/local-bgrun.ts#previewSdk]]
 
-1. Record the running PID and birth identity, command, working directory, data location, port, environment source, both log paths, desired state and health probe. Never put credentials in a service link.
-2. Verify that bgrun can store the restart command separately from the current process command line, preserve the port and environment, and release the registration without killing the app. Test a disposable app first, including crash recovery and intentional stop across reboot.
-3. Suspend the old manager's restart loop for that app only. Adopt without changing PID or port. A conflicting registration, changed identity or missing rollback blocks the move. Never let both supervisors launch it.
-4. Check the original PID, HTTP response, logs and ownership, then switch the app to bgrun. Verify the next planned restart before proceeding. A failed check means release the registration without stopping the app and return control to the old manager, verifying the listener again.
+![[../board/src/local-bgrun.ts#takePreview]]
+
+![[../board/src/local-bgrun.ts#managePreview]]
+
+![[../board/src/services.ts#requestPreviewControl]]
 
 ## Server
 

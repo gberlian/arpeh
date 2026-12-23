@@ -19,8 +19,6 @@ test('same-name registrations in different accounts never share state or command
   }),true,dir,(_,user)=>{calls.push(user);const client=clients.get(user);if(!client)throw Error('disconnected');return client;});
   try {
     for(const user of ['alpha','beta']) {
-      // 4.3.0 also matches the OS user's process marker and cwd during recovery.
-      // These are independent app folders; two homes alone are not an OS boundary.
       const cwd=path.join(dir,user);
       mkdirSync(cwd);
       writeFileSync(path.join(cwd,'worker.ts'),`console.log('online',process.env.LABEL); setInterval(()=>{},1000);`);
