@@ -3,7 +3,8 @@ import path from "node:path";
 import { chatGPTPlanModels, chatGPTPlanProfile, finishChatGPTSignIn, startChatGPTSignIn } from "./harness/chatgpt-plan.ts";
 import { CLAUDE_DEFAULT, currentGPTModel, legacyGPT, readConfig, usesChatGPTPlan, RELAY, type HarnessConfig } from "./harness/provider.ts";
 import { atomicWrite } from "./harness/tasks.ts";
-import { applySubscriptionEnv, subscriptionInUse } from "./harness/subscriptions.ts";
+import { isCustomId } from "./harness/custom-urls.ts";
+import { applySubscriptionEnv, subscriptionInUse, useSubscription } from "./harness/subscriptions.ts";
 import { fileURLToPath } from "node:url";
 import { type Connection } from "./harness/provider.ts";
 import { harnessFile } from "./harness-routes.ts";
@@ -20,7 +21,7 @@ function status(root: string, ray: string, local: boolean) {
 type ClaudeCheck = (cfg: HarnessConfig, root: string, ray: string) => Promise<Connection>;
 async function checkSelectedClaude(cfg: HarnessConfig, root: string, ray: string): Promise<Connection> {
   // Select the same credentials as a turn, without changing the server's shared environment.
-  const child = Bun.spawn([process.execPath, fileURLToPath(new URL("./harness/check-connection.ts", import.meta.url)), JSON.stringify(cfg)], {
+  const child = Bun.spawn([process.execPath, fileURLToPath(new URL("./harness/check-connection.ts", import.meta.url)), JSON.stringify(cfg), ray], {
     env:applySubscriptionEnv({ ...process.env, APETOWN_PIN_SUBSCRIPTIONS:"1", APETOWN_CLAUDE_SUBSCRIPTION:subscriptionInUse("claude", ray) }, ray), cwd:process.cwd(), stdin:"ignore", stdout:"pipe", stderr:"ignore", signal:AbortSignal.timeout(25000),
   });
   return JSON.parse(await new Response(child.stdout).text());
@@ -72,6 +73,8 @@ export async function handleChatGPTPlan(req: Request, root: string, names: strin
     if (body?.action === "codex") return Response.json({ error:"The Codex connection is no longer offered. Choose ChatGPT." }, { status:400 });
     if (body?.action !== "direct" && body?.action !== "claude") return Response.json({ error:"Unknown connection action." }, { status:400 });
     await setMode(root, ray, body.action, check);
+    // Choosing ChatGPT here ends a custom URL this workspace used for GPT models.
+    if (body.action === "direct" && isCustomId(subscriptionInUse("codex", ray))) useSubscription("codex", "own", ray);
     return Response.json(status(root, ray, local));
   } catch (error) {
     return Response.json({ error:(error as Error).message }, { status:409 });

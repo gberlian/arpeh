@@ -44,6 +44,9 @@ import { resumeHeldTurns, resumeInterruptedTurns, resumeQuotaWaits, runningTurns
 import { endHold } from './harness/restart-hold.ts';
 import { forgetQuota, subscriptionUsage } from './harness/subscription-usage.ts';
 import { subscriptionHome, subscriptionKnown } from './harness/subscriptions.ts';
+import { isCustomId } from './harness/custom-urls.ts';
+import { forgetCustomLimits } from './harness/turn-routing.ts';
+import { connectCustomUrl, saveCustomUrl } from './custom-url-routes.ts';
 import { cancelSubscriptionSignIn, listSubscriptions, removeSubscription, startSubscriptionSignIn, submitSubscriptionCode, subscriptionInUse, subscriptionSignInState, useSubscription } from './harness/subscriptions.ts';
 import { probeClaudeCodeQuota, probeClaudeCodeQuotaOf } from './harness/claude-code.ts';
 import { handleWorkspaceChat, WORKSPACE_CHAT_ROUTE } from './workspace-chat.ts';
@@ -279,9 +282,11 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
       else if(u.searchParams.get('account')!==null){
         // Owner 18 Dec: one subscription's own limits, for its row in the Subscriptions window.
         const account=u.searchParams.get('account')!,provider=u.searchParams.get('provider')==='codex'?'codex':'claude',fresh=u.searchParams.has('refresh'),headers={'cache-control':'no-store'};
-        if(!subscriptionKnown(provider,account))r=Response.json({error:'Unknown subscription.'},{status:404});
+        if(isCustomId(account))r=Response.json({error:'Usage is not available for a custom URL.'},{headers});
+        else if(!subscriptionKnown(provider,account))r=Response.json({error:'Unknown subscription.'},{status:404});
         else if(provider==='codex'){const m=await import('./harness/chatgpt-usage.ts'),home=subscriptionHome('codex',account),gpt=home?await m.chatGPTUsageIn(home,Date.now(),fetch,fresh):await m.chatGPTUsage();r=Response.json(gpt??{error:'ChatGPT did not report this subscription’s usage.'},{headers});}
         else{const ask=()=>probeClaudeCodeQuotaOf(account);let quota=await subscriptionUsage(ask,false,Date.now(),account);if(quota&&fresh&&Date.now()-quota.at>60_000)quota=await subscriptionUsage(ask,true,Date.now(),account);r=Response.json(quota??{error:'Claude did not report this subscription’s usage.'},{headers});}
+      }else if(isCustomId(subscriptionInUse(u.searchParams.get('provider')==='codex'?'codex':'claude',projectNames(s.root).find(n=>n===u.searchParams.get('workspace'))))){r=Response.json({error:'Usage is not available for a custom URL.'},{headers:{'cache-control':'no-store'}});
       }else if(u.searchParams.get('provider')==='codex'){const gpt=await (await import('./harness/chatgpt-usage.ts')).chatGPTUsage();r=Response.json(gpt??{error:'ChatGPT reports usage only to the Codex app. Sign in to Codex on the board host with the same ChatGPT account.'},{headers:{'cache-control':'no-store'}});}else{
       const quotaWs=projectNames(s.root).find(n=>n===u.searchParams.get('workspace')),quotaOf=subscriptionInUse('claude',quotaWs),askQuota=()=>probeClaudeCodeQuota(quotaWs);
       let quota=await subscriptionUsage(askQuota,false,Date.now(),quotaOf);
@@ -305,8 +310,9 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
         if(b.action==='signin') r=Response.json(await startSubscriptionSignIn(b.provider,b.account,!tailnet));
         else if(b.action==='code') { submitSubscriptionCode(b.attempt,b.code); r=Response.json({ok:true}); }
         else if(b.action==='cancel') { cancelSubscriptionSignIn(b.attempt); r=Response.json({ok:true}); }
-        else if(b.action==='use') { const ws=wsOf(b.workspace); if(b.workspace!=null&&!ws)throw Error('Workspace not found.'); useSubscription(b.provider,b.account,ws); if(process.env.APETOWN_AGENTS!=='off')for(const w of ws?[ws]:projectNames(s.root)){try{resumeQuotaWaits(s.root,w);}catch(e){console.error('Quota wait in '+w+':',e);}} if(b.provider==='claude')void subscriptionUsage(()=>probeClaudeCodeQuota(ws),true,Date.now(),subscriptionInUse('claude',ws)).catch(()=>{}); r=Response.json(await listSubscriptions(ws)); }
-        else if(b.action==='remove') { removeSubscription(b.provider,b.account); forgetQuota(); r=Response.json(await listSubscriptions(wsOf(b.workspace))); }
+        else if(b.action==='use') { const ws=wsOf(b.workspace); if(b.workspace!=null&&!ws)throw Error('Workspace not found.'); useSubscription(b.provider,b.account,ws); if(ws&&isCustomId(b.account))connectCustomUrl(s.root,ws,b.account); if(process.env.APETOWN_AGENTS!=='off')for(const w of ws?[ws]:projectNames(s.root)){try{resumeQuotaWaits(s.root,w);}catch(e){console.error('Quota wait in '+w+':',e);}} if(b.provider==='claude'&&!isCustomId(b.account))void subscriptionUsage(()=>probeClaudeCodeQuota(ws),true,Date.now(),subscriptionInUse('claude',ws)).catch(()=>{}); r=Response.json(await listSubscriptions(ws)); }
+        else if(b.action==='custom-add'||b.action==='custom-key') { const ws=wsOf(b.workspace); if(b.workspace!=null&&!ws)throw Error('Workspace not found.'); r=Response.json(await saveCustomUrl(s.root,b,ws)); if(process.env.APETOWN_AGENTS!=='off')for(const w of projectNames(s.root)){try{resumeQuotaWaits(s.root,w);}catch(e){console.error('Quota wait in '+w+':',(e as Error).message);}} }
+        else if(b.action==='remove') { removeSubscription(b.provider,b.account); if(isCustomId(b.account))forgetCustomLimits(b.account); forgetQuota(); r=Response.json(await listSubscriptions(wsOf(b.workspace))); }
         else r=Response.json({error:'Unknown action.'},{status:400});
       } catch(e) { r=Response.json({error:e instanceof Error?e.message:String(e)},{status:400}); }
     } else if(/^\/api\/rays\/[a-z0-9-]+\/theme$/.test(p)&&req.method==='GET') {

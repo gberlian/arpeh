@@ -74,18 +74,17 @@ export function callOptions(cfg: HarnessConfig): CallOptions {
     ...(cfg.effort && CLAUDE_CODE_EFFORTS.includes(cfg.effort) ? { codex:{ modelReasoningEffort:cfg.effort as NonNullable<CallOptions["codex"]>["modelReasoningEffort"] } } : {}) };
 }
 
-export async function testConnection(cfg: HarnessConfig, timeoutMs?: number): Promise<Connection> {
-  const { callLLM } = await import("jsx-ai");
+export async function testConnection(cfg: HarnessConfig, timeoutMs?: number, workspace?: string): Promise<Connection> {
+  const { modelCall, modelInUse } = await import("./model-call.ts");
   const { jsx } = await import("jsx-ai/jsx-runtime") as any;
   const opts = callOptions(cfg);
+  opts.model = modelInUse(cfg, String(opts.model), workspace);
   try {
     const prompt = jsx("prompt", { children: [
       jsx("system", { children: "Reply with the single word OK." }),
       jsx("message", { role: "user", children: "Connection test." }),
     ] });
-    const call = usesChatGPTPlan(cfg) ? (await import("./chatgpt-responses.ts")).createChatGPTPlanCall()
-      : usesClaudeCode(cfg) ? (await import("./claude-code.ts")).callClaudeCode : callLLM;
-    const r = await (call as typeof callLLM)(prompt, { ...opts, timeoutMs });
+    const r = await modelCall(cfg, workspace)(prompt, { ...opts, timeoutMs });
     const text = String(r?.text ?? "").trim();
     return { ok: !!text, model: String(opts.model), detail: text ? `answered "${text.slice(0, 40)}"` : "empty answer" };
   } catch (e) {

@@ -51,10 +51,17 @@ export async function modelDefaultsView(refresh: boolean) {
   const defaults = readModelDefaults(), file = path.join(installDir(), "model-catalog.json"), notes: string[] = [];
   const plan = !!chatGPTPlanProfile()?.connected;
   const list = (p: Promise<CatalogModel[]>) => p.catch((error: Error) => { notes.push(error.message); return [] as CatalogModel[]; });
+  const { customModels, customUrl } = await import("./custom-urls.ts"), { subscriptionInUse } = await import("./subscriptions.ts");
+  const own = (provider: "claude" | "codex"): CatalogModel[] | undefined => {
+    const row = customUrl(subscriptionInUse(provider)), saved = defaults[provider].model;
+    if (!row) return;
+    const models = customModels(row, provider).map(m => ({ id:m.id, name:m.name, provider, ...(m.efforts ? { efforts:m.efforts } : {}) }));
+    return models.some(m => m.id === saved) ? models : [...models, { id:saved, name:saved, provider }];
+  };
   const [claude, codex] = await Promise.all([
-    list(modelCatalog({ provider:"claude", auth:"oauth" }, defaults.claude.model, undefined, { file, refresh })),
-    list(modelCatalog({ provider:"codex", auth:plan ? "chatgpt-plan" : "oauth" }, defaults.codex.model, undefined, { file, refresh })),
+    own("claude") ?? list(modelCatalog({ provider:"claude", auth:"oauth" }, defaults.claude.model, undefined, { file, refresh })),
+    own("codex") ?? list(modelCatalog({ provider:"codex", auth:plan ? "chatgpt-plan" : "oauth" }, defaults.codex.model, undefined, { file, refresh })),
   ]);
-  if (refresh) notes.push(...catalogNotes(file), ...await cliVersionNotes({ claude:true, codex:!plan }));
+  if (refresh) notes.push(...catalogNotes(file), ...await cliVersionNotes({ claude:!own("claude"), codex:!plan && !own("codex") }));
   return { ...defaults, models:{ claude, codex }, ...(notes.length ? { notes } : {}) };
 }

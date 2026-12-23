@@ -243,6 +243,34 @@ It always returns a check; something not built yet is looked for where the proje
 
 ![[../../board/src/board-validator.ts#checkFromAnswer]]
 
+## Custom URL subscriptions
+
+**Custom URL** is a subscription made of an address and a key: the models run on the subscriptions signed in behind that address. It is offered in workspace Settings, in Board settings and on the Connect account page. Claude models use Anthropic Messages, GPT models use OpenAI Responses.
+
+Nothing is saved before the address lists its models and answers one short request:
+
+![[../../board/src/custom-url-routes.ts#saveCustomUrl]]
+![[../../board/src/harness/custom-url-call.ts#testCustomUrl]]
+![[../../board/src/harness/custom-urls.ts#customAddress]]
+
+The key stays in `subscriptions/custom-urls.json` (0600) in the private installation folder; the page gets only the name, the address and the providers. A redirect is refused:
+
+![[../../board/src/harness/custom-urls.ts#saveCustomUrls]]
+![[../../board/src/harness/custom-url-call.ts#stay]]
+
+Chat turns choose it like any other subscription (see Waiting for quota). Its limit is kept per model. Every other model call goes through one function:
+
+![[../../board/src/harness/model-call.ts#modelCall]]
+![[../../board/src/harness/custom-url-call.ts#callCustomUrl]]
+
+Choosing one in a workspace keeps the current model when the address offers it:
+
+![[../../board/src/custom-url-routes.ts#connectCustomUrl]]
+
+![[../../board/src/client/subscription-usage.tsx#CustomUrlForm]]
+
+![[../../board/src/projects-page.ts#connectPage]]
+
 ## New project folders
 
 ![[../../board/src/project-repository.ts#workspaceFolderName]]

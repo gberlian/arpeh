@@ -69,7 +69,14 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 <output id="board-subscriptions-status" role="status"></output>
 </dialog>`;
 
-export const SUBSCRIPTIONS_CSS = `.subscription-group { display:grid; gap:5px; margin:0 0 12px; }
+export const SUBSCRIPTIONS_CSS = `.custom-url-form { box-sizing:border-box; justify-items:stretch !important; gap:10px !important; width:100%; max-width:440px; margin:8px 0; }
+.custom-url-form label { display:grid; gap:4px; margin:0; color:var(--mute); font-size:calc(13px * var(--font-scale)); }
+.custom-url-form input { box-sizing:border-box; width:100%; min-width:0; padding:8px; border:1px solid var(--rule); border-radius:6px; background:var(--ink); color:var(--text); font:inherit; font-size:max(16px,calc(15px * var(--font-scale))); }
+.custom-url-form .custom-url-error { color:var(--hot); overflow-wrap:anywhere; }
+.custom-url-actions, .subscription-tools { display:flex; flex-wrap:wrap; gap:8px; }
+.custom-url-actions button { padding:6px 12px; border-radius:6px; }
+@media (max-width:560px) { .subscription-row.custom, .subscription-row:has(.subscription-tools) { flex-wrap:wrap; } .subscription-row.custom .subscription-label { flex-basis:100%; } .subscription-row .subscription-tools { flex-basis:100%; } .custom-url-actions button { flex:1; min-height:44px; } }
+.subscription-group { display:grid; gap:5px; margin:0 0 12px; }
 .subscription-group > button { justify-self:start; }
 .subscription-row { display:flex; gap:12px; align-items:center; border:1px solid var(--rule); border-radius:8px; padding:10px 12px; background:var(--ink); color:var(--text); }
 .subscription-row.active { border-color:var(--done); }
@@ -149,6 +156,7 @@ ${SUBSCRIPTIONS_CSS}.workspace-subscription-list { display:grid; gap:8px; margin
 .subscription-add .subscription-signin { flex:1; }
 #workspace-settings-dialog { width:min(560px,calc(100vw - 24px)); min-height:min(420px,75dvh); }
 #workspace-settings-dialog .workspace-folder-tabs { margin-top:14px; }
+@media (max-width:560px) { #workspace-settings-dialog .workspace-folder-tabs { flex-wrap:wrap; gap:0 8px; } }
 #settings-subscriptions > button, #workspace-model-tools { margin-top:12px; }
 :is(#workspace-settings-dialog,#subscriptions-dialog) button:not([role=tab]):not([data-close]) { padding:5px 11px; border-radius:6px; }
 .primary-action { background:var(--done); border-color:var(--done); color:var(--ink); font-weight:600; }

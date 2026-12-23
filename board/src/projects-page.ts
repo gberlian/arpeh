@@ -698,16 +698,20 @@ ${clientEntry("workspace", { ray, token:decisionToken, view:place || "project", 
 }
 
 
-/** Owner 2 Dec: the "Fix" link on the new-project screen; how to sign in so Claude or Codex answers. */
-export function connectPage(): string {
-  return `${HEAD("Connect")}<body><main class="onb" style="margin-top:8vh">
-<h1>Connect Claude or Codex</h1>
-<h2 style="font-size:16px;margin:22px 0 6px">Claude</h2>
-<p>In a terminal run <code>claude</code>, type <code>/login</code> and sign in with your Claude account.</p>
-<h2 style="font-size:16px;margin:22px 0 6px">Codex</h2>
-<p>In a terminal run <code>codex login</code> and sign in with your ChatGPT account.</p>
-<p style="margin-top:22px;color:var(--mute)">Then go back; the board checks again.</p>
-</main></body></html>`;
+/** Owner 23 Dec: where "Connect account" leads: sign in to Claude or ChatGPT, or enter a custom URL and its key. */
+export function connectPage(token: string): string {
+  return `${HEAD("Connect an AI account")}<body>
+<style>${SUBSCRIPTIONS_CSS}
+.connect-page { box-sizing:border-box; max-width:640px; margin:8vh auto 0; padding:0 18px 40px; }
+.connect-page h1 { margin:0 0 16px; font-size:calc(22px * var(--font-scale)); }
+.connect-page output { display:block; margin-top:6px; color:var(--mute); }
+.connect-page output.bad { color:var(--hot); }
+.subscription-usage { display:block; color:var(--mute); }
+</style>
+<main class="connect-page"><h1>Connect an AI account</h1>
+<div id="board-subscriptions"></div>
+<output id="board-subscriptions-status" role="status"></output></main>
+${clientEntry("connect", { token })}</body></html>`;
 }
 
 /** The board-wide decision inbox at /board/decisions (no project): every workspace's open decisions as list rows,

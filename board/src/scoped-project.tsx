@@ -7,7 +7,11 @@ import { runAgent } from "jsx-ai";
 import type { CodexReasoningEffort, ExtractedMessage } from "jsx-ai";
 import { atomicWrite } from "./harness/tasks.ts";
 import { callClaudeCode } from "./harness/claude-code.ts";
-import { chatConnection, chatModels } from "./harness/chat-models.ts";
+import { callCustomUrl } from "./harness/custom-url-call.ts";
+import { isCustomId } from "./harness/custom-urls.ts";
+import { customInUse } from "./harness/model-call.ts";
+import { providerOfModel } from "./harness/model-catalog.ts";
+import { chatConnection, chatModels, profiles, type Profile } from "./harness/chat-models.ts";
 import { workspaceModel, modelChoice } from "./harness-routes.ts";
 import { activeDeadline, turnRouter, type RouteState } from "./harness/turn-routing.ts";
 import type { HarnessConfig, ThinkingEffort } from "./harness/provider.ts";
@@ -28,6 +32,11 @@ const boardAssets = new Set(["/board/client/workspace.js", "/board/vendor/markdo
 const forbidden = () => Response.json({ error: "Forbidden" }, { status: 403 });
 const failure = (error: string, status: number) => Response.json({ error }, { status });
 type Grant = TeamMember & { projectId: string };
+// A custom URL answers teammates too; the Codex program never does, because it brings its own tools.
+const connection = (base: HarnessConfig, workspace: string, model?: string) =>
+  customInUse(model ? providerOfModel(model) : base.provider, workspace) ? chatConnection(base, model, workspace) : model ? chatConnection(base, model) : base;
+const usable = (p: Profile) => isCustomId(p.id) || p.auth === "chatgpt-plan" || p.provider === "claude" && !!Bun.which("claude");
+const answers = (config: HarnessConfig, workspace: string) => !!customInUse(config.provider, workspace) || usesChatGPTPlan(config) || config.provider === "claude" && config.auth === "oauth" && !!Bun.which("claude");
 type Turn = RouteState & { retryable?:boolean; model?:string; effort?:ThinkingEffort; id: string; at?: string; endedAt?: string; text: string; by?: string; account?: string; reply?: string; error?: string; release?: Release; images?: ChatImage[] };
 /** One conversation per project (owner 13 Dec): every teammate assigned to it reads the same turns and waits for the same reply. */
 const room = (member: { workspace: string; projectId?: string }) => member.workspace + "/" + member.projectId;
@@ -39,8 +48,8 @@ export class ScopedProject {
   private selection(member: Grant, base:HarnessConfig) {
     try {
       const saved = JSON.parse(readFileSync(this.file(member)+".model", "utf8"));
-      return {...chatConnection(base,saved.model),effort:saved.effort};
-    } catch { return base; }
+      return {...connection(base,member.workspace,saved.model),effort:saved.effort};
+    } catch { return connection(base,member.workspace); }
   }
   private target(member: Grant) {
     return this.staging?.workspace === member.workspace && this.staging.project === member.projectId ? this.staging.socket : undefined;
@@ -80,7 +89,7 @@ export class ScopedProject {
       const clock=activeDeadline(this.staging?.source ? 180_000 : 90_000);
       const routed=turnRouter(workspace,config,usesChatGPTPlan(config),history.at(-1),state=>{
         Object.assign(turn,state); if(active()) this.save(member,[...history,turn]);
-      },{active,pause:clock.pause});
+      },{active,pause:clock.pause,pool:async()=>(await profiles(workspace,config,usesChatGPTPlan(config))).filter(usable)});
       const several = new Set([...history, turn].map(item => item.account ?? "")).size > 1;
       const written = (item: Turn) => item.text + (item.images?.length ? "\n(Attached: " + item.images.map(image => image.name).join(", ") + ")" : "");
       const said = (item: Turn) => several && item.by ? `${item.by}: ${written(item)}` : written(item);
@@ -94,7 +103,7 @@ export class ScopedProject {
       const result = await runAgent({
         history: conversation,
         // Scoped sessions never use a provider runtime with its own tools or a shell.
-        call: (prompt,opts) => routed(profile=>usesChatGPTPlan(config) ? this.call()(prompt,opts)
+        call: (prompt,opts) => routed(profile=>isCustomId(profile.id) ? callCustomUrl(profile.id,prompt,opts) : profile.auth==="chatgpt-plan" ? this.call()(prompt,opts)
           : callClaudeCode(prompt,opts,undefined,profile.id),opts?.signal),
         callOptions: { runtime: "api", provider: config.provider==="claude" ? "anthropic" : "openai", model: config.model, // The ChatGPT call reads the thinking level from here and sends only a level the model offers.
           codex: { modelReasoningEffort: config.effort as CodexReasoningEffort | undefined }, timeoutMs: 60_000 },
@@ -197,7 +206,7 @@ export class ScopedProject {
     const base = readConfig(this.root,grant.workspace);
     if (url.pathname === `${SCOPED_API}/model` && (safe || method==="POST" && sameOrigin)) {
       if (!base) return failure("No workspace connection.",409);
-      const models=(await chatModels(this.root,grant.workspace,base)).filter(m=>m.provider==="claude" ? !!Bun.which("claude") : usesChatGPTPlan(chatConnection(base,m.id)));
+      const models=(await chatModels(this.root,grant.workspace,base)).filter(m=>answers(connection(base,grant.workspace,m.id),grant.workspace));
       if (safe) return Response.json({grouped:true,models,saved:workspaceModel(base)});
       const body=await (await request()).json().catch(()=>null);
       if (!body || !models.some(m=>m.id===body.model)) return failure("Choose an available model.",400);
@@ -237,7 +246,7 @@ export class ScopedProject {
     catch (error) { if (error instanceof ChatImageError) return failure(error.message, 400); throw error; }
     if ((!text && !uploads.length && !retry?.images?.length) || text.length > 16_000) return failure("Enter a message of up to 16,000 characters or attach a file.", 400);
     if (!active()) return forbidden();
-    if (!config || !(usesChatGPTPlan(config) || config.provider==="claude" && config.auth==="oauth" && Bun.which("claude"))) return failure("Ask the owner to connect ChatGPT for this workspace.", 409);
+    if (!config || !answers(config,grant.workspace)) return failure("Ask the owner to connect an AI account for this workspace.", 409);
     if (this.pending.has(room(grant))) return failure("Wait for the current reply.", 409);
     const images = retry?.images ?? saveChatImages(this.root, grant.workspace, uploads);
     const history = prior, turn: Turn = { model:config.model,effort:config.effort,id: randomUUID(), at: new Date().toISOString(), text, by: member.name, account: member.id, ...(images.length ? { images } : {}) };

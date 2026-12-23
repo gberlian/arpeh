@@ -20,7 +20,7 @@ export const STALL_MS = 120_000;
 export const MAX_WAIT_MS = 30_000;
 const RETRYABLE = new Set([429, 500, 502, 503, 504, 529]);
 
-export type ModelFetchOptions = { firstByteMs?: number; stallMs?: number; maxWaitMs?: number; sleep?: (ms: number, signal?: AbortSignal | null) => Promise<void> };
+export type ModelFetchOptions = { firstByteMs?: number; stallMs?: number; maxWaitMs?: number; onMessage?: (message: any) => void; sleep?: (ms: number, signal?: AbortSignal | null) => Promise<void> };
 
 /** A model call that ended without an answer; its message is meant for the owner. */
 export class ModelCallError extends Error {
@@ -53,7 +53,7 @@ function defaultSleep(ms: number, signal?: AbortSignal | null): Promise<void> {
 class Silent extends Error {}
 
 /** Reads an Anthropic SSE stream into the JSON message a non-streamed call returns. Throws Silent on a time-out. */
-async function assemble(response: Response, deadline: { firstByteMs: number; stallMs: number }, abort: AbortController): Promise<any> {
+async function assemble(response: Response, deadline: { firstByteMs: number; stallMs: number }, abort: AbortController, onMessage?: (message: any) => void): Promise<any> {
   const reader = response.body!.getReader();
   const decoder = new TextDecoder();
   let buffer = "", first = true, message: any = null;
@@ -103,6 +103,7 @@ async function assemble(response: Response, deadline: { firstByteMs: number; sta
       const data = block.split(/\r?\n/).filter(l => l.startsWith("data:")).map(l => l.slice(5).trimStart()).join("\n");
       if (data && data !== "[DONE]") handle(JSON.parse(data));
     }
+    if (message) onMessage?.(message);
   }
   if (!message) throw new Silent("empty stream");
   return message;
@@ -148,13 +149,13 @@ export function guardedModelFetch(base: typeof fetch, options: ModelFetchOptions
         const said = (() => { try { return String(JSON.parse(text)?.error?.message ?? ""); } catch { return text.slice(0, 200); } })();
         const after = wait != null && wait > maxWaitMs ? ` It asks to wait ${minutes(wait)}.` : "";
         const what = response.status === 429 ? "The AI account is rate limited" : response.status === 529 || response.status === 503 ? "The AI service is overloaded" : `The AI service refused the call (${response.status})`;
-        if (response.status === 429) throw Object.assign(new ModelCallError(`${what}.${after} The turn ends here; send the message again later.`), {resetAt:wait ? Date.now()+wait : undefined});
-        throw new ModelCallError(`${what}${said ? `: ${said}` : ""}.${after} The turn ends here; send the message again later.`);
+        if (response.status === 429) throw Object.assign(new ModelCallError(`${what}.${after} The turn ends here; send the message again later.`), {status:429, resetAt:wait ? Date.now()+wait : undefined});
+        throw Object.assign(new ModelCallError(`${what}${said ? `: ${said.replace(/[.]$/, "")}` : ""}.${after} The turn ends here; send the message again later.`), {status:response.status});
       }
       const streamedOk = (response.headers.get("content-type") ?? "").includes("event-stream");
       if (!streamedOk) return response;   // a relay that ignored stream: true answered with the whole JSON
       try {
-        const message = await assemble(response, { firstByteMs: Math.max(1, firstByteMs - (Date.now() - sent)), stallMs }, abort);
+        const message = await assemble(response, { firstByteMs: Math.max(1, firstByteMs - (Date.now() - sent)), stallMs }, abort, options.onMessage);
         return new Response(JSON.stringify(message), { status: 200, headers: { "content-type": "application/json" } });
       } catch (error) {
         if (outer?.aborted) throw outer.reason;

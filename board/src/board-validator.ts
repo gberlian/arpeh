@@ -3,8 +3,7 @@ import path from "node:path";
 import { applyBoardVerdict, boardTasks, isBoardTaskChecking, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
 import { getBoardProject, projectCodeRepository } from "./delivery-projects.ts";
 import { callOptions, readConfig, usesChatGPTPlan, usesClaudeCode } from "./harness/provider.ts";
-import { createChatGPTPlanCall } from "./harness/chatgpt-responses.ts";
-import { callClaudeCode } from "./harness/claude-code.ts";
+import { modelCall } from "./harness/model-call.ts";
 
 /** A draft that takes longer than this fails with a plain error instead of holding its task (and its workspace) forever. */
 export const DRAFT_TIMEOUT_MS = 150_000;
@@ -49,7 +48,7 @@ export async function draftBoardValidator(root: string, ray: string, task: Board
   // The package's name and scripts tell a fast model how the project runs, without reading its code.
   let pkg: { name?: unknown; scripts?: unknown; bin?: unknown } | undefined;
   try { const json = JSON.parse(readFileSync(path.join(cwd, "package.json"), "utf8")); pkg = { name: json.name, scripts: json.scripts, bin: json.bin }; } catch {}
-  const [{ callLLM }, { jsx }] = await Promise.all([import("jsx-ai"), import("jsx-ai/jsx-runtime")]);
+  const { jsx } = await import("jsx-ai/jsx-runtime");
   const instructions = [
     `You write acceptance checks for Apetown task inbox. Output only a JSON object: {"script": "..."}. Never ask which file, command or API to use: the owner does not choose those (owner 21 Dec).`,
     `When what the requirement asks for does not exist yet, pick the sensible place the project will produce it (a document such as docs/<topic>.md, a command of the project CLI, an exported function, a page or endpoint of its service) and check that place, so the check fails until the project agent builds it there; when it fails it prints what is missing (for example: echo "missing: docs/schedule.md").`,
@@ -70,7 +69,7 @@ export async function draftBoardValidator(root: string, ray: string, task: Board
     jsx("message", { role: "user", children: JSON.stringify({ project: project.title, purpose: project.purpose, expectations: project.expectations, task: task.text, ...(task.details ? { details: task.details } : {}), files, ...(pkg ? { package: pkg } : {}) }) }),
   ] });
   const options = callOptions(cfg);
-  const call = usesChatGPTPlan(cfg) ? createChatGPTPlanCall() : usesClaudeCode(cfg) ? callClaudeCode : callLLM;
+  const call = modelCall(cfg, ray);
   const response = await call(prompt, {
     ...options, model: checkWriterModel(cfg, String(options.model)), timeoutMs: 120_000,
     codex: { workingDirectory: cwd, sandboxMode: "read-only" },

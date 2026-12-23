@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 
-const entries = ["workspace", "home", "document", "decision-inbox"] as const;
+const entries = ["workspace", "home", "document", "decision-inbox", "connect"] as const;
 export type ClientEntry = typeof entries[number];
 export const clientPrefix = "/board/client/";
 

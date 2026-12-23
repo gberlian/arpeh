@@ -1,8 +1,9 @@
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { noteQuota, parseQuota } from "./subscription-usage.ts";
+import { isCustomId } from "./custom-urls.ts";
 import { applySubscriptionEnv, subscriptionEnv, subscriptionInUse, workspaceOfFolder } from "./subscriptions.ts";
-import { extract, type CallOptions, type JsonObject, type JsxAiNode, type LLMResponse, type ToolCall } from "jsx-ai";
+import type { CallOptions, JsonObject, JsxAiNode, LLMResponse, ToolCall } from "jsx-ai";
 
 type CliUsage = {
   input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number;
@@ -89,7 +90,15 @@ export async function claudeCodeModels() {
 
 /** The signed-in Claude Code process proposes tool calls. jsx-ai still drives the conversation and Apetown runs tools. */
 export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {}, onProgress?: (p: ModelProgress) => void, account?: string): Promise<LLMResponse> {
-  const prepared = extract(prompt), cwd = options.codex?.workingDirectory ?? process.cwd();
+  const cwd = options.codex?.workingDirectory ?? process.cwd();
+  // Owner 23 Dec: a custom URL is never answered by the Claude Code sign-in on this computer.
+  // It also wins over a sign-in pinned in the environment this process inherited.
+  const inUse = subscriptionInUse("claude", workspaceOfFolder(cwd));
+  const chosen = account ?? (isCustomId(inUse) ? inUse : process.env.APETOWN_PIN_SUBSCRIPTIONS === "1" ? process.env.APETOWN_CLAUDE_SUBSCRIPTION : inUse);
+  if (isCustomId(chosen)) return (await import("./custom-url-call.ts")).callCustomUrl(chosen, prompt, options, onProgress);
+  // Loaded here: the installer reaches this file before the packages are installed.
+  const { extract } = await import("jsx-ai");
+  const prepared = extract(prompt);
   const tools = prepared.tools.map(tool => ({ name:tool.name, description:tool.description, parameters:tool.parameters }));
   const args: string[] = [];
   if (options.model) args.push("--model", options.model);
@@ -202,6 +211,7 @@ export async function probeClaudeCodeQuota(workspace?: string) {
   const input = JSON.stringify({ type:"user", message:{ role:"user", content:[{ type:"text", text:"Reply with the single word ok." }] } }) + "\n";
   try {
     const account = subscriptionInUse("claude", workspace);
+    if (isCustomId(account)) return null;
     const { output } = await runClaudeCode(input, ["--model", "claude-haiku-5-5"], AbortSignal.timeout(15000), undefined, undefined, workspace, undefined, account);
     return noteQuota(output, undefined, account);
   } catch { return null; }

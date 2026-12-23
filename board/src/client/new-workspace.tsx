@@ -133,7 +133,7 @@ function mountForm(host: HTMLElement, post: Post, cancel: (() => void) | null) {
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
     event.preventDefault(); if (!create.disabled) form.requestSubmit();
   });
-  connect.addEventListener('click', () => setTimeout(() => addEventListener('focus', () => void probe(), { once: true }), 0));
+  new BroadcastChannel('board-subscriptions').onmessage = () => { if (host.isConnected && !creating) void probe(); };
   host.querySelector('[data-cancel]')?.addEventListener('click', () => cancel?.());
   form.addEventListener('submit', async event => {
     event.preventDefault();

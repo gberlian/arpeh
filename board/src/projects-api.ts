@@ -193,7 +193,7 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     if (!ray) return Response.redirect(new URL("/board/projects", url).toString(), 302);
     return html(projectPage(ray, decisions.issueToken(), place[1], url.searchParams.get("tasks") === "1" || place[1] === "workers", readConfig(config.raysRoot, ray)?.replyLanguage));
   }
-  if (p === "/board/connect" && req.method === "GET") return html(connectPage());
+  if (p === "/board/connect" && req.method === "GET") return html(connectPage(decisions.issueToken()));
   if (p === "/api/projects/providers") {
     if (req.method !== "POST") return json({ error: "POST required" }, 405);
     const denied = throughServe ? projectWriteGuard() : localJobGuard(req, config, remoteAddress); if (denied) return denied;

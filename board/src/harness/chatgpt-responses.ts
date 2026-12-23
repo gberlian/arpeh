@@ -116,7 +116,7 @@ async function completedResponse(response: Response, progress: () => void): Prom
 }
 
 /** A single streamed public Responses request, used as jsx-ai's model call. Host tools belong to runAgent. */
-export function createChatGPTPlanCall({ fetcher = fetch, credential = chatGPTAccessToken } = {}) {
+export function createChatGPTPlanCall({ fetcher = fetch, credential = chatGPTAccessToken, url = endpoint } = {}) {
   return async (prompt: JsxAiNode, options?: CallOptions): Promise<LLMResponse> => {
     if (!options?.model) throw Error("Choose a ChatGPT model for this workspace.");
     const { prepared, body } = chatGPTRequest(prompt, options.model, options.codex?.workingDirectory, options.codex?.modelReasoningEffort);
@@ -142,7 +142,7 @@ export function createChatGPTPlanCall({ fetcher = fetch, credential = chatGPTAcc
       const serialized = JSON.stringify(body);
       for (let attempt = 0; ; attempt++) {
         signal.throwIfAborted();
-        const response = await fetcher(endpoint, {
+        const response = await fetcher(url, {
           method:"POST", redirect:"error", signal,
           headers:{ authorization:"Bearer " + token, "content-type":"application/json", accept:"text/event-stream" },
           body:serialized,
@@ -199,7 +199,7 @@ export function createChatGPTPlanCall({ fetcher = fetch, credential = chatGPTAcc
         ...(toolCalls.length ? {} : { providerMetadata:{ responses:{ output } } }) });
     }
     const usage = raw.usage;
-    return { text, toolCalls, raw, request:{ url:endpoint, body, prepared }, finishReason:raw.status, ...(usage ? { usage:{
+    return { text, toolCalls, raw, request:{ url, body, prepared }, finishReason:raw.status, ...(usage ? { usage:{
       inputTokens:usage.input_tokens, outputTokens:usage.output_tokens,
       cacheReadTokens:usage.input_tokens_details?.cached_tokens, thinkingTokens:usage.output_tokens_details?.reasoning_tokens,
     } } : {}) };

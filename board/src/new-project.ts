@@ -110,6 +110,15 @@ export type ProviderStatus = { provider: 'claude' | 'codex'; auth: HarnessConfig
  * typed. Claude tries the local relay first, then this machine's Claude Code login; Codex its CLI login. */
 export async function providerStatus(test?: NewProjectDeps['testConnection'], timeoutMs = 45_000,
   profile = chatGPTPlanProfile): Promise<ProviderStatus[]> {
+  // Owner 23 Dec: a custom URL that is the board default answers new workspaces; no login on this computer is tried.
+  if (!test) {
+    const {customInUse, modelInUse} = await import('./harness/model-call.ts');
+    const rows = (['claude','codex'] as const).flatMap((provider):ProviderStatus[] => {
+      const row = customInUse(provider);
+      return row ? [{provider,auth:'oauth',ok:true,model:modelInUse({provider,auth:'oauth'},newWorkspaceModel(provider).model),detail:row.name}] : [];
+    });
+    if (rows.length) return rows;
+  }
   // The plan belongs to the board. Don't launch unrelated login CLIs on a
   // plan-only host. Creation still verifies the live account before writing.
   if (profile()?.connected) {

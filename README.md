@@ -77,7 +77,7 @@ These steps are written so that a person or their agent can follow them on a fre
    ssh -N -L 127.0.0.1:5195:127.0.0.1:5195 USER@SERVER
    ```
 
-   Open `http://127.0.0.1:5195/board/p/NAME`, choose **Connect AI**, sign in to Claude or ChatGPT, then add a project with **+**.
+   Open `http://127.0.0.1:5195/board/p/NAME`, choose **Connect AI**, sign in to Claude or ChatGPT (or choose **Custom URL** and enter the address and key of a relay that is already signed in), then add a project with **+**.
 
 5. Teammate logins (optional). Add this to `~/.arpe/settings.json`, with a free port and your hostname:
 

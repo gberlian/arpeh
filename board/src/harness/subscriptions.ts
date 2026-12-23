@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { home, installDir } from "../config.ts";
+import { customProviders, customUrl, isCustomId, readCustomUrls, saveCustomUrls } from "./custom-urls.ts";
 
 export type SubscriptionProvider = "claude" | "codex";
 type Saved = { id: string; provider: SubscriptionProvider; addedAt: string };
@@ -38,7 +39,7 @@ function saveState(state: State) {
   writeFileSync(tmp, JSON.stringify(state, null, 2) + "\n", { mode: 0o600 });
   renameSync(tmp, stateFile());
 }
-const known = (state: State, provider: SubscriptionProvider, id: string) => id === OWN || state.accounts.some(a => a.id === id && a.provider === provider);
+const known = (state: State, provider: SubscriptionProvider, id: string) => id === OWN || isCustomId(id) && !!customUrl(id) || state.accounts.some(a => a.id === id && a.provider === provider);
 /** The board default. */
 function activeId(state: State, provider: SubscriptionProvider) {
   const id = state.active[provider];
@@ -72,7 +73,8 @@ function setProfile(env: Record<string, string | undefined>, provider: Subscript
   else if (inside(env[ENV[provider]])) delete env[ENV[provider]];
   if (provider !== "claude") return;
   const file = dir && path.join(dir, ".credentials.json");
-  if (file && existsSync(file)) env[CREDENTIALS] = file;
+  // A custom URL has no sign-in folder: naming the missing file keeps a call from using this computer's own login.
+  if (file && (existsSync(file) || path.basename(dir!).startsWith("claude-url-"))) env[CREDENTIALS] = file;
   else if (inside(env[CREDENTIALS])) delete env[CREDENTIALS];
 }
 /** Points Claude and Codex at the subscriptions in use. Call before each model call: a switch applies to the next one. */
@@ -146,12 +148,26 @@ export async function listSubscriptions(workspace?: string) {
     return { id: row.id, provider: row.provider, own, ...status, active: activeId(state, row.provider) === row.id, inUse: usedId(state, row.provider, workspace) === row.id,
       label: status.email || (own ? "This computer's sign-in" : "New subscription") };
   }));
-  return { accounts, signIn: PROVIDERS, ...(workspace ? { workspace, choice: Object.fromEntries(PROVIDERS.map(p => [p, chosenId(state, p, workspace)])) } : {}) };
+  // The key never leaves this machine: the page gets the name, the address and what it serves.
+  const customUrls = readCustomUrls().map(row => ({ id: row.id, label: row.name, url: row.url, providers: customProviders(row), models: row.models.length,
+    activeFor: PROVIDERS.filter(p => activeId(state, p) === row.id), usedFor: PROVIDERS.filter(p => usedId(state, p, workspace) === row.id) }));
+  return { accounts, customUrls, signIn: PROVIDERS, ...(workspace ? { workspace, choice: Object.fromEntries(PROVIDERS.map(p => [p, chosenId(state, p, workspace)])) } : {}) };
 }
 
 /** Sets the board default, or with a workspace that workspace's own choice (an empty id: back to the board default). */
 export function useSubscription(provider: unknown, id: unknown, workspace?: string) {
   const state = readState();
+  if (isCustomId(id)) {
+    const row = customUrl(id);
+    if (!row) throw Error("Subscription not found.");
+    const target = workspace ? ((state.workspaces ??= {})[workspace] ??= {}) : state.active;
+    for (const served of customProviders(row)) target[served] = id;
+    saveState(state);
+    return;
+  }
+  // One pick at a time: choosing another subscription also ends this workspace's custom URL for the other provider.
+  const pinned = workspace ? state.workspaces?.[workspace] : undefined;
+  if (pinned) for (const other of PROVIDERS) if (other !== provider && isCustomId(pinned[other])) delete pinned[other];
   if (workspace && isProvider(provider) && (id === "" || id == null)) {
     const own = state.workspaces?.[workspace];
     if (own) { delete own[provider]; if (!Object.keys(own).length) delete state.workspaces![workspace]; if (!Object.keys(state.workspaces!).length) delete state.workspaces; }
@@ -164,6 +180,13 @@ export function useSubscription(provider: unknown, id: unknown, workspace?: stri
 }
 export function removeSubscription(provider: unknown, id: unknown) {
   const state = readState();
+  if (isCustomId(id)) {
+    if (!customUrl(id)) throw Error("Subscription not found.");
+    saveCustomUrls(readCustomUrls().filter(row => row.id !== id));
+    for (const choice of [state.active, ...Object.values(state.workspaces ?? {})]) for (const served of PROVIDERS) if (choice[served] === id) delete choice[served];
+    saveState(state);
+    return;
+  }
   const account = isProvider(provider) && state.accounts.find(a => a.id === id && a.provider === provider);
   if (!account) throw Error(id === OWN ? "This computer's own sign-in stays; sign out of it in its own app." : "Subscription not found.");
   for (const attempt of attempts.values()) if (!attempt.done && attempt.account === account.id) stopAttempt(attempt, "Removed.");
@@ -262,3 +285,5 @@ export function subscriptionEnv(provider: SubscriptionProvider, id: string, env:
   setProfile(env, provider, subscriptionHome(provider, id));
   return env;
 }
+/** Whether this computer's own Codex sign-in exists. */
+export const codexSignedIn = () => codexStatus(undefined).signedIn;

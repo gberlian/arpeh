@@ -13,8 +13,7 @@ import { hasDeliveryProjects } from "../delivery-projects.ts";
 import { boardContext } from "./context.ts";
 import { combine, drain, enqueue, harnessDir, inflightToolsFile, pending, recoverInflight, settle } from "./inbox.ts";
 import { callOptions, readConfig, usesChatGPTPlan, usesClaudeCode, type HarnessConfig } from "./provider.ts";
-import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
-import { callClaudeCode } from "./claude-code.ts";
+import { customInUse, modelCall } from "./model-call.ts";
 import { chatFileNote, chatImageAttachments, type ChatImage } from "./chat-images.ts";
 import { Confined, executeTool, HarnessTools } from "./tools.tsx";
 
@@ -200,7 +199,7 @@ async function runTurnHere(raysRoot: string, ray: string): Promise<TurnRecord | 
     const liveFile = inflightToolsFile(raysRoot, ray, process.pid);
     const settings = readWorkspaceSettings(path.join(raysRoot, ray));
     const result = await runAgent({
-      ...(direct ? { call:createChatGPTPlanCall() } : nativeClaude ? { call:callClaudeCode } : {}),
+      ...(direct || nativeClaude || customInUse(cfg.provider, ray) ? { call:modelCall(cfg, ray) } : {}),
       history: [{ role:"user", content:message + chatFileNote(raysRoot, ray, images), ...(images.length ? { attachments:chatImageAttachments(raysRoot, ray, images) } : {}) }],
       buildPrompt: (h) => {
         const tree = prompt(cfg, board, h);

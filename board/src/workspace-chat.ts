@@ -2,8 +2,7 @@ import path from 'node:path';
 import { boardTasks } from './board-tasks.ts';
 import { checkWriterModel, withTimeout } from './board-validator.ts';
 import { boardProjects } from './delivery-projects.ts';
-import { createChatGPTPlanCall } from './harness/chatgpt-responses.ts';
-import { callClaudeCode } from './harness/claude-code.ts';
+import { modelCall } from './harness/model-call.ts';
 import { ChatError, ensureWorkspaceAgent, linkedChat, listProjectChats, workspaceFeed } from './harness/project-chats.ts';
 import { callOptions, readConfig, usesChatGPTPlan, usesClaudeCode } from './harness/provider.ts';
 
@@ -45,7 +44,7 @@ export function scoreProjects(text: string, list: RouteCandidate[], last = '') {
 export async function modelRoute(root: string, ray: string, text: string, list: RouteCandidate[], last = '') {
   const cfg = readConfig(root, ray);
   if (!cfg) return null;
-  const [{ callLLM }, { jsx }] = await Promise.all([import('jsx-ai'), import('jsx-ai/jsx-runtime')]);
+  const { jsx } = await import('jsx-ai/jsx-runtime');
   const instructions = [
     'You route one message from the owner of a workspace to the single project it is about.',
     'Output only a JSON object with two keys: project (the project id) and reason (at most 10 words).',
@@ -57,7 +56,7 @@ export async function modelRoute(root: string, ray: string, text: string, list: 
     jsx('message', { role: 'user', children: JSON.stringify({ message: text, previous: last || undefined, projects: list }) }),
   ] });
   const options = callOptions(cfg);
-  const call = usesChatGPTPlan(cfg) ? createChatGPTPlanCall() : usesClaudeCode(cfg) ? callClaudeCode : callLLM;
+  const call = modelCall(cfg, ray);
   const response = await withTimeout(call(prompt, { ...options, model: checkWriterModel(cfg, String(options.model)), timeoutMs: 25_000,
     codex: { workingDirectory: path.join(root, ray, '.board'), sandboxMode: 'read-only' } }), 26_000, 'Choosing the project took too long.');
   const raw = response.text ?? '';

@@ -11,6 +11,8 @@ import { readFileSync } from "node:fs";
 import { activeDeadline, turnRouter } from "./turn-routing.ts";
 import { profiles } from "./chat-models.ts";
 import { responsesEfforts } from "./provider.ts";
+import { isCustomId } from "./custom-urls.ts";
+import { callCustomUrl } from "./custom-url-call.ts";
 import { subscriptionEnv } from "./subscriptions.ts";
 import { extract, callLLM, runAgent, type CanonicalToolCall, type MessageAttachment } from "jsx-ai";
 import { readConfig, usesChatGPTPlan, usesClaudeCode } from "./provider.ts";
@@ -456,6 +458,7 @@ if (import.meta.main) {
         // This process serves just this turn. Reset the selected profile before each provider call,
         // including after a quota switch. Never change the shared HTTP server's environment.
         call:(prompt,o) => routed(async profile => {
+          if (isCustomId(profile.id)) return callCustomUrl(profile.id,prompt,o,p=>liveOutput.note("model",{tail:p.text.slice(-6000),thinking:p.thinkingTokens,chars:p.chars}));
           if (profile.auth==="chatgpt-plan") return createChatGPTPlanCall()(prompt,o);
           if (profile.auth==="apikey" || profile.id==="relay") return callLLM(prompt,o);
           subscriptionEnv(cfg.provider,profile.id,process.env);

@@ -41,7 +41,7 @@ export const loadingSubscriptions = () => <p class="mute">Loading subscriptions�
 
 /** The Subscriptions tab of workspace Settings: pick the one this workspace uses, see each one's usage, add or remove one. */
 export function WorkspaceSubscriptionList(p: { accounts: SubAccount[]; connection: Connection; usage: Map<string, UsageReading>; locked: boolean; off: boolean;
-  adding: boolean; refreshing: boolean; signIn: JSX.Element | null; onRefresh: () => void; onMove: () => void; onRemove: (a: SubAccount) => void }) {
+  adding: boolean; refreshing: boolean; signIn: JSX.Element | null; customUrls: CustomUrlRow[]; customForm: JSX.Element | null; onCustomKey: (a: CustomUrlRow) => void; onRefresh: () => void; onMove: () => void; onRemove: (a: SubAccount | CustomUrlRow) => void }) {
   const c = p.connection, disabled = p.off ? true : undefined;
   const pick = (value: string, label: string, kind: string, note: string, on: boolean, extra: JSX.Element | null) =>
     <label key={value} class={"subscription-row subscription-pick" + (on ? " active" : "")}>
@@ -55,19 +55,47 @@ export function WorkspaceSubscriptionList(p: { accounts: SubAccount[]; connectio
     const remove = a.own || p.locked ? null : <button key="remove" type="button" class="quiet" disabled={disabled} onClick={(e: Event) => { e.preventDefault(); p.onRemove(a); }}>Remove</button>;
     return pick("claude:" + a.id, a.label, "Claude", a.plan ?? "", c.provider === "claude" && !!a.inUse, remove);
   });
-  const legacy = c.provider === "codex" && !c.active;
-  if (c.connected || c.local || legacy) rows.push(pick("chatgpt", c.email || "ChatGPT", "ChatGPT", legacy ? "through the Codex program" : c.connected ? "" : "Sign in", c.provider === "codex",
+  const urlInUse = p.customUrls.some(u => u.usedFor.includes(c.provider ?? ""));
+  const legacy = c.provider === "codex" && !c.active && !urlInUse;
+  if (c.connected || c.local || legacy) rows.push(pick("chatgpt", c.email || "ChatGPT", "ChatGPT", legacy ? "through the Codex program" : c.connected ? "" : "Sign in", c.provider === "codex" && !urlInUse,
     legacy && c.local ? <button key="move" type="button" class="quiet" disabled={disabled} onClick={(e: Event) => { e.preventDefault(); p.onMove(); }}>Move to the board's own connection</button> : null));
+  for (const u of p.customUrls) rows.push(pick("custom:" + u.id, u.label, u.url, customAbout(u), u.usedFor.includes(c.provider ?? ""), p.locked ? null : <span key="tools" class="subscription-tools">
+    <button key="key" type="button" class="quiet" disabled={disabled} onClick={(e: Event) => { e.preventDefault(); p.onCustomKey(u); }}>Change key</button>
+    <button key="remove" type="button" class="quiet" disabled={disabled} onClick={(e: Event) => { e.preventDefault(); p.onRemove(u); }}>Remove</button></span>));
   return <div class="workspace-subscription-list">
     {rows.length ? rows : <p key="none" class="mute">No subscription is connected yet.</p>}
     {p.signIn}
+    {p.customForm}
     {p.locked ? null : <div key="actions" class="subscription-actions">
-      {p.adding ? [
+      {p.customForm ? null : p.adding ? [
         <button key="claude" type="button" data-add-provider="claude" disabled={disabled}>Claude</button>,
         <button key="chatgpt" type="button" data-add-provider="chatgpt" disabled={disabled}>ChatGPT</button>,
+        <button key="custom" type="button" data-add-provider="custom" disabled={disabled}>Custom URL</button>,
         <button key="cancel" type="button" class="quiet" data-add-cancel="1">Cancel</button>,
       ] : <button key="add" type="button" id="workspace-add-subscription" disabled={disabled}>+ Add subscription</button>}
       <button key="refresh" type="button" class="quiet" disabled={p.refreshing ? true : undefined} onClick={p.onRefresh}>{p.refreshing ? "Reading usage…" : "Refresh usage"}</button>
     </div>}
   </div>;
+}
+
+/** Owner 23 Dec: a subscription reached through an address and a key. The key itself never comes back to the page. */
+export type CustomUrlRow = { id: string; label: string; url: string; providers: string[]; models: number; activeFor: string[]; usedFor: string[] };
+export const providerNames = (providers: string[]) => providers.map(p => p === 'claude' ? 'Claude' : 'GPT').join(' and ');
+export const customAbout = (row: CustomUrlRow) => providerNames(row.providers) + ' models · usage is not available for a custom URL';
+export type CustomUrlDraft = { account?: string; label?: string; busy: boolean; error: string };
+
+export function CustomUrlForm(p: { draft: CustomUrlDraft; onSubmit: (values: { url?: string; key: string; name?: string }) => void; onCancel: () => void }) {
+  const d = p.draft, off = d.busy ? true : undefined;
+  const submit = (e: Event) => {
+    e.preventDefault();
+    const form = (e.target as Element).closest('form')!, value = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | null)?.value;
+    p.onSubmit({ url:value('url'), key:value('key') ?? '', name:value('name') });
+  };
+  return <form key={'custom-url:' + (d.account ?? 'new')} class='subscription-signin custom-url-form' noValidate onSubmit={submit}>
+    {d.account ? <p key='who'>New key for {d.label}</p> : <label key='url'><span key='t'>Address</span><input key='i' name='url' type='text' inputMode='url' autocomplete='off' autocapitalize='none' spellcheck='false' placeholder='https://relay.example.com' /></label>}
+    <label key='key'><span key='t'>Key</span><input key='i' name='key' type='password' autocomplete='new-password' /></label>
+    {d.account ? null : <label key='name'><span key='t'>Name (optional)</span><input key='i' name='name' type='text' autocomplete='off' maxLength={80} /></label>}
+    {d.error ? <p key='error' class='custom-url-error' role='alert'>{d.error}</p> : null}
+    <div key='actions' class='custom-url-actions'><button key='ok' type='submit' disabled={off}>{d.busy ? 'Testing…' : d.account ? 'Save key' : 'Connect'}</button><button key='cancel' type='button' class='quiet' disabled={off} onClick={p.onCancel}>Cancel</button></div>
+  </form>;
 }

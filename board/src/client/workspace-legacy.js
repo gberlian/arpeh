@@ -5882,6 +5882,7 @@ function drawWorkspaceSubscriptions() {
   const signingIn = subscriptionManager.signingIn();
   tradRender(WorkspaceSubscriptionList({ accounts:d.accounts || [], connection:c, usage:workspaceUsage, locked, off:!!(locked || workspaceSubscriptionBusy || signingIn),
     adding:workspaceAddOpen && !signingIn, refreshing:workspaceUsageBusy, signIn:signingIn ? subscriptionManager.signInView(signingIn.provider) : null,
+    customUrls:d.customUrls || [], customForm:subscriptionManager.customView(RAY), onCustomKey:row => subscriptionManager.openCustom(row),
     onRefresh:() => void loadWorkspaceUsage(true), onMove:() => void pickWorkspaceSubscription("chatgpt"), onRemove:a => void removeWorkspaceSubscription(a) }), workspaceSubscriptions);
   for (const input of workspaceSubscriptions.querySelectorAll("input[type=radio]")) input.checked = input.dataset.on === "1";
   void loadWorkspaceUsage(false);
@@ -5904,11 +5905,19 @@ async function workspaceConnectionPost(action) {
   workspaceModelTools.hidden = !data.provider;
   return data;
 }
+async function reloadWorkspaceConnection() {
+  const r = await fetch(workspaceApi + "/chatgpt-plan", { cache:"no-store" });
+  if (r.ok) drawWorkspaceConnection(await r.json());
+}
 async function pickWorkspaceSubscription(value) {
   const at = value.indexOf(":"), kind = at < 0 ? value : value.slice(0, at), id = at < 0 ? "" : value.slice(at + 1);
   workspaceSubscriptionBusy = true; drawWorkspaceSubscriptions(); workspaceStatus(""); workspaceSubscriptionsNote("Saving…");
   try {
-    if (kind === "claude") {
+    if (kind === "custom") {
+      workspaceSubscriptionData = await subscriptionManager.post({ action:"use", account:id, workspace:RAY });
+      await reloadWorkspaceConnection();
+      workspaceSubscriptionsNote((workspaceSubscriptionData.customUrls.find(row => row.id === id)?.label || "The custom URL") + " answers the next message.");
+    } else if (kind === "claude") {
       workspaceSubscriptionData = await subscriptionManager.post({ action:"use", provider:"claude", account:id, workspace:RAY });
       if (workspaceConnection.provider !== "claude") {
         workspaceSubscriptionsNote("Checking the selected Claude subscription…");
@@ -5917,6 +5926,7 @@ async function pickWorkspaceSubscription(value) {
       workspaceSubscriptionsNote("Claude answers the next message through this subscription.");
     } else {
       if (!await workspaceConnectionPost(workspaceConnection.connected ? "direct" : "connect")) return;
+      if (workspaceSubscriptionData?.customUrls?.length) await loadWorkspaceSubscriptions();
       workspaceSubscriptionsNote("ChatGPT answers the next message.");
     }
     refreshWorkspaceConnectionControls();
@@ -5924,9 +5934,9 @@ async function pickWorkspaceSubscription(value) {
   finally { workspaceSubscriptionBusy = false; drawWorkspaceSubscriptions(); }
 }
 async function removeWorkspaceSubscription(a) {
-  if (!confirm("Remove " + a.label + " from this board? Its sign-in is deleted for every workspace.")) return;
+  if (!confirm("Remove " + a.label + " from this board? " + (a.url ? "Its address and key are" : "Its sign-in is") + " deleted for every workspace.")) return;
   workspaceSubscriptionBusy = true; drawWorkspaceSubscriptions(); workspaceSubscriptionsNote("Removing…");
-  try { workspaceSubscriptionData = await subscriptionManager.post({ action:"remove", provider:"claude", account:a.id, workspace:RAY }); workspaceSubscriptionsNote("Removed " + a.label + "."); }
+  try { workspaceSubscriptionData = await subscriptionManager.post({ action:"remove", provider:"claude", account:a.id, workspace:RAY }); workspaceSubscriptionsNote("Removed " + a.label + "."); if (a.url) refreshWorkspaceConnectionControls(); }
   catch (error) { workspaceSubscriptionsNote(error.message, true); }
   finally { workspaceSubscriptionBusy = false; drawWorkspaceSubscriptions(); }
 }
@@ -5939,6 +5949,7 @@ workspaceSubscriptions.addEventListener("click", e => {
   if (!button) return;
   if (button.id === "workspace-add-subscription") { workspaceAddOpen = true; drawWorkspaceSubscriptions(); }
   else if (button.hasAttribute("data-add-cancel")) { workspaceAddOpen = false; drawWorkspaceSubscriptions(); }
+  else if (button.dataset.addProvider === "custom") { workspaceAddOpen = false; subscriptionManager.openCustom(); }
   else if (button.dataset.addProvider === "claude") { workspaceAddOpen = false; void subscriptionManager.signIn("claude", ""); }
   else if (button.dataset.addProvider === "chatgpt") {
     workspaceAddOpen = false; workspaceSubscriptionsNote("Opening ChatGPT…");
@@ -6007,6 +6018,7 @@ function openWorkspaceSettings(outcome) {
   workspaceSettingsDialog.showModal();
   openSettingsTab(outcome ? "subscriptions" : "general");
   void loadTeamAddress();
+  subscriptionManager.closeCustom();
   workspaceSubscriptionData = null; drawWorkspaceSubscriptions(); workspaceSubscriptionsNote(""); void loadWorkspaceSubscriptions();
   fetch(workspaceApi + "/chatgpt-plan", { cache:"no-store" }).then(async r => {
     if (!r.ok) throw Error(r.status === 403 ? "Open the board on the computer running Apetown to change the model connection." : "Could not load the model connection.");
@@ -6036,7 +6048,7 @@ function restoreWorkspaceSettings() {
 }
 
 const subscriptionManager = mountSubscriptions({
-  withPageToken, onDraw:afterSubscriptionsDraw, onNote:mirrorSubscriptionsNote, onChange:refreshSubscriptionQuota,
+  withPageToken, onCustom:() => { if (!workspaceSettingsDialog.open) return; void loadWorkspaceSubscriptions(); void reloadWorkspaceConnection().catch(() => {}); refreshWorkspaceConnectionControls(); }, onDraw:afterSubscriptionsDraw, onNote:mirrorSubscriptionsNote, onChange:refreshSubscriptionQuota,
 });
 
 function refreshWorkspaceConnectionControls() {
