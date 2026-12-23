@@ -1,7 +1,7 @@
 import { memberName, memberAuthor } from "./people.ts";
 import { validName } from "./projects.ts";
 import { answerByRevision } from "./conditional.ts";
-import { CHAT_ID, ChatError, createProjectChat, listProjectChats, preparingProjects, projectChatContext, projectChatRevision, deleteChatTurn, projectChatTurnDetails, projectChatView, queueProjectChat, resetDeliveryChat, saveChatContext, stopAllTurns, stopProjectChatTurn, updateProjectChatModel } from "./harness/project-chats.ts";
+import { CHAT_ID, ChatError, createProjectChat, listProjectChats, preparingProjects, projectChatContext, projectChatRevision, deleteChatTurn, projectChatTool, projectChatTurnDetails, projectChatView, queueProjectChat, resetDeliveryChat, saveChatContext, stopAllTurns, stopProjectChatTurn, updateProjectChatModel } from "./harness/project-chats.ts";
 import { modelChoice, onceModel, projectModelOptions, workspaceModel } from "./harness-routes.ts";
 import { readConfig } from "./harness/provider.ts";
 import { DeliveryError, hasDeliveryProjects } from "./delivery-projects.ts";
@@ -26,6 +26,8 @@ export async function handleProjectChats(req: Request, root: string, names: stri
         const linked = CHAT_ID.test(turn) ? turn : undefined;
         return await answerByRevision(req, "chat:" + ray + ":" + id, projectChatRevision(root, ray, id) + (linked ? ":" + linked : ""), () => projectChatView(root, ray, id, linked));
       }
+      const tool = new URL(req.url).searchParams.get("tool");
+      if (section === "turns" && turnId && tool) return Response.json(projectChatTool(root, ray, id, turnId, tool));
       throw new ChatError("Not found.", 404);
     }
     if (id && section === "context" && !turnId) {

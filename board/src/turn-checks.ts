@@ -115,9 +115,9 @@ export function recordOutcomes(prev: TurnCheckState, turnId: string, outcomes: C
 }
 
 /** The newest recorded turn-end checks of the chats that work on one project (shown on the project). */
-export function lastTurnChecks(root: string, ray: string, project: string): Pick<TurnCheckState, "at" | "results"> | undefined {
+export function lastTurnChecks(root: string, ray: string, project: string, chats = listProjectChats(root, ray)): Pick<TurnCheckState, "at" | "results"> | undefined {
   let best: TurnCheckState | undefined;
-  for (const chat of listProjectChats(root, ray)) {
+  for (const chat of chats) {
     if (chat.projectId !== project) continue;
     const state = readTurnCheckState(root, ray, chat.id);
     if (state?.at && state.results?.length && (!best || state.at > best.at!)) best = state;

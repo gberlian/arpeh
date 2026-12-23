@@ -64,6 +64,11 @@ async function withPage(running: boolean, work: (page: any, browser: any, reopen
         if (bundle) return r.respond({ status:200, contentType:"text/javascript", body:await bundle.text() });
         if (intercept && await intercept(r, u)) return;
         if (r.method() !== "GET" && r.method() !== "HEAD" && !/\/(source|doc|turns)\b/.test(u) && !(/\/context$/.test(u) && (r.postData() || "{}") === "{}") && !u.includes("token")) return r.respond({ status:400, contentType:"application/json", body:'{"error":"test: nothing is sent"}' });
+        const asked = running && /\/turns\/[^/?]+\?/.test(u) ? new URL(u).searchParams.get("tool") : null;
+        if (asked) {
+          const start = (FAKE_EVENTS as any[]).find(e => e.kind === "start" && e.id === asked), end = (FAKE_EVENTS as any[]).find(e => e.kind === "end" && e.id === asked);
+          return r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ input:start?.input, result:end?.output, ok:end ? !end.failed : null }) });
+        }
         if (running && r.method() === "GET" && /\/chats\/[^/?]+(\?|$)/.test(u)) {
           const res = await fetch(u, { headers:r.headers() });
           let body = await res.text();
@@ -141,7 +146,7 @@ test("a running turn shows a tree of steps: the agent's comment, then one row pe
     expect(seen.text).not.toContain("GPT response");
     expect(seen.text).not.toContain("probe-secret-output");
     await page.evaluate('document.querySelector("#parallel-log .ex:last-child .trow").click()');
-    await page.waitForFunction('!document.getElementById("panel").hidden', { timeout:8000 });
+    await page.waitForFunction('!document.getElementById("panel").hidden && !document.getElementById("pbody").textContent.includes("Loading")', { timeout:8000 });
     expect(await page.evaluate('document.getElementById("pbody").textContent')).toContain("probe-secret-output");
   });
 }, 60000);

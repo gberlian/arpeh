@@ -72,6 +72,19 @@ export const checkoutPath = (root: string, ray: string, id: string) => path.join
 const turnFile = (dir: string, id: string) => path.join(dir, "turns", id + ".json");
 const eventFile = (dir: string, id: string) => path.join(dir, "turns", id + ".jsonl");
 const traceFile = (dir: string, id: string) => path.join(dir, "turns", id + ".trace.json");
+/** Owner 23 Dec ("why its taking so long to load any page"): a trace holds every request a turn sent, 7 MB on average. The
+ * chat needs only its model, time and token use, so those are kept beside it and the trace is read when a turn is opened. */
+export type TraceFacts = Pick<ChatTrace, "provider" | "auth" | "model" | "ms" | "usage">;
+const factsFile = (dir: string, id: string) => path.join(dir, "turns", id + ".facts.json");
+const factsOf = ({ provider, auth, model, ms, usage }: ChatTrace): TraceFacts => ({ provider, auth, model, ms, usage });
+function traceFacts(dir: string, id: string): TraceFacts | undefined {
+  const kept = read<TraceFacts>(factsFile(dir, id));
+  if (kept) return kept;
+  const trace = read<ChatTrace>(traceFile(dir, id));
+  if (!trace) return;
+  save(factsFile(dir, id), factsOf(trace));
+  return factsOf(trace);
+}
 /** Owner 20 Dec: what a turn changed (merged files, Result files), for the links under its reply. */
 const changedFile = (dir: string, id: string) => path.join(dir, "turns", id + ".changed.jsonl");
 function readChanged(dir: string, id: string): Changed[] {
@@ -454,8 +467,19 @@ function isAlive(pid: number) {
   try { process.kill(pid, 0); return true; }
   catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
 }
+/** Every poll lists all turns of a chat. A finished turn is parsed once and kept until its file changes. */
+const finishedTurns = new Map<string, { stamp: string; turn: Turn }>();
+function storedTurn(file: string): Turn | undefined {
+  const st = statSync(file, { throwIfNoEntry: false });
+  if (!st) { finishedTurns.delete(file); return; }
+  const stamp = st.ino + ":" + st.mtimeMs + ":" + st.size, known = finishedTurns.get(file);
+  if (known?.stamp === stamp) return { ...known.turn };
+  const turn = read<Turn>(file);
+  if (turn && (turn.answer !== undefined || turn.error)) finishedTurns.set(file, { stamp, turn: { ...turn } });
+  return turn;
+}
 function readTurn(dir: string, id: string): Turn | undefined {
-  const turn = read<Turn>(turnFile(dir, id));
+  const turn = storedTurn(turnFile(dir, id));
   if (!turn || turn.answer !== undefined || turn.error) return turn;
   // The parent records the child PID immediately after spawning. A queued entry can also survive a board crash.
   if (turn.pid ? !isAlive(turn.pid) : Date.now() - Date.parse(turn.at) > 5000) {
@@ -576,6 +600,51 @@ export function projectChatRevision(root: string, ray: string, id: string): stri
   return parts.join("|");
 }
 
+const NOT_TOOLS = ["context_fold", "no_progress"];
+const clip = (value: unknown, max: number): unknown => {
+  if (typeof value === "string") return value.length > max ? value.slice(0, max) + "…" : value;
+  const text = JSON.stringify(value);
+  return text && text.length > max ? text.slice(0, max) + "…" : value;
+};
+/** The steps the chat draws. A running turn gets one short row per tool; a finished one only what its reply links to
+ * (decisions asked, the merge). A tool's input and output load when it is opened (projectChatTool). */
+export function chatEvents(events: ChatEvent[], live: boolean): ChatEvent[] {
+  const linked = new Set(events.flatMap(e => e.kind === "start" && (e.name === "ask_decision" || e.name === "merge") ? [e.id] : []));
+  return events.flatMap((e): ChatEvent[] => {
+    if (e.kind === "say") return live ? [e] : [];
+    if (!live && !linked.has(e.id)) return [];
+    if (e.kind === "end") return [{ kind:e.kind, id:e.id, at:e.at, durationMs:e.durationMs, failed:e.failed, output:String(e.output ?? "").slice(0, linked.has(e.id) ? 1000 : 160) }];
+    const input = e.input && typeof e.input === "object" && !Array.isArray(e.input)
+      ? Object.fromEntries(Object.entries(e.input).map(([key, value]) => [key, clip(value, 200)])) : clip(e.input, 200);
+    return [{ ...e, input:live ? input : undefined }];
+  });
+}
+/** One tool call of a turn with its input and output, for the window its row opens. */
+export function projectChatTool(root: string, ray: string, id: string, turnId: string, tool: string) {
+  getProjectChat(root, ray, id);
+  const dir = directory(root, ray, id);
+  const events = CHAT_ID.test(turnId) && readTurn(dir, turnId) ? readEvents(dir, turnId) : [];
+  const start = events.find(e => e.kind === "start" && e.id === tool), end = events.find(e => e.kind === "end" && e.id === tool);
+  if (start?.kind !== "start") throw new ChatError("This step is not recorded.", 404);
+  return { input:start.input, startedAt:start.at, ...(end?.kind === "end" ? { result:end.output, ok:!end.failed, endedAt:end.at, durationMs:end.durationMs } : { ok:null }) };
+}
+/** What a finished turn adds to the chat, built once and kept until one of its files changes. */
+type TurnRow = { facts?: TraceFacts; usd?: ReturnType<typeof modelUsage>["estimate"]; events: ChatEvent[]; toolCount: number; produced: ReturnType<typeof turnProduced>; commits?: OutsideCommits };
+const turnRows = new Map<string, { key: string; row: TurnRow }>();
+function turnRow(root: string, ray: string, dir: string, chat: ProjectChat, id: string, live: boolean): TurnRow {
+  const place = dir + "/" + id;
+  const key = [turnFile(dir, id), eventFile(dir, id), factsFile(dir, id), changedFile(dir, id), turnCommitsFile(dir, id)].map(stampOf).join("|");
+  const kept = turnRows.get(place);
+  if (!live && kept?.key === key) return kept.row;
+  const facts = traceFacts(dir, id), events = readEvents(dir, id);
+  const row: TurnRow = { facts, usd:facts?.usage ? modelUsage({ provider:facts.provider, model:facts.model, usage:facts.usage }).estimate : undefined,
+    events:chatEvents(events, live), toolCount:events.filter(e => e.kind === "start" && !NOT_TOOLS.includes(e.name)).length,
+    produced:turnProduced(events, readChanged(dir, id), ray, chat.projectId, () => { try { return boardProjects(root, ray); } catch { return []; } }, (project, text) => forwardedTurn(root, ray, project, text)),
+    commits:read<OutsideCommits>(turnCommitsFile(dir, id)) ?? undefined };
+  if (live) turnRows.delete(place); else turnRows.set(place, { key, row });
+  return row;
+}
+
 export async function projectChatView(root: string, ray: string, id: string, linked?: string) {
   const chat = getProjectChat(root, ray, id);
   const dir = directory(root, ray, id), checkout = checkoutPath(root, ray, id);
@@ -583,6 +652,12 @@ export async function projectChatView(root: string, ray: string, id: string, lin
   const head = headFromFiles(checkout) ?? await git(checkout, ["rev-parse", "--verify", "HEAD"]).catch(() => null);
   const saved = readConfig(root, ray);
   const connection = saved && chatConfig(root, ray, chat, saved);
+  const shown = turns.filter((t,i) => i >= turns.length - 50 || t.id === linked);
+  // Turns recorded before the small summaries existed: read their traces one at a time and let other requests in between.
+  for (const turn of shown) if (!existsSync(factsFile(dir, turn.id)) && existsSync(traceFile(dir, turn.id))) {
+    traceFacts(dir, turn.id);
+    await new Promise(resolve => setImmediate(resolve));
+  }
   return {
     ...chat, ...(connection ? { model:connection.model, effort:connection.effort, provider:connection.provider, auth:connection.auth } : {}),
     checkout, head, busy:busy(turns.at(-1)), turnCount:turns.length, waiting:waitingMessages(dir), quotaWait:publicWait(dir), restartWait:!!restartHold(root),
@@ -592,17 +667,16 @@ export async function projectChatView(root: string, ray: string, id: string, lin
     // A working copy being made for this chat's project, shown as "Preparing working copy · 70%" (owner 7 Dec).
     preparing:(() => { const all = preparingProjects(root, ray); return all[chat.projectId ?? ""] ?? all[id]; })(),
     // Owner 6 Dec: each message shows how long it took and its API price estimate.
-    turns: turns.filter((t,i) => i >= turns.length - 50 || t.id === linked).map(({ id, at, endedAt, text, answer, error, source, stopped, provider, auth, images, continuedFrom, by, author, model, effort, switchReason, waitUntil }) => {
-      const trace = read<ChatTrace>(traceFile(dir, id)), events = readEvents(dir, id);
-      const usd = trace?.usage ? modelUsage({ provider: trace.provider, model: trace.model, usage: trace.usage }).estimate : null;
-      return { id, at, endedAt, text, answer, author, model:trace?.model || model, effort, switchReason, waitUntil, error:error ? turnErrorSummary(error) : undefined, source, stopped, provider:trace?.provider ?? provider, auth:trace?.auth ?? auth,
-        hasSteps:error && continuedFrom && id===turns.at(-1)?.id ? hasProgress(dir,id) : undefined,
+    turns: shown.map(({ id, at, endedAt, text, answer, error, source, stopped, provider, auth, images, continuedFrom, by, author, model, effort, switchReason, waitUntil }) => {
+      const last = id === turns.at(-1)?.id, live = last && busy(turns.at(-1));
+      const { facts, usd, events, toolCount, produced, commits } = turnRow(root, ray, dir, chat, id, live);
+      return { id, at, endedAt, text, answer, author, model:facts?.model || model, effort, switchReason, waitUntil, error:error ? turnErrorSummary(error) : undefined, source, stopped, provider:facts?.provider ?? provider, auth:facts?.auth ?? auth,
+        hasSteps:error && continuedFrom && last ? hasProgress(dir,id) : undefined,
         ...(images?.length && !continuedFrom ? { images:chatImageView(images) } : {}),
-        stopping: busy(turns.at(-1)) && id === turns.at(-1)!.id && existsSync(stopFile(dir, id)) || undefined,
-        by, events, produced: turnProduced(events, readChanged(dir, id), ray, chat.projectId, () => { try { return boardProjects(root, ray); } catch { return []; } }, (project, text) => forwardedTurn(root, ray, project, text)),
-        commits: read<OutsideCommits>(turnCommitsFile(dir, id)) ?? undefined,
-        live: busy(turns.at(-1)) && id === turns.at(-1)!.id ? read<Record<string, { tail: string; at: string }>>(liveFile(dir, id)) ?? undefined : undefined,
-        ms: trace?.ms ?? (endedAt ? Date.parse(endedAt) - Date.parse(at) : undefined), usd: usd ?? undefined };
+        stopping: live && existsSync(stopFile(dir, id)) || undefined,
+        by, events, toolCount, produced, commits,
+        live: live ? read<Record<string, { tail: string; at: string }>>(liveFile(dir, id)) ?? undefined : undefined,
+        ms: facts?.ms ?? (endedAt ? Date.parse(endedAt) - Date.parse(at) : undefined), usd: usd ?? undefined };
     }),
   };
 }
@@ -969,7 +1043,7 @@ export async function runProjectChatTurn(
       route:state => { Object.assign(turn!,state); save(file,turn!); },
       turnStarted:Date.parse(turn.at), attachments, stop:stop.signal,
       record: event => appendFileSync(eventFile(dir, turnId), JSON.stringify(event) + "\n"),
-      recordTrace: trace => { traced = trace; save(traceFile(dir, turnId), trace); },
+      recordTrace: trace => { traced = trace; save(factsFile(dir, turnId), factsOf(trace)); save(traceFile(dir, turnId), trace); },
       live: map => { if (Object.keys(map).length) save(liveFile(dir, turnId), map); else rmSync(liveFile(dir, turnId), { force: true }); } });
     clearInterval(stopTimer);
     answer = await mergeAtTurnEnd(root, ray, id, dir, turnId, answer);

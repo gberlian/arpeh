@@ -433,6 +433,28 @@ Run the board on Bun 1.5.0 or newer.
 
 ![[../../board/src/leave-loading-page.browser.test.ts]]
 
+## What an open chat loads
+
+An open page asks for its chat every 2 seconds. The board keeps each finished turn's row in memory until one of its files changes, and sends steps without their full inputs and outputs:
+
+![[../../board/src/harness/project-chats.ts#turnRow]]
+
+![[../../board/src/harness/project-chats.ts#chatEvents]]
+
+A turn's model, time and token use are kept in a small file beside its trace, so the trace is read only when the turn is opened:
+
+![[../../board/src/harness/project-chats.ts#traceFacts]]
+
+Opening a step loads its input and output:
+
+![[../../board/src/harness/project-chats.ts#projectChatTool]]
+
+## Tests end their own processes
+
+Every test run gets its own temporary folder and a watcher. When the run ends, is killed or loses the shell that started it, the watcher ends everything the run started and removes the folder:
+
+![[../../board/test-reaper.ts#L7-L27]]
+
 ## Restarting the board
 
 | Step | Command, from the main checkout |

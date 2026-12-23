@@ -167,7 +167,7 @@ test("deleting a message removes it from the chat and from the agent's context",
     const context = readChatContext(root, "museum", chat.id);
     expect(context).not.toContain("> Continue");
     expect(context).toContain("Write the opening hours");
-    expect(readdirSync(path.join(dir, "deleted")).sort()).toEqual([failed + ".json", failed + ".trace.json"]);
+    expect(readdirSync(path.join(dir, "deleted")).sort()).toEqual([failed + ".facts.json", failed + ".json", failed + ".trace.json"]);
     // The page's own request: POST { delete:true } on the message.
     const res = await handleProjectChats(new Request("http://x/api/rays/museum/chats/" + chat.id + "/turns/" + kept, { method: "POST", body: JSON.stringify({ delete: true }) }), root, ["museum"], true);
     expect(res.status).toBe(200);

@@ -116,7 +116,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
             previewPort:settings.port, previewMicrophone:settings.microphone, previewUrl,
             previewKey:selectProjectPreview(project, artifacts, previews, settings.port, previewUrl)?.key,
             published: projectPublished(ray!, project.id, repository, projectMainRef(root, ray!, project.id), records),
-            lastChecks: lastTurnChecks(root, ray!, project.id),
+            lastChecks: lastTurnChecks(root, ray!, project.id, chats),
             tasks: tasks.get(project.id)!,
             artifacts,
           };

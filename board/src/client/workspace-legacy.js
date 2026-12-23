@@ -1243,6 +1243,18 @@ document.addEventListener("click", async e => {
       if (panel.hidden || panelCard?.tool !== request) return;
     } catch (error) { if (panelCard?.tool === request) pbody.textContent = "Tool unavailable: " + error.message; return; }
   }
+  // The chat carries one short row per step; the step's input and output load when it is opened.
+  if (tool.turn) {
+    const request = button.dataset.readTool;
+    pbody.textContent = "Loading tool details…"; panel.classList.toggle("wide",true); showPanel();
+    try {
+      const r = await fetch(thisChatUrl(tool.chat) + "/turns/" + encodeURIComponent(tool.turn) + "?" + new URLSearchParams({ tool:tool.id }), { cache:"no-store", signal:AbortSignal.timeout(15000) });
+      const full = await r.json();
+      if (!r.ok) throw Error(full.error || "HTTP " + r.status);
+      if (panel.hidden || panelCard?.tool !== request) return;
+      tool = { ...tool, ...full };
+    } catch (error) { if (panelCard?.tool === request) pbody.textContent = "Tool unavailable: " + error.message; return; }
+  }
   const status = tool.exitCode != null ? "Exit " + tool.exitCode : tool.ok === null ? "Running" : tool.ok === true ? "Completed" : tool.ok === false ? "Failed" : "";
   const timing = tool.startedAt ? plainTime(tool.startedAt) + (tool.endedAt ? " to " + plainTime(tool.endedAt) : "") : "";
   panelRender(h("div", { class:"pcard pdoc" }, activityBack ? h("button", { key:"back", type:"button", "data-activity-back":"1" }, "Back to activity") : null,
@@ -3384,7 +3396,7 @@ function chatTurnNode(data, turn, current) {
     for (const e of starts) {
       const end = ends.get(e.id);
       const index = e.step ?? 0, list = steps.get(index) || [];
-      list.push({ id:e.id, name: e.title || e.name, tool: e.name, input: e.input, result: end?.output, ok: end ? !end.failed : null,
+      list.push({ id:e.id, ...(access ? {} : { turn:turn.id, chat:turn.chat || data.id || activeChat }), name: e.title || e.name, tool: e.name, input: e.input, result: end?.output, ok: end ? !end.failed : null,
         startedAt:e.at, endedAt:end?.at, tail:end ? undefined : turn.live?.[e.id]?.tail,
         durationMs:end?.durationMs ?? (end?.at && e.at ? Date.parse(end.at)-Date.parse(e.at) : null) });
       steps.set(index, list);
@@ -3399,7 +3411,8 @@ function chatTurnNode(data, turn, current) {
   const at = turn.endedAt || turn.at;
   const stamp = at ? new Date(at).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" }) : "";
   // Owner 6 Dec: the whole line (tools, time, duration, price) opens the turn's details, with or without tools.
-  const toolLabel = starts.length ? starts.length + (starts.length === 1 ? " tool" : " tools") : "";
+  const toolCount = turn.toolCount ?? starts.length;
+  const toolLabel = toolCount ? toolCount + (toolCount === 1 ? " tool" : " tools") : "";
   const usd = turn.usd?.length ? "$" + turn.usd.map(v => v.toFixed(v < .01 ? 4 : 2)).join("–") : "";
   // Owner 11 Dec: the row shows the price (an API list-price estimate on a subscription); the tool count only when no price is known.
   // Owner 11 Dec: the row links to the commit this message merged; it opens in the commit window.
@@ -3433,7 +3446,7 @@ function chatTurnNode(data, turn, current) {
       turn.answer && !live && turn.produced?.length ? producedNode(turn.produced) : null,
       turn.error ? h("p", canResume ? { key:"error", class:"bad", role:"status" } : { key:"error", class:"mute" }, plainStop(turn.error)) : null,
       blocked || null,
-      turn.error && canResume ? h("button", { key:"continue", type:"button", class:"quiet", "data-continue-turn":turn.id, "data-resume-chat":turn.chat || data.id }, starts.length || turn.hasSteps ? "Continue" : "Retry") : null,
+      turn.error && canResume ? h("button", { key:"continue", type:"button", class:"quiet", "data-continue-turn":turn.id, "data-resume-chat":turn.chat || data.id }, toolCount || turn.hasSteps ? "Continue" : "Retry") : null,
       turn.error && canResume ? h("output", { key:"continue-out", class:"mute", "aria-live":"polite" }) : null,
       null));
 }
