@@ -5,7 +5,7 @@ import { mountSubscriptions } from "./subscriptions.js";
 export default function mount() {
   const token = pageString(pageData(), "token");
   const withPageToken = (url: string, body: string, signal?: AbortSignal) => fetch(url, { method:"POST", signal: signal ?? null, body, headers:{ "content-type":"application/json", "x-decision-token":token } });
-  void mountSubscriptions({ withPageToken, onDraw:undefined, onNote:undefined, onChange:undefined, onCustom:undefined }).load();
+  void mountSubscriptions({ workspace:undefined, withPageToken, onDraw:undefined, onNote:undefined, onChange:undefined, onCustom:undefined }).load();
 }
 
 mount();

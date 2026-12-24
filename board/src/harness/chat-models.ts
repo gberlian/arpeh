@@ -3,9 +3,9 @@ import path from 'node:path';
 import { installDir } from '../config.ts';
 import { catalogFile, configForModel, modelCatalog, providerOfModel, type CatalogModel } from './model-catalog.ts';
 import { chatGPTPlanProfile } from './chatgpt-plan.ts';
-import { customModels, customProviders, customUrl, isCustomId, readCustomUrls } from './custom-urls.ts';
+import { customModels, customProviders, customUrl, isCustomId, visibleCustomUrls } from './custom-urls.ts';
 import { refreshCustomModels } from './custom-url-call.ts';
-import { listSubscriptions, subscriptionInUse, type SubscriptionProvider } from './subscriptions.ts';
+import { listSubscriptions, subscriptionInUse, workspaceAccount, type SubscriptionProvider } from './subscriptions.ts';
 import { CLAUDE_CODE_EFFORTS, RELAY, type HarnessConfig } from './provider.ts';
 
 /** A workspace connection is the default, not a request to reinterpret a different chat model. */
@@ -37,7 +37,8 @@ export async function profiles(ray:string, cfg:HarnessConfig, configured:boolean
   if (!isCustomId(used) && (auth === 'apikey' || auth === 'relay' && RELAY)) return configured && (!grant || grant.includes(auth)) ? [{id:auth,provider,auth}] : [];
   const {accounts,choice} = await listSubscriptions(ray);
   const pin = choice?.[provider];
-  const allowed = (id:string) => (!pin || pin === id) && (!grant || grant.includes(id));
+  // Grants share out the owner's subscriptions; one added inside this workspace is always its own.
+  const allowed = (id:string) => (!pin || pin === id) && (!grant || grant.includes(id) || workspaceAccount(ray,provider,id));
   if (auth === 'chatgpt-plan') {
     const plan = chatGPTPlanProfile();
     return allowed('own') && (configured || plan?.connected) ? [{id:'plan',provider,auth,email:plan?.email}] : [];
@@ -46,7 +47,7 @@ export async function profiles(ray:string, cfg:HarnessConfig, configured:boolean
   // While a custom URL is in use, the board's own ChatGPT connection can take over from it like any signed-in account.
   const plan = provider === 'codex' && isCustomId(used) && allowed('own') ? chatGPTPlanProfile() : undefined;
   if (plan?.connected) rows.push({id:'plan',provider,auth:'chatgpt-plan',email:plan.email});
-  rows.push(...customProfiles(provider,allowed));
+  rows.push(...customProfiles(ray,provider,allowed));
   rows.sort((a,b) => Number(b.id===used)-Number(a.id===used));
   // The configured provider may use a custom credential path or external CLI, not discoverable by status.
   if (!rows.length && configured && !pin && !grant) {
@@ -55,15 +56,15 @@ export async function profiles(ray:string, cfg:HarnessConfig, configured:boolean
   return rows;
 }
 /** Owner 23 Dec: custom URLs that serve this provider, under the same grants and pins as every other subscription. */
-const customProfiles = (provider:SubscriptionProvider, allowed:(id:string)=>boolean):Profile[] =>
-  readCustomUrls().filter(row => customProviders(row).includes(provider) && allowed(row.id)).map(({id}) => ({id,provider,auth:'oauth'}));
+const customProfiles = (ray:string, provider:SubscriptionProvider, allowed:(id:string)=>boolean):Profile[] =>
+  visibleCustomUrls(ray).filter(row => customProviders(row).includes(provider) && allowed(row.id)).map(({id}) => ({id,provider,auth:'oauth'}));
 const pinnedTo = async (ray:string, provider:SubscriptionProvider) => (await listSubscriptions(ray)).choice?.[provider];
 export async function chatModels(root:string, ray:string, cfg:HarnessConfig, refresh=false):Promise<CatalogModel[]> {
   const groups = await Promise.all(['claude','codex'].map(async provider => {
     const configured = cfg.provider === provider;
     const target = configured ? chatConnection(cfg,undefined,ray) : chatConnection(cfg,provider === 'claude' ? 'claude' : 'gpt',ray);
     const rows = await profiles(ray,target,configured), pin = await pinnedTo(ray,target.provider), grant = workspacePool(ray,target.provider);
-    const custom = target.auth === 'oauth' || target.auth === 'chatgpt-plan' ? customProfiles(target.provider,id => (!pin || pin === id) && (!grant || grant.includes(id))) : [];
+    const custom = target.auth === 'oauth' || target.auth === 'chatgpt-plan' ? customProfiles(ray,target.provider,id => (!pin || pin === id) && (!grant || grant.includes(id) || workspaceAccount(ray,target.provider,id))) : [];
     if (!rows.length && !custom.length) return [];
     const stale = custom.map(p => p.id).filter(id => refresh || Date.now()-(customUrl(id)?.checkedAt ?? 0) > 3_600_000);
     if (refresh) await refreshCustomModels(stale); else if (stale.length) void refreshCustomModels(stale).catch(() => {});

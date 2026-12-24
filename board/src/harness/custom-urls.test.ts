@@ -10,7 +10,7 @@ import { callClaudeCode } from './claude-code.ts';
 import { callCustomUrl, testCustomUrl } from './custom-url-call.ts';
 import { customAddress, readCustomUrls } from './custom-urls.ts';
 import { readConfig, testConnection } from './provider.ts';
-import { listSubscriptions, removeSubscription, subscriptionInUse, useSubscription } from './subscriptions.ts';
+import { listSubscriptions, moveWorkspaceSubscriptions, removeSubscription, subscriptionInUse, useSubscription } from './subscriptions.ts';
 import { turnRouter, type RouteState } from './turn-routing.ts';
 const { jsx } = await import('jsx-ai/jsx-runtime') as any;
 
@@ -108,3 +108,28 @@ test('choosing a custom URL gives the workspace a model it offers', async () => 
     useSubscription('claude', 'own', 'team');expect(subscriptionInUse('codex', 'team')).toBe(id);
   } finally { gpt.stop(); }
 }, 20_000);
+
+test('a custom URL a teammate adds stays in their workspace through a rename and a deletion', async () => {
+  const relay = fakeRelay('team-key'), real = globalThis.fetch;
+  mkdirSync(path.join(root, 'other', '.board'), { recursive: true });
+  globalThis.fetch = ((input: any, init: any) => real(String(input).replace('https://relay.example.com', relay.url), init)) as typeof fetch;
+  try {
+    const body = { action: 'custom-add', url: 'https://relay.example.com', key: 'team-key', name: 'Team relay' };
+    for (const url of [relay.url, 'https://localhost', 'https://127.0.0.1', 'https://[::1]', 'https://intranet']) await expect(saveCustomUrl(root, { ...body, url }, 'team', true)).rejects.toThrow('public https address');
+    await saveCustomUrl(root, body, 'team', true);
+    const row = readCustomUrls()[0]!;
+    expect(row.workspace).toBe('team');
+    expect((await listSubscriptions('team')).customUrls.map(u => u.id)).toEqual([row.id]);
+    for (const elsewhere of [undefined, 'other']) {
+      expect((await listSubscriptions(elsewhere)).customUrls).toEqual([]);
+      expect(() => useSubscription('', row.id, elsewhere)).toThrow('not found');
+    }
+    await expect(saveCustomUrl(root, { action: 'custom-key', account: row.id, key: 'team-key' }, 'other', true)).rejects.toThrow('not found');
+    useSubscription('', row.id, 'team');
+    moveWorkspaceSubscriptions('team', 'renamed');
+    expect(readCustomUrls()[0]!.workspace).toBe('renamed'); expect(subscriptionInUse('claude', 'renamed')).toBe(row.id); expect(subscriptionInUse('claude', 'team')).toBe('own');
+    moveWorkspaceSubscriptions('renamed', 'renamed-2026-12-24T00-00-00-000Z');
+    for (const name of [undefined, 'renamed']) expect((await listSubscriptions(name)).customUrls).toEqual([]);
+    expect(Object.hasOwn(readCustomUrls()[0]!, 'workspace')).toBe(true);
+  } finally { globalThis.fetch = real; }
+});

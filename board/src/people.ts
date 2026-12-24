@@ -14,7 +14,11 @@ export function memberMay(workspace: string, method: string, p: string, query: U
   if (fullAccess && (method === "GET" || method === "POST")) {
     if (p === "/api/board/subscriptions") return query.get("workspace") === workspace;
     if (p === rays + "settings" || p === rays + "people") return true;
-    if (p.startsWith(rays) && /^(?:chats\/[a-z0-9-]+\/stop|projects\/[a-z0-9-]+\/(?:decisions|tasks(?:\/[a-z0-9-]+)?))$/.test(p.slice(rays.length))) return true;
+    if (p === board + "/edit") return method === "POST";
+    if (p === "/api/board/subscription-usage") return method === "GET" && query.get("workspace") === workspace;
+    const service = p.startsWith(rays) && /^services\/[a-z0-9][a-z0-9._-]*\/(logs|start|stop|restart)$/i.exec(p.slice(rays.length));
+    if (service) return (method === "GET") === (service[1] === "logs");
+    if (p.startsWith(rays) && /^(?:chats\/[a-z0-9-]+\/stop|projects\/[a-z0-9-]+\/(?:edit|decisions|tasks(?:\/[a-z0-9-]+)?))$/.test(p.slice(rays.length))) return true;
   }
   if (method === "GET" || method === "HEAD") {
     if (p === `/board/p/${workspace}` || p === `/board/w/${workspace}`) return true;

@@ -43,7 +43,7 @@ import { syncAllPlanCards } from './plan-cards.ts';
 import { resumeHeldTurns, resumeInterruptedTurns, resumeQuotaWaits, runningTurns } from './harness/project-chats.ts';
 import { endHold } from './harness/restart-hold.ts';
 import { forgetQuota, subscriptionUsage } from './harness/subscription-usage.ts';
-import { subscriptionHome, subscriptionKnown } from './harness/subscriptions.ts';
+import { subscriptionHome, subscriptionKnown, workspaceAccount } from './harness/subscriptions.ts';
 import { isCustomId } from './harness/custom-urls.ts';
 import { forgetCustomLimits } from './harness/turn-routing.ts';
 import { connectCustomUrl, saveCustomUrl } from './custom-url-routes.ts';
@@ -58,6 +58,7 @@ import { handleThemes, readThemes, injectTheme, setWorkspaceTheme, themeFor } fr
 import { injectLocale } from './locale.ts';
 import { RouteCache } from './route-cache.ts';
 import { handleSharedApi } from './shared-api.ts';
+import { withoutHostFolders } from './host-folders.ts';
 import { handleSkillsApi } from './project-skills.ts';
 import { handleWorkspaceSettings } from './workspace-settings.ts';
 import { handleDocSources } from './doc-embeds.ts';
@@ -284,12 +285,12 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     } else if(p==='/api/board/subscription-usage'&&req.method==='GET') {
       // Owner 10 Dec: the Claude subscription's 5-hour and weekly quota above the chat. ?refresh asks Claude Code again, at most once a minute.
       // ?workspace reads the subscription that workspace uses; without it, the board default.
-      if(member)r=Response.json({error:"Subscription details are private."},{status:403});
+      if(member&&!(fullAccess&&workspaceAccount(member.workspace,u.searchParams.get('provider')==='codex'?'codex':'claude',u.searchParams.get('account'))))r=Response.json({error:"Subscription details are private."},{status:403});
       else if(u.searchParams.get('account')!==null){
         // Owner 18 Dec: one subscription's own limits, for its row in the Subscriptions window.
         const account=u.searchParams.get('account')!,provider=u.searchParams.get('provider')==='codex'?'codex':'claude',fresh=u.searchParams.has('refresh'),headers={'cache-control':'no-store'};
         if(isCustomId(account))r=Response.json({error:'Usage is not available for a custom URL.'},{headers});
-        else if(!subscriptionKnown(provider,account))r=Response.json({error:'Unknown subscription.'},{status:404});
+        else if(!subscriptionKnown(provider,account,projectNames(s.root).find(n=>n===u.searchParams.get('workspace'))))r=Response.json({error:'Unknown subscription.'},{status:404});
         else if(provider==='codex'){const m=await import('./harness/chatgpt-usage.ts'),home=subscriptionHome('codex',account),gpt=home?await m.chatGPTUsageIn(home,Date.now(),fetch,fresh):await m.chatGPTUsage();r=Response.json(gpt??{error:'ChatGPT did not report this subscription’s usage.'},{headers});}
         else{const ask=()=>probeClaudeCodeQuotaOf(account);let quota=await subscriptionUsage(ask,false,Date.now(),account);if(quota&&fresh&&Date.now()-quota.at>60_000)quota=await subscriptionUsage(ask,true,Date.now(),account);r=Response.json(quota??{error:'Claude did not report this subscription’s usage.'},{headers});}
       }else if(isCustomId(subscriptionInUse(u.searchParams.get('provider')==='codex'?'codex':'claude',projectNames(s.root).find(n=>n===u.searchParams.get('workspace'))))){r=Response.json({error:'Usage is not available for a custom URL.'},{headers:{'cache-control':'no-store'}});
@@ -307,6 +308,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
       catch(e) { r=Response.json({error:e instanceof Error?e.message:String(e)},{status:400}); }
     } else if(p==='/api/board/subscriptions' && member) {
       r=await teamSubscriptions(await request(req,'https'),s.root,{workspace:member.workspace,actor:member.id,valid:stillFull},sameOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')));
+      if(req.method==='POST'&&r.ok&&process.env.APETOWN_AGENTS!=='off')try{resumeQuotaWaits(s.root,member.workspace);}catch(e){console.error('Quota wait in '+member.workspace+':',(e as Error).message);}
     } else if(p==='/api/board/subscriptions') {
       // Owner 10 Dec: sign in to Claude or ChatGPT subscriptions from the board, keep several and choose the one agents use.
       // With a workspace: that workspace's own choice; without: the board default.
@@ -374,6 +376,11 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
       r=(await handleServicesApi(await request(req),s.root,activeServices(),owner,!team&&!member&&!tailnet))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/docs$/.test(p)) {
       r=handleDocsList(await request(req),s.root)??new Response('not found',{status:404});
+    } else if(member&&p==='/api/board/project/'+member.workspace+'/edit') {
+      // Full access edits the workspace's vision and purpose, and nothing else through this route.
+      const b=await (await request(req,'https')).json().catch(()=>null) as Record<string,unknown>|null;
+      if(!fullAccess||!stillFull()||b?.op!=='workspace-brief')r=Response.json({error:'Forbidden'},{status:403});
+      else r=(await handleProjects(new Request('http://127.0.0.1:'+s.port+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:b.op,vision:b.vision,purpose:b.purpose})}),config,[],'127.0.0.1',decisions,checks))??new Response('not found',{status:404});
     } else if((p==='/api/projects/test-connection'||p==='/api/projects/create'||p==='/api/projects/providers'||p==='/board/connect'||/^\/board\/(?:skills|workers|code|services|docs|decisions|settings)$/.test(p)||p==='/api/board/projects'||p==='/api/board/folders'||p==='/api/board/repository-folders'||p.startsWith('/api/board/project/')||p.startsWith('/board/p/'))&&!/\/chat$|\/usage$/.test(p)) {
       const q=await request(req,tailnet?'https':'http');
       // Board and project data answer at once from the last built answer (kept on disk) and are rebuilt in the background.
@@ -410,6 +417,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     if(member&&p==='/api/board/projects'&&req.method==='GET'&&r.status===200){try{const d=await r.json() as {projects?:{ray?:string}[]};r=Response.json({...d,projects:(d.projects||[]).filter(x=>mine.includes(x.ray||'')),editEnabled:false});}catch{r=Response.json({projects:[],editEnabled:false});}}
     // Every board page carries the board's theme (colours, fonts, size, the Apetown layout) and the English/Russian switch.
     if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');const themeRay=boundWorkspace||member?.workspace||/^\/board\/[pw]\/([a-z0-9-]+)/.exec(p)?.[1]||undefined;r=new Response(injectSidebar(injectLocale(injectTheme(await r.text(),themeFor(config.dataDir,s.root,themeRay),true,p==='/board/diff'&&u.searchParams.get('embed')==='1',themeRay),config.features?.settingsLanguage),member?{guest:true,fullAccess,author:String(req.headers[AUTHOR_HEADER]),name:member.name,username:member.username,workspace:member.workspace,workspaces:mine}:{guest:false,shared:!!publicBoard?.teamAccounts,name:ownerName(),workspace:null}),{status:r.status,headers});}
+    if(member)r=await withoutHostFolders(r,p,s.root);
     res.writeHead(r.status,{...Object.fromEntries(r.headers),'cache-control':'no-store','x-content-type-options':'nosniff'});const out=Buffer.from(await r.arrayBuffer());sent=out.length;res.end(out);
   } catch(e){console.error(e);const big=(e as {status?:number})?.status===413;if(!res.headersSent)res.writeHead(big?413:500,big?{'content-type':'application/json; charset=utf-8'}:{});res.end(big?JSON.stringify({error:'These files are too large to send. Attachments can total up to 32 MB.'}):'board error');}
 }

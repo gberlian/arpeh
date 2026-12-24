@@ -1891,6 +1891,8 @@ function pickOption(select) {
   const picked = select.querySelector("option[data-picked]");
   if (picked) { picked.selected = true; picked.defaultSelected = true; }
 }
+// Full access: a teammate manages this workspace; the server decides what each request may do.
+function mayManage() { return !!P?.editEnabled || !!window.__arpehMe?.fullAccess; }
 const canEdit = () => !P || !!P.editEnabled;
 var SHARED = {}, sharedBusy = {}, codeAgain = 0;
 async function loadShared(place) {
@@ -2097,7 +2099,7 @@ function openService(ray, name, selected) {
     session.managed ? h("div", { key:"row", class:"row" }, h("output", { key:"out", id:"svc-out", "aria-live":"polite" }), h("button", { key:"restart", type:"button", id:"svc-restart" }, "Restart")) : null));
   pbody.querySelector("[data-service-log-notice]").hidden = true;
   updateServiceControls(session,s.status);
-  if (!canEdit()) pbody.querySelector("#svc-restart")?.setAttribute("disabled", "");
+  if (P && !mayManage()) pbody.querySelector("#svc-restart")?.setAttribute("disabled", "");
   showPanel();
   void loadServiceLog(session);
   if (session.managed || remote) {
@@ -3327,7 +3329,7 @@ function drawAgentState(data) {
   el.hidden = !node;
   // Stop shows only while a turn runs (not while its working copy is prepared); it reads Stopping… until it ended.
   const stopping = !!data?.turns?.at(-1)?.stopping || stopTurnButton.dataset.chat === activeChat;
-  stopTurnButton.hidden = TASK_BOARD || !data?.busy || !!data.preparing || !P?.editEnabled;
+  stopTurnButton.hidden = TASK_BOARD || !data?.busy || !!data.preparing || !mayManage();
   stopTurnButton.disabled = stopping;
   stopTurnButton.textContent = stopping ? "Stopping…" : "Stop";
   const label =!TASK_BOARD && Number.isFinite(data?.contextTokens) ? "Context · " + kTokens(data.contextTokens) : "Context";
@@ -3456,7 +3458,7 @@ function chatTurnNode(data, turn, current) {
         mergedTo ? h("a", { key:"commit", "data-turn-commit":mergedTo, "data-produced-text":"Commit " + mergedTo + "\nOpen the commit this message made", href:"/board/diff?" + new URLSearchParams({ ray:RAY, project:data.projectId, hash:mergedTo }).toString(),
           onClick:e => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); openCommitDiff(e.currentTarget); } }, "commit " + mergedTo.slice(0, 7)) : null,
         // Owner 11 Dec: Delete sits in a three-dot menu that shows when the pointer is on this row.
-        !live && P?.editEnabled && !data.feed ? h("details", { key:"menu", class:"row-menu turn-menu" }, h("summary", { key:"s", "aria-label":"Message actions" }, "⋯"),
+        !live && mayManage() && !data.feed ? h("details", { key:"menu", class:"row-menu turn-menu" }, h("summary", { key:"s", "aria-label":"Message actions" }, "⋯"),
           h("div", { key:"d" }, h("button", { type:"button", "data-delete-turn":turn.id }, "Delete message"))) : null),
       tools,
       // Owner 7 Dec: a fold in the middle of a turn shows as a line in that turn, in plain words.
@@ -4228,11 +4230,11 @@ function publishedNode(project) {
     ' · ' + (item.commit ? 'live ' + String(item.commit).slice(0, 7) : 'live version not recorded'),
     item.state === 'behind' ? h('span', { class:'public-behind' }, ' · site is behind: ' + (item.behindBy || 'newer') + (item.behindBy === 1 ? ' newer commit' : ' newer commits') + ' not published') :
       item.state === 'differs' ? h('span', { class:'public-behind' }, ' · site runs a version that is not on main') : null,
-    (item.state === 'behind' || item.state === 'differs') && P?.editEnabled
+    (item.state === 'behind' || item.state === 'differs') && mayManage()
       ? h('button', { type:'button', class:'public-publish', 'data-publish-project':project.id, 'data-publish-url':String(item.url) }, 'Publish') : null);
   return h('div', { key:'brief:public', class:'brief-field public-field' }, h('span', { class:'brief-field-label' }, 'Public'),
     h('span', { class:'public-sites' }, ...(sites.length ? sites.map(site) : [h('span', { class:'public-site' }, 'no public address yet')]),
-      P?.editEnabled ? h('label', { class:'public-auto' }, h('input', { type:'checkbox', 'data-publish-auto':project.id, ...(project.publishOnChange ? { checked:'' } : {}) }), ' Publish finished changes')
+      mayManage() ? h('label', { class:'public-auto' }, h('input', { type:'checkbox', 'data-publish-auto':project.id, ...(project.publishOnChange ? { checked:'' } : {}) }), ' Publish finished changes')
         : project.publishOnChange ? h('span', { class:'public-auto' }, 'Publishes finished changes') : null));
 }
 document.addEventListener('click', async event => {
@@ -4437,7 +4439,7 @@ async function copyCardReference(button, ref) {
   try { await navigator.clipboard.writeText(ref); button.textContent = "Copied"; } catch { button.textContent = "Copy failed"; }
 }
 function cardMenuNode(attrs, title) {
-  if (!P?.editEnabled) return null;
+  if (!mayManage()) return null;
   return h('details', { class:'row-menu card-menu' }, h('summary', { 'aria-label':'Actions for ' + title.slice(0, 80) }, '⋯'),
     h('div', null, h('button', { type:'button', 'data-card-action':'copy', 'data-card-ref':cardReference(attrs['data-task-ref'], title) }, 'Copy reference'),
       h('button', { type:'button', 'data-card-action':'delete', ...attrs }, 'Delete')));
@@ -4476,7 +4478,7 @@ function projectTasksNodes(project) {
   const lane = (title, list) => h('section', { class:'task-lane ' + title.toLowerCase() + (list.length ? '' : ' empty') }, heading(title, list.length), h('div', { class:'task-items' }, list));
   const error = taskErrors.get(project.id);
   return [h('section', { class:'task-inbox', 'aria-label':'Requirements' }, heading('Inbox', inbox.length),
-      P?.editEnabled ? h('form', { class:'task-add', 'data-add-task':project.id },
+      mayManage() ? h('form', { class:'task-add', 'data-add-task':project.id },
         h('textarea', { rows:'1', name:'text', maxlength:'4000', required:true, 'aria-label':'New requirement', placeholder:'Describe a requirement…', value:taskDrafts.get(project.id)?.text || '' })) : null,
       h('p', { class:'delivery-error task-add-error', role:'alert' }, String(error || '')),
       h('div', { class:'task-items' }, inbox)),
@@ -4578,7 +4580,7 @@ function renderDeliveryBoard() {
       if (current && fresh && !current.querySelector('.inline-input,.row-menu[open]') && !current.isEqualNode(fresh)) current.replaceWith(fresh);
     };
     for (const selector of ['.delivery-heading','.project-context','.delivery-board > .delivery-error','.task-lanes']) update(selector);
-    if (editing && P?.editEnabled) {
+    if (editing && mayManage()) {
       for (const selector of ['.task-inbox .task-heading','.task-add-error','.task-inbox .task-items']) update(selector);
     } else update('.task-inbox');
     if (rpm.querySelector('.delivery-preview').dataset.previewKey !== next.querySelector('.delivery-preview').dataset.previewKey) update('.delivery-preview');
@@ -4708,22 +4710,22 @@ deliveryNav.onclick = e => {
     deliveryNav.querySelector("[data-board-project][aria-pressed=true]")?.focus();
   }
 };
-function inlineBriefNode(label, field, value, caption = value, editable = P?.editEnabled, attrs = {}) {
+function inlineBriefNode(label, field, value, caption = value, editable = mayManage(), attrs = {}) {
   if (!editable) return String(value ?? "");
   return h("span", { class:"inline-brief" }, h("button", { key:"value", type:"button", ...attrs, "data-brief-field":field, "data-value":String(value ?? ""), class:"inline-value", "aria-label":label, "data-empty":value ? undefined : "1" }, String(caption ?? "")),
     h("output", { key:"note", class:"bad", role:"status" }));
 }
 function briefFieldNode(label, field, value) {
-  if (!value && !P?.editEnabled) return null;
+  if (!value && !mayManage()) return null;
   return h("div", { key:"brief:" + field, class:"brief-field" }, h("span", { key:"label", class:"brief-field-label" }, label),
     inlineBriefNode("Edit " + label.toLowerCase(), field, value, value || "Add " + label.toLowerCase()));
 }
 function briefField(label, field, value) {
-  if (!value && !P?.editEnabled) return "";
+  if (!value && !mayManage()) return "";
   return '<div class="brief-field"><span class="brief-field-label">' + label + '</span>' +
     inlineBrief("Edit " + label.toLowerCase(), field, value, value || "Add " + label.toLowerCase()) + '</div>';
 }
-function inlineBrief(label, field, value, caption = value, editable = P?.editEnabled, attrs = "") {
+function inlineBrief(label, field, value, caption = value, editable = mayManage(), attrs = "") {
   if (!editable) return esc(value);
   return '<span class="inline-brief"><button type="button"' + attrs + ' data-brief-field="' + field + '" data-value="' + esc(value) +
     '" class="inline-value" aria-label="' + esc(label) + '"' + (value ? "" : " data-empty") + '>' + esc(caption) +
@@ -5894,15 +5896,15 @@ async function loadWorkspaceUsage(refresh) {
   const d = workspaceSubscriptionData, c = workspaceConnection;
   if (!d || !c || workspaceUsageBusy || !refresh && workspaceUsageAsked) return;
   workspaceUsageAsked = true;
-  const rows = (d.accounts || []).filter(a => a.provider === "claude" && a.signedIn).map(a => ["claude:" + a.id, "claude", a.id]);
+  const rows = (d.accounts || []).filter(a => (a.provider === "claude" || a.workspace) && a.signedIn).map(a => [a.provider + ":" + a.id, a.provider, a.id]);
   if (c.connected || c.local) rows.push(["chatgpt", "codex", null]);
   if (!rows.length) return;
   workspaceUsageBusy = true;
   for (const [key] of rows) workspaceUsage.set(key, { ...(workspaceUsage.get(key) || {}), loading:true, error:undefined });
   drawWorkspaceSubscriptions();
   await Promise.all(rows.map(async ([key, provider, account]) => {
-    const reading = await readUsage(provider, account, refresh);
-    if (provider === "codex" && reading.error) workspaceUsage.delete(key); else workspaceUsage.set(key, reading);
+    const reading = await readUsage(provider, account, refresh, RAY);
+    if (key === "chatgpt" && reading.error) workspaceUsage.delete(key); else workspaceUsage.set(key, reading);
     drawWorkspaceSubscriptions();
   }));
   workspaceUsageBusy = false;
@@ -5973,7 +5975,7 @@ async function pickWorkspaceSubscription(value) {
   finally { workspaceSubscriptionBusy = false; drawWorkspaceSubscriptions(); }
 }
 async function removeWorkspaceSubscription(a) {
-  if (!confirm("Remove " + a.label + " from this board? " + (a.url ? "Its address and key are" : "Its sign-in is") + " deleted for every workspace.")) return;
+  if (!confirm("Remove " + a.label + " from this board? " + (a.url ? "Its address and key are" : "Its sign-in is") + (a.workspace ? " deleted." : " deleted for every workspace."))) return;
   workspaceSubscriptionBusy = true; drawWorkspaceSubscriptions(); workspaceSubscriptionsNote("Removing…");
   try { workspaceSubscriptionData = await subscriptionManager.post({ action:"remove", provider:a.provider || "claude", account:a.id, workspace:RAY }); workspaceSubscriptionsNote("Removed " + a.label + "."); if (a.url) refreshWorkspaceConnectionControls(); }
   catch (error) { workspaceSubscriptionsNote(error.message, true); }
@@ -6089,7 +6091,7 @@ function restoreWorkspaceSettings() {
 
 const subscriptionManager = mountSubscriptions({
   workspace:teamSettings ? RAY : undefined,
-  withPageToken, onCustom:() => { if (!workspaceSettingsDialog.open) return; void loadWorkspaceSubscriptions(); void reloadWorkspaceConnection().catch(() => {}); refreshWorkspaceConnectionControls(); }, onDraw:afterSubscriptionsDraw, onNote:mirrorSubscriptionsNote, onChange:refreshSubscriptionQuota,
+  withPageToken, onCustom:() => { if (!workspaceSettingsDialog.open) return; void loadWorkspaceSubscriptions(); if (teamSettings) return; void reloadWorkspaceConnection().catch(() => {}); refreshWorkspaceConnectionControls(); }, onDraw:afterSubscriptionsDraw, onNote:mirrorSubscriptionsNote, onChange:refreshSubscriptionQuota,
 });
 
 function refreshWorkspaceConnectionControls() {

@@ -7,7 +7,7 @@ import { installDir } from '../config.ts';
 import type { ThinkingEffort } from './provider.ts';
 
 export type CustomModel = { id: string; name: string; efforts?: ThinkingEffort[]; adaptive?: boolean };
-export type CustomUrl = { id: string; name: string; url: string; key: string; addedAt: string; checkedAt: number; models: CustomModel[] };
+export type CustomUrl = { id: string; name: string; url: string; key: string; /** Set when a Full access teammate added it: only this workspace uses it. */ workspace?: string; addedAt: string; checkedAt: number; models: CustomModel[] };
 const file = () => path.join(installDir(), 'subscriptions', 'custom-urls.json');
 export const isCustomId = (id: unknown): id is string => typeof id === 'string' && /^url-[a-f0-9]{8}$/.test(id);
 export const newCustomId = () => 'url-' + randomUUID().slice(0, 8);
@@ -25,6 +25,8 @@ export function saveCustomUrls(rows: CustomUrl[]) {
   renameSync(tmp, file());
 }
 export const customUrl = (id: unknown) => isCustomId(id) ? readCustomUrls().find(row => row.id === id) : undefined;
+/** The owner's URLs, and with a workspace also the ones added inside it. */
+export const visibleCustomUrls = (workspace?: string) => readCustomUrls().filter(row => !Object.hasOwn(row, 'workspace') || !!workspace && row.workspace === workspace);
 
 export const customModels = (row: Pick<CustomUrl, 'models'>, provider: 'claude' | 'codex') =>
   row.models.filter(model => provider === 'claude' ? /^claude-/i.test(model.id) : /^gpt-/i.test(model.id) && !/^gpt-5[.]6(?:[-.]|$)/i.test(model.id));

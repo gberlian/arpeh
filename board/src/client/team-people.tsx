@@ -70,7 +70,7 @@ export function mountTeamPeople(root: HTMLElement, url: string, post: (url: stri
       const values = new FormData(event.currentTarget as HTMLFormElement);
       const get = (name: string) => String(values.get(name) ?? "");
       const scope = get("projectId");
-      const payload: Action = action === "access" ? { action, id: person!.id, fullAccess:scope === "full", projectId: scope && scope !== "workspace" && scope !== "full" ? scope : undefined } : action === "share" ? { action, username: get("username") } : action === "add" ? { action, name: get("name"), username: get("username"), password: get("password"), fullAccess:scope === "full", projectId: scope && scope !== "workspace" && scope !== "full" ? scope : undefined }
+      const payload: Action = action === "access" ? { action, id: person!.id, fullAccess: scope === "full" || undefined, projectId: scope && scope !== "workspace" && scope !== "full" ? scope : undefined } : action === "share" ? { action, username: get("username") } : action === "add" ? { action, name: get("name"), username: get("username"), password: get("password"), fullAccess: scope === "full" || undefined, projectId: scope && scope !== "workspace" && scope !== "full" ? scope : undefined }
         : action === "reset" ? { action, id: person!.id, password: get("password") } : { action, id: person!.id };
       busy = true; message = ""; paint();
       try {

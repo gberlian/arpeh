@@ -27,9 +27,10 @@ export function usageLines(u: UsageReading | undefined): JSX.Element[] {
 }
 
 /** One subscription's reading; refresh asks the provider again. ChatGPT without an account is the board's own connection. */
-export async function readUsage(provider: string, account: string | null, refresh: boolean): Promise<UsageReading> {
+export async function readUsage(provider: string, account: string | null, refresh: boolean, workspace?: string): Promise<UsageReading> {
   const query = new URLSearchParams({ provider });
   if (account) query.set("account", account);
+  if (account && workspace) query.set("workspace", workspace);
   if (refresh) query.set("refresh", "1");
   try {
     const d = await (await fetch("/api/board/subscription-usage?" + query, { cache:"no-store" })).json();
@@ -60,7 +61,7 @@ export function WorkspaceSubscriptionList(p: { team?:boolean; accounts: SubAccou
   const legacy = c.provider === "codex" && !c.active && !urlInUse;
   if (!p.team && (c.connected || c.local || legacy) && !p.accounts.some(a=>a.workspace && a.provider==="codex" && a.inUse)) rows.push(pick("chatgpt", c.email || "ChatGPT", "ChatGPT", legacy ? "through the Codex program" : c.connected ? "" : "Sign in", c.provider === "codex" && !urlInUse,
     legacy && c.local ? <button key="move" type="button" class="quiet" disabled={disabled} onClick={(e: Event) => { e.preventDefault(); p.onMove(); }}>Move to the board's own connection</button> : null));
-  for (const u of p.customUrls) rows.push(pick("custom:" + u.id, u.label, u.url, customAbout(u), u.usedFor.includes(c.provider ?? ""), p.locked ? null : <span key="tools" class="subscription-tools">
+  for (const u of p.customUrls) rows.push(pick("custom:" + u.id, u.label, u.url, (u.workspace ? "This workspace only · " : "") + customAbout(u), u.usedFor.includes(c.provider ?? ""), p.locked ? null : <span key="tools" class="subscription-tools">
     <button key="key" type="button" class="quiet" disabled={disabled} onClick={(e: Event) => { e.preventDefault(); p.onCustomKey(u); }}>Change key</button>
     <button key="remove" type="button" class="quiet" disabled={disabled} onClick={(e: Event) => { e.preventDefault(); p.onRemove(u); }}>Remove</button></span>));
   return <div class="workspace-subscription-list">
@@ -72,16 +73,16 @@ export function WorkspaceSubscriptionList(p: { team?:boolean; accounts: SubAccou
       {p.customForm ? null : p.adding ? [
         <button key="claude" type="button" data-add-provider="claude" disabled={disabled}>Claude</button>,
         <button key="chatgpt" type="button" data-add-provider="chatgpt" disabled={disabled}>ChatGPT</button>,
-        p.team ? null : <button key="custom" type="button" data-add-provider="custom" disabled={disabled}>Custom URL</button>,
+        <button key="custom" type="button" data-add-provider="custom" disabled={disabled}>Custom URL</button>,
         <button key="cancel" type="button" class="quiet" data-add-cancel="1">Cancel</button>,
       ] : <button key="add" type="button" id="workspace-add-subscription" disabled={disabled}>+ Add subscription</button>}
-      {p.team ? null : <button key="refresh" type="button" class="quiet" disabled={p.refreshing ? true : undefined} onClick={p.onRefresh}>{p.refreshing ? "Reading usage…" : "Refresh usage"}</button>}
+      {p.team && !p.accounts.length ? null : <button key="refresh" type="button" class="quiet" disabled={p.refreshing ? true : undefined} onClick={p.onRefresh}>{p.refreshing ? "Reading usage…" : "Refresh usage"}</button>}
     </div>}
   </div>;
 }
 
 /** Owner 23 Dec: a subscription reached through an address and a key. The key itself never comes back to the page. */
-export type CustomUrlRow = { id: string; label: string; url: string; providers: string[]; models: number; activeFor: string[]; usedFor: string[] };
+export type CustomUrlRow = { workspace?: string; id: string; label: string; url: string; providers: string[]; models: number; activeFor: string[]; usedFor: string[] };
 export const providerNames = (providers: string[]) => providers.map(p => p === 'claude' ? 'Claude' : 'GPT').join(' and ');
 export const customAbout = (row: CustomUrlRow) => providerNames(row.providers) + ' models · usage is not available for a custom URL';
 export type CustomUrlDraft = { account?: string; label?: string; busy: boolean; error: string };

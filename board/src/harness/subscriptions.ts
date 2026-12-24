@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { home, installDir } from "../config.ts";
-import { customProviders, customUrl, isCustomId, readCustomUrls, saveCustomUrls } from "./custom-urls.ts";
+import { customProviders, customUrl, isCustomId, readCustomUrls, saveCustomUrls, visibleCustomUrls } from "./custom-urls.ts";
 
 export type SubscriptionProvider = "claude" | "codex";
 type Saved = { workspace?: string; id: string; provider: SubscriptionProvider; addedAt: string };
@@ -42,8 +42,8 @@ function saveState(state: State) {
 // Relay contract: absence (not a falsey value) is the only board-owned marker.
 const visible = (a: Saved, workspace?: string) => !Object.hasOwn(a, "workspace") || !!workspace && a.workspace === workspace;
 export const workspaceAccount = (workspace: string, provider: unknown, id: unknown) =>
-  readState().accounts.some(a => a.workspace === workspace && a.provider === provider && a.id === id);
-const known = (state: State, provider: SubscriptionProvider, id: string, workspace?: string) => id === OWN || isCustomId(id) && !!customUrl(id) || state.accounts.some(a => a.id === id && a.provider === provider && visible(a, workspace));
+  isCustomId(id) ? customUrl(id)?.workspace === workspace : readState().accounts.some(a => a.workspace === workspace && a.provider === provider && a.id === id);
+const known = (state: State, provider: SubscriptionProvider, id: string, workspace?: string) => id === OWN || visibleCustomUrls(workspace).some(row => row.id === id) || state.accounts.some(a => a.id === id && a.provider === provider && visible(a, workspace));
 /** The board default. */
 function activeId(state: State, provider: SubscriptionProvider) {
   const id = state.active[provider];
@@ -69,7 +69,10 @@ function activeDir(provider: SubscriptionProvider, workspace?: string) {
 /** The provider's command: the installed one, else fetched on demand. */
 export function subscriptionCli(provider: SubscriptionProvider): string[] {
   const found = Bun.which(provider);
-  return found ? [found] : [process.execPath, "x", PACKAGE[provider]];
+  if (found) return [found];
+  // The board's own packages include Codex, so a server without the command downloads nothing.
+  const bundled = path.resolve(import.meta.dir, "../../node_modules/@openai/codex/bin/codex.js");
+  return provider === "codex" && existsSync(bundled) ? [process.execPath, bundled] : [process.execPath, "x", PACKAGE[provider]];
 }
 
 function setProfile(env: Record<string, string | undefined>, provider: SubscriptionProvider, dir: string | undefined) {
@@ -153,7 +156,7 @@ export async function listSubscriptions(workspace?: string) {
       label: status.email || (own ? "This computer's sign-in" : "New subscription") };
   }));
   // The key never leaves this machine: the page gets the name, the address and what it serves.
-  const customUrls = readCustomUrls().map(row => ({ id: row.id, label: row.name, url: row.url, providers: customProviders(row), models: row.models.length,
+  const customUrls = visibleCustomUrls(workspace).map(row => ({ id: row.id, ...(row.workspace ? { workspace: row.workspace } : {}), label: row.name, url: row.url, providers: customProviders(row), models: row.models.length,
     activeFor: PROVIDERS.filter(p => activeId(state, p) === row.id), usedFor: PROVIDERS.filter(p => usedId(state, p, workspace) === row.id) }));
   return { accounts, customUrls, signIn: PROVIDERS, ...(workspace ? { workspace, choice: Object.fromEntries(PROVIDERS.map(p => [p, chosenId(state, p, workspace)])) } : {}) };
 }
@@ -162,7 +165,7 @@ export async function listSubscriptions(workspace?: string) {
 export function useSubscription(provider: unknown, id: unknown, workspace?: string) {
   const state = readState();
   if (isCustomId(id)) {
-    const row = customUrl(id);
+    const row = visibleCustomUrls(workspace).find(item => item.id === id);
     if (!row) throw Error("Subscription not found.");
     const target = workspace ? ((state.workspaces ??= {})[workspace] ??= {}) : state.active;
     for (const served of customProviders(row)) target[served] = id;
@@ -200,6 +203,18 @@ export function removeSubscription(provider: unknown, id: unknown, workspace?: s
   saveState(state);
   if (inside(accountDir(account))) rmSync(accountDir(account), { recursive: true, force: true });
   statusCache.delete([root(),home(),account.provider,account.id].join(":"));
+}
+
+/** A renamed workspace takes its subscriptions and its choice along. A deleted one keeps them under its folder name in the
+ * deleted folder: they never become the owner's, and a new workspace with the old name does not get them. */
+export function moveWorkspaceSubscriptions(from: string, to: string) {
+  const state = readState(), urls = readCustomUrls();
+  if (state.workspaces?.[from] || state.accounts.some(a => a.workspace === from)) {
+    for (const account of state.accounts) if (account.workspace === from) account.workspace = to;
+    if (state.workspaces?.[from]) { state.workspaces[to] = state.workspaces[from]; delete state.workspaces[from]; }
+    saveState(state);
+  }
+  if (urls.some(row => row.workspace === from)) saveCustomUrls(urls.map(row => row.workspace === from ? { ...row, workspace: to } : row));
 }
 
 export type SignInScope = { workspace: string; actor: string; valid: () => boolean };
@@ -265,8 +280,8 @@ export async function startSubscriptionSignIn(provider: unknown, account: unknow
     statusCache.delete([root(),home(),provider,id].join(":"));
     const status = attempt.done ? { signedIn: false } : await statusOf(provider, id);
     if (!attempt.done && code === 0 && status.signedIn && (!scope || scope.valid() && workspaceAccount(scope.workspace,provider,id))) {
-      attempt.done = { ok: true, detail: "Signed in" + (status.email ? " as " + status.email : "") + ". Agents use this subscription from their next reply." };
-      try { useSubscription(provider, id, scope?.workspace); } catch { attempt.done = {ok:false,detail:"The subscription is no longer available."}; }
+      attempt.done = { ok: true, detail: "Signed in" + (status.email ? " as " + status.email : "") + (scope ? ". Select it to use it in this workspace." : ". Agents use this subscription from their next reply.") };
+      if (!scope) try { useSubscription(provider, id); } catch { attempt.done = {ok:false,detail:"The subscription is no longer available."}; }
     } else attempt.done ??= { ok: false, detail: "The sign-in did not finish. Start it again." };
     if (!attempt.done.ok && fresh) try { removeSubscription(provider, id, scope?.workspace); } catch {}
     setTimeout(() => attempts.delete(attempt.id), 600_000);
@@ -300,7 +315,7 @@ export function cancelSubscriptionSignIn(id: unknown, scope?: SignInScope) {
 }
 
 /** Owner 18 Dec: whether a saved subscription (or this computer's own sign-in) has this id. */
-export const subscriptionKnown = (provider: SubscriptionProvider, id: string) => known(readState(), provider, id);
+export const subscriptionKnown = (provider: SubscriptionProvider, id: string, workspace?: string) => known(readState(), provider, id, workspace);
 /** The profile folder of one saved subscription; undefined for this computer's own sign-in. */
 export const subscriptionHome = (provider: SubscriptionProvider, id: string) => id === OWN ? undefined : accountDir({ id, provider });
 /** The environment that points a provider's command at one subscription. */

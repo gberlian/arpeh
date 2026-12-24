@@ -200,6 +200,26 @@ A teammate login belongs to one workspace. A host name under publicBoard.hosts i
 
 ![[../../board/src/team-routes.ts#teamAccess]]
 
+## Full access for a teammate
+
+The owner sets a login's access in Settings › People: one project, the whole workspace, or **Full access**. Full access opens the workspace's own settings, subscriptions, people, projects, cards and services. The server decides each request:
+
+![[../../board/src/people.ts#memberMay]]
+
+Only the owner gives or removes Full access. A login that also opens other workspaces cannot have it, and shell commands for checks stay with the owner.
+
+A subscription added by a teammate carries its workspace's name from the first save. Other workspaces, the board default and the relay do not use it:
+
+![[../../board/src/team-subscriptions.ts#teamSubscriptions]]
+
+![[../../board/src/harness/custom-urls.ts#visibleCustomUrls]]
+
+A rename takes the subscriptions along, and a deleted workspace keeps them under its folder name in the deleted folder:
+
+![[../../board/src/harness/subscriptions.ts#moveWorkspaceSubscriptions]]
+
+These limits cover the board's pages and requests. Shell commands run by a teammate's project agent use the board's own system account and are not isolated from its files.
+
 ## Messages to other workspaces
 
 A workspace agent (or a project agent in a turn the owner started) sends a request to another workspace's agent or one of its projects, on this Mac or on a board listed in the data folder's remote-boards.json (the server board through the SSH bridge, http://127.0.0.1:5195). The receiving chat shows `[from <workspace> workspace agent]`; the sender's reply links to the turn it started.

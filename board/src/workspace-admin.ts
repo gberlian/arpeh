@@ -1,3 +1,4 @@
+import { moveWorkspaceSubscriptions } from "./harness/subscriptions.ts";
 import { writeWorkspaceSettings } from "./workspace-settings.ts";
 /** Owner 21 Dec: the workspace agent renames its workspace, deletes a project once the owner confirmed its name, and
  * moves a project with its code, cards, decisions, documents and Result to another workspace of this board. */
@@ -111,13 +112,7 @@ function renameInInstall(from: string, to: string) {
     writeFileSync(temp, JSON.stringify(accounts) + "\n", { mode: 0o600 });
     renameSync(temp, accountsFile);
   }
-  const stateFile = path.join(installDir(), "subscriptions", "state.json");
-  const state = readJson<{ accounts?: { workspace?:string }[]; workspaces?: Record<string, unknown> }>(stateFile);
-  if (state && (state.workspaces?.[from] || state.accounts?.some(a => a.workspace === from))) {
-    for (const account of state.accounts ?? []) if (account.workspace === from) account.workspace = to;
-    if (state.workspaces?.[from]) { state.workspaces[to] = state.workspaces[from]; delete state.workspaces[from]; }
-    writeJson(stateFile, state, 0o600);
-  }
+  moveWorkspaceSubscriptions(from, to);
 }
 
 function projectChats(root: string, ray: string, id: string) {

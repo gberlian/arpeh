@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { chatGPTPlanProfile } from './harness/chatgpt-plan.ts';
 import { testCustomUrl } from './harness/custom-url-call.ts';
-import { customAddress, customKey, customModel, customModels, customName, customProviders, customUrl, newCustomId, readCustomUrls, saveCustomUrls } from './harness/custom-urls.ts';
+import { customAddress, customKey, customModel, customModels, customName, customProviders, customUrl, newCustomId, readCustomUrls, saveCustomUrls, visibleCustomUrls } from './harness/custom-urls.ts';
 import { newWorkspaceModel } from './harness/model-defaults.ts';
 import { readConfig, RELAY, type HarnessConfig } from './harness/provider.ts';
 import { listSubscriptions, useSubscription } from './harness/subscriptions.ts';
@@ -27,21 +27,23 @@ export function connectCustomUrl(root: string, ray: string, id: unknown) {
   atomicWrite(file, JSON.stringify(next, null, 2) + '\n');
 }
 
-export async function saveCustomUrl(root: string, body: Record<string, unknown>, workspace?: string) {
+/** `team`: a Full access teammate adds it for `workspace` alone. Only a public https address: never a service on this computer. */
+export async function saveCustomUrl(root: string, body: Record<string, unknown>, workspace?: string, team = false) {
   const key = customKey(body.key);
   if (body.action === 'custom-key') {
     const row = customUrl(body.account);
-    if (!row) throw Error('Subscription not found.');
+    if (!row || team && row.workspace !== workspace) throw Error('Subscription not found.');
     const models = await testCustomUrl({ ...row, key });
     saveCustomUrls(readCustomUrls().map(item => item.id === row.id ? { ...item, key, models, checkedAt: Date.now() } : item));
     forgetCustomLimits(row.id);
     return { ...await listSubscriptions(workspace), note: 'The new key works and is saved.' };
   }
   const url = customAddress(body.url), name = customName(body.name, url);
-  if (readCustomUrls().some(row => row.url === url && row.key === key)) throw Error('This address and key are already in the list.');
+  if (team && !/^https:[/][/](?!localhost(?:[:/]|$))[a-z0-9-]+([.][a-z0-9-]+)*[.][a-z][a-z0-9-]*(?:[:/]|$)/i.test(url)) throw Error('Enter a public https address, such as https://relay.example.com.');
+  if (visibleCustomUrls(workspace).some(row => (!team || row.workspace === workspace) && row.url === url && row.key === key)) throw Error('This address and key are already in the list.');
   const models = await testCustomUrl({ name, url, key }), before = readCustomUrls(), id = newCustomId();
-  const only = !before.length && !RELAY && !chatGPTPlanProfile()?.connected && !(await listSubscriptions()).accounts.some(account => account.signedIn);
-  saveCustomUrls([...before, { id, name, url, key, addedAt: new Date().toISOString(), checkedAt: Date.now(), models }]);
+  const only = !team && !before.length && !RELAY && !chatGPTPlanProfile()?.connected && !(await listSubscriptions()).accounts.some(account => account.signedIn);
+  saveCustomUrls([...before, { id, name, url, key, ...(team ? { workspace } : {}), addedAt: new Date().toISOString(), checkedAt: Date.now(), models }]);
   // The first subscription of a machine is used at once; next to others the owner chooses when to use it.
   if (only) useSubscription('', id);
   const empty = !!workspace && !readConfig(root, workspace);
