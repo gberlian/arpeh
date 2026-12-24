@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { extract, type CallOptions, type JsonObject, type JsxAiNode, type LLMResponse, type MessageAttachment, type ToolCall } from "jsx-ai";
@@ -65,7 +66,14 @@ type Completed = {
 };
 
 // A lost transport is different from a provider-declared failure or a cancellation.
-class TruncatedStream extends Error {
+/** Owner 23 Dec: the answer broke off, by a lost connection or by ChatGPT itself, before any of it was used. */
+class Interrupted extends Error {}
+/** Pauses before the same step is asked again. Its request already holds every finished tool result, so nothing runs twice. */
+const RETRY_WAITS = [2_000, 15_000, 60_000];
+/** Reasons that would end the same request the same way again. */
+const FINAL = /invalid|context_length|content_filter|policy|max_output_tokens|unsupported|not_found/i;
+const lost = (error: any) => error instanceof TypeError || ["ECONNRESET", "EPIPE", "ConnectionClosed", "ConnectionRefused", "ECONNREFUSED"].includes(error?.code);
+class TruncatedStream extends Interrupted {
   constructor() { super("The ChatGPT response ended before completion."); }
 }
 
@@ -82,14 +90,16 @@ async function completedResponse(response: Response, progress: () => void): Prom
     if (payload.type === "response.failed" || payload.type === "response.incomplete" || payload.type === "error" || payload.type === "response.completed") {
       const code = (payload as any).response?.error?.code ?? (payload as any).error?.code ?? (payload as any).code;
       if (/rate_limit|usage_limit|insufficient_quota/.test(code)) throw Error("Your ChatGPT plan reached its usage limit.");
-      throw Error("ChatGPT ended this response before it was complete.");
+      const why = String(code ?? (payload as any).response?.incomplete_details?.reason ?? "");
+      const said = "ChatGPT ended this response before it was complete" + (why ? " (" + why + ")" : "") + ".";
+      throw FINAL.test(why) ? Error(said) : new Interrupted(said);
     }
   }
   try {
     for (;;) {
       const chunk = await reader.read().catch(error => {
         if (error?.name === "AbortError" || error?.name === "TimeoutError") throw error;
-        if (error instanceof TypeError || ["ECONNRESET", "EPIPE", "ConnectionClosed"].includes(error?.code)) throw new TruncatedStream();
+        if (lost(error)) throw new TruncatedStream();
         throw error;
       });
       if (chunk.value?.byteLength) progress();
@@ -116,7 +126,7 @@ async function completedResponse(response: Response, progress: () => void): Prom
 }
 
 /** A single streamed public Responses request, used as jsx-ai's model call. Host tools belong to runAgent. */
-export function createChatGPTPlanCall({ fetcher = fetch, credential = chatGPTAccessToken, url = endpoint } = {}) {
+export function createChatGPTPlanCall({ fetcher = fetch, credential = chatGPTAccessToken, url = endpoint, waits = RETRY_WAITS } = {}) {
   return async (prompt: JsxAiNode, options?: CallOptions): Promise<LLMResponse> => {
     if (!options?.model) throw Error("Choose a ChatGPT model for this workspace.");
     const { prepared, body } = chatGPTRequest(prompt, options.model, options.codex?.workingDirectory, options.codex?.modelReasoningEffort);
@@ -137,35 +147,40 @@ export function createChatGPTPlanCall({ fetcher = fetch, credential = chatGPTAcc
     progress();
     let raw: Completed;
     try {
-      // Retry only this read once, inside the same silence/abort budget. The serialized
-      // history already contains completed tool results. Never restart the agent loop.
+      // Ask only for this answer again, a limited number of times. Never restart the agent loop.
       const serialized = JSON.stringify(body);
       for (let attempt = 0; ; attempt++) {
-        signal.throwIfAborted();
-        const response = await fetcher(url, {
-          method:"POST", redirect:"error", signal,
-          headers:{ authorization:"Bearer " + token, "content-type":"application/json", accept:"text/event-stream" },
-          body:serialized,
-        });
-        if (!response.ok) {
-          if (response.status === 429) {
-            const body = await response.json().catch(() => null);
-            const retry = response.headers.get("retry-after");
-            const reset = Number(body?.error?.resets_at)*1000 || (retry && (Number(retry) ? Date.now()+Number(retry)*1000 : Date.parse(retry)));
-            throw Object.assign(Error("Your ChatGPT plan reached its usage limit."), {resetAt:reset});
-          }
-          await response.body?.cancel();
-          throw Error(response.status === 401 || response.status === 403
-            ? "ChatGPT declined this model or authorization. Check the workspace connection and model."
-            : "ChatGPT Responses returned HTTP " + response.status + ".");
-        }
         try {
+          signal.throwIfAborted();
+          const response = await fetcher(url, {
+            method:"POST", redirect:"error", signal,
+            headers:{ authorization:"Bearer " + token, "content-type":"application/json", accept:"text/event-stream" },
+            body:serialized,
+          }).catch(error => { throw lost(error) ? new TruncatedStream() : error; });
+          if (!response.ok) {
+            if (response.status === 429) {
+              const body = await response.json().catch(() => null);
+              const retry = response.headers.get("retry-after");
+              const reset = Number(body?.error?.resets_at)*1000 || (retry && (Number(retry) ? Date.now()+Number(retry)*1000 : Date.parse(retry)));
+              throw Object.assign(Error("Your ChatGPT plan reached its usage limit."), {resetAt:reset});
+            }
+            await response.body?.cancel();
+            if (response.status >= 500) throw new Interrupted("ChatGPT Responses returned HTTP " + response.status + ".");
+            throw Error(response.status === 401 || response.status === 403
+              ? "ChatGPT declined this model or authorization. Check the workspace connection and model."
+              : "ChatGPT Responses returned HTTP " + response.status + ".");
+          }
           raw = await completedResponse(response, progress);
           signal.throwIfAborted();
           break;
         } catch (error) {
           signal.throwIfAborted();
-          if (!(error instanceof TruncatedStream) || attempt !== 0) throw error;
+          const wait = waits[attempt];
+          if (!(error instanceof Interrupted) || wait === undefined) throw error;
+          console.error(error.message + " Asking for this step again in " + wait / 1000 + " s.");
+          clearTimeout(timer!);
+          await sleep(wait, undefined, { signal });
+          progress();
         }
       }
     } catch (error) {

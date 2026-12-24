@@ -84,7 +84,7 @@ test("direct Responses requests preserve tool batches, replay and usage in the j
 });
 
 test("a partial Responses stream cannot execute a tool", async () => {
-  const call = createChatGPTPlanCall({
+  const call = createChatGPTPlanCall({ waits:[0,0,0],
     credential,
     fetcher:(async () => new Response(frame({ type:"response.output_item.done", item:output[1] }))) as unknown as typeof fetch,
   });
@@ -123,7 +123,7 @@ test('independent inactivity windows keep active responses alive across steps, n
 
 test('truncated stream retries only the unfinished step with completed tool results intact', async () => {
   const bodies:string[] = [], ran:string[] = [];
-  const call = createChatGPTPlanCall({ credential, fetcher:(async (_:string, init:RequestInit) => {
+  const call = createChatGPTPlanCall({waits:[0,0,0], credential, fetcher:(async (_:string, init:RequestInit) => {
     bodies.push(String(init.body));
     if (bodies.length === 2) return new Response(frame({type:'response.output_item.done',item:output[2]})+'data: {"type":"res');
     return new Response(frame({type:'response.completed',response:{status:'completed',output:bodies.length===1 ? [output[1]] : answer}}));
@@ -137,26 +137,44 @@ test('truncated stream retries only the unfinished step with completed tool resu
   expect(result.steps.at(-1)?.response.text).toBe('Both files read.');
 });
 
-test('truncated stream recovery stops after one retry and skips cancellation, explicit failures and quota', async () => {
-  for (const kind of ['eof','reset','stop','cancelled','failed','incomplete','quota','429']) {
+test('truncated stream recovery stops after three retries and skips cancellation, refusals and quota', async () => {
+  for (const kind of ['eof','reset','stop','cancelled','failed','incomplete','filtered','503','quota','429']) {
     const controller=new AbortController();let count=0;
-    const call=createChatGPTPlanCall({credential,fetcher:(async()=>{
+    const call=createChatGPTPlanCall({waits:[0,0,0],credential,fetcher:(async()=>{
       count++;
       if(kind==='stop') controller.abort(Error('explicit stop'));
+      if(kind==='503') return new Response(null,{status:503});
+      if(kind==='filtered') return new Response(frame({type:'response.incomplete',response:{status:'incomplete',incomplete_details:{reason:'content_filter'}}}));
       if(kind==='429') return new Response(null,{status:429});
       if(kind==='quota') return new Response(frame({type:'error',code:'rate_limit_exceeded'}));
       if(kind==='reset') return new Response(new ReadableStream({start(c){c.error(new TypeError('socket closed'));}}));
       return new Response(kind==='failed'||kind==='incomplete'||kind==='cancelled'?frame({type:'response.'+kind}):'');
     }) as unknown as typeof fetch});
-    await expect(call(request(),{model:'gpt-plan-test',signal:controller.signal})).rejects.toThrow(kind==='stop'?'explicit stop':kind==='cancelled'?'cancelled':kind==='quota'||kind==='429'?'usage limit':'before');
-    expect(count).toBe(kind==='eof'||kind==='reset'?2:1);
+    await expect(call(request(),{model:'gpt-plan-test',signal:controller.signal})).rejects.toThrow(kind==='stop'?'explicit stop':kind==='cancelled'?'cancelled':kind==='quota'||kind==='429'?'usage limit':kind==='503'?'HTTP 503':'before');
+    expect(count).toBe(['eof','reset','failed','incomplete','503'].includes(kind)?4:1);
   }
 });
 
 test('truncated stream cannot replay an already completed call ID',async()=>{
   let requests=0, writes=0;
-  const call=createChatGPTPlanCall({credential,fetcher:(async()=>new Response(++requests===2?'':frame({type:'response.completed',response:{status:'completed',output:[output[1]]}}))) as unknown as typeof fetch});
+  const call=createChatGPTPlanCall({waits:[0,0,0],credential,fetcher:(async()=>new Response(++requests===2?'':frame({type:'response.completed',response:{status:'completed',output:[output[1]]}}))) as unknown as typeof fetch});
   await expect(runAgent({call,history:[],buildPrompt:h=>request([...h]),callOptions:{model:'gpt-plan-test'},nativeToolExecution:false,
     executeTool:async()=>{writes++;return {content:'saved once'};}})).rejects.toThrow('action was not repeated');
   expect(requests).toBe(3);expect(writes).toBe(1);
+});
+
+// Owner 23 Dec: turns 5023c7d1 and 81e406f0 stopped because ChatGPT itself reported a failure, which was never asked again.
+test('truncated stream recovery also goes on when ChatGPT itself breaks the answer off', async () => {
+  const bodies:string[]=[], ran:string[]=[];
+  const call=createChatGPTPlanCall({waits:[0,0,0],credential,fetcher:(async(_:string,init:RequestInit)=>{
+    bodies.push(String(init.body));
+    if(bodies.length===2||bodies.length===3) return new Response(frame({type:'response.failed',response:{status:'failed',error:{code:'server_error'}}}));
+    return new Response(frame({type:'response.completed',response:{status:'completed',output:bodies.length===1?[output[1]]:answer}}));
+  }) as unknown as typeof fetch});
+  const result=await runAgent({call,history:[],buildPrompt:h=>request([...h]),callOptions:{model:'gpt-plan-test'},nativeToolExecution:false,
+    executeTool:async tool=>{ran.push(tool.id);return {content:'saved once'};}});
+  expect(bodies).toHaveLength(4);
+  expect(new Set(bodies.slice(1)).size).toBe(1);
+  expect(ran).toEqual(['call-a']);
+  expect(result.steps.at(-1)?.response.text).toBe('Both files read.');
 });

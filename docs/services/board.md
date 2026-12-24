@@ -85,6 +85,12 @@ Each reading runs on the subscription it is for, also inside the board's own pro
 
 ![[../../board/src/harness/claude-code.ts#probeClaudeCodeQuotaOf]]
 
+## Interrupted ChatGPT answers
+
+When the connection drops, ChatGPT reports a failure or its server returns a 5xx error, the board asks for the same step again after 2, 15 and 60 seconds, then stops the turn with Continue. The request already holds every finished tool result, so no tool runs twice. A stop, a refusal, a content filter and a used-up quota are not retried here.
+
+![[../../board/src/harness/chatgpt-responses.ts#createChatGPTPlanCall]]
+
 ## Turn details
 
 Every step shows its comment, its tools, each tool's command and output, with nothing folded.
