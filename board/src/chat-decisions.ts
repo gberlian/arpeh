@@ -75,7 +75,7 @@ function answerSaid(d: Decision, a: DecisionAnswer): string {
 /** The turn an answered decision starts in the chat that asked it (owner 7 Dec: answering did not wake the agent).
  * Owner 23 Dec: a changed answer arrives once, with the old one beside it. */
 export function answerMessage(d: Decision, a: DecisionAnswer, previous?: DecisionAnswer): string {
-  if (!previous) return `The owner answered your decision '${d.title}': ${answerSaid(d, a)}`;
+  if (!previous) return `${a.by ?? "The owner"} answered your decision '${d.title}': ${answerSaid(d, a)}`;
   const old = answerSaid(d, previous);
-  return `The owner changed the answer to your decision '${d.title}' (${d.id}). Act on the new answer, and say in your reply what you change in work already done on the old one.\n\nNew answer: ${answerSaid(d, a)}\n\nOld answer: ${old.length > 4000 ? `${old.slice(0, 4000)}… (shortened; decision_answer_read ${d.id} gives it in full)` : old}`;
+  return `${a.by ?? "The owner"} changed the answer to your decision '${d.title}' (${d.id}). Act on the new answer, and say in your reply what you change in work already done on the old one.\n\nNew answer: ${answerSaid(d, a)}\n\nOld answer: ${old.length > 4000 ? `${old.slice(0, 4000)}… (shortened; decision_answer_read ${d.id} gives it in full)` : old}`;
 }

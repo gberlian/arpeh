@@ -6,7 +6,7 @@ type CardTask = { text?: string; verdict?: { exit?: number } | null };
 export type WorkspaceCard = { id: string; title: string; purpose?: string; agentWorking?: boolean; quotaWait?: { resetsAt: number; guessed?: boolean; slow?: boolean };
   agent?: { running?: boolean; updatedAt?: string; ended?: { at?: string; line?: string } };
   tasks?: CardTask[]; previews?: { name: string }[] };
-export type FeedTurn = { author?:string; latest?:string; pending?:string; hasSteps?:boolean; waitUntil?:number; model?:string; effort?:string; chat: string; projectId: string; turn: string; at: string; endedAt?: string; text: string; by?: string; answer?: string; error?: string; busy?: boolean; source?: string; title: string };
+export type FeedTurn = { author?:string; sender?:string; latest?:string; pending?:string; hasSteps?:boolean; waitUntil?:number; model?:string; effort?:string; chat: string; projectId: string; turn: string; at: string; endedAt?: string; text: string; by?: string; answer?: string; error?: string; busy?: boolean; source?: string; title: string };
 
 /** "5 min ago", "3 h ago", "2 d ago"; empty when the time is unknown. */
 export function ago(iso: string | undefined, now = Date.now()) {

@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { installDir } from '../config.ts';
-import { catalogFile, configForModel, modelCatalog, providerOfModel, type CatalogModel } from './model-catalog.ts';
+import { catalogFile, configForModel, modelCatalog, providerOfModel, subscriptionList, type CatalogModel } from './model-catalog.ts';
+import { updateClaudeProgram } from './claude-program.ts';
 import { chatGPTPlanProfile } from './chatgpt-plan.ts';
 import { customModels, customProviders, customUrl, isCustomId, readCustomUrls, visibleCustomUrls } from './custom-urls.ts';
 import { refreshCustomModels } from './custom-url-call.ts';
@@ -72,7 +73,7 @@ export async function chatModels(root:string, ray:string, cfg:HarnessConfig, ref
     const stale = custom.map(p => p.id).filter(id => refresh || Date.now()-(customUrl(id)?.checkedAt ?? 0) > 3_600_000);
     if (refresh) await refreshCustomModels(stale); else if (stale.length) void refreshCustomModels(stale).catch(() => {});
     const models = !rows.some(p => !isCustomId(p.id)) ? [] : await modelCatalog(target,configured ? cfg.model : undefined,undefined,{file:catalogFile(root,ray),refresh,accounts:rows.filter(p => !isCustomId(p.id)).map(p => p.id)});
-    const listed = models.map(m => m.provider === 'claude' && !m.efforts && target.auth === 'oauth' && Bun.which('claude')
+    const listed = models.map(m => m.provider === 'claude' && !m.efforts && target.auth === 'oauth'
       ? {...m,efforts:[...CLAUDE_CODE_EFFORTS]} : m);
     for (const {id} of custom) for (const m of customModels(customUrl(id) ?? {models:[]},target.provider)) {
       const same = listed.findIndex(x => x.id === m.id), next = {id:m.id,name:m.name,provider:target.provider,...(m.efforts ? {efforts:m.efforts} : {})};
@@ -82,6 +83,21 @@ export async function chatModels(root:string, ray:string, cfg:HarnessConfig, ref
     return listed;
   }));
   return groups.flat();
+}
+
+export type SubscriptionModels = { provider:string; label:string; models:{id:string;name:string}[] };
+/** Refresh models: every signed-in subscription with every model its provider lists for it now. A teammate sees the names of
+ * this workspace's own subscriptions only. */
+export async function refreshSubscriptionModels(root:string, ray:string, teammate = false):Promise<SubscriptionModels[]> {
+  const {accounts,customUrls} = await listSubscriptions(ray), plan = chatGPTPlanProfile(), file = catalogFile(root,ray);
+  const rows = accounts.filter(a => a.signedIn && !(plan?.connected && a.provider === 'codex' && a.own && a.email === plan.email))
+    .map(a => ({id:a.id,provider:a.provider,label:a.label,shared:!('workspace' in a && a.workspace)}));
+  if (plan?.connected) rows.push({id:'plan',provider:'codex',label:plan.email ?? 'ChatGPT',shared:true});
+  const named = (label:string, shared:boolean) => teammate && shared ? "The board's subscription" : label;
+  if (rows.some(row => row.provider === 'claude')) await updateClaudeProgram().catch(() => {});
+  const [lists] = await Promise.all([Promise.all(rows.map(row => subscriptionList(file,row.provider,row.id,true).catch(() => []))), refreshCustomModels(customUrls.map(row => row.id)).catch(() => {})]);
+  return [...rows.map((row,i) => ({provider:row.provider === 'claude' ? 'Claude' : 'ChatGPT',label:named(row.label,row.shared),models:lists[i]!.map(({id,name}) => ({id,name}))})),
+    ...customUrls.map(row => ({provider:'Custom URL',label:named(row.label,!row.workspace),models:(customUrl(row.id)?.models ?? []).map(({id,name}) => ({id,name}))}))];
 }
 
 /** Main models, then the mid-size and the small ones: a turn out of quota goes to the nearest size first. */

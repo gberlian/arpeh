@@ -48,7 +48,7 @@ import { isCustomId } from './harness/custom-urls.ts';
 import { forgetCustomLimits } from './harness/turn-routing.ts';
 import { connectCustomUrl, saveCustomUrl } from './custom-url-routes.ts';
 import { teamSubscriptions } from "./team-subscriptions.ts";
-import { cancelSubscriptionSignIn, clearInterruptedSignIns, openSignIns, listSubscriptions, removeSubscription, startSubscriptionSignIn, submitSubscriptionCode, subscriptionInUse, subscriptionSignInState, useSubscription } from './harness/subscriptions.ts';
+import { cancelSubscriptionSignIn, clearInterruptedSignIns, keepClaudeCurrent, openSignIns, listSubscriptions, removeSubscription, startSubscriptionSignIn, submitSubscriptionCode, subscriptionInUse, subscriptionSignInState, useSubscription } from './harness/subscriptions.ts';
 import { probeClaudeCodeQuota, probeClaudeCodeQuotaOf } from './harness/claude-code.ts';
 import { handleWorkspaceChat, WORKSPACE_CHAT_ROUTE } from './workspace-chat.ts';
 import { movedProjectLocation, workspaceAlias } from './workspace-admin.ts';
@@ -95,6 +95,7 @@ startServiceManager(s.root,config.features);
 // Owner 22 Dec: this start is the restart new turns waited for; they start now, and each minute any that arrived late.
 endHold(s.root);
 void clearInterruptedSignIns().catch(e=>console.error('Interrupted sign-ins:',(e as Error).message));
+if(process.env.NODE_ENV!=='test'){void keepClaudeCurrent();setInterval(()=>void keepClaudeCurrent(),3_600_000).unref?.();}
 const startHeld=()=>{for(const ray of projectNames(s.root)){try{const resumed=resumeHeldTurns(s.root,ray);if(resumed.length)console.log('Started after the board restart: '+ray+' '+resumed.join(', '));}catch(e){console.error('Held turns in '+ray+':',e);}}};
 setTimeout(startHeld,5000).unref?.();setInterval(startHeld,60_000).unref?.();
 // Owner 7 Dec: turns a restart cut off continue by themselves once the board is back.
@@ -302,7 +303,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
       const quotaWs=projectNames(s.root).find(n=>n===u.searchParams.get('workspace')),quotaOf=subscriptionInUse('claude',quotaWs),askQuota=()=>probeClaudeCodeQuota(quotaWs);
       let quota=await subscriptionUsage(askQuota,false,Date.now(),quotaOf);
       if(quota&&u.searchParams.has('refresh')&&Date.now()-quota.at>60_000)quota=await subscriptionUsage(askQuota,true,Date.now(),quotaOf);
-      r=Response.json(quota??{error:'Claude Code did not report the subscription quota. Check its sign-in on the board host.'},{headers:{'cache-control':'no-store'}});}
+      r=Response.json(quota??{error:'Claude did not report the subscription quota. Check its sign-in in Settings, Subscriptions.'},{headers:{'cache-control':'no-store'}});}
     } else if(p==='/api/board/model-defaults') {
       // Owner 22 Dec: the model and thinking level new workspaces start on, one for Claude and one for GPT.
       const m=await import('./harness/model-defaults.ts');

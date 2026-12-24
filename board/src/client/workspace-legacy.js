@@ -136,10 +136,10 @@ function decisionNode(c, changing = false) {
     const list = options => h('ul', null, options.map(o => h('li', null, o.label + (o.detail ? ' · ' + o.detail : ''))));
     const options = d.questions ? d.questions.filter(q => q.options?.length > 1).flatMap(q => [h('h4', null, String(q.question)), list(q.options)]) : d.options.length > 1 ? [list(d.options)] : [];
     const earlier = [...(x.answer.earlier || [])].reverse();
-    return h('section', { class:'card-decision answered' }, title, question, h('p', { class:'decision-answer' }, [earlier.length ? 'Answer changed' : 'Answered', when(x.answer.at)].filter(Boolean).join(' · ')), h('dl', { class:'decision-chosen' }, rows),
+    return h('section', { class:'card-decision answered' }, title, question, h('p', { class:'decision-answer' }, [earlier.length ? 'Answer changed' : 'Answered', x.answer.by, when(x.answer.at)].filter(Boolean).join(' · ')), h('dl', { class:'decision-chosen' }, rows),
       locked ? null : h('div', { class:'decision-change' }, h('button', { type:'button', 'data-change-answer':'1' }, 'Change answer')),
       earlier.length ? h('section', { class:'decision-options content-group' }, h('h3', null, 'Earlier answers'), h('div', { class:'scroll-pane', tabindex:'0', 'aria-label':'Earlier answers' },
-        h('dl', { class:'decision-chosen' }, earlier.flatMap(old => [h('dt', null, when(old.at)), h('dd', null, savedAnswerText(d, old))])))) : null,
+        h('dl', { class:'decision-chosen' }, earlier.flatMap(old => [h('dt', null, [old.by, when(old.at)].filter(Boolean).join(' · ')), h('dd', null, savedAnswerText(d, old))])))) : null,
       options.length ? h('section', { class:'decision-options content-group' }, h('h3', null, 'Options considered'), h('div', { class:'scroll-pane', tabindex:'0', 'aria-label':'Options considered' }, options)) : null);
   }
   const change = current ? '1' : undefined;
@@ -3428,13 +3428,13 @@ function chatTurnNode(data, turn, current) {
     const key = "message:" + who + ":" + turn.id;
     return h("div", { key:who, class:"msg" + (openMessages.has(key) ? " open" : ""), "data-scroll-key":key, ref:rawHtml(html) });
   };
-  const sender = data.feed && turn.title ? turn.title + (turn.by ? " · " + turn.by : "") : turn.by;
+  const writer = turn.sender || turn.by || "Owner", sender = data.feed && turn.title ? turn.title + " · " + writer : writer;
   const incoming = () => cachedChatHtml("owner:" + turn.id, (turn.source || "") + "|" + turn.text + "|" + (turn.images?.length || 0),
     () => (turn.source ? agentEventHtml(turn) : chatMd(turn.text)) + chatImagesHtml(turn.images));
   const reply = () => cachedChatHtml("reply:" + turn.id, turn.answer + "|" + (turn.events?.length || 0), () => linkAskedDecisions(chatMd(turn.answer, { project:data.projectId, chat:turn.chat || data.id }), turn));
   const start = data.projectId && turn.id === data.projectId;
   return h("div", { key:turn.id, class:"ex", id:"turn-" + turn.id, "data-agent-turn":turn.id },
-    start ? null : h("div", { key:"asked", class:"turn " + (turn.source ? "board-event" : "owner") }, (sender || data.shared) ? h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, sender || "Owner") : null, message("owner", incoming())),
+    start ? null : h("div", { key:"asked", class:"turn " + (turn.source ? "board-event" : "owner") }, h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, sender), message("owner", incoming())),
     h("div", { key:"session", class:"turn session" },
       h("div", { key:"meta", class:"agent-turn-activity" }, access ? h("small", null, [...facts,stamp].filter(Boolean).join(" · ")) : h("button", { key:"open", type:"button", "data-chat-turn":turn.id, "data-turn-chat":turn.chat, title:"Open what happened in this turn" },
         facts.join(" · ") + (facts.length ? " · " : ""), h("time", { datetime:at }, stamp)),
@@ -3470,7 +3470,7 @@ function feedView(data) {
 function waitingTurnNode(item, data) {
   const html = cachedChatHtml("waiting:" + item.id, (item.text || "") + "|" + (item.images?.length || 0), () => chatMd(item.text || "") + (item.images?.length ? chatImagesHtml(item.images) : ""));
   return h("div", { key:"waiting:" + item.id, class:"ex waiting", id:"turn-" + item.id, "data-waiting-turn":item.id },
-    h("div", { key:"asked", class:"turn owner" }, (item.by || data.shared) ? h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, item.by || "Owner") : null,
+    h("div", { key:"asked", class:"turn owner" }, h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, item.sender || item.by || "Owner"),
       h("div", { key:"msg", class:"msg", ref:rawHtml(html) })),
     h("p", { key:"note", class:"turn-waiting mute" }, item.quota ? "Waiting for quota"
       : data?.restartWait ? "The board is updating. Your message is saved and will start by itself." : "Waiting · answered after the current reply"));
@@ -3536,7 +3536,7 @@ function drawParallelChat(data) {
     "Checkout ", h("code", null, data.checkout));
   const scope = chatAudience(data), current = data.turns.at(-1), working = data.feed ? data.turns.find(t => t.busy) : current;
   if (scope) data = { ...data, shared:true, turns:data.turns.filter(scope.show), waiting:data.waiting?.filter(scope.show) };
-  const hiddenWork = scope && data.busy && working && !scope.show(working) ? h("span",{role:"status"}, working.waitUntil ? (/asked to wait/.test(working.switchReason || "") ? "Waiting for the provider" : "Waiting for quota") : "Agent working for " + (working.by || "Owner") + "…") : null;
+  const hiddenWork = scope && data.busy && working && !scope.show(working) ? h("span",{role:"status"}, working.waitUntil ? (/asked to wait/.test(working.switchReason || "") ? "Waiting for the provider" : "Waiting for quota") : "Agent working for " + (working.by || (working.source ? "" : working.sender) || "Owner") + "…") : null;
   tradRender(h(Fragment, null, hiddenWork, brief, where), parallelMeta);
   parallelMeta.hidden = !(hiddenWork || brief || where);
   const keptTop = parallelLog.scrollTop, keptFollow = followLog;
@@ -6392,12 +6392,17 @@ document.getElementById("workspace-refresh-models").onclick = async e => {
   output.classList.remove("bad");
   output.textContent = "Refreshing…";
   try {
-    const [r, defaults] = await Promise.all([withPageToken(workspaceApi + "/model", JSON.stringify({ refresh:true }), AbortSignal.timeout(30000)), loadModelDefaults(true)]);
+    const [r, defaults] = await Promise.all([withPageToken(workspaceApi + "/model", JSON.stringify({ refresh:true }), AbortSignal.timeout(180000)), loadModelDefaults(true)]);
     const data = await r.json();
     if (!r.ok) throw Error(data.error || "Could not refresh the models.");
-    // Owner 22 Dec: what the refresh could not read, or an outdated Claude Code or Codex, is said in plain words.
+    // Owner 22 Dec: what the refresh could not read, or an outdated Codex, is said in plain words.
     const notes = [...new Set([...(data.notes || []), ...(defaults?.notes || [])])];
-    output.textContent = currentModels(data.models || []).length + " models" + (notes.length ? ". " + notes.join(" ") : "");
+    // Owner 25 Dec: every model of every signed-in subscription is listed; the chat menu keeps the newest of each kind.
+    const lists = data.lists || [], box = document.getElementById("workspace-model-lists"), total = new Set(lists.flatMap(s => s.models.map(m => m.id))).size;
+    box.hidden = !lists.length;
+    tradRender(h(Fragment, null, lists.flatMap((s, i) => [h("dt", { key:"t" + i, "data-no-translate":"" }, s.provider + " · " + s.label),
+      h("dd", { key:"d" + i, "data-no-translate":"" }, s.models.map(m => m.name).join(", ") || "No models could be read")])), box);
+    output.textContent = (lists.length ? total + " models. The chat menu shows the newest of each kind" : currentModels(data.models || []).length + " models") + (notes.length ? ". " + notes.join(" ") : "");
     output.classList.toggle("bad", notes.length > 0);
     workspaceModels = Promise.resolve(data);
     workspaceCatalog = data;
@@ -6432,7 +6437,7 @@ async function loadModelDefaults(refresh = false) {
   const form = modelDefaultsForm();
   if (!form || access) return null;
   try {
-    const r = refresh ? await withPageToken("/api/board/model-defaults", JSON.stringify({ refresh:true }), AbortSignal.timeout(30000))
+    const r = refresh ? await withPageToken("/api/board/model-defaults", JSON.stringify({ refresh:true }), AbortSignal.timeout(180000))
       : await fetch("/api/board/model-defaults", { cache:"no-store" });
     if (!r.ok) { form.hidden = true; return null; }
     const data = await r.json();

@@ -262,7 +262,7 @@ export class Companies {
       }
       if (action === "answer") {
         if (typeof b.id !== "string" || typeof b.key !== "string" || typeof b.note !== "string" || !this.safeDecisions(ray, this.load(ray)).includes(b.id)) return missing();
-        const answer = this.decisions.answer(ray, b.id, b.key, b.note, b.change === true, true); this.audit(ray, member, {decision: b.id, answer}); return json({ok: true, answer});
+        const answer = this.decisions.answer(ray, b.id, b.key, b.note, b.change === true, true, { by: member.person }); this.audit(ray, member, {decision: b.id, answer}); return json({ok: true, answer});
       }
       return missing();
     } catch (e) { return e instanceof SharingError || e instanceof EditError || e instanceof DecisionError ? json({error: e.message}, e.status) : missing(); }

@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 /** Plain-file decision inbox. A ray owns its files; only answers are written by the board. */
+import { memberAuthor, memberName } from "./people.ts";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readSync,
   readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -34,7 +35,9 @@ export type Decision = { id: string; title: string; question: string; options: D
   allowNote: boolean; questions?: DecisionQuestion[]; deadline?: string; createdAt: string; project?: string;
   /** The project chat that asked it: the owner's answer starts a turn there (owner 7 Dec). */ chat?: string };
 /** earlier: the answers this one replaced, oldest first. */
-export type DecisionAnswer = ({ key: string; note: string; at: string; answers?: never } | { answers: Record<string, QuestionAnswer>; at: string; key?: never; note?: never }) & { earlier?: DecisionAnswer[] };
+export type DecisionAnswer = ({ key: string; note: string; at: string; answers?: never } | { answers: Record<string, QuestionAnswer>; at: string; key?: never; note?: never }) & { earlier?: DecisionAnswer[] } & Answerer;
+/** Who answered: a named person, or the owner. Answers saved before 25 Dec carry neither. */
+export type Answerer = { by?: string; author?: string; owner?: true };
 export type InboxItem = { ray: string; id: string; state: "pending" | "answered" | "error";
   decision?: Decision; answer?: DecisionAnswer; applicationPending?: boolean; error?: string; card?: { result: string; index: number; text: string }; folder: "pending" | "answered" };
 
@@ -151,8 +154,9 @@ export function storedAnswer(raw: unknown, decision: Decision): DecisionAnswer {
   const earlier = object(raw) && Array.isArray(raw.earlier) ? raw.earlier.flatMap(old => { try { return [oneStored(old, decision)]; } catch { return []; } }) : [];
   return { ...oneStored(raw, decision), ...(earlier.length ? { earlier } : {}) };
 }
+const answererOf = (raw: unknown): Answerer => object(raw) && typeof raw.by === "string" ? { by: raw.by, ...(typeof raw.author === "string" ? { author: raw.author } : {}) } : object(raw) && raw.owner === true ? { owner: true } : {};
 function oneStored(raw: unknown, decision: Decision): DecisionAnswer {
-  try { return validateAnswer(raw, decision, true); }
+  try { return { ...validateAnswer(raw, decision, true), ...answererOf(raw) }; }
   catch (e) {
     if (!decision.questions?.length || !object(raw) || raw.answers !== undefined || (typeof raw.key !== "string" && typeof raw.note !== "string")) throw e;
     const q = decision.questions.find((x) => x.text) ?? decision.questions[0]!;
@@ -365,12 +369,12 @@ export class DecisionService {
     return { pending: pending.length, errors: list.filter((x) => x.state === "error").length,
       oldestAgeMs: oldest === null ? null : Math.max(0, this.clock() - oldest) };
   }
-  answer(ray: string, id: string, key: string | Record<string, QuestionAnswer>, note: string, change = false, allowUnlisted = false): DecisionAnswer {
-    return this.record(ray, id, key, note, change, allowUnlisted).answer;
+  answer(ray: string, id: string, key: string | Record<string, QuestionAnswer>, note: string, change = false, allowUnlisted = false, from: Answerer = {}): DecisionAnswer {
+    return this.record(ray, id, key, note, change, allowUnlisted, from).answer;
   }
   /** Saves an answer. Only change replaces one, and the replaced answer stays in the same file, so both are written at
    * once. saved is false when the same answer was already there. */
-  record(ray: string, id: string, key: string | Record<string, QuestionAnswer>, note: string, change = false, allowUnlisted = false): { answer: DecisionAnswer; previous?: DecisionAnswer; saved: boolean } {
+  record(ray: string, id: string, key: string | Record<string, QuestionAnswer>, note: string, change = false, allowUnlisted = false, from: Answerer = {}): { answer: DecisionAnswer; previous?: DecisionAnswer; saved: boolean } {
     if (!ID.test(id)) issue('invalid decision id');
     this.full = undefined;
     const folder = rayFolder(this.root, ray, allowUnlisted), legacy = path.join(folder, 'decisions');
@@ -383,7 +387,7 @@ export class DecisionService {
     else throw new DecisionError(404, 'pending decision not found');
     const file = path.join(dir, `${id}.json`);
     const decision = parseItem(folder, 'pending', id, legacyRecord(file, folder, readJson(file)));
-    const answer = validateAnswer({ ...(typeof key === 'string' ? {key, note} : {answers:key}), at: new Date(this.clock()).toISOString() }, decision);
+    const answer: DecisionAnswer = { ...validateAnswer({ ...(typeof key === 'string' ? {key, note} : {answers:key}), at: new Date(this.clock()).toISOString() }, decision), ...(from.by ? { by: from.by, ...(from.author ? { author: from.author } : {}) } : from.owner ? { owner: true as const } : {}) };
     const dest = answerFile(dir, id);
     const previous = existsSync(dest) ? storedAnswer(readJson(dest, MAX_ANSWER_FILE), decision) : undefined;
     if (previous && (change || decision.questions) && sameAnswer(previous, answer)) return { answer: previous, previous, saved: false };
@@ -444,7 +448,7 @@ export async function wakeAskingChat(root: string, ray: string, id: string, answ
     const decision = readDecision(rayFolder(root, ray), id);
     if (!decision.chat) return null;
     const [{ answerMessage }, { sendToChat }] = await Promise.all([import("./chat-decisions.ts"), import("./harness/project-chats.ts")]);
-    return sendToChat(root, ray, decision.chat, answerMessage(decision, answer, previous), start);
+    return sendToChat(root, ray, decision.chat, answerMessage(decision, answer, previous), start, undefined, {}, { by: answer.by, author: answer.author, byOwner: answer.owner });
   } catch (e) { console.error(`Decision ${id}: could not tell the chat that asked it:`, e instanceof Error ? e.message : e); return null; }
 }
 export async function handleDecisionsApi(req: Request, url: URL, service: DecisionService,
@@ -479,7 +483,7 @@ export async function handleDecisionsApi(req: Request, url: URL, service: Decisi
       (body.change !== undefined && typeof body.change !== "boolean"))
       return json({ error: "ray, id, and either key/note or answers required" }, 400);
     try {
-      const { answer, previous, saved } = service.record(body.ray, body.id, (body.answers ?? body.key) as string | Record<string, QuestionAnswer>, typeof body.note === "string" ? body.note : "", body.change === true);
+      const { answer, previous, saved } = service.record(body.ray, body.id, (body.answers ?? body.key) as string | Record<string, QuestionAnswer>, typeof body.note === "string" ? body.note : "", body.change === true, false, memberName(req) ? { by: memberName(req), author: memberAuthor(req) } : { owner: true });
       // A harness project hears of the answer at once (its own check runs every 10 s), so the chat shows it waiting for the next turn.
       if (existsSync(path.join(service.root, body.ray, ".board", "harness.json")))
         void import("./harness/runner.tsx").then((m) => m.collectEvents(service.root, body.ray as string)).catch(() => {});

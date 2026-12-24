@@ -17,9 +17,9 @@ export const isThinkingEffort = (value: unknown): value is ThinkingEffort => THI
 export type HarnessConfig = { provider: "claude" | "codex"; auth: "relay" | "oauth" | "apikey" | "chatgpt-plan"; model: string; effort?: ThinkingEffort; codexModelBeforePlan?: string; wakeMinutes?: number; replyLanguage?: ReplyLanguage; workflow?: "delivery" };
 export const usesChatGPTPlan = (cfg: Pick<HarnessConfig, "provider" | "auth">) => cfg.provider === "codex" && cfg.auth === "chatgpt-plan";
 export const claudeCredentialsFile = () => process.env.JSX_AI_CLAUDE_CREDENTIALS || `${process.env.USERPROFILE || process.env.HOME}/.claude/.credentials.json`;
-/** macOS Claude Code keeps its sign-in in Keychain. Use the native client when the file-based login isn't available. */
+/** A Claude subscription is used only through Anthropic's own program (claude-program.ts). */
 export const usesClaudeCode = (cfg: Pick<HarnessConfig, "provider" | "auth">) =>
-  cfg.provider === "claude" && (cfg.auth === "oauth" || cfg.auth === "relay" && !RELAY) && !existsSync(claudeCredentialsFile());
+  cfg.provider === "claude" && (cfg.auth === "oauth" || cfg.auth === "relay" && !RELAY);
 export type Connection = { ok: boolean; model: string; detail: string };
 
 /** The relay for auth "relay": HARNESS_RELAY_URL, else the endpoint Claude Code itself is configured with

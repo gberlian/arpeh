@@ -19,5 +19,5 @@ export function modelCall(cfg: Provider, workspace?: string): (prompt: JsxAiNode
   const row = customInUse(cfg.provider, workspace);
   if (row) return (prompt, options = {}) => callCustomUrl(row.id, prompt, { ...options, model: modelInUse(cfg, String(options.model ?? ''), workspace) });
   if (usesChatGPTPlan(cfg)) return createChatGPTPlanCall();
-  return usesClaudeCode(cfg) ? (prompt, options) => callClaudeCode(prompt, options) : callLLM;
+  return usesClaudeCode(cfg) ? (prompt, options) => callClaudeCode(prompt, options, undefined, workspace ? subscriptionInUse('claude', workspace) : undefined) : callLLM;
 }

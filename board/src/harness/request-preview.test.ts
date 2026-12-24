@@ -13,7 +13,7 @@ import type { HarnessConfig } from "./provider.ts";
 const realFetch = globalThis.fetch, realEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.startsWith("JSX_AI_")));
 afterEach(() => {
   globalThis.fetch = realFetch;
-  for (const name of Object.keys(process.env)) if (name.startsWith("JSX_AI_") && !(name in realEnv)) delete process.env[name];
+  for (const name of Object.keys(process.env)) if ((name.startsWith("JSX_AI_") || name === "ANTHROPIC_API_KEY") && !(name in realEnv)) delete process.env[name];
   Object.assign(process.env, realEnv);
 });
 
@@ -23,10 +23,9 @@ const system = "You are an independent Apetown agent.";
 const cfg: HarnessConfig = { provider: "claude", auth: "oauth", model: "claude-sonnet-5-5" };
 
 test("the Context window's instructions and tools are the ones a turn sends", async () => {
-  // The Claude Code login is read from a file; a machine that keeps it in its keychain has none.
-  const credentials = path.join(mkdtempSync(path.join(tmpdir(), "request-preview-")), "credentials.json");
-  writeFileSync(credentials, JSON.stringify({ claudeAiOauth: { accessToken: "test" } }));
-  process.env.JSX_AI_CLAUDE_CREDENTIALS = credentials;
+  // An API key goes straight to Anthropic; a subscription goes through Anthropic's own program (claude-program.ts).
+  process.env.ANTHROPIC_API_KEY = "test";
+  const cfg: HarnessConfig = { provider: "claude", auth: "apikey", model: "claude-sonnet-5-5" };
   const before = { cache: process.env.JSX_AI_PROMPT_CACHE, auth: process.env.JSX_AI_ANTHROPIC_AUTH };
   const preview = nextRequest(system, tools(), "# Context\n\nBrief.", cfg, "C:/tmp/checkout");
   // The server's own environment is left as it was.
@@ -40,9 +39,10 @@ test("the Context window's instructions and tools are the ones a turn sends", as
   }) as typeof fetch;
   await callLLM(projectChatRequest(system, tools(), "# Context\n\nBrief.", "hello"), { ...projectChatOptions(cfg, "C:/tmp/checkout"), retries: 0 } as any);
 
-  expect(preview.system).toBe(sent.system.map((block: any) => block.text).join("\n\n"));
-  expect(preview.system.startsWith(CLAUDE_CODE_INTRO + "\n\nYou are")).toBe(true);
-  expect(preview.added).toEqual([{ text: CLAUDE_CODE_INTRO, reason: "Claude Code login" }]);
+  expect(preview.system).toBe([sent.system].flat().map((block: any) => typeof block === "string" ? block : block.text).join("\n\n"));
+  expect(preview.system).toStartWith("You are an independent Apetown agent.");
+  expect(preview.system).not.toContain(CLAUDE_CODE_INTRO);
+  expect(preview.added).toEqual([]);
   expect(preview.tools.map(tool => tool.name)).toEqual(["board_status", "checkpoint"]);
   expect(preview.tools.map(tool => tool.schema)).toEqual(sent.tools.map((tool: any) => tool.input_schema));
   expect(preview.tools.every(tool => tool.tokens > 0)).toBe(true);
@@ -51,8 +51,8 @@ test("the Context window's instructions and tools are the ones a turn sends", as
   expect(total).toBe(context + instructions + toolTokens);
 });
 
-test("no Claude Code line for an API key or for Codex", () => {
-  for (const other of [{ ...cfg, auth: "apikey" }, { provider: "codex", auth: "oauth", model: "gpt-5.6-sol" }] as HarnessConfig[]) {
+test("no Claude Code line for a subscription, an API key or Codex", () => {
+  for (const other of [cfg, { ...cfg, auth: "apikey" }, { provider: "codex", auth: "oauth", model: "gpt-5.6-sol" }] as HarnessConfig[]) {
     const preview = nextRequest(system, tools(), "# Working memory", other, "C:/tmp/checkout");
     expect(preview.system).not.toContain("Claude Code");
     expect(preview.added).toEqual([]);

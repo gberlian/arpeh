@@ -34,7 +34,7 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
   <div id="workspace-subscriptions"></div>
   <output id="workspace-subscriptions-status" role="status"></output>
   <output id="workspace-provider-status" role="status"></output>
-  <div id="workspace-model-tools" hidden><button type="button" class="quiet" id="workspace-refresh-models">Refresh models</button><output role="status"></output></div>
+  <div id="workspace-model-tools" hidden><button type="button" class="quiet" id="workspace-refresh-models">Refresh models</button><output role="status"></output><dl id="workspace-model-lists" hidden></dl></div>
   <form id="model-defaults" hidden><p>New workspaces start on</p>
     <div class="model-default-row"><span>Claude</span><select name="claude-model" aria-label="Claude model for new workspaces" data-no-translate></select><select name="claude-effort" aria-label="Claude thinking level for new workspaces"></select></div>
     <div class="model-default-row"><span>GPT</span><select name="codex-model" aria-label="GPT model for new workspaces" data-no-translate></select><select name="codex-effort" aria-label="GPT thinking level for new workspaces"></select></div>
@@ -144,6 +144,9 @@ body.in-project nav.top #open-workspace-settings { display:none; }
 .workspace-connection-action button { margin-top:6px; }
 .workspace-connection-action .primary { background:var(--done); border-color:var(--done); color:var(--ink); font-weight:600; }
 #workspace-model-tools:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:9px; margin-top:12px; }
+#workspace-model-lists:not([hidden]) { flex:1 0 100%; margin:0; display:grid; gap:2px; font-size:calc(12px * var(--font-scale)); }
+#workspace-model-lists dt { overflow-wrap:anywhere; }
+#workspace-model-lists dd { margin:0 0 8px; color:var(--mute); }
 #model-defaults:not([hidden]) { display:grid; gap:6px; margin-top:16px; padding-top:12px; border-top:1px solid var(--rule); }
 #model-defaults p { margin:0 0 2px; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
 .model-default-row { display:grid; grid-template-columns:6ch minmax(0,1fr) minmax(0,9rem); gap:8px; align-items:center; }

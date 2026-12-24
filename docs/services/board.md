@@ -89,6 +89,16 @@ Each reading runs on the subscription it is for, also inside the board's own pro
 
 ![[../../board/src/harness/claude-code.ts#probeClaudeCodeQuotaOf]]
 
+## Claude without installing anything
+
+Anthropic allows a Claude subscription only in its own program. The board downloads that program unmodified, checks it against its published checksum, keeps it in its own data folder and updates it once a day and on Refresh models. Sign-in, replies, quota and model lists go through it.
+
+![[../../board/src/harness/claude-program.ts#claudeProgram]]
+
+![[../../board/src/harness/claude-program.ts#install]]
+
+![[../../board/src/harness/claude-program.ts#keepClaudeProgram]]
+
 ## ChatGPT sign-in with a one-time code
 
 ChatGPT's normal sign-in page returns to the computer that runs the board. A teammate, or the owner on another device, gets a one-time code instead:
@@ -386,10 +396,16 @@ On phones one row of tabs sits under the header on every tab: **Board**, **Chat*
 The chat picker groups Claude and GPT and offers the newest revision of each family that any signed-in subscription this workspace may use lists, also when its quota is used up. A sign-in check that does not answer keeps its last result. **Refresh models** rebuilds the list. An older selection stays visible in its chat; refreshing never rewrites a chat, a thinking level or a past turn. Choosing a model changes this chat only; a model sent with an agent request applies only to that request. Queued requests with overrides or different authors stay separate.
 
 ![[../../board/src/harness/chat-models.ts#chatModels]]
-![[../../board/src/harness/model-catalog.ts#claudeCodeLists]]
+![[../../board/src/harness/model-catalog.ts#subscriptionLists]]
 ![[../../board/src/current-models.ts#currentModels]]
 ![[../../board/src/client/model-menu.ts#fillModelMenu]]
 ![[../../board/src/harness/project-chats.ts#startQueuedTurn]]
+
+## Who sent a message
+
+![[../../board/src/harness/message-sender.ts#messageSender]]
+
+![[../../board/src/harness/message-sender.ts#forwardedFrom]]
 
 ## Continuing a stopped request
 
@@ -453,7 +469,13 @@ Settings › Subscriptions has Refresh models and, under it, the model and think
 
 ![[../../board/src/harness/model-defaults.ts#saveModelDefaults]]
 
-A refresh that reads no models, or finds Claude Code or Codex older than its current release, says so next to the button instead of quietly keeping the old list.
+Refresh models asks every signed-in Claude and ChatGPT subscription for its own list and shows each list in full under the button. A list that cannot be read keeps its last result. The chat menu shows the newest model of each kind.
+
+![[../../board/src/harness/chat-models.ts#refreshSubscriptionModels]]
+
+![[../../board/src/harness/model-catalog.ts#subscriptionList]]
+
+A refresh that reads no models, or finds Codex older than its current release, says so next to the button.
 
 ![[../../board/src/harness/cli-versions.ts#cliVersionNotes]]
 

@@ -489,7 +489,7 @@ if (import.meta.main) {
           if (usesChatGPTPlan(want)) return callLLM(prompt,{...o,runtime:"codex"});
           if (want.provider==="claude") {
             process.env.APETOWN_CLAUDE_SUBSCRIPTION=profile.id;
-            if (usesClaudeCode(want) || (want.auth==="oauth" && Bun.which("claude") && want.effort))
+            if (usesClaudeCode(want))
               return callClaudeCode(prompt,o,p=>liveOutput.note("model",{tail:p.text.slice(-6000),thinking:p.thinkingTokens,chars:p.chars}),profile.id);
           }
           return callLLM(prompt,o);

@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { home, installDir } from "../config.ts";
+import { claudeProgram, claudeProgramReady, keepClaudeProgram } from "./claude-program.ts";
 import { customProviders, customUrl, isCustomId, readCustomUrls, saveCustomUrls, visibleCustomUrls } from "./custom-urls.ts";
 
 export type SubscriptionProvider = "claude" | "codex";
@@ -69,7 +70,7 @@ function activeDir(provider: SubscriptionProvider, workspace?: string) {
 
 /** The provider's command: the installed one, else fetched on demand. */
 export function subscriptionCli(provider: SubscriptionProvider): string[] {
-  const found = Bun.which(provider);
+  const found = provider === "claude" ? claudeProgram() : Bun.which(provider);
   if (found) return [found];
   // The board's own packages include Codex, so a server without the command downloads nothing.
   const bundled = path.resolve(import.meta.dir, "../../node_modules/@openai/codex/bin/codex.js");
@@ -118,7 +119,7 @@ function claudeProfileStatus(dir: string | undefined): Status {
 /** Nothing when the command did not answer: that is not the same as signed out. */
 async function claudeStatus(dir: string | undefined): Promise<Status | undefined> {
   // An installed CLI can also resolve credentials held in the macOS Keychain.
-  const cli = process.platform === "linux" ? null : Bun.which("claude");
+  const cli = process.platform === "linux" ? null : claudeProgram();
   if (!cli) return claudeProfileStatus(dir);
   try {
     const child = Bun.spawn([cli, "auth", "status"], { env: envFor("claude", dir), stdin: "ignore", stdout: "pipe", stderr: "ignore", signal: AbortSignal.timeout(12_000) });
@@ -233,6 +234,8 @@ function finishedSignIn(id: string) {
   const state = readState(), account = state.accounts.find(a => a.id === id);
   if (account?.pending) { delete account.pending; saveState(state); }
 }
+/** Keeps the Claude program current on a board where someone has signed in to Claude. */
+export const keepClaudeCurrent = () => keepClaudeProgram(() => readState().accounts.some(a => a.provider === "claude") || existsSync(path.join(home(), ".claude.json")));
 /** A board that stopped during a first sign-in leaves an empty subscription behind; the next start removes it. */
 export async function clearInterruptedSignIns() {
   for (const { provider, id, workspace } of readState().accounts.filter(a => a.pending))
@@ -254,6 +257,7 @@ export async function startSubscriptionSignIn(provider: unknown, account: unknow
   if (!isProvider(provider)) throw Error("Choose Claude or ChatGPT.");
   // ChatGPT's normal sign-in page returns to the computer that runs the board; anywhere else a one-time code is used.
   const device = provider === "codex" && (!!scope || !local);
+  if (provider === "claude") await claudeProgramReady();
   if (scope && (!scope.workspace || !scope.valid() || account && !workspaceAccount(scope.workspace, provider, account))) throw Error("Subscription not found.");
   const state = readState();
   let id: string, fresh = false;

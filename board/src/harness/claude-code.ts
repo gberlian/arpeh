@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { noteQuota, parseQuota } from "./subscription-usage.ts";
+import { claudeProgram, claudeProgramReady } from "./claude-program.ts";
 import { isCustomId } from "./custom-urls.ts";
 import { applySubscriptionEnv, subscriptionEnv, subscriptionInUse, workspaceOfFolder } from "./subscriptions.ts";
 import type { CallOptions, JsonObject, JsxAiNode, LLMResponse, ToolCall } from "jsx-ai";
@@ -53,8 +54,9 @@ async function runClaudeCode(input: string, args: string[], signal: AbortSignal,
   // The workspace's own subscription, else the board default (owner 10 Dec). A named account always wins, also in a pinned turn:
   // owner 19 Dec, every row of Subscriptions showed the same usage because each reading ran on the pinned sign-in.
   const { ANTHROPIC_API_KEY: _apiKey, ANTHROPIC_AUTH_TOKEN: _authToken, ...env } = account !== undefined ? subscriptionEnv("claude", account) : process.env.APETOWN_PIN_SUBSCRIPTIONS === "1" ? process.env : applySubscriptionEnv({ ...process.env }, workspace);
+  const program = await claudeProgramReady();
   const child = Bun.spawn([
-    "claude", "-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--strict-mcp-config",
+    program, "-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--strict-mcp-config",
     "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", ...(onProgress ? ["--include-partial-messages"] : []), ...args,
   ], { cwd, env, stdin:Buffer.from(input), stdout:"pipe", stderr:"ignore", signal });
   const [output, status] = await Promise.all([readOutput(child.stdout, onProgress, onChunk), child.exited]);
@@ -83,7 +85,7 @@ export function parseClaudeCodeModels(output: string) {
 export async function claudeCodeModels(account?: string) {
   try {
     const input = JSON.stringify({ type:"control_request", request_id:"apetown-models", request:{ subtype:"initialize" } }) + "\n";
-    const { output, status } = await runClaudeCode(input, [], AbortSignal.timeout(5000), undefined, undefined, undefined, undefined, account);
+    const { output, status } = await runClaudeCode(input, [], AbortSignal.timeout(20_000), undefined, undefined, undefined, undefined, account);
     return status === 0 ? parseClaudeCodeModels(output) : [];
   } catch { return []; }
 }
@@ -125,7 +127,7 @@ export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {
       // Owner 10 Dec: two turns died because a viewed screenshot was deleted before a later step re-read it.
       let size = -1; try { size = statSync(file).size; } catch {}
       if (size < 0) { content.push({ type:"text", text:"(The image " + path.basename(file) + " was shown earlier and has since been deleted.)" }); continue; }
-      if (size > 8 * 1024 * 1024) throw Error("The image is too large for Claude Code.");
+      if (size > 8 * 1024 * 1024) throw Error("The image is too large for Claude.");
       content.push({ type:"image", source:{ type:"base64", media_type:image.mimeType ?? "image/png", data:readFileSync(file).toString("base64") } });
     }
   }
@@ -139,35 +141,35 @@ export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {
   const signal = options.signal ? AbortSignal.any([idle.signal, options.signal]) : idle.signal;
   const { output, status } = await runClaudeCode(input, args, signal, cwd, onProgress, undefined, touch, account).catch(error => {
     if (signal.aborted) throw signal.reason;
-    throw Error("Claude Code could not start. Make sure the claude command is installed on the board host.");
+    throw Error(claudeProgram() ? "Claude could not start on the board's machine. Try again." : (error as Error).message);
   }).finally(() => clearTimeout(timer));
   noteQuota(output, undefined, account || process.env.APETOWN_CLAUDE_SUBSCRIPTION || subscriptionInUse("claude", workspaceOfFolder(cwd)));
   const result = output.split("\n").reverse().find(line => line.includes('"type":"result"'));
-  if (!result) throw Error("Claude Code exited before returning a reply. Check its local sign-in.");
+  if (!result) throw Error("Claude stopped before returning a reply. Check its sign-in in Settings, Subscriptions.");
   const raw = JSON.parse(result);
   if (status || raw.is_error) {
     // Owner 21 Dec: a subscription out of quota is told apart, so the chat waits for it instead of dropping its messages.
     const quota = parseQuota(output);
     if (quota && (quota.status === "rejected" || quota.windows.some(w => w.status === "rejected")) || /usage limit|limit reached|out of (usage|credits)/i.test(String(raw.result ?? "")))
       throw Error("The Claude subscription reached its usage limit.");
-    throw Error("Claude Code could not reply. Check its local login, model access, or remaining usage.");
+    throw Error("Claude could not reply. Check its local login in Settings, Subscriptions, its model access, or its remaining usage.");
   }
 
   const toolCalls: ToolCall[] = [];
   const answer = tools.length ? raw.structured_output : { text:raw.result, calls:[] };
-  if (!answer || typeof answer.text !== "string" || !Array.isArray(answer.calls)) throw Error("Claude Code returned an incomplete response.");
+  if (!answer || typeof answer.text !== "string" || !Array.isArray(answer.calls)) throw Error("Claude returned an incomplete response.");
   // Owner 20 Dec: a workspace agent turn said "the board tool wasn't available": the model had called the tools directly
   // (the CLI refused each one) and then sent no calls. Those attempted calls are the step's calls.
   const attempted = answer.calls.length ? null : attemptedCalls(output, tools.map(tool => tool.name));
   if (attempted?.calls.length) { answer.calls = attempted.calls; answer.text = attempted.text; }
   for (const call of answer.calls) {
     if (!call || !tools.some(tool => tool.name === call.name) || typeof call.args !== "string")
-      throw Error("Claude Code requested an unavailable tool.");
+      throw Error("Claude requested an unavailable tool.");
     // Owner 19 Dec: arguments that do not parse (usually a response cut off mid-call) go back to the model as that tool's error instead of ending the turn.
     let input: JsonObject;
     try { input = parseToolArgs(call.args) as JsonObject; }
     catch (error) { input = { invalid_arguments:(error as Error).message + ". The arguments (" + call.args.length + " characters) were probably cut off: send this call again in smaller parts." }; }
-    if (!input || typeof input !== "object" || Array.isArray(input)) throw Error("Claude Code returned invalid tool arguments.");
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw Error("Claude returned invalid tool arguments.");
     toolCalls.push({ name:call.name, args:input });
   }
   const usage = raw.usage as CliUsage | undefined;
@@ -202,7 +204,7 @@ export function attemptedCalls(output: string, names: string[]) {
 export function parseToolArgs(text: string): unknown {
   try { return JSON.parse(text); } catch (error) {
     const repaired = text.replace(/\\([\s\S])/g, (pair, c: string) => '"\\/bfnrtu'.includes(c) ? pair : "\\\\" + c);
-    try { return JSON.parse(repaired); } catch { throw Error("Claude Code returned tool arguments that are not valid JSON: " + (error as Error).message); }
+    try { return JSON.parse(repaired); } catch { throw Error("Claude returned tool arguments that are not valid JSON: " + (error as Error).message); }
   }
 }
 

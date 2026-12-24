@@ -1,4 +1,4 @@
-/** Owner 22 Dec: Refresh models says when Claude Code or Codex is older than its current release, instead of quietly
+/** Owner 22 Dec: Refresh models says when Codex is older than its current release, instead of quietly
  * keeping a list that lacks the newest models. */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -30,9 +30,8 @@ async function latest(pkg: string): Promise<string | null> {
     return r.ok ? (await r.json() as { version?: string }).version ?? null : null;
   } catch { return null; }
 }
-export async function cliVersionNotes(which: { claude?: boolean; codex?: boolean }): Promise<string[]> {
+export async function cliVersionNotes(which: { codex?: boolean }): Promise<string[]> {
   const checks: [string, string, Promise<string | null>][] = [];
-  if (which.claude) checks.push(["Claude Code", "@anthropic-ai/claude-code", version(["claude", "--version"])]);
   if (which.codex) checks.push(["Codex", "@openai/codex", Promise.resolve(bundledCodex() ?? version(["codex", "--version"]))]);
   const notes = await Promise.all(checks.map(async ([name, pkg, have]) => {
     const [installed, current] = await Promise.all([have, latest(pkg)]);

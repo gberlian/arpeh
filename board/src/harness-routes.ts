@@ -1,3 +1,6 @@
+import { refreshSubscriptionModels } from "./harness/chat-models.ts";
+import { memberName } from "./people.ts";
+import { RELAY } from "./harness/provider.ts";
 import { customNotes } from "./harness/custom-url-call.ts";
 import { isCustomId } from "./harness/custom-urls.ts";
 import { subscriptionInUse } from "./harness/subscriptions.ts";
@@ -73,13 +76,14 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
     if (!cfg) return json({ error:"This workspace has no provider." }, 409);
     const body = req.method === "POST" ? await req.json().catch(() => null) : null;
     // Settings > Refresh models: { refresh: true } reads the providers' lists now instead of waiting a day.
-    const list = await projectModelOptions(cfg.provider === "codex" ? "codex" : "claude", cfg.model, root, ray, body?.refresh === true)
+    const lists = body?.refresh === true ? await refreshSubscriptionModels(root, ray, !!memberName(req)) : undefined;
+    const list = await projectModelOptions(cfg.provider === "codex" ? "codex" : "claude", cfg.model, root, ray, !!lists && (cfg.auth === "apikey" || cfg.auth === "relay" && !!RELAY))
       .catch((error: Error) => error);
     if (list instanceof Error) return json({ error:list.message }, 502);
     const defaultModel = cfg.provider === "codex" ? (cfg.auth === "chatgpt-plan" ? workspaceModel(cfg) : CODEX_DEFAULT) : CLAUDE_DEFAULT;
-    // Owner 22 Dec: a refresh names what it could not read and an outdated Claude Code or Codex.
+    // Owner 22 Dec: a refresh names what it could not read and an outdated Codex.
     const notes = body?.refresh === true ? [...catalogNotes(catalogFile(root, ray)), ...customNotes.values(), ...await (await import("./harness/cli-versions.ts"))
-      .cliVersionNotes({ claude:cfg.provider === "claude" && cfg.auth !== "apikey" && !isCustomId(subscriptionInUse("claude", ray)), codex:cfg.provider === "codex" && cfg.auth !== "chatgpt-plan" && !isCustomId(subscriptionInUse("codex", ray)) })] : [];
+      .cliVersionNotes({ codex:cfg.provider === "codex" && cfg.auth !== "chatgpt-plan" && !isCustomId(subscriptionInUse("codex", ray)) })] : [];
     if (req.method === "POST" && body?.refresh !== true) {
       if (!body || typeof body !== "object") return json({ error:"Choose a model." }, 400);
       const choice = modelChoice(body, defaultModel, list);
@@ -93,7 +97,7 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
     }
     const last = turns(root, ray).reverse().find(t => typeof t.model === "string" && t.model && providerOfModel(t.model) === cfg.provider)?.model ?? null;
     const saved = workspaceModel(cfg);
-    return json({ live:last, defaultModel, saved, effort:cfg.model === saved ? cfg.effort : undefined, models:list, grouped:true, harness:true, provider:cfg.provider, auth:cfg.auth, ...(notes.length ? { notes } : {}) });
+    return json({ live:last, defaultModel, saved, effort:cfg.model === saved ? cfg.effort : undefined, models:list, grouped:true, harness:true, provider:cfg.provider, auth:cfg.auth, ...(lists ? { lists } : {}), ...(notes.length ? { notes } : {}) });
   }
   if (route === "harness-context") {
     // Exactly what the project's model reads on its next turn, section by section.

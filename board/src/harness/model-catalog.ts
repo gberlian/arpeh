@@ -5,14 +5,15 @@ import { codexModels } from "./codex-models.ts";
 import { claudeCodeModels } from "./claude-code.ts";
 import { CLAUDE_CODE_EFFORTS, CLAUDE_DEFAULT, CODEX_DEFAULT, RELAY, legacyGPT, responsesEfforts, usesChatGPTPlan, usesClaudeCode, type HarnessConfig, type ThinkingEffort } from "./provider.ts";
 import { chatGPTPlanModels } from "./chatgpt-plan.ts";
-import { OWN } from "./subscriptions.ts";
+import { OWN, subscriptionEnv } from "./subscriptions.ts";
+import { updateClaudeProgram } from "./claude-program.ts";
 
 export type CatalogModel = Listed & { unlisted?: boolean; provider: "claude" | "codex" };
 const CLAUDE_BASE = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"];
 const credentials = () => process.env.JSX_AI_CLAUDE_CREDENTIALS || `${process.env.USERPROFILE || process.env.HOME}/.claude/.credentials.json`;
 type Listed = { id: string; name: string; efforts?: ThinkingEffort[]; defaultEffort?: ThinkingEffort };
 type ListKind = "claude" | "claude-api" | "claude-code" | "codex" | "chatgpt-plan";
-type CatalogCache = Partial<Record<ListKind | `claude-code:${string}`, { at: number; models: Listed[] }>>;
+type CatalogCache = Partial<Record<ListKind | `claude-code:${string}` | `codex:${string}`, { at: number; models: Listed[] }>>;
 /** Owner 7 Dec: the providers' model lists are read once a day (Settings > Refresh models reads them now), kept on disk
  * in the workspace's .board so a restart does not read them again. An empty answer is retried after 30 s. */
 export const CATALOG_TTL = 86_400_000;
@@ -20,7 +21,7 @@ const memory = new Map<string, CatalogCache>();
 const failed = new Map<string, number>();
 const loading = new Map<string, Promise<Listed[]>>();
 const notes = new Map<string, string>();
-const LIST_NAMES: Record<ListKind, string> = { "claude-code":"Claude Code", claude:"Claude", "claude-api":"The Claude API", codex:"Codex", "chatgpt-plan":"ChatGPT" };
+const LIST_NAMES: Record<ListKind, string> = { "claude-code":"Claude", claude:"Claude", "claude-api":"The Claude API", codex:"ChatGPT", "chatgpt-plan":"ChatGPT" };
 /** What the last refresh of this catalog file could not read, in plain words. */
 export const catalogNotes = (file: string) => [...notes].filter(([key]) => key.startsWith(file + "|")).map(([, note]) => note);
 export const catalogFile = (root: string, ray: string) => path.join(root, ray, ".board", "model-catalog.json");
@@ -35,7 +36,7 @@ function readCache(file: string): CatalogCache {
 async function cachedList(file: string, kind: keyof CatalogCache, refresh: boolean, load: () => Promise<Listed[]>): Promise<Listed[]> {
   const cache = readCache(file), held = cache[kind], key = file + "|" + kind;
   if (!refresh && held?.models.length && Date.now() - held.at < CATALOG_TTL &&
-      (kind !== "codex" || held.models.every(model => Array.isArray(model.efforts)))) return held.models;
+      (!kind.startsWith("codex") || held.models.every(model => Array.isArray(model.efforts)))) return held.models;
   if (!refresh && (failed.get(key) ?? 0) > Date.now()) return held?.models ?? [];
   const underway = loading.get(key);
   if (underway) return underway;
@@ -88,11 +89,18 @@ export async function claudeModels(fetcher: typeof fetch = fetch, apiKey?: strin
   return models;
 }
 
+/** What one subscription offers, as its provider lists it. Each list is kept by itself, so one that cannot be read keeps its last. */
+export function subscriptionList(file: string, provider: "claude" | "codex", id: string, refresh: boolean): Promise<Listed[]> {
+  if (id === "plan") return cachedList(file, "chatgpt-plan", refresh, async () => (await chatGPTPlanModels().catch(() => [])).map(m => ({ ...m, efforts:responsesEfforts(m.id) })));
+  const own = id === OWN || id === "apikey" || id === "relay", kind = provider === "claude" ? "claude-code" as const : "codex" as const;
+  return cachedList(file, own ? kind : `${kind}:${id}`, refresh, () => provider === "claude" ? claudeCodeModels(own ? OWN : id)
+    : codexModels(refresh, subscriptionEnv("codex", own ? OWN : id), own ? OWN : id));
+}
 /** Owner 25 Dec: subscriptions do not all offer the same models (one had no Opus), and a turn may run on any of them.
- * Each one's list is kept by itself, so one that cannot be read keeps its last list; the longest gives the order. */
-async function claudeCodeLists(file: string, refresh: boolean, accounts: string[] = [OWN]): Promise<Listed[]> {
-  const lists = await Promise.all(accounts.map(id =>
-    cachedList(file, id === OWN ? "claude-code" : `claude-code:${id}`, refresh, () => claudeCodeModels(id))));
+ * The longest list gives the order. */
+async function subscriptionLists(file: string, provider: "claude" | "codex", refresh: boolean, accounts: string[] = [OWN]): Promise<Listed[]> {
+  if (provider === "claude" && refresh) await updateClaudeProgram().catch(() => {});
+  const lists = await Promise.all(accounts.map(id => subscriptionList(file, provider, id, refresh).catch(() => [])));
   const all = new Map<string, Listed>();
   for (const m of lists.sort((a, b) => b.length - a.length).flat()) if (!all.has(m.id)) all.set(m.id, m);
   return [...all.values()];
@@ -107,12 +115,12 @@ export async function modelCatalog(cfg?: Pick<HarnessConfig, "provider"> & Parti
   const direct = cfg?.auth === "chatgpt-plan" && usesChatGPTPlan({ provider:cfg.provider, auth:cfg.auth });
   const nativeClaude = cfg?.provider === "claude" && !!cfg.auth && usesClaudeCode({ provider:cfg.provider, auth:cfg.auth });
   const [claude, codex] = await Promise.all([claudeOn
-    ? nativeClaude ? claudeCodeLists(file, refresh, cache.accounts) : cachedList(file, apiKey ? "claude-api" : "claude", refresh, () => claudeModels(fetch, apiKey))
+    ? nativeClaude ? subscriptionLists(file, "claude", refresh, cache.accounts) : cachedList(file, apiKey ? "claude-api" : "claude", refresh, () => claudeModels(fetch, apiKey))
     : Promise.resolve([]),
     cfg?.provider === "claude" ? Promise.resolve([]) : direct ? cachedList(file, "chatgpt-plan", refresh, () => chatGPTPlanModels().catch(error => {
       if (refresh) throw error;
       return [];
-    })) : cachedList(file, "codex", refresh, () => codexModels(refresh))]);
+    })) : subscriptionLists(file, "codex", refresh, cache.accounts)]);
   const entries = new Map<string, CatalogModel>();
   const add = (id: string, name = id, settings?: Pick<Listed, "efforts" | "defaultEffort">) => {
     const provider = providerOfModel(id);

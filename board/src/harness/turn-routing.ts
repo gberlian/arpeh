@@ -79,7 +79,7 @@ function failure(error:unknown) {
       // "Too many requests" alone is a slowdown; a used-up quota is named, or resets later than a short wait.
       return {quota:true, reset, reported:reset-Date.now()>SHORT_WAIT || /usage.limit|quota exceeded|out of quota|insufficient_quota/i.test(e.code+' '+e.message)};
     }
-    if (e.unavailable || e.status===401 || e.status===403 || /declined this model|not (?:logged|signed) in|local sign-in|Claude Code could not reply|model (?:is not supported|not found)/i.test(e.message)) return {quota:false,reset:0,reported:false};
+    if (e.unavailable || e.status===401 || e.status===403 || /declined this model|not (?:logged|signed) in|local sign-in|Claude (?:Code )?could not reply|model (?:is not supported|not found)/i.test(e.message)) return {quota:false,reset:0,reported:false};
   }
 }
 

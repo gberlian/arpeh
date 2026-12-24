@@ -7,6 +7,7 @@ import { runAgent } from "jsx-ai";
 import type { CodexReasoningEffort, ExtractedMessage } from "jsx-ai";
 import { atomicWrite } from "./harness/tasks.ts";
 import { callClaudeCode } from "./harness/claude-code.ts";
+import { claudeProgram } from "./harness/claude-program.ts";
 import { callCustomUrl } from "./harness/custom-url-call.ts";
 import { isCustomId } from "./harness/custom-urls.ts";
 import { customInUse } from "./harness/model-call.ts";
@@ -36,8 +37,8 @@ type Grant = TeamMember & { projectId: string };
 // A custom URL answers teammates too; the Codex program never does, because it brings its own tools.
 const connection = (base: HarnessConfig, workspace: string, model?: string) =>
   customInUse(model ? providerOfModel(model) : base.provider, workspace) ? chatConnection(base, model, workspace) : model ? chatConnection(base, model) : base;
-const usable = (p: Profile) => isCustomId(p.id) || p.auth === "chatgpt-plan" || p.provider === "claude" && !!Bun.which("claude");
-const answers = (config: HarnessConfig, workspace: string) => !!customInUse(config.provider, workspace) || usesChatGPTPlan(config) || config.provider === "claude" && config.auth === "oauth" && !!Bun.which("claude");
+const usable = (p: Profile) => isCustomId(p.id) || p.auth === "chatgpt-plan" || p.provider === "claude" && !!claudeProgram();
+const answers = (config: HarnessConfig, workspace: string) => !!customInUse(config.provider, workspace) || usesChatGPTPlan(config) || config.provider === "claude" && config.auth === "oauth" && !!claudeProgram();
 type Turn = RouteState & { retryable?:boolean; model?:string; effort?:ThinkingEffort; id: string; at?: string; endedAt?: string; text: string; by?: string; account?: string; reply?: string; error?: string; release?: Release; images?: ChatImage[] };
 /** One conversation per project (owner 13 Dec): every teammate assigned to it reads the same turns and waits for the same reply. */
 const room = (member: { workspace: string; projectId?: string }) => member.workspace + "/" + member.projectId;
