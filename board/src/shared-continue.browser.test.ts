@@ -1,3 +1,4 @@
+import { showMessages } from './shared-chat-fixture.ts';
 import { expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -45,7 +46,6 @@ test('shared Continue from a workspace link, Mine, Everyone, feed and project ta
   await visit('#turn-'+first);
   await tab.waitForFunction(p=>new URL(location.href).searchParams.get('project')===p,{},project);
   await tab.waitForSelector(button(first),{visible:true});
-  expect(await tab.$eval('#chat-audience button[aria-pressed=true]',e=>e.textContent)).toBe('Everyone');
   if(process.env.CHAT_SHOT)await tab.screenshot({path:process.env.CHAT_SHOT as `${string}.png`});
   const next=await resume(first,'Continue');
   expect(next.by).toBe('Bob');expect(next.author).not.toBe(author);expect(next.author).toBeTruthy();
@@ -72,11 +72,11 @@ test('shared Continue from a workspace link, Mine, Everyone, feed and project ta
   for(let i=0;i<120;i++){if(!(await ann.ask(otherRoute).then(r=>r.json())).busy) break;await Bun.sleep(60);}
   const otherTurns=path.join(board,'harness','chats',otherChat,'turns'),later=randomUUID();
   writeFileSync(path.join(otherTurns,later+'.json'),JSON.stringify({id:later,at:new Date().toISOString(),answer:'Unrelated',text:'Later',via:'workspace',by:'Bob'}));
-  await visit('?project='+other);await tab.waitForSelector('#chat-audience');
+  await visit('?project='+other);await tab.waitForSelector('#parallel-log .ex');
   await visit('');await tab.waitForSelector(button(third),{visible:true});
-  expect(await tab.$eval('#chat-audience button[aria-pressed=true]',e=>e.textContent)).toBe('Mine');
+  expect(await tab.$eval('[data-ps=audience]',e=>(e as HTMLSelectElement).value)).toBe('');
   expect(await tab.$eval('#turn-'+third+' .turn-by',e=>e.textContent)).toBe('Demo · Ann');
-  await tab.click('#chat-audience button:last-child');
+  await showMessages(tab,'all');
   await tab.waitForSelector('#turn-'+later,{visible:true});
   expect(await tab.$eval(button(third),e=>e.getAttribute('data-resume-chat'))).toBe(chat);
   expect((await resume(third,'Continue')).by).toBe('Ann');

@@ -2706,7 +2706,6 @@ const agentTabs = document.getElementById("agent-tabs");
 const workspaceLayout = document.getElementById("project-layout");
 const mobilePanes = document.getElementById("mobile-panes");
 const phoneLayout = matchMedia("(max-width:900px)");
-const audienceMenu = document.getElementById("audience-menu-slot");
 const newChatButton = document.getElementById("new-chat");
 const newChatDialog = document.getElementById("new-chat-dialog");
 const newChatForm = newChatDialog.querySelector("form");
@@ -3103,7 +3102,6 @@ function selectWorkspaceChat(id) {
   tradRender(isParallel ? h("p", { class:"mute" }, "Loading chat…") : null, parallelLog);
   followLog = true; jumpLatest.hidden = true;
   tradRender(null, parallelMeta);
-  tradRender(null, audienceMenu);
   parallelTools.clear();
   try { sessionStorage.setItem("workspace-chat-" + RAY, id); } catch {}
   paintComposer();
@@ -3422,7 +3420,6 @@ function waitingTurnNode(item, data) {
       : data?.restartWait ? "Waiting · starts when the board has restarted" : "Waiting · answered after the current reply"));
 }
 // Display only: never replace the shared chat, its busy turn, or its navigation targets.
-const audience = new Map();
 phoneLayout.addEventListener("change", () => {
   rowMenu.close(agentMenuTrigger);
   if (!TASK_BOARD && activeChatData) drawParallelChat(activeChatData);
@@ -3432,15 +3429,13 @@ function chatAudience(data) {
   if (!access && !me?.guest && !me?.shared) return null;
   const mine = item => item === withSentMessage.sent?.turn || (item.optimistic && item.id === withSentMessage.sent?.turn.id) || (access ? item.mine : me?.guest
     ? (item.author ? item.author === me.author : !!item.by && item.by === me.name) : !item.by && !item.author);
-  const key = data.feed ? "feed" : data.id || activeChat;
+  // A linked message shows whoever wrote it; the saved choice stays as it is.
   const linked = location.hash.startsWith("#turn-") && data.turns.find(t => "#turn-" + t.id === location.hash);
-  if (linked && !mine(linked) && linkedTurnShown !== location.hash) audience.set(key,true);
-  const everyone = !!audience.get(key);
-  const button = (label,all) => h("button", { key:label,type:"button","aria-pressed":String(everyone === all), onClick:() => {
-    audience.set(key,all); followLog = true; drawParallelChat(activeChatData);
-  }}, label);
-  return { show:item => everyone || mine(item), node:h("div", { key:"scope",id:"chat-audience",role:"group","aria-label":"Messages shown" }, button("Mine",false), button("Everyone",true)) };
+  const everyone = me?.audience?.() === "all";
+  return { show:item => everyone || item === linked || mine(item) };
 }
+// Owner 23 Dec: Mine or Everyone is chosen in the sidebar settings, not in a row of the chat.
+window.addEventListener("arpeh-chat-audience", () => { if (!activeChatData) return; followLog = true; drawParallelChat(activeChatData); });
 function drawParallelChat(data) {
   chatDrawnEdit = !!P?.editEnabled;
   data = feedView(data);
@@ -3454,10 +3449,8 @@ function drawParallelChat(data) {
   const scope = chatAudience(data), current = data.turns.at(-1), working = data.feed ? data.turns.find(t => t.busy) : current;
   if (scope) data = { ...data, shared:true, turns:data.turns.filter(scope.show), waiting:data.waiting?.filter(scope.show) };
   const hiddenWork = scope && data.busy && working && !scope.show(working) ? h("span",{role:"status"}, working.waitUntil ? "Waiting for quota" : "Agent working for " + (working.by || "Owner") + "…") : null;
-  const inMenu = !TASK_BOARD && phoneLayout.matches;
-  tradRender(inMenu ? scope?.node ?? null : null, audienceMenu);
-  tradRender(h(Fragment, null, inMenu ? null : scope?.node, hiddenWork, brief, where), parallelMeta);
-  parallelMeta.hidden = !((scope && !inMenu) || hiddenWork || brief || where);
+  tradRender(h(Fragment, null, hiddenWork, brief, where), parallelMeta);
+  parallelMeta.hidden = !(hiddenWork || brief || where);
   const keptTop = parallelLog.scrollTop, keptFollow = followLog;
   drawGuard = performance.now() + 250;
   renderKeepingScroll(parallelLog, data.turns.length || data.waiting?.length ? h(Fragment, null, [...data.turns.map(turn => chatTurnNode(data, turn, current)), ...(data.waiting || []).map(item => waitingTurnNode(item, data))])

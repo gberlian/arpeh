@@ -75,6 +75,15 @@ function client() {
   var width = field('Document width', 'width', [['narrow', 'Narrow'], ['', 'Normal'], ['wide', 'Wide'], ['full', 'Full width']], get(WIDTH));
   width[1].onchange = function () { set(WIDTH, width[1].value); applyMine(); };
   side.appendChild(theme[0]); side.appendChild(lang[0]); side.appendChild(font[0]); side.appendChild(size[0]); side.appendChild(line[0]); side.appendChild(width[0]);
+  // Owner 23 Dec: whose messages the chat shows, kept for this person in every project and after a reload or restart.
+  var SHOWN = 'arpeh-chat-audience:' + (me.author || me.username || 'owner');
+  me.audience = function () { return get(SHOWN); };
+  if (me.guest || me.shared) {
+    var shown = field('Chat messages', 'audience', [['', 'Mine'], ['all', 'Everyone']], get(SHOWN));
+    shown[1].removeAttribute('data-no-translate');
+    shown[1].onchange = function () { set(SHOWN, shown[1].value); window.dispatchEvent(new Event('arpeh-chat-audience')); };
+    side.appendChild(shown[0]);
+  }
   var nav = mk('nav', { 'aria-label': 'Your pages' });
   if (me.guest) { [me.workspace || ''].forEach(function (w, i, all) { nav.appendChild(mk('a', { href: '/board/p/' + encodeURIComponent(w) }, all.length > 1 ? w : 'Workspace board')); }); if (me.username) nav.appendChild(mk('a', { href: '/account/password' }, 'Change password')); }
   else { nav.appendChild(mk('a', { href: '/board/stats' }, 'Your stats')); nav.appendChild(mk('a', { href: '/board/projects' }, 'All workspaces')); }

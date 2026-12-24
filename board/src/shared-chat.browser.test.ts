@@ -1,3 +1,4 @@
+import { showMessages } from './shared-chat-fixture.ts';
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { withTeam } from "./shared-chat-fixture";
@@ -24,12 +25,17 @@ test('Mine and Everyone in workspace and project chats with Claude and GPT', asy
     await tab.setViewport({width:1320,height:820});
     for (const kind of ['workspace','project']) {
      await tab.goto(origin+'/board/p/team'+(kind==='project'?'?project='+project:''),{waitUntil:'domcontentloaded'});
-     await tab.waitForSelector('#chat-audience button[aria-pressed=true]',{visible:true});
+     // The choice made on the workspace page holds in the project and after a reload, for this person only.
+     if(kind==='project'){
+      const both=()=>tab.waitForFunction(()=>document.querySelectorAll('#parallel-log .ex').length===2);
+      await both();await tab.reload({waitUntil:'domcontentloaded'});await both();await showMessages(tab,'');
+     }
      await tab.waitForFunction(q=>document.querySelector('#parallel-log')?.textContent?.includes(q),{},name+' '+kind+' question');
      const log=()=>tab.$eval('#parallel-log',el=>el.textContent);
      expect(await log()).not.toContain((name==='Ann'?'Bob':'Ann')+' '+kind+' question');
      expect(await tab.$$eval('#parallel-log .ex',els=>els.length)).toBe(1);
-     await tab.click('#chat-audience button:last-child');expect(await tab.$$eval('#parallel-log .ex',els=>els.length)).toBe(2);
+     expect(await tab.$('#chat-audience')).toBeNull();
+     await showMessages(tab,'all');expect(await tab.$$eval('#parallel-log .ex',els=>els.length)).toBe(2);
      expect(await tab.$$eval('#parallel-log .turn-by',els=>els.map(e=>e.textContent))).toEqual(['Ann','Bob']);
      await tab.waitForSelector('#parallel-model:not(:disabled)');
      expect(await tab.$$eval('#parallel-model optgroup',els=>els.map(e=>e.label))).toEqual(['Claude','GPT']);
@@ -46,11 +52,11 @@ test('Mine and Everyone in workspace and project chats with Claude and GPT', asy
      await tab.goto(origin+'/board/p/team?project='+project+'#turn-'+first,{waitUntil:'domcontentloaded'});
      await tab.reload({waitUntil:'domcontentloaded'});
      await tab.waitForSelector('#turn-'+first,{visible:true});
-     expect(await tab.$eval('#chat-audience button[aria-pressed=true]',e=>e.textContent)).toBe('Everyone');
+     await showMessages(tab,'');expect(await tab.$('#turn-'+first)).not.toBeNull();
     }
     await tab.close();
    }
- }),35000);
+ }),60000);
 
 async function capture(tab:import('puppeteer-core').Page, name:string) {
   if(process.env.COMPACT_SHOTS) await tab.screenshot({path:`${process.env.COMPACT_SHOTS}/${name}.png`});
@@ -65,7 +71,7 @@ test('phone header and shared filter stay single across workspace, project and d
     for(let i=0;i<160;i++) {const d=await ann.ask('/chats/'+id).then(r=>r.json());if(!d.busy && d.turns.length===2)break;await Bun.sleep(70);}
   }
   const tab=await browser.newPage();tab.setDefaultTimeout(4500);
-  const summary='#agent-menu-trigger > summary', selected='#chat-audience [aria-pressed=true]';
+  const summary='#agent-menu-trigger > summary';
   const labels=()=>tab.$$eval('#parallel-log .turn-by',els=>els.map(el=>el.textContent));
   for (const kind of ['workspace','project']) {
     await tab.setViewport({width:320,height:668});
@@ -90,14 +96,13 @@ test('phone header and shared filter stay single across workspace, project and d
       });
       expect(await tab.$eval('#parallel-model',e=>e.getBoundingClientRect().height)).toBeLessThan(45);
       await capture(tab,kind+'-'+width);
-      expect(layout).toEqual({fits:true,row:true,count:2,overflow:false,filters:1,inMenu:true,metadata:0});
-      await tab.click(summary);await tab.waitForSelector(selected,{visible:true});
-      expect(await tab.$eval(selected,e=>e.textContent)).toBe('Mine');
+      expect(layout).toEqual({fits:true,row:true,count:2,overflow:false,filters:0,inMenu:false,metadata:0});
+      await tab.click(summary);await tab.waitForSelector('#agent-menu-trigger[open]');
       await capture(tab,kind+'-menu-'+width);
-      await tab.click('#chat-audience button:last-child');await tab.waitForSelector('#agent-menu-trigger:not([open])');
+      await tab.click(summary);await tab.waitForSelector('#agent-menu-trigger:not([open])');await showMessages(tab,'all');
       expect(await labels()).toEqual(['Ann','Bob']);
       expect(await tab.$eval('#reset-project-chat',e=>e.getClientRects().length)).toBe(0);
-      await tab.click(summary);await tab.click('#chat-audience button:first-child');
+      await showMessages(tab,'');
       expect(await labels()).toEqual(['Ann']);
     }
     expect(await tab.$eval('[data-project-detail=chat]',e=>e.getBoundingClientRect().height)).toBe(0);
@@ -107,13 +112,12 @@ test('phone header and shared filter stay single across workspace, project and d
     await tab.click('[data-mobile-pane=agents]');await tab.waitForSelector('#parallel-log',{visible:true});
     await tab.setViewport({width:1350,height:830});
     await tab.waitForSelector('[data-project-detail=chat]',{visible:true});
-    await tab.waitForSelector('#parallel-meta #chat-audience',{visible:true});
-    expect(await tab.$$eval('#chat-audience',els=>els.length)).toBe(1);
+    expect(await tab.$eval('#parallel-meta',e=>(e as HTMLElement).offsetHeight)).toBe(0);
     expect(await tab.$eval('#mobile-panes',e=>e.getBoundingClientRect().height)).toBe(0);
-    await tab.click('#chat-audience button:last-child');expect(await labels()).toEqual(['Ann','Bob']);
-    await capture(tab,kind+'-desktop');
+    await showMessages(tab,'all');expect(await labels()).toEqual(['Ann','Bob']);
+    await capture(tab,kind+'-desktop');await showMessages(tab,'');
   }
-}),32000);
+}),60000);
 
 test('compact model menu keeps the saved revision and manual effort across refresh', async()=>withTeam(async({ann,owner,browser,agent,gpt,claude})=>{
   expect((await ann.ask('/chats/'+agent.id+'/model',{model:gpt,effort:'high'})).status).toBe(200);

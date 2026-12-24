@@ -272,7 +272,7 @@ dialog#delivery-dialog { width:min(480px, calc(100vw - 32px)); padding:0; }
 #repo-folder-dialog [data-use-folder] { background:var(--done); color:var(--ink); border-color:transparent; font-weight:600; }
 .delivery-artifact-note { max-height:55vh; overflow:auto; overflow-wrap:anywhere; }
 .delivery-artifact-image { display:block; max-width:100%; max-height:65vh; object-fit:contain; margin:12px 0; }
-.mobile-panes, #audience-menu-slot:empty { display:none; }
+.mobile-panes { display:none; }
 .agent-tabs { display:flex; flex:none; gap:5px; overflow:auto; padding:8px 12px; border-bottom:1px solid var(--rule); }
 .agent-tabs button { flex:none; max-width:200px; border:1px solid transparent; border-radius:6px; background:none; color:var(--soft); font:inherit; padding:5px 9px; cursor:pointer;overflow-wrap:anywhere; }
 .agent-tabs button:hover { background:var(--hover); color:var(--text); }
@@ -328,7 +328,6 @@ details.earlier > summary:hover { color:var(--text); }
   .delivery-layout .chat-compose .chip-select select { overflow:hidden; text-overflow:ellipsis; font-size:14px !important; padding:5px 6px !important; }
   .delivery-layout .compose-bar output:empty { padding:0; }
   .delivery-layout .agent-menu-trigger > summary { padding:6px 10px; }
-  #agent-menu #chat-audience button { min-height:36px; }
   .delivery-layout .mobile-panes { display:flex; gap:2px; margin-inline-start:auto; flex:none; }
   .mobile-panes button { background:transparent; font:inherit; min-height:40px; padding:6px 8px; border:0; border-bottom:2px solid transparent; border-radius:0; color:var(--mute); }
   .mobile-panes button[aria-pressed=true] { color:var(--text); border-bottom-color:var(--done); }

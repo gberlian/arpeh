@@ -275,8 +275,8 @@ globalThis.fetch=async (url, options)=>{
           // One conversation per project: the other account reads the turn sent from the browser.
           expect((await team(api,{headers}).then(r=>r.json())).turns).toHaveLength(1);
           await tab.setViewport({width:390,height:844}); await tab.click('[data-mobile-pane=agents]'); await tab.waitForSelector('#chat-text',{visible:true});
-          await tab.click('#agent-menu-trigger summary');
-          await tab.waitForSelector('#agent-menu #chat-audience',{visible:true});
+          expect(await tab.$('#chat-audience')).toBeNull();
+          expect(await tab.$eval('[data-ps=audience]',e=>(e as HTMLSelectElement).value)).toBe('');
           expect(await tab.$$eval(ownerActions,nodes=>nodes.filter(el=>el.getClientRects().length).map(el=>el.outerHTML))).toEqual([]);
           expect(failures).toEqual([]);
         } catch(error) { console.error(tab.url(),failures,await tab.evaluate(()=>document.body.innerText.slice(0,700))); throw error; }

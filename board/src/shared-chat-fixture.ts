@@ -75,3 +75,12 @@ echo '{"type":"result","is_error":false,"result":"answered","structured_output":
   } finally {await browser.close();proxy.stop(true);}
  } finally {child.kill();await child.exited;rmSync(dir,{recursive:true,force:true});}
 }
+
+/** Chooses Mine ('') or Everyone ('all') in the sidebar settings with real clicks. */
+export async function showMessages(tab:import('puppeteer-core').Page, value:''|'all') {
+  await tab.click('#personal-sidebar-toggle');
+  await tab.waitForSelector('#personal-sidebar [data-ps=audience]',{visible:true});
+  await tab.select('#personal-sidebar [data-ps=audience]',value);
+  if(process.env.COMPACT_SHOTS) await tab.screenshot({path:`${process.env.COMPACT_SHOTS}/sidebar-${tab.viewport()?.width}-${value||'mine'}.png`});
+  await tab.click('#personal-sidebar-toggle');
+}

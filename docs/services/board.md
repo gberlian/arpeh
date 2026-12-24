@@ -329,7 +329,7 @@ Every open page of a workspace reads its shared theme every 4 s, and when it com
 
 On phones, **Projects** and **Chat** share the workspace header. Open **⋯** below it to change whose messages you see. On desktop the filter stays above the chat.
 
-**Mine** filters the existing chat for each teammate and the server owner. **Everyone** shows all authorized turns. A direct turn link reveals its target. Both views keep the same busy state, queue and conversation. Solo boards show all turns.
+**Chat messages** in the sidebar settings chooses Mine or Everyone. The browser keeps the choice for each person across projects, reloads and board restarts. **Mine** filters the existing chat for each teammate and the server owner. **Everyone** shows all authorized turns. A direct turn link reveals its target. Both views keep the same busy state, queue and conversation. Solo boards show all turns.
 
 ![[../../board/src/client/workspace-legacy.js#chatAudience]]
 
