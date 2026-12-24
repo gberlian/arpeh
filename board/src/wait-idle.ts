@@ -8,7 +8,7 @@
  * Asks the running board for its running turns every 3 s. Exit 0 when none run (or the board does not answer: nothing
  * to cut off), 1 when turns are still running after the timeout (default 300 s), 2 when the board is too old to say.
  *
- * --hold (owner 22 Dec): new turns wait in their chats from now on, so the running ones finish and the restart gets its
+ * --hold (owner 22 Dec): only after the first idle reading, briefly close admission and verify idle again before the restart gets its
  * turn. The hold stays after exit 0 and the restarted board ends it. Any other exit, or --release when the restart
  * failed, ends it and starts what waited. --root names the workspaces folder (default: this installation's). */
 import { settings } from "./config.ts";
@@ -20,41 +20,106 @@ const arg = (name: string, fallback: number) => {
   const v = i > 0 ? Number(Bun.argv[i + 1]) : NaN;
   return Number.isFinite(v) && v > 0 ? v : fallback;
 };
-const port = arg("port", 5195), timeoutMs = arg("timeout", 300) * 1000;
+const port = arg("port", 5195),
+  timeoutMs = arg("timeout", 300) * 1000;
 const url = "http://127.0.0.1:" + port + "/api/board/running-turns";
-const hold = Bun.argv.includes("--hold"), rootAt = Bun.argv.indexOf("--root");
-const root = rootAt > 0 ? Bun.argv[rootAt + 1]! : hold || Bun.argv.includes("--release") ? settings().root : "";
+const hold = Bun.argv.includes("--hold"),
+  rootAt = Bun.argv.indexOf("--root");
+const root =
+  rootAt > 0
+    ? Bun.argv[rootAt + 1]!
+    : hold || Bun.argv.includes("--release")
+      ? settings().root
+      : "";
 function release() {
   endHold(root);
-  const chats = projectNames(root).flatMap(ray => resumeHeldTurns(root, ray));
-  console.log("New turns may start again" + (chats.length ? "; started " + chats.length + " that waited." : "."));
+  const chats = projectNames(root).flatMap((ray) => resumeHeldTurns(root, ray));
+  console.log(
+    "New turns may start again" +
+      (chats.length ? "; started " + chats.length + " that waited." : "."),
+  );
 }
-if (Bun.argv.includes("--release")) { release(); process.exit(0); }
+if (Bun.argv.includes("--release")) {
+  release();
+  process.exit(0);
+}
 if (hold) {
-  holdTurns(root, timeoutMs + 5 * 60_000);
-  for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => { release(); process.exit(1); });
-  console.log("New turns wait until the board has restarted.");
+  for (const signal of ["SIGTERM", "SIGINT"] as const)
+    process.on(signal, () => {
+      release();
+      process.exit(1);
+    });
+  console.log("Waiting for idle. Chats remain open.");
 }
 type Running = { ray: string; chat: string; turn: string; at: string };
 
 async function running(): Promise<Running[] | null> {
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
-    if (response.status === 404) { console.log("This board does not report running turns yet; check by hand before restarting."); if (hold) release(); process.exit(2); }
+    if (response.status === 404) {
+      console.log(
+        "This board does not report running turns yet; check by hand before restarting.",
+      );
+      if (hold) release();
+      process.exit(2);
+    }
     if (!response.ok) return null;
     return ((await response.json()) as { turns: Running[] }).turns;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 const started = Date.now();
 let last = "";
 for (;;) {
   const turns = await running();
-  if (!turns) { console.log("Board not answering on port " + port + ": nothing to wait for."); process.exit(0); }
-  if (!turns.length) { console.log("No turn running" + (Date.now() - started > 1000 ? " (waited " + Math.round((Date.now() - started) / 1000) + " s)" : "") + "."); process.exit(0); }
-  const line = turns.map(t => t.ray + "/" + t.chat.slice(0, 8) + " since " + t.at).join(", ");
-  if (line !== last) { console.log("Waiting for " + turns.length + " running turn(s): " + line); last = line; }
-  if (Date.now() - started > timeoutMs) { console.log("Still running after " + Math.round(timeoutMs / 1000) + " s; not safe to restart."); if (hold) release(); process.exit(1); }
+  if (!turns && hold) {
+    console.error("Cannot confirm idle; refusing restart.");
+    process.exit(2);
+  }
+  if (!turns) {
+    console.log(
+      "Board not answering on port " + port + ": nothing to wait for.",
+    );
+    process.exit(0);
+  }
+  if (!turns.length) {
+    if (hold) {
+      holdTurns(root, 30_000);
+      const confirmed = await running();
+      if (!confirmed || confirmed.length) {
+        release();
+        if (!confirmed || Date.now() - started >= timeoutMs) process.exit(1);
+        await Bun.sleep(500);
+        continue;
+      }
+    }
+    console.log(
+      "No turn running" +
+        (Date.now() - started > 1000
+          ? " (waited " + Math.round((Date.now() - started) / 1000) + " s)"
+          : "") +
+        ".",
+    );
+    process.exit(0);
+  }
+  const line = turns
+    .map((t) => t.ray + "/" + t.chat.slice(0, 8) + " since " + t.at)
+    .join(", ");
+  if (line !== last) {
+    console.log("Waiting for " + turns.length + " running turn(s): " + line);
+    last = line;
+  }
+  if (Date.now() - started > timeoutMs) {
+    console.log(
+      "Still running after " +
+        Math.round(timeoutMs / 1000) +
+        " s; not safe to restart.",
+    );
+    if (hold) release();
+    process.exit(1);
+  }
   await Bun.sleep(3000);
 }
 

@@ -670,11 +670,11 @@ The rollout does these steps itself.
 
 | Step | Command, from the main checkout |
 |---|---|
-| Hold new turns and wait for the running ones | `bun board/src/wait-idle.ts --port 5197 --timeout 7200 --hold` |
+| Wait with chats open, then briefly hold new turns | `bun board/src/wait-idle.ts --port 5197 --timeout 7200 --hold` |
 | Exit 0: restart | `bgrun --restart arpeh-board` |
 | The restart failed: start what waited | `bun board/src/wait-idle.ts --release` |
 
-Running turns and open sign-ins finish. A new request waits in its chat, marked **The board is updating. Your message is saved and will start by itself.**, and the restarted board starts it with the same sender, model and files. The hold ends by itself five minutes after the timeout.
+Running turns and open sign-ins finish while idle chats start immediately. Updates included in the same restart share it and run their own checks. Only after an idle reading does the board close admission and check again. If work appeared it reopens immediately. During the handoff a new request waits in its chat, marked **The board is updating. Your message is saved and will start by itself.**, and the restarted board starts it with the same sender, model and files. The hold ends by itself after 30 seconds.
 
 ![[../../board/src/harness/restart-hold.ts#holdTurns]]
 

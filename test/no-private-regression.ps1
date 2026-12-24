@@ -6,6 +6,7 @@ $Tmp = Join-Path ([IO.Path]::GetTempPath()) ("arpe-private-" + [Guid]::NewGuid()
 try {
   [IO.File]::Copy((Join-Path $Repo 'test/no-private.ps1'), (Join-Path $Tmp 'repo/test/no-private.ps1'))
   [IO.File]::Copy((Join-Path $Repo 'test/deny-list.txt'), (Join-Path $Tmp 'repo/test/deny-list.txt'))
+  [IO.File]::Copy((Join-Path $Repo 'test/public-values.mjs'), (Join-Path $Tmp 'repo/test/public-values.mjs'))
   $script = Join-Path $Tmp 'repo/test/no-private.ps1'
   & pwsh -NoProfile -File $script
   if ($LASTEXITCODE -ne 0) { throw 'Clean fixture failed' }

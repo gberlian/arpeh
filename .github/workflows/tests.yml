@@ -1,6 +1,7 @@
 name: repository checks
 
 on:
+  workflow_call:
   push:
   pull_request:
 
@@ -15,6 +16,7 @@ jobs:
         node: ['20', '22']
     steps:
       - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}

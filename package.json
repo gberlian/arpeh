@@ -1,6 +1,10 @@
 {
   "name": "arpeh",
   "version": "0.1.2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gberlian/arpeh.git"
+  },
   "description": "ARPEH: a local board for leading agents to results",
   "bin": {
     "arpeh": "bin/apetown.mjs",

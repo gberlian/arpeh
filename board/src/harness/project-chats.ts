@@ -1,14 +1,40 @@
 import { messageSender } from "./message-sender.ts";
 import { createHash } from "node:crypto";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { boardProjects, getBoardProject, projectCodeRepository, projectMainBranch, projectMainRef, projectRepository, type DeliveryProject } from "../delivery-projects.ts";
+import {
+  boardProjects,
+  getBoardProject,
+  projectCodeRepository,
+  projectMainBranch,
+  projectMainRef,
+  projectRepository,
+  type DeliveryProject,
+} from "../delivery-projects.ts";
 import { parseRpm } from "../rpm.ts";
 import { applySubscriptionEnv, subscriptionInUse } from "./subscriptions.ts";
 import { quotaReading } from "./subscription-usage.ts";
-import { readConfig, CLAUDE_CODE_EFFORTS, responsesEfforts, usesClaudeCode, type HarnessConfig, type ThinkingEffort } from "./provider.ts";
+import {
+  readConfig,
+  CLAUDE_CODE_EFFORTS,
+  responsesEfforts,
+  usesClaudeCode,
+  type HarnessConfig,
+  type ThinkingEffort,
+} from "./provider.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { chatConnection } from "./chat-models.ts";
 import { subscriptionsKey } from "./chat-models.ts";
@@ -16,27 +42,96 @@ import { RECHECK, quotaOutOf, type RouteUpdate } from "./turn-routing.ts";
 import { restartHold } from "./restart-hold.ts";
 import type { RouteState } from "./turn-routing.ts";
 import { killProcessTree, spawnAsync } from "./tasks.ts";
-import { capturedUsage, modelUsage, turnDetails, type RuntimeCapture } from "./turn-trace.ts";
+import {
+  capturedUsage,
+  modelUsage,
+  turnDetails,
+  type RuntimeCapture,
+} from "./turn-trace.ts";
 import type { TurnRecord } from "./runner.tsx";
-import { appendTurnRecord, contextHistory, parseContextFile, renderContextFile, replaceContextSection, compactTurnRecords, extract, type MessageAttachment } from "jsx-ai";
+import {
+  appendTurnRecord,
+  contextHistory,
+  parseContextFile,
+  renderContextFile,
+  replaceContextSection,
+  compactTurnRecords,
+  extract,
+  type MessageAttachment,
+} from "jsx-ai";
 import { readWorkspaceSettings } from "../workspace-settings.ts";
-import { conflictNote, mergeAgentBranch, readMerges, saveMerge, type MergeResult } from "./agent-merge.ts";
+import {
+  conflictNote,
+  mergeAgentBranch,
+  readMerges,
+  saveMerge,
+  type MergeResult,
+} from "./agent-merge.ts";
 import { configuredCodeRoot } from "../doc-build.ts";
-import { HISTORY_NOTE, OLD_HISTORY_NOTE, updateHistoryIndex } from "./history-search.ts";
-import { markOutsideSeen, outsideCommits, outsideCommitsSection, recordOwnCommits, turnCommitsFile, type OutsideCommits } from "./outside-commits.ts";
-import { CONTEXT_MAX_CHARS, autoCompact, buildChatContext, chatBrief, contextPath, dropSetupHeader, ensureChatContext, messageHeading, oldConversation, seedFromChat, storedTurnRecord, writeContext, type StoredTurn } from "./chat-context.ts";
-import { OWNER_WORK_LINE, projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
+import {
+  HISTORY_NOTE,
+  OLD_HISTORY_NOTE,
+  updateHistoryIndex,
+} from "./history-search.ts";
+import {
+  markOutsideSeen,
+  outsideCommits,
+  outsideCommitsSection,
+  recordOwnCommits,
+  turnCommitsFile,
+  type OutsideCommits,
+} from "./outside-commits.ts";
+import {
+  CONTEXT_MAX_CHARS,
+  autoCompact,
+  buildChatContext,
+  chatBrief,
+  contextPath,
+  dropSetupHeader,
+  ensureChatContext,
+  messageHeading,
+  oldConversation,
+  seedFromChat,
+  storedTurnRecord,
+  writeContext,
+  type StoredTurn,
+} from "./chat-context.ts";
+import {
+  OWNER_WORK_LINE,
+  projectChatPrompt,
+  projectChatRequest,
+} from "./project-chat-prompt.ts";
 import { nextRequest, type RequestTokens } from "./request-preview.ts";
-import { chatFileNote, chatImageAttachments, chatImageView, discardChatImages, saveChatImages, type ChatImage, type ChatImageUpload } from "./chat-images.ts";
+import {
+  chatFileNote,
+  chatImageAttachments,
+  chatImageView,
+  discardChatImages,
+  saveChatImages,
+  type ChatImage,
+  type ChatImageUpload,
+} from "./chat-images.ts";
 import { taskToolTitle } from "../board-tasks.ts";
 import { turnErrorSummary } from "./model-fetch.ts";
 import { turnProduced, type Changed } from "./turn-produced.ts";
 import { boardTasks } from "../board-tasks.ts";
 
 export const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-type Card = { project: string; result: string; title: string; acceptance?: string };
+type Card = {
+  project: string;
+  result: string;
+  title: string;
+  acceptance?: string;
+};
 export type ProjectChat = {
-  id: string; title: string; createdAt: string; branch: string; base: string; card?: Card; model?: string; effort?: ThinkingEffort;
+  id: string;
+  title: string;
+  createdAt: string;
+  branch: string;
+  base: string;
+  card?: Card;
+  model?: string;
+  effort?: ThinkingEffort;
   projectId?: string;
   /** The workspace's own agent (owner 19 Dec): answers on the workspace page and forwards work to projects. */
   workspace?: true;
@@ -44,23 +139,80 @@ export type ProjectChat = {
   harness?: "lean";
 };
 /** A turn the owner (or a session, through the stop command) stopped: who, when, and the steps that had run. */
-export type TurnStop = { by: string; at: string; ran: string[]; killed?: boolean };
-type Turn = RouteState & { /** A decision answer the owner gave. */ byOwner?: true; /** Its file name in the queue, so a turn that goes back there keeps its place. */ place?: string; author?:string; id: string; at: string; text: string; pid?: number; answer?: string; error?: string; model?: string; effort?: ThinkingEffort;
-  provider?: TurnRecord["provider"]; auth?: TurnRecord["auth"]; endedAt?: string; source?: "restart" | "event"; resumedBy?: string; continuedFrom?: string;
-  originTurn?: string; stopped?: TurnStop; images?: ChatImage[]; /** The person who wrote it, when not the owner. */ by?: string; ownerAccess?: true; /** Sent from the workspace view's own chat. */ via?: "workspace" };
+export type TurnStop = {
+  by: string;
+  at: string;
+  ran: string[];
+  killed?: boolean;
+};
+type Turn = RouteState & {
+  /** A decision answer the owner gave. */ byOwner?: true;
+  /** Its file name in the queue, so a turn that goes back there keeps its place. */ place?: string;
+  author?: string;
+  id: string;
+  at: string;
+  text: string;
+  pid?: number;
+  answer?: string;
+  error?: string;
+  model?: string;
+  effort?: ThinkingEffort;
+  provider?: TurnRecord["provider"];
+  auth?: TurnRecord["auth"];
+  endedAt?: string;
+  source?: "restart" | "event";
+  resumedBy?: string;
+  continuedFrom?: string;
+  originTurn?: string;
+  stopped?: TurnStop;
+  images?: ChatImage[];
+  /** The person who wrote it, when not the owner. */ by?: string;
+  ownerAccess?: true;
+  /** Sent from the workspace view's own chat. */ via?: "workspace";
+};
 export type ChatTrace = Pick<TurnRecord, "provider" | "auth" | "model"> & {
-  ms?: number; usage?: TurnRecord["usage"]; reason?: import("jsx-ai").AgentStopReason;
+  ms?: number;
+  usage?: TurnRecord["usage"];
+  reason?: import("jsx-ai").AgentStopReason;
   /** Set when more than one model answered: the sum of its requests at their own rates, null when one is unknown. */
   estimate?: number[] | null;
   toolExecution?: "inside-codex-turn" | "after-runtime-response";
-  steps: { index: number; ms?: number; modelStartedMs?: number; modelMs?: number; responseText?: string; capture: RuntimeCapture;
+  steps: {
+    index: number;
+    ms?: number;
+    modelStartedMs?: number;
+    modelMs?: number;
+    responseText?: string;
+    capture: RuntimeCapture;
     /** The model response's own usage, for the step's token line and cost (owner 7 Dec). */
-    modelTokens?: TurnRecord["usage"]; model?: string; provider?: string }[];
+    modelTokens?: TurnRecord["usage"];
+    model?: string;
+    provider?: string;
+  }[];
 };
 export type ChatEvent =
-  | { kind: "start"; id: string; at?: string; name: string; input: unknown; step?: number; title?: string }
-  | { kind: "end"; id: string; at?: string; durationMs?: number; output: string; failed: boolean; /** full output length */ size?: number;
-    /** Pictures the tool returned, kept in chat-images (owner 20 Dec). */ images?: { file: string; name: string }[] }
+  | {
+      kind: "start";
+      id: string;
+      at?: string;
+      name: string;
+      input: unknown;
+      step?: number;
+      title?: string;
+    }
+  | {
+      kind: "end";
+      id: string;
+      at?: string;
+      durationMs?: number;
+      output: string;
+      failed: boolean;
+      /** full output length */ size?: number;
+      /** Pictures the tool returned, kept in chat-images (owner 20 Dec). */ images?: {
+        file: string;
+        name: string;
+      }[];
+    }
   /** Owner 10 Dec: what the model said with a step that also called tools, shown above that step's tools in the chat. */
   | { kind: "say"; id: string; at?: string; step?: number; text: string };
 
@@ -72,17 +224,34 @@ export class ChatError extends Error {
   }
 }
 
-const chatRoot = (root: string, ray: string) => path.join(root, ray, ".board", "harness", "chats");
-const directory = (root: string, ray: string, id: string) => path.join(chatRoot(root, ray), id);
-export const checkoutPath = (root: string, ray: string, id: string) => path.join(directory(root, ray, id), "checkout");
-const turnFile = (dir: string, id: string) => path.join(dir, "turns", id + ".json");
-const eventFile = (dir: string, id: string) => path.join(dir, "turns", id + ".jsonl");
-const traceFile = (dir: string, id: string) => path.join(dir, "turns", id + ".trace.json");
+const chatRoot = (root: string, ray: string) =>
+  path.join(root, ray, ".board", "harness", "chats");
+const directory = (root: string, ray: string, id: string) =>
+  path.join(chatRoot(root, ray), id);
+export const checkoutPath = (root: string, ray: string, id: string) =>
+  path.join(directory(root, ray, id), "checkout");
+const turnFile = (dir: string, id: string) =>
+  path.join(dir, "turns", id + ".json");
+const eventFile = (dir: string, id: string) =>
+  path.join(dir, "turns", id + ".jsonl");
+const traceFile = (dir: string, id: string) =>
+  path.join(dir, "turns", id + ".trace.json");
 /** Owner 23 Dec ("why its taking so long to load any page"): a trace holds every request a turn sent, 7 MB on average. The
  * chat needs only its model, time and token use, so those are kept beside it and the trace is read when a turn is opened. */
-export type TraceFacts = Pick<ChatTrace, "provider" | "auth" | "model" | "ms" | "usage" | "estimate">;
-const factsFile = (dir: string, id: string) => path.join(dir, "turns", id + ".facts.json");
-const factsOf = ({ provider, auth, model, ms, usage, estimate }: ChatTrace): TraceFacts => ({ provider, auth, model, ms, usage, estimate });
+export type TraceFacts = Pick<
+  ChatTrace,
+  "provider" | "auth" | "model" | "ms" | "usage" | "estimate"
+>;
+const factsFile = (dir: string, id: string) =>
+  path.join(dir, "turns", id + ".facts.json");
+const factsOf = ({
+  provider,
+  auth,
+  model,
+  ms,
+  usage,
+  estimate,
+}: ChatTrace): TraceFacts => ({ provider, auth, model, ms, usage, estimate });
 function traceFacts(dir: string, id: string): TraceFacts | undefined {
   const kept = read<TraceFacts>(factsFile(dir, id));
   if (kept) return kept;
@@ -93,9 +262,18 @@ function traceFacts(dir: string, id: string): TraceFacts | undefined {
 }
 /** Owner 23 Dec (turn details timed out): nearly all of a trace is the raw requests and responses. Its steps without them are
  * kept beside it, so turn details opens from a few KB and reads the trace only for one step's raw data. */
-type TraceSteps = Omit<ChatTrace, "steps"> & { steps: Omit<ChatTrace["steps"][number], "capture">[] };
-const stepsFile = (dir: string, id: string) => path.join(dir, "turns", id + ".steps.json");
-const stepsOf = (trace: ChatTrace): TraceSteps => ({ ...trace, steps: (trace.steps ?? []).map(({ capture, ...step }) => ({ ...step, modelTokens: step.modelTokens ?? capturedUsage(capture?.response) })) });
+type TraceSteps = Omit<ChatTrace, "steps"> & {
+  steps: Omit<ChatTrace["steps"][number], "capture">[];
+};
+const stepsFile = (dir: string, id: string) =>
+  path.join(dir, "turns", id + ".steps.json");
+const stepsOf = (trace: ChatTrace): TraceSteps => ({
+  ...trace,
+  steps: (trace.steps ?? []).map(({ capture, ...step }) => ({
+    ...step,
+    modelTokens: step.modelTokens ?? capturedUsage(capture?.response),
+  })),
+});
 function traceSteps(dir: string, id: string): TraceSteps | undefined {
   const kept = read<TraceSteps>(stepsFile(dir, id));
   if (kept) return kept;
@@ -106,17 +284,38 @@ function traceSteps(dir: string, id: string): TraceSteps | undefined {
   return steps;
 }
 /** Owner 20 Dec: what a turn changed (merged files, Result files), for the links under its reply. */
-const changedFile = (dir: string, id: string) => path.join(dir, "turns", id + ".changed.jsonl");
+const changedFile = (dir: string, id: string) =>
+  path.join(dir, "turns", id + ".changed.jsonl");
 function readChanged(dir: string, id: string): Changed[] {
-  try { return readFileSync(changedFile(dir, id), "utf8").split("\n").filter(Boolean).flatMap(line => { try { return [JSON.parse(line) as Changed]; } catch { return []; } }); }
-  catch { return []; }
+  try {
+    return readFileSync(changedFile(dir, id), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .flatMap((line) => {
+        try {
+          return [JSON.parse(line) as Changed];
+        } catch {
+          return [];
+        }
+      });
+  } catch {
+    return [];
+  }
 }
 /** The turn a workspace agent's request started in a project's chat, found by its text. */
-function forwardedTurn(root: string, ray: string, projectId: string, text: string) {
-  for (const id of entries(chatRoot(root, ray)).filter(id => CHAT_ID.test(id))) {
-    const dir = directory(root, ray, id), chat = read<ProjectChat>(path.join(dir, "chat.json"));
+function forwardedTurn(
+  root: string,
+  ray: string,
+  projectId: string,
+  text: string,
+) {
+  for (const id of entries(chatRoot(root, ray)).filter((id) =>
+    CHAT_ID.test(id),
+  )) {
+    const dir = directory(root, ray, id),
+      chat = read<ProjectChat>(path.join(dir, "chat.json"));
     if (chat?.projectId !== projectId || chat.workspace) continue;
-    const found = getTurns(dir).find(t => t.text === text);
+    const found = getTurns(dir).find((t) => t.text === text);
     if (found) return found.id;
   }
 }
@@ -124,117 +323,258 @@ function forwardedTurn(root: string, ray: string, projectId: string, text: strin
  * links say what the turn did and open History at that change. */
 export function changeKinds(repo: string, from?: string, to?: string) {
   if (!from || !to) return {};
-  const git = (args: string[]) => spawnSync("git", args, { cwd: repo, encoding: "utf8", timeout: 15_000, windowsHide: true }).stdout ?? "";
-  const added: string[] = [], deleted: string[] = [];
-  for (const line of git(["diff", "--name-status", "--no-renames", from, to]).split("\n")) {
+  const git = (args: string[]) =>
+    spawnSync("git", args, {
+      cwd: repo,
+      encoding: "utf8",
+      timeout: 15_000,
+      windowsHide: true,
+    }).stdout ?? "";
+  const added: string[] = [],
+    deleted: string[] = [];
+  for (const line of git([
+    "diff",
+    "--name-status",
+    "--no-renames",
+    from,
+    to,
+  ]).split("\n")) {
     const [kind, file] = line.split("\t");
-    if (file && kind === "A") added.push(file); else if (file && kind === "D") deleted.push(file);
+    if (file && kind === "A") added.push(file);
+    else if (file && kind === "D") deleted.push(file);
   }
-  return { added, deleted, from, to, commits: git(["rev-list", from + ".." + to]).split("\n").filter(Boolean).slice(0, 200) };
+  return {
+    added,
+    deleted,
+    from,
+    to,
+    commits: git(["rev-list", from + ".." + to])
+      .split("\n")
+      .filter(Boolean)
+      .slice(0, 200),
+  };
 }
 /** Notes files a merge brought to main against the chat's running turn. */
 function noteChanged(dir: string, entry: Changed) {
   const turn = getTurns(dir).at(-1);
-  if (turn && busy(turn)) appendFileSync(changedFile(dir, turn.id), JSON.stringify(entry) + "\n");
+  if (turn && busy(turn))
+    appendFileSync(changedFile(dir, turn.id), JSON.stringify(entry) + "\n");
 }
 /** Notes the project's Result files written since the turn began. */
-function noteResultChanges(root: string, ray: string, dir: string, projectId: string, turnId: string, since: number) {
-  const base = path.join(root, ray, ".apetown", "results", projectId), found: string[] = [];
+function noteResultChanges(
+  root: string,
+  ray: string,
+  dir: string,
+  projectId: string,
+  turnId: string,
+  since: number,
+) {
+  const base = path.join(root, ray, ".apetown", "results", projectId),
+    found: string[] = [];
   const walk = (rel: string, depth: number) => {
     for (const name of entries(path.join(base, rel))) {
       if (name.startsWith(".") || name === "node_modules") continue;
-      const r = rel ? rel + "/" + name : name, st = statSync(path.join(base, r), { throwIfNoEntry:false });
-      if (st?.isDirectory()) { if (depth < 3) walk(r, depth + 1); }
-      else if (st && st.mtimeMs >= since) found.push(r);
+      const r = rel ? rel + "/" + name : name,
+        st = statSync(path.join(base, r), { throwIfNoEntry: false });
+      if (st?.isDirectory()) {
+        if (depth < 3) walk(r, depth + 1);
+      } else if (st && st.mtimeMs >= since) found.push(r);
     }
   };
   walk("", 0);
-  if (found.length) appendFileSync(changedFile(dir, turnId), JSON.stringify({ result: found.slice(0, 20) }) + "\n");
+  if (found.length)
+    appendFileSync(
+      changedFile(dir, turnId),
+      JSON.stringify({ result: found.slice(0, 20) }) + "\n",
+    );
 }
-const IMAGE_MIME: Record<string, string> = { ".png":"image/png", ".jpg":"image/jpeg", ".jpeg":"image/jpeg" };
+const IMAGE_MIME: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+};
 /** Owner 20 Dec: the pictures a tool returned, for its step in turn details. Turns before 20 Dec kept only the path,
  * so their picture shows while the file is still in the workspace. */
-function toolImages(root: string, ray: string, id: string, start: Extract<ChatEvent, { kind: "start" }>, end?: ChatEvent) {
+function toolImages(
+  root: string,
+  ray: string,
+  id: string,
+  start: Extract<ChatEvent, { kind: "start" }>,
+  end?: ChatEvent,
+) {
   if (end?.kind !== "end" || end.failed) return undefined;
-  if (end.images?.length) return end.images.map(image => ({ src:"/api/rays/" + encodeURIComponent(ray) + "/chat-images/" + encodeURIComponent(image.file), name:image.name }));
+  if (end.images?.length)
+    return end.images.map((image) => ({
+      src:
+        "/api/rays/" +
+        encodeURIComponent(ray) +
+        "/chat-images/" +
+        encodeURIComponent(image.file),
+      name: image.name,
+    }));
   if (start.name !== "view_image") return undefined;
-  const workspace = path.join(root, ray), file = path.resolve(checkoutPath(root, ray, id), String((start.input as { path?: unknown } | null)?.path ?? ""));
-  const mime = IMAGE_MIME[path.extname(file).toLowerCase()], rel = path.relative(workspace, file);
-  if (!mime || !rel || rel.startsWith("..") || path.isAbsolute(rel)) return undefined;
+  const workspace = path.join(root, ray),
+    file = path.resolve(
+      checkoutPath(root, ray, id),
+      String((start.input as { path?: unknown } | null)?.path ?? ""),
+    );
+  const mime = IMAGE_MIME[path.extname(file).toLowerCase()],
+    rel = path.relative(workspace, file);
+  if (!mime || !rel || rel.startsWith("..") || path.isAbsolute(rel))
+    return undefined;
   try {
     const st = statSync(file);
     if (!st.isFile() || st.size > 5 * 1024 * 1024) return undefined;
-    return [{ src:"data:" + mime + ";base64," + readFileSync(file).toString("base64"), name:path.basename(file) }];
-  } catch { return undefined; }
+    return [
+      {
+        src:
+          "data:" + mime + ";base64," + readFileSync(file).toString("base64"),
+        name: path.basename(file),
+      },
+    ];
+  } catch {
+    return undefined;
+  }
 }
 /** The running commands' last output lines while the turn works (turn-progress.ts LiveOutput; owner 7 Dec). */
-const liveFile = (dir: string, id: string) => path.join(dir, "turns", id + ".live.json");
+const liveFile = (dir: string, id: string) =>
+  path.join(dir, "turns", id + ".live.json");
 /** A request to stop a running turn; the turn's process acknowledges it by adding `ack` (owner 7 Dec). */
-const stopFile = (dir: string, id: string) => path.join(dir, "turns", id + ".stop.json");
+const stopFile = (dir: string, id: string) =>
+  path.join(dir, "turns", id + ".stop.json");
 type StopRequest = { at: string; by: string; ack?: string };
 function read<T>(file: string): T | undefined {
-  try { return JSON.parse(readFileSync(file, "utf8")); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
 }
 function save(file: string, data: unknown) {
   const temp = file + "." + randomUUID() + ".tmp";
-  try { writeFileSync(temp, JSON.stringify(data), { flag: "wx", mode: 0o600 }); renameSync(temp, file); }
-  finally { rmSync(temp, { force: true }); }
+  try {
+    writeFileSync(temp, JSON.stringify(data), { flag: "wx", mode: 0o600 });
+    renameSync(temp, file);
+  } finally {
+    rmSync(temp, { force: true });
+  }
 }
 function entries(dir: string): string[] {
-  try { return readdirSync(dir); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
+  try {
+    return readdirSync(dir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
 }
 /** Owner 7 Dec: git's raw output (progress such as "Updating files: 28% (1057/3658)", hints) never reaches the page.
  * A failure reads as one plain line: what failed, and git's own fatal or error line when it gave one. */
 export function plainGitError(stderr: string, what = "Git command failed") {
-  const line = stderr.split(/[\r\n]+/).map(l => l.trim()).filter(l => /^(fatal|error):/i.test(l)).at(-1);
-  return line ? what + ": " + line.replace(/^(fatal|error):\s*/i, "") : what + ".";
+  const line = stderr
+    .split(/[\r\n]+/)
+    .map((l) => l.trim())
+    .filter((l) => /^(fatal|error):/i.test(l))
+    .at(-1);
+  return line
+    ? what + ": " + line.replace(/^(fatal|error):\s*/i, "")
+    : what + ".";
 }
 async function git(dir: string, args: string[]) {
-  const r = await spawnAsync("git", args, { cwd: dir, timeout: 30_000, max: 3000 });
-  if (r.status !== 0) throw new ChatError(r.error ? "Git did not finish in time." : plainGitError(r.stderr), 409);
+  const r = await spawnAsync("git", args, {
+    cwd: dir,
+    timeout: 30_000,
+    max: 3000,
+  });
+  if (r.status !== 0)
+    throw new ChatError(
+      r.error ? "Git did not finish in time." : plainGitError(r.stderr),
+      409,
+    );
   return r.stdout.trim();
 }
 
-const preparingDir = (root: string, ray: string) => path.join(root, ray, ".board", "harness", "preparing");
+const preparingDir = (root: string, ray: string) =>
+  path.join(root, ray, ".board", "harness", "preparing");
 /** Working copies being made right now, by project (or chat) ID, with git's progress in percent. */
-export function preparingProjects(root: string, ray: string): Record<string, { percent: number; at: string }> {
+export function preparingProjects(
+  root: string,
+  ray: string,
+): Record<string, { percent: number; at: string }> {
   const out: Record<string, { percent: number; at: string }> = {};
   for (const name of entries(preparingDir(root, ray))) {
     if (!name.endsWith(".json")) continue;
-    const item = read<{ percent: number; at: string }>(path.join(preparingDir(root, ray), name));
-    if (item && Date.now() - Date.parse(item.at) < 30 * 60_000) out[name.slice(0, -5)] = item;
+    const item = read<{ percent: number; at: string }>(
+      path.join(preparingDir(root, ray), name),
+    );
+    if (item && Date.now() - Date.parse(item.at) < 30 * 60_000)
+      out[name.slice(0, -5)] = item;
   }
   return out;
 }
 /** git worktree add, reporting its progress ("Updating files: 70%") in .board/harness/preparing/<key>.json, which the
  * page shows as "Preparing working copy · 70%". A large repository may take minutes. */
-async function addWorktree(root: string, ray: string, key: string, repo: string, args: string[]) {
-  const file = path.join(preparingDir(root, ray), key + ".json"), at = new Date().toISOString();
+async function addWorktree(
+  root: string,
+  ray: string,
+  key: string,
+  repo: string,
+  args: string[],
+) {
+  const file = path.join(preparingDir(root, ray), key + ".json"),
+    at = new Date().toISOString();
   mkdirSync(path.dirname(file), { recursive: true });
   save(file, { percent: 0, at });
-  let percent = 0, stderr = "";
+  let percent = 0,
+    stderr = "";
   try {
-    const status = await new Promise<number | null>(resolve => {
-      const child = spawn("git", ["worktree", "add", ...args], { cwd: repo, windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
-      const timer = setTimeout(() => { child.kill("SIGKILL"); resolve(null); }, 15 * 60_000);
+    const status = await new Promise<number | null>((resolve) => {
+      const child = spawn("git", ["worktree", "add", ...args], {
+        cwd: repo,
+        windowsHide: true,
+        stdio: ["ignore", "ignore", "pipe"],
+      });
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        resolve(null);
+      }, 15 * 60_000);
       child.stderr.on("data", (chunk: Buffer) => {
         stderr = (stderr + chunk.toString("utf8")).slice(-4000);
-        const all = [...stderr.matchAll(/(\d{1,3})%/g)], next = all.length ? Math.min(100, Number(all.at(-1)![1])) : percent;
-        if (next !== percent) { percent = next; try { save(file, { percent, at }); } catch {} }
+        const all = [...stderr.matchAll(/(\d{1,3})%/g)],
+          next = all.length ? Math.min(100, Number(all.at(-1)![1])) : percent;
+        if (next !== percent) {
+          percent = next;
+          try {
+            save(file, { percent, at });
+          } catch {}
+        }
       });
-      child.once("error", () => { clearTimeout(timer); resolve(null); });
-      child.once("close", code => { clearTimeout(timer); resolve(code); });
+      child.once("error", () => {
+        clearTimeout(timer);
+        resolve(null);
+      });
+      child.once("close", (code) => {
+        clearTimeout(timer);
+        resolve(code);
+      });
     });
-    if (status !== 0) throw new ChatError(plainGitError(stderr, "Could not prepare the working copy"), 409);
-  } finally { rmSync(file, { force: true }); }
+    if (status !== 0)
+      throw new ChatError(
+        plainGitError(stderr, "Could not prepare the working copy"),
+        409,
+      );
+  } finally {
+    rmSync(file, { force: true });
+  }
 }
 
 /** The repository a project's agent works in: the project's own (a delivery project's repository, or a numbered
  * project's entry in .board/project-repos.json), else the workspace. Any project ID, numbered or not (7 Dec: project 5's
  * agent got a checkout of the workspace while its repository was C:/Code/arpe-site). */
-export function projectAgentRepository(root: string, ray: string, project: string) {
+export function projectAgentRepository(
+  root: string,
+  ray: string,
+  project: string,
+) {
   return projectCodeRepository(root, ray, project);
 }
 
@@ -244,41 +584,73 @@ export function gitCommonDir(dir: string): string | undefined {
   try {
     const dotGit = path.join(dir, ".git");
     if (statSync(dotGit).isDirectory()) return realpathSync.native(dotGit);
-    const gitdir = path.resolve(dir, /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, "utf8"))![1]!.trim());
+    const gitdir = path.resolve(
+      dir,
+      /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, "utf8"))![1]!.trim(),
+    );
     let common = gitdir;
-    try { common = path.resolve(gitdir, readFileSync(path.join(gitdir, "commondir"), "utf8").trim()); } catch {}
+    try {
+      common = path.resolve(
+        gitdir,
+        readFileSync(path.join(gitdir, "commondir"), "utf8").trim(),
+      );
+    } catch {}
     return realpathSync.native(common);
-  } catch { return undefined; }
+  } catch {
+    return undefined;
+  }
 }
 
 /** Whether a checkout belongs to a repository (the same shared Git folder). */
 export function checkoutOfRepository(checkout: string, repo: string) {
-  const a = gitCommonDir(checkout), b = gitCommonDir(repo);
-  const norm = (p: string) => process.platform === "win32" ? p.toLowerCase() : p;
+  const a = gitCommonDir(checkout),
+    b = gitCommonDir(repo);
+  const norm = (p: string) =>
+    process.platform === "win32" ? p.toLowerCase() : p;
   return !!a && !!b && norm(a) === norm(b);
 }
 
 /** Moves a checkout aside by renaming it; it stays a working tree of its old repository with its branch and uncommitted
  * edits. Never `git worktree remove --force`, which follows junctions such as node_modules (23 Nov: it wiped the live proxy). */
 export async function setCheckoutAside(checkout: string) {
-  const backup = checkout + "-old-" + new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "");
+  const backup =
+    checkout +
+    "-old-" +
+    new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "");
   const common = gitCommonDir(checkout);
-  const main = common && path.basename(common) === ".git" ? path.dirname(common) : undefined;
+  const main =
+    common && path.basename(common) === ".git"
+      ? path.dirname(common)
+      : undefined;
   if (main && !samePath(main, checkout)) {
-    try { await git(main, ["worktree", "move", checkout, backup]); return backup; } catch {}
+    try {
+      await git(main, ["worktree", "move", checkout, backup]);
+      return backup;
+    } catch {}
   }
   renameSync(checkout, backup);
-  if (main && !samePath(main, backup)) await git(main, ["worktree", "repair", backup]).catch(() => {});
+  if (main && !samePath(main, backup))
+    await git(main, ["worktree", "repair", backup]).catch(() => {});
   return backup;
 }
 
 /** The chat's checkout of its own project's repository (one agent per project), made or re-made before a turn. */
-export async function prepareProjectCheckout(root: string, ray: string, chat: ProjectChat) {
-  const project = chat.projectId, checkout = checkoutPath(root, ray, chat.id);
+export async function prepareProjectCheckout(
+  root: string,
+  ray: string,
+  chat: ProjectChat,
+) {
+  const project = chat.projectId,
+    checkout = checkoutPath(root, ray, chat.id);
   const repo = project && projectAgentRepository(root, ray, project);
   // A delivery project made before repositories were provisioned works in the chat's own checkout.
-  if (!repo || existsSync(checkout) && samePath(repo, checkout)) return checkout;
-  const head = await git(repo, ["rev-parse", "--verify", projectMainRef(root, ray, project!)]);
+  if (!repo || (existsSync(checkout) && samePath(repo, checkout)))
+    return checkout;
+  const head = await git(repo, [
+    "rev-parse",
+    "--verify",
+    projectMainRef(root, ray, project!),
+  ]);
   if (existsSync(checkout) && !checkoutOfRepository(checkout, repo)) {
     // The project's repository changed, or the checkout was made from the workspace (7 Dec): set the old checkout aside
     // and make a new one from the project's repository before this turn, with no restart.
@@ -287,11 +659,30 @@ export async function prepareProjectCheckout(root: string, ray: string, chat: Pr
   if (!existsSync(path.join(checkout, ".git"))) {
     mkdirSync(path.dirname(checkout), { recursive: true });
     const branch = chat.branch;
-    const exists = await git(repo, ["rev-parse", "--verify", "--quiet", "refs/heads/" + branch]).then(() => true, () => false);
-    await addWorktree(root, ray, project, repo, exists ? [checkout, branch] : ["-b", branch, checkout, head]);
+    const exists = await git(repo, [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "refs/heads/" + branch,
+    ]).then(
+      () => true,
+      () => false,
+    );
+    await addWorktree(
+      root,
+      ray,
+      project,
+      repo,
+      exists ? [checkout, branch] : ["-b", branch, checkout, head],
+    );
     // The chat records its base in this repository.
-    const file = path.join(directory(root, ray, chat.id), "chat.json"), saved = read<ProjectChat>(file);
-    if (saved) save(file, { ...saved, base: exists ? await git(checkout, ["rev-parse", "HEAD"]) : head });
+    const file = path.join(directory(root, ray, chat.id), "chat.json"),
+      saved = read<ProjectChat>(file);
+    if (saved)
+      save(file, {
+        ...saved,
+        base: exists ? await git(checkout, ["rev-parse", "HEAD"]) : head,
+      });
   } else if (!(await git(checkout, ["status", "--porcelain"]))) {
     // The chat may already have its own commits. Keep them when it needs to rebase.
     await git(checkout, ["merge", "--ff-only", head]).catch(() => {});
@@ -302,61 +693,165 @@ export async function prepareProjectCheckout(root: string, ray: string, chat: Pr
 /** Owner 7 Dec: the agent merges its own branch. At the end of a turn (and when it calls merge) the chat's checkout of
  * its project is committed, rebased onto the repository's main branch and fast-forwarded into it (agent-merge.ts).
  * Returns the outcome (none for a chat without a separate checkout); it is kept in the chat's merge.json. */
-export async function mergeChatProjects(root: string, ray: string, id: string, summary: string): Promise<MergeResult[]> {
-  const chat = getProjectChat(root, ray, id), dir = directory(root, ray, id);
+export async function mergeChatProjects(
+  root: string,
+  ray: string,
+  id: string,
+  summary: string,
+): Promise<MergeResult[]> {
+  const chat = getProjectChat(root, ray, id),
+    dir = directory(root, ray, id);
   const results: MergeResult[] = [];
   for (const project of chat.projectId ? [chat.projectId] : []) {
-    const repo = projectAgentRepository(root, ray, project), checkout = checkoutPath(root, ray, chat.id);
-    if (!repo || !existsSync(path.join(checkout, ".git")) || samePath(repo, checkout) || !checkoutOfRepository(checkout, repo)) continue;
-    const result = await mergeAgentBranch({ repo, checkout, summary, project, mainBranch:projectMainBranch(root, ray, project),
-      docs: { workspace: path.join(root, ray), repoName: path.basename(repo), opts: { codeRoot: configuredCodeRoot() } } });
-    if (result.status !== "nothing" || readMerges(dir)[project]?.status !== "nothing") saveMerge(dir, project, result);
+    const repo = projectAgentRepository(root, ray, project),
+      checkout = checkoutPath(root, ray, chat.id);
+    if (
+      !repo ||
+      !existsSync(path.join(checkout, ".git")) ||
+      samePath(repo, checkout) ||
+      !checkoutOfRepository(checkout, repo)
+    )
+      continue;
+    const result = await mergeAgentBranch({
+      repo,
+      checkout,
+      summary,
+      project,
+      mainBranch: projectMainBranch(root, ray, project),
+      docs: {
+        workspace: path.join(root, ray),
+        repoName: path.basename(repo),
+        opts: { codeRoot: configuredCodeRoot() },
+      },
+    });
+    if (
+      result.status !== "nothing" ||
+      readMerges(dir)[project]?.status !== "nothing"
+    )
+      saveMerge(dir, project, result);
     // The agent's own commits never show as "commits by others" at the start of its next turn.
-    if (result.status === "merged" && result.from && result.to) await recordOwnCommits(dir, repo, result.from, result.to).catch(() => {});
-    if (result.status === "merged" && result.files?.length) noteChanged(dir, { project, files: result.files.slice(0, 200), ...changeKinds(repo, result.from, result.to) });
+    if (result.status === "merged" && result.from && result.to)
+      await recordOwnCommits(dir, repo, result.from, result.to).catch(() => {});
+    if (result.status === "merged" && result.files?.length)
+      noteChanged(dir, {
+        project,
+        files: result.files.slice(0, 200),
+        ...changeKinds(repo, result.from, result.to),
+      });
     results.push(result);
   }
   return results;
 }
 
-/** Git prints long Windows paths (C:/Users/name); a workspace under the temp folder may be named by its 8.3 short form
- * (C:\Users\NAME~1). realpathSync keeps the short form, realpathSync.native expands it. */
+/** Git prints long Windows paths (a long username); a workspace under the temp folder may be named by its 8.3 short form
+ * (NAME~1). realpathSync keeps the short form, realpathSync.native expands it. */
 export function samePath(a: string, b: string): boolean {
-  const norm = (p: string) => { const r = realpathSync.native(p); return process.platform === "win32" ? r.toLowerCase() : r; };
+  const norm = (p: string) => {
+    const r = realpathSync.native(p);
+    return process.platform === "win32" ? r.toLowerCase() : r;
+  };
   return norm(a) === norm(b);
 }
 
-export async function createProjectChat(root: string, ray: string, body: { title?: unknown; result?: unknown; index?: unknown; model?: string; effort?: ThinkingEffort; workspace?: boolean }, project?: DeliveryProject) {
-  if (!readConfig(root, ray)) throw new ChatError("Connect an AI account for this workspace first.", 409);
-  const source = project && projectRepository(root, ray, project.id) || path.join(root, ray);
+export async function createProjectChat(
+  root: string,
+  ray: string,
+  body: {
+    title?: unknown;
+    result?: unknown;
+    index?: unknown;
+    model?: string;
+    effort?: ThinkingEffort;
+    workspace?: boolean;
+  },
+  project?: DeliveryProject,
+) {
+  if (!readConfig(root, ray))
+    throw new ChatError("Connect an AI account for this workspace first.", 409);
+  const source =
+    (project && projectRepository(root, ray, project.id)) ||
+    path.join(root, ray);
   // The agent's checkout comes from the project's own repository (numbered projects map theirs in project-repos.json).
-  const repository = project && projectAgentRepository(root, ray, project.id) || source;
+  const repository =
+    (project && projectAgentRepository(root, ray, project.id)) || source;
   let card: Card | undefined;
   if (body.result !== undefined || body.index !== undefined) {
-    const rpm = parseRpm(readFileSync(path.join(source, "GOALS.md"), "utf8"), ray);
-    const result = rpm.results.find(r => r.id === body.result);
-    const step = result?.steps.find(s => s.index === body.index);
-    if (!result || !step) throw new ChatError("This card is no longer on the board.", 404);
-    card = { project: result.title, result: result.id, title: step.text, acceptance: step.acceptance };
+    const rpm = parseRpm(
+      readFileSync(path.join(source, "GOALS.md"), "utf8"),
+      ray,
+    );
+    const result = rpm.results.find((r) => r.id === body.result);
+    const step = result?.steps.find((s) => s.index === body.index);
+    if (!result || !step)
+      throw new ChatError("This card is no longer on the board.", 404);
+    card = {
+      project: result.title,
+      result: result.id,
+      title: step.text,
+      acceptance: step.acceptance,
+    };
   }
-  const title = project?.title ?? (typeof body.title === "string" ? body.title.trim() : card?.title || "");
-  if (!title || title.length > 160) throw new ChatError("Enter a chat name of up to 160 characters.");
+  const title =
+    project?.title ??
+    (typeof body.title === "string" ? body.title.trim() : card?.title || "");
+  if (!title || title.length > 160)
+    throw new ChatError("Enter a chat name of up to 160 characters.");
   if (body.workspace && !project) await ensureWorkspaceRepository(repository);
-  const top = await git(repository, ["rev-parse", "--show-toplevel"]).catch(() => "");
+  const top = await git(repository, ["rev-parse", "--show-toplevel"]).catch(
+    () => "",
+  );
   if (!top || !samePath(top, repository)) {
-    throw new ChatError("Agent chats need a Git repository in this workspace.", 409);
+    throw new ChatError(
+      "Agent chats need a Git repository in this workspace.",
+      409,
+    );
   }
-  const base = await git(repository, ["rev-parse", "--verify", project ? projectMainRef(root, ray, project.id) : "HEAD"]).catch(() => {
-    throw new ChatError("Make the first Git commit in this workspace before starting an agent chat.", 409);
+  const base = await git(repository, [
+    "rev-parse",
+    "--verify",
+    project ? projectMainRef(root, ray, project.id) : "HEAD",
+  ]).catch(() => {
+    throw new ChatError(
+      "Make the first Git commit in this workspace before starting an agent chat.",
+      409,
+    );
   });
-  const id = project && CHAT_ID.test(project.id) ? project.id : body.workspace ? workspaceAgentId(ray) : randomUUID(), branch = "apetown-chat/" + id;
-  const dir = directory(root, ray, id), checkout = checkoutPath(root, ray, id);
+  const id =
+      project && CHAT_ID.test(project.id)
+        ? project.id
+        : body.workspace
+          ? workspaceAgentId(ray)
+          : randomUUID(),
+    branch = "apetown-chat/" + id;
+  const dir = directory(root, ray, id),
+    checkout = checkoutPath(root, ray, id);
   mkdirSync(path.join(dir, "turns"), { recursive: true });
   try {
-    try { writeFileSync(path.join(chatRoot(root, ray), ".gitignore"), "*\n", { flag: "wx" }); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
-    await addWorktree(root, ray, project?.id ?? id, repository, ["-b", branch, checkout, base]);
-    const chat: ProjectChat = { id, title, createdAt:new Date().toISOString(), branch, base, card, model:body.model, effort:body.effort, projectId:project?.id, ...(body.workspace ? { workspace:true as const } : {}) };
+    try {
+      writeFileSync(path.join(chatRoot(root, ray), ".gitignore"), "*\n", {
+        flag: "wx",
+      });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+    await addWorktree(root, ray, project?.id ?? id, repository, [
+      "-b",
+      branch,
+      checkout,
+      base,
+    ]);
+    const chat: ProjectChat = {
+      id,
+      title,
+      createdAt: new Date().toISOString(),
+      branch,
+      base,
+      card,
+      model: body.model,
+      effort: body.effort,
+      projectId: project?.id,
+      ...(body.workspace ? { workspace: true as const } : {}),
+    };
     save(path.join(dir, "chat.json"), chat);
     return chat;
   } catch (error) {
@@ -368,22 +863,43 @@ export async function createProjectChat(root: string, ray: string, body: { title
   }
 }
 
-export function getProjectChat(root: string, ray: string, id: string): ProjectChat {
-  const chat = CHAT_ID.test(id) && read<ProjectChat>(path.join(directory(root, ray, id), "chat.json"));
+export function getProjectChat(
+  root: string,
+  ray: string,
+  id: string,
+): ProjectChat {
+  const chat =
+    CHAT_ID.test(id) &&
+    read<ProjectChat>(path.join(directory(root, ray, id), "chat.json"));
   if (!chat) throw new ChatError("Chat not found.", 404);
   return chat;
 }
-export function updateProjectChatModel(root: string, ray: string, id: string, model: string, effort?: ThinkingEffort) {
+export function updateProjectChatModel(
+  root: string,
+  ray: string,
+  id: string,
+  model: string,
+  effort?: ThinkingEffort,
+) {
   const chat = { ...getProjectChat(root, ray, id), model, effort };
   save(path.join(directory(root, ray, id), "chat.json"), chat);
   return { model, effort };
 }
 
 /** The workspace's old one-agent conversation, folded into each chat's first context file (owner 6 Dec). */
-export const oldConversationFile = (root: string, ray: string) => path.join(root, ray, ".board", "harness", "turns.jsonl");
+export const oldConversationFile = (root: string, ray: string) =>
+  path.join(root, ray, ".board", "harness", "turns.jsonl");
 
 function chatTurnRecords(dir: string) {
-  return getTurns(dir).filter(turn => !busy(turn)).map(turn => storedTurnRecord(turn, readEvents(dir, turn.id), read<ChatTrace>(traceFile(dir, turn.id))));
+  return getTurns(dir)
+    .filter((turn) => !busy(turn))
+    .map((turn) =>
+      storedTurnRecord(
+        turn,
+        readEvents(dir, turn.id),
+        read<ChatTrace>(traceFile(dir, turn.id)),
+      ),
+    );
 }
 
 /** The chat's context file: the one Markdown document the model sees with each new message. Written from the chat's
@@ -391,7 +907,14 @@ function chatTurnRecords(dir: string) {
 export function readChatContext(root: string, ray: string, id: string) {
   const chat = getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
-  const text = ensureChatContext(dir, () => seedFromChat(dir, chat, chatTurnRecords(dir), oldConversation(oldConversationFile(root, ray))));
+  const text = ensureChatContext(dir, () =>
+    seedFromChat(
+      dir,
+      chat,
+      chatTurnRecords(dir),
+      oldConversation(oldConversationFile(root, ray)),
+    ),
+  );
   // Owner 7 Dec: workspace, project, repository, branch and checkout are in the system text (chatSetup); files written
   // before then carried them as a header and a "Chat: <title>" Brief, dropped here the first time they are read.
   const next = dropSetupHeader(text);
@@ -399,10 +922,21 @@ export function readChatContext(root: string, ray: string, id: string) {
   return next;
 }
 
-export function saveChatContext(root: string, ray: string, id: string, value: unknown) {
+export function saveChatContext(
+  root: string,
+  ray: string,
+  id: string,
+  value: unknown,
+) {
   getProjectChat(root, ray, id);
-  if (typeof value !== "string" || value.includes("\0")) throw new ChatError("Send the context as text.");
-  if (value.length > CONTEXT_MAX_CHARS) throw new ChatError("Keep the context under " + CONTEXT_MAX_CHARS.toLocaleString("en") + " characters.");
+  if (typeof value !== "string" || value.includes("\0"))
+    throw new ChatError("Send the context as text.");
+  if (value.length > CONTEXT_MAX_CHARS)
+    throw new ChatError(
+      "Keep the context under " +
+        CONTEXT_MAX_CHARS.toLocaleString("en") +
+        " characters.",
+    );
   const text = value.replace(/\r\n/g, "\n").trimEnd() + "\n";
   writeContext(directory(root, ray, id), text);
   return { chars: text.length };
@@ -412,15 +946,29 @@ export function readChatMemory(root: string, ray: string, id: string) {
   return parseContextFile(readChatContext(root, ray, id)).memory;
 }
 
-export function writeChatMemory(root: string, ray: string, id: string, value: unknown) {
-  if (typeof value !== "string" || value.length > 12000 || value.includes("\0")) throw new ChatError("Write up to 12,000 characters of memory.");
+export function writeChatMemory(
+  root: string,
+  ray: string,
+  id: string,
+  value: unknown,
+) {
+  if (typeof value !== "string" || value.length > 12000 || value.includes("\0"))
+    throw new ChatError("Write up to 12,000 characters of memory.");
   const text = value.trim();
-  writeContext(directory(root, ray, id), replaceContextSection(readChatContext(root, ray, id), "memory", text));
+  writeContext(
+    directory(root, ray, id),
+    replaceContextSection(readChatContext(root, ray, id), "memory", text),
+  );
   return text;
 }
 
 /** checkpoint: the agent rewrites its working memory and compacts older turn records of its own context file. */
-export function checkpointChatContext(root: string, ray: string, id: string, args: Record<string, unknown>) {
+export function checkpointChatContext(
+  root: string,
+  ray: string,
+  id: string,
+  args: Record<string, unknown>,
+) {
   let text = readChatContext(root, ray, id);
   const done: string[] = [];
   if (args.memory !== undefined) {
@@ -430,32 +978,63 @@ export function checkpointChatContext(root: string, ray: string, id: string, arg
   }
   if (args.keep_recent_turns !== undefined) {
     const keep = Number(args.keep_recent_turns);
-    if (!Number.isInteger(keep) || keep < 0 || keep > 200) throw new ChatError("keep_recent_turns must be a whole number from 0 to 200.");
-    const summary = typeof args.turns_summary === "string" ? args.turns_summary.slice(0, 12000) : undefined;
+    if (!Number.isInteger(keep) || keep < 0 || keep > 200)
+      throw new ChatError(
+        "keep_recent_turns must be a whole number from 0 to 200.",
+      );
+    const summary =
+      typeof args.turns_summary === "string"
+        ? args.turns_summary.slice(0, 12000)
+        : undefined;
     const before = parseContextFile(text).turns.length;
     text = compactTurnRecords(text, { keep, summary });
-    done.push((before - parseContextFile(text).turns.length) + " older turn records moved into Earlier");
+    done.push(
+      before -
+        parseContextFile(text).turns.length +
+        " older turn records moved into Earlier",
+    );
   }
   if (typeof args.earlier === "string") {
-    if (args.earlier.length > 12000) throw new ChatError("Write up to 12,000 characters for Earlier.");
+    if (args.earlier.length > 12000)
+      throw new ChatError("Write up to 12,000 characters for Earlier.");
     text = replaceContextSection(text, "earlier", args.earlier);
     done.push("Earlier rewritten");
   }
   writeContext(directory(root, ray, id), text);
-  return { text, summary: (done.length ? done.join("; ") : "nothing changed") + ". Context file: " + text.length + " characters, " + parseContextFile(text).turns.length + " turn records." };
+  return {
+    text,
+    summary:
+      (done.length ? done.join("; ") : "nothing changed") +
+      ". Context file: " +
+      text.length +
+      " characters, " +
+      parseContextFile(text).turns.length +
+      " turn records.",
+  };
 }
 
 const enabling = new Map<string, Promise<ProjectChat>>();
 /** Makes sure the project has its agent chat (no message is sent: a turn starts only when the owner writes). */
-export function enableDeliveryAgent(root: string, ray: string, project: DeliveryProject) {
+export function enableDeliveryAgent(
+  root: string,
+  ray: string,
+  project: DeliveryProject,
+) {
   const dir = directory(root, ray, project.id);
   const pending = enabling.get(dir);
   if (pending) return pending;
   const enable = (async () => {
-    const prior = CHAT_ID.test(project.id) ? undefined : listProjectChats(root, ray).find(chat => chat.projectId === project.id);
-    const existing = prior ? getProjectChat(root, ray, prior.id) : read<ProjectChat>(path.join(dir, "chat.json"));
-    const chat = existing ?? await createProjectChat(root, ray, {}, project);
-    if (chat.projectId !== project.id) throw new ChatError("This chat belongs to another project.", 409);
+    const prior = CHAT_ID.test(project.id)
+      ? undefined
+      : listProjectChats(root, ray).find(
+          (chat) => chat.projectId === project.id,
+        );
+    const existing = prior
+      ? getProjectChat(root, ray, prior.id)
+      : read<ProjectChat>(path.join(dir, "chat.json"));
+    const chat = existing ?? (await createProjectChat(root, ray, {}, project));
+    if (chat.projectId !== project.id)
+      throw new ChatError("This chat belongs to another project.", 409);
     return chat;
   })();
   enabling.set(dir, enable);
@@ -465,37 +1044,72 @@ export function enableDeliveryAgent(root: string, ray: string, project: Delivery
 
 export function resetDeliveryChat(root: string, ray: string, id: string) {
   const chat = getProjectChat(root, ray, id);
-  if (!chat.projectId) throw new ChatError("This chat has no project agent.", 404);
+  if (!chat.projectId)
+    throw new ChatError("This chat has no project agent.", 404);
   const dir = directory(root, ray, id);
-  if (getTurns(dir).some(busy)) throw new ChatError("Wait for the current reply before resetting the chat.", 409);
-  const turns = path.join(dir, "turns"), history = path.join(dir, "history-" + randomUUID());
+  if (getTurns(dir).some(busy))
+    throw new ChatError(
+      "Wait for the current reply before resetting the chat.",
+      409,
+    );
+  const turns = path.join(dir, "turns"),
+    history = path.join(dir, "history-" + randomUUID());
   if (entries(turns).length) renameSync(turns, history);
   mkdirSync(turns, { recursive: true });
-  if (existsSync(contextPath(dir))) { mkdirSync(history, { recursive: true }); renameSync(contextPath(dir), path.join(history, "context.md")); }
+  if (existsSync(contextPath(dir))) {
+    mkdirSync(history, { recursive: true });
+    renameSync(contextPath(dir), path.join(history, "context.md"));
+  }
   writeContext(dir, renderFresh(chat));
   return { ok: true };
 }
-function chatConfig(root: string, ray: string, chat: ProjectChat, cfg = readConfig(root, ray)) {
-  if (!cfg) throw new ChatError("Connect an AI account for this workspace first.", 409);
+function chatConfig(
+  root: string,
+  ray: string,
+  chat: ProjectChat,
+  cfg = readConfig(root, ray),
+) {
+  if (!cfg)
+    throw new ChatError("Connect an AI account for this workspace first.", 409);
   const selected = chatConnection(cfg, chat.model, ray);
-  const ownEffort = chat.model === selected.model || chat.model === "default" ? chat.effort : undefined;
-  const supportsLow = usesClaudeCode(selected) || responsesEfforts(selected.model).includes("low");
-  return { ...selected, effort:ownEffort ?? selected.effort ?? (supportsLow ? CLAUDE_CODE_EFFORTS[0] : undefined) };
+  const ownEffort =
+    chat.model === selected.model || chat.model === "default"
+      ? chat.effort
+      : undefined;
+  const supportsLow =
+    usesClaudeCode(selected) ||
+    responsesEfforts(selected.model).includes("low");
+  return {
+    ...selected,
+    effort:
+      ownEffort ??
+      selected.effort ??
+      (supportsLow ? CLAUDE_CODE_EFFORTS[0] : undefined),
+  };
 }
 
 function isAlive(pid: number) {
-  try { process.kill(pid, 0); return true; }
-  catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
 }
 /** Every poll lists all turns of a chat. A finished turn is parsed once and kept until its file changes. */
 const finishedTurns = new Map<string, { stamp: string; turn: Turn }>();
 function storedTurn(file: string): Turn | undefined {
   const st = statSync(file, { throwIfNoEntry: false });
-  if (!st) { finishedTurns.delete(file); return; }
-  const stamp = st.ino + ":" + st.mtimeMs + ":" + st.size, known = finishedTurns.get(file);
+  if (!st) {
+    finishedTurns.delete(file);
+    return;
+  }
+  const stamp = st.ino + ":" + st.mtimeMs + ":" + st.size,
+    known = finishedTurns.get(file);
   if (known?.stamp === stamp) return { ...known.turn };
   const turn = read<Turn>(file);
-  if (turn && (turn.answer !== undefined || turn.error)) finishedTurns.set(file, { stamp, turn: { ...turn } });
+  if (turn && (turn.answer !== undefined || turn.error))
+    finishedTurns.set(file, { stamp, turn: { ...turn } });
   return turn;
 }
 function readTurn(dir: string, id: string): Turn | undefined {
@@ -503,219 +1117,566 @@ function readTurn(dir: string, id: string): Turn | undefined {
   if (!turn || turn.answer !== undefined || turn.error) return turn;
   // The parent records the child PID immediately after spawning. A queued entry can also survive a board crash.
   if (turn.pid ? !isAlive(turn.pid) : Date.now() - Date.parse(turn.at) > 5000) {
-    return { ...turn, error: "This run stopped before it replied. You can send another message to continue." };
+    return {
+      ...turn,
+      error:
+        "This run stopped before it replied. You can send another message to continue.",
+    };
   }
   return turn;
 }
 function getTurns(dir: string) {
   return entries(path.join(dir, "turns"))
-    .filter(file => file.endsWith(".json") && CHAT_ID.test(file.slice(0, -5)))
-    .flatMap(file => readTurn(dir, file.slice(0, -5)) ?? [])
+    .filter((file) => file.endsWith(".json") && CHAT_ID.test(file.slice(0, -5)))
+    .flatMap((file) => readTurn(dir, file.slice(0, -5)) ?? [])
     .sort((a, b) => a.at.localeCompare(b.at));
 }
-const busy = (turn: Turn | undefined) => !!turn && turn.answer === undefined && !turn.error;
+const busy = (turn: Turn | undefined) =>
+  !!turn && turn.answer === undefined && !turn.error;
 export function listProjectChats(root: string, ray: string) {
-  return entries(chatRoot(root, ray)).filter(id => CHAT_ID.test(id)).flatMap(id => {
-    const dir = directory(root, ray, id);
-    const chat = read<ProjectChat>(path.join(dir, "chat.json"));
-    if (!chat) return [];
-    const last = getTurns(dir).at(-1), quotaWait = quotaWaitOf(queueState(root, ray, id));
-    return [{ id, ...(quotaWait ? { quotaWait } : {}), title: chat.title, card: chat.card, projectId: chat.projectId, busy: busy(last),
-      running: !!last?.pid && busy(last), createdAt: chat.createdAt, updatedAt: last?.at ?? chat.createdAt,
-      ...turnNotice(dir, last) }];
-  }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return entries(chatRoot(root, ray))
+    .filter((id) => CHAT_ID.test(id))
+    .flatMap((id) => {
+      const dir = directory(root, ray, id);
+      const chat = read<ProjectChat>(path.join(dir, "chat.json"));
+      if (!chat) return [];
+      const last = getTurns(dir).at(-1),
+        quotaWait = quotaWaitOf(queueState(root, ray, id));
+      return [
+        {
+          id,
+          ...(quotaWait ? { quotaWait } : {}),
+          title: chat.title,
+          card: chat.card,
+          projectId: chat.projectId,
+          busy: busy(last),
+          running: !!last?.pid && busy(last),
+          createdAt: chat.createdAt,
+          updatedAt: last?.at ?? chat.createdAt,
+          ...turnNotice(dir, last),
+        },
+      ];
+    })
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 /** Owner 7 Dec (browser notifications): the newest finished turn and its reply's first line, and the failed count of
  * the checks run after a turn, so an open board can tell when a turn ended or its checks failed. */
 export function turnNotice(dir: string, last: Turn | undefined) {
-  const out: { ended?: { turn: string; at: string; line: string }; checks?: { turn: string; failed: number } } = {};
+  const out: {
+    ended?: { turn: string; at: string; line: string };
+    checks?: { turn: string; failed: number };
+  } = {};
   if (last && !busy(last)) {
-    const text = last.answer ?? (last.error ? turnErrorSummary(last.error) : "");
-    out.ended = { turn: last.id, at: last.endedAt ?? last.at, line: text.split(/\r?\n/).map(line => line.trim()).find(Boolean)?.replace(/^[#>*+-]+\s*/, "").replace(/\*\*|`/g, "").slice(0, 160) ?? "" };
+    const text =
+      last.answer ?? (last.error ? turnErrorSummary(last.error) : "");
+    out.ended = {
+      turn: last.id,
+      at: last.endedAt ?? last.at,
+      line:
+        text
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .find(Boolean)
+          ?.replace(/^[#>*+-]+\s*/, "")
+          .replace(/\*\*|`/g, "")
+          .slice(0, 160) ?? "",
+    };
   }
-  const state = read<{ checked?: string; results?: { pass: boolean }[] }>(path.join(dir, "turn-checks.json"));
-  if (state?.checked && state.results?.length) out.checks = { turn: state.checked, failed: state.results.filter(r => !r.pass).length };
+  const state = read<{ checked?: string; results?: { pass: boolean }[] }>(
+    path.join(dir, "turn-checks.json"),
+  );
+  if (state?.checked && state.results?.length)
+    out.checks = {
+      turn: state.checked,
+      failed: state.results.filter((r) => !r.pass).length,
+    };
   return out;
 }
 
 function readEvents(dir: string, id: string): ChatEvent[] {
   try {
-    return readFileSync(eventFile(dir, id), "utf8").split("\n").flatMap(line => {
-      try {
-        const event = JSON.parse(line) as ChatEvent;
-        // The saved log keeps what the model saw. The chat poll and context use a bounded preview.
-        if (event.kind === "end" && typeof event.output === "string" && event.output.length > 8000)
-          return [{ ...event, output:event.output.slice(0, 8000) }];
-        if (event.kind === "start") {
-          const input = JSON.stringify(event.input);
-          if (input && input.length > 8000) return [{ ...event, input:input.slice(0, 8000) + "…" }];
+    return readFileSync(eventFile(dir, id), "utf8")
+      .split("\n")
+      .flatMap((line) => {
+        try {
+          const event = JSON.parse(line) as ChatEvent;
+          // The saved log keeps what the model saw. The chat poll and context use a bounded preview.
+          if (
+            event.kind === "end" &&
+            typeof event.output === "string" &&
+            event.output.length > 8000
+          )
+            return [{ ...event, output: event.output.slice(0, 8000) }];
+          if (event.kind === "start") {
+            const input = JSON.stringify(event.input);
+            if (input && input.length > 8000)
+              return [{ ...event, input: input.slice(0, 8000) + "…" }];
+          }
+          return [event];
+        } catch {
+          return [];
         }
-        return [event];
-      } catch { return []; }
-    });
-  } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
+      });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
 }
 
 // A continuation can itself stop before the model answers. Walk its chain so a second
 // Continue still includes the last completed work, even if the newest trace is empty.
-function progressEvents(dir:string, id:string) {
-  const seen = new Set<string>(), batches:ChatEvent[][] = [];
-  let current:string|undefined = id, ends = 0;
+function progressEvents(dir: string, id: string) {
+  const seen = new Set<string>(),
+    batches: ChatEvent[][] = [];
+  let current: string | undefined = id,
+    ends = 0;
   while (current && CHAT_ID.test(current) && !seen.has(current) && ends < 12) {
     seen.add(current);
-    const events = readEvents(dir,current);
+    const events = readEvents(dir, current);
     batches.unshift(events);
-    ends += events.filter(e => e.kind === "end").length;
-    current = read<Turn>(turnFile(dir,current))?.continuedFrom;
+    ends += events.filter((e) => e.kind === "end").length;
+    current = read<Turn>(turnFile(dir, current))?.continuedFrom;
   }
   return batches.flat();
 }
-function hasProgress(dir:string, id:string) {
-  return progressEvents(dir,id).some(e => e.kind === "start" && e.name !== "context_fold" && e.name !== "no_progress");
+function hasProgress(dir: string, id: string) {
+  return progressEvents(dir, id).some(
+    (e) =>
+      e.kind === "start" &&
+      e.name !== "context_fold" &&
+      e.name !== "no_progress",
+  );
 }
 
 export function continuationMessage(original: string, events: ChatEvent[]) {
-  const starts = new Map(events.flatMap(event => event.kind === "start" ? [[event.id, event] as const] : []));
-  const results = events.flatMap(event => {
-    const start = event.kind === "end" && starts.get(event.id);
-    if (!start || event.kind !== "end" || start.name === "context_fold") return [];
-    const tail = event.output.trim().slice(-750);
-    return [`- ${start.title || start.name}${event.failed ? " (failed)" : ""}${tail ? "\n  " + tail : ""}`];
-  }).slice(-12);
+  const starts = new Map(
+    events.flatMap((event) =>
+      event.kind === "start" ? [[event.id, event] as const] : [],
+    ),
+  );
+  const results = events
+    .flatMap((event) => {
+      const start = event.kind === "end" && starts.get(event.id);
+      if (!start || event.kind !== "end" || start.name === "context_fold")
+        return [];
+      const tail = event.output.trim().slice(-750);
+      return [
+        `- ${start.title || start.name}${event.failed ? " (failed)" : ""}${tail ? "\n  " + tail : ""}`,
+      ];
+    })
+    .slice(-12);
   return [
     "Resume the interrupted turn in the existing checkout. Use the recorded progress and finish the remaining work. Do not repeat completed actions. Verify uncertain results before acting.",
     "Original request:\n" + (original || "Look at the attached image."),
-    ...(results.length ? ["Recent tool results from the interrupted turn:\n" + results.join("\n")] : []),
+    ...(results.length
+      ? [
+          "Recent tool results from the interrupted turn:\n" +
+            results.join("\n"),
+        ]
+      : []),
   ].join("\n\n");
 }
-const stampOf = (file: string) => { try { const s = statSync(file); return s.mtimeMs + ":" + s.size; } catch { return "-"; } };
+const stampOf = (file: string) => {
+  try {
+    const s = statSync(file);
+    return s.mtimeMs + ":" + s.size;
+  } catch {
+    return "-";
+  }
+};
 
 /** The checkout's HEAD commit read from its git files, without starting git (12-20 ms a call on Windows); null when
  * the layout is not one this understands (the caller then asks git). */
 export function headFromFiles(checkout: string): string | null {
   try {
     let gitDir = path.join(checkout, ".git");
-    if (statSync(gitDir).isFile()) gitDir = path.resolve(checkout, /^gitdir:\s*(.+)$/m.exec(readFileSync(gitDir, "utf8"))![1]!.trim());
+    if (statSync(gitDir).isFile())
+      gitDir = path.resolve(
+        checkout,
+        /^gitdir:\s*(.+)$/m.exec(readFileSync(gitDir, "utf8"))![1]!.trim(),
+      );
     const head = readFileSync(path.join(gitDir, "HEAD"), "utf8").trim();
     if (/^[0-9a-f]{40,64}$/.test(head)) return head;
     const ref = /^ref:\s*(\S+)$/.exec(head)?.[1];
     if (!ref) return null;
-    const common = existsSync(path.join(gitDir, "commondir")) ? path.resolve(gitDir, readFileSync(path.join(gitDir, "commondir"), "utf8").trim()) : gitDir;
-    for (const d of [gitDir, common]) { try { const sha = readFileSync(path.join(d, ref), "utf8").trim(); if (/^[0-9a-f]{40,64}$/.test(sha)) return sha; } catch {} }
-    const packed = readFileSync(path.join(common, "packed-refs"), "utf8").split(/\r?\n/).find(line => line.endsWith(" " + ref));
+    const common = existsSync(path.join(gitDir, "commondir"))
+      ? path.resolve(
+          gitDir,
+          readFileSync(path.join(gitDir, "commondir"), "utf8").trim(),
+        )
+      : gitDir;
+    for (const d of [gitDir, common]) {
+      try {
+        const sha = readFileSync(path.join(d, ref), "utf8").trim();
+        if (/^[0-9a-f]{40,64}$/.test(sha)) return sha;
+      } catch {}
+    }
+    const packed = readFileSync(path.join(common, "packed-refs"), "utf8")
+      .split(/\r?\n/)
+      .find((line) => line.endsWith(" " + ref));
     return packed?.split(" ")[0] ?? null;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 /** 6 Dec idle CPU: what the chat view is built from, as file stamps, so an open page polling every 2 s is answered
  * "unchanged" without reading traces or starting git. A running turn's process being alive is part of it. */
-export function projectChatRevision(root: string, ray: string, id: string): string {
-  const dir = directory(root, ray, id), turns = path.join(dir, "turns");
-  const parts = [stampOf(path.join(dir, "chat.json")), stampOf(path.join(root, ray, ".board", "harness.json")),
-    headFromFiles(checkoutPath(root, ray, id)) ?? "t" + Math.floor(Date.now() / 15_000), restartHold(root) ? "held" : ""];
-  for (const file of entries(turns).sort()) parts.push(file + "@" + stampOf(path.join(turns, file)));
-  for (const file of entries(preparingDir(root, ray)).sort()) parts.push("prep:" + file + "@" + stampOf(path.join(preparingDir(root, ray), file)));
-  for (const file of entries(queuedDir(dir)).sort()) parts.push("queued:" + file + "@" + stampOf(path.join(queuedDir(dir), file)));
-  for (const turn of getTurns(dir)) if (turn.answer === undefined) parts.push(turn.id + (busy(turn) ? ":busy" : ":ended"));
+export function projectChatRevision(
+  root: string,
+  ray: string,
+  id: string,
+): string {
+  const dir = directory(root, ray, id),
+    turns = path.join(dir, "turns");
+  const parts = [
+    stampOf(path.join(dir, "chat.json")),
+    stampOf(path.join(root, ray, ".board", "harness.json")),
+    headFromFiles(checkoutPath(root, ray, id)) ??
+      "t" + Math.floor(Date.now() / 15_000),
+    restartHold(root) ? "held" : "",
+  ];
+  for (const file of entries(turns).sort())
+    parts.push(file + "@" + stampOf(path.join(turns, file)));
+  for (const file of entries(preparingDir(root, ray)).sort())
+    parts.push(
+      "prep:" + file + "@" + stampOf(path.join(preparingDir(root, ray), file)),
+    );
+  for (const file of entries(queuedDir(dir)).sort())
+    parts.push(
+      "queued:" + file + "@" + stampOf(path.join(queuedDir(dir), file)),
+    );
+  for (const turn of getTurns(dir))
+    if (turn.answer === undefined)
+      parts.push(turn.id + (busy(turn) ? ":busy" : ":ended"));
   return parts.join("|");
 }
 
 const NOT_TOOLS = ["context_fold", "no_progress"];
 const clip = (value: unknown, max: number): unknown => {
-  if (typeof value === "string") return value.length > max ? value.slice(0, max) + "…" : value;
+  if (typeof value === "string")
+    return value.length > max ? value.slice(0, max) + "…" : value;
   const text = JSON.stringify(value);
   return text && text.length > max ? text.slice(0, max) + "…" : value;
 };
 /** The steps the chat draws. A running turn gets one short row per tool; a finished one only what its reply links to
  * (decisions asked, the merge). A tool's input and output load when it is opened (projectChatTool). */
 export function chatEvents(events: ChatEvent[], live: boolean): ChatEvent[] {
-  const linked = new Set(events.flatMap(e => e.kind === "start" && (e.name === "ask_decision" || e.name === "merge") ? [e.id] : []));
+  const linked = new Set(
+    events.flatMap((e) =>
+      e.kind === "start" && (e.name === "ask_decision" || e.name === "merge")
+        ? [e.id]
+        : [],
+    ),
+  );
   return events.flatMap((e): ChatEvent[] => {
     if (e.kind === "say") return live ? [e] : [];
     if (!live && !linked.has(e.id)) return [];
-    if (e.kind === "end") return [{ kind:e.kind, id:e.id, at:e.at, durationMs:e.durationMs, failed:e.failed, output:String(e.output ?? "").slice(0, linked.has(e.id) ? 1000 : 160) }];
-    const input = e.input && typeof e.input === "object" && !Array.isArray(e.input)
-      ? Object.fromEntries(Object.entries(e.input).map(([key, value]) => [key, clip(value, 200)])) : clip(e.input, 200);
-    return [{ ...e, input:live ? input : undefined }];
+    if (e.kind === "end")
+      return [
+        {
+          kind: e.kind,
+          id: e.id,
+          at: e.at,
+          durationMs: e.durationMs,
+          failed: e.failed,
+          output: String(e.output ?? "").slice(
+            0,
+            linked.has(e.id) ? 1000 : 160,
+          ),
+        },
+      ];
+    const input =
+      e.input && typeof e.input === "object" && !Array.isArray(e.input)
+        ? Object.fromEntries(
+            Object.entries(e.input).map(([key, value]) => [
+              key,
+              clip(value, 200),
+            ]),
+          )
+        : clip(e.input, 200);
+    return [{ ...e, input: live ? input : undefined }];
   });
 }
 /** One tool call of a turn with its input and output, for the window its row opens. */
-export function projectChatTool(root: string, ray: string, id: string, turnId: string, tool: string) {
+export function projectChatTool(
+  root: string,
+  ray: string,
+  id: string,
+  turnId: string,
+  tool: string,
+) {
   getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
-  const events = CHAT_ID.test(turnId) && readTurn(dir, turnId) ? readEvents(dir, turnId) : [];
-  const start = events.find(e => e.kind === "start" && e.id === tool), end = events.find(e => e.kind === "end" && e.id === tool);
-  if (start?.kind !== "start") throw new ChatError("This step is not recorded.", 404);
-  return { input:start.input, startedAt:start.at, ...(end?.kind === "end" ? { result:end.output, ok:!end.failed, endedAt:end.at, durationMs:end.durationMs } : { ok:null }) };
+  const events =
+    CHAT_ID.test(turnId) && readTurn(dir, turnId)
+      ? readEvents(dir, turnId)
+      : [];
+  const start = events.find((e) => e.kind === "start" && e.id === tool),
+    end = events.find((e) => e.kind === "end" && e.id === tool);
+  if (start?.kind !== "start")
+    throw new ChatError("This step is not recorded.", 404);
+  return {
+    input: start.input,
+    startedAt: start.at,
+    ...(end?.kind === "end"
+      ? {
+          result: end.output,
+          ok: !end.failed,
+          endedAt: end.at,
+          durationMs: end.durationMs,
+        }
+      : { ok: null }),
+  };
 }
 /** What a finished turn adds to the chat, built once and kept until one of its files changes. */
-type TurnRow = { facts?: TraceFacts; usd?: ReturnType<typeof modelUsage>["estimate"]; events: ChatEvent[]; toolCount: number; produced: ReturnType<typeof turnProduced>; commits?: OutsideCommits };
+type TurnRow = {
+  facts?: TraceFacts;
+  usd?: ReturnType<typeof modelUsage>["estimate"];
+  events: ChatEvent[];
+  toolCount: number;
+  produced: ReturnType<typeof turnProduced>;
+  commits?: OutsideCommits;
+};
 const turnRows = new Map<string, { key: string; row: TurnRow }>();
-function turnRow(root: string, ray: string, dir: string, chat: ProjectChat, id: string, live: boolean): TurnRow {
+function turnRow(
+  root: string,
+  ray: string,
+  dir: string,
+  chat: ProjectChat,
+  id: string,
+  live: boolean,
+): TurnRow {
   const place = dir + "/" + id;
-  const key = [turnFile(dir, id), eventFile(dir, id), factsFile(dir, id), changedFile(dir, id), turnCommitsFile(dir, id)].map(stampOf).join("|");
+  const key = [
+    turnFile(dir, id),
+    eventFile(dir, id),
+    factsFile(dir, id),
+    changedFile(dir, id),
+    turnCommitsFile(dir, id),
+  ]
+    .map(stampOf)
+    .join("|");
   const kept = turnRows.get(place);
   if (!live && kept?.key === key) return kept.row;
-  const facts = traceFacts(dir, id), events = readEvents(dir, id);
-  const row: TurnRow = { facts, usd:facts?.estimate !== undefined ? facts.estimate : facts?.usage ? modelUsage({ provider:facts.provider, model:facts.model, usage:facts.usage }).estimate : undefined,
-    events:chatEvents(events, live), toolCount:events.filter(e => e.kind === "start" && !NOT_TOOLS.includes(e.name)).length,
-    produced:turnProduced(events, readChanged(dir, id), ray, chat.projectId, () => { try { return boardProjects(root, ray); } catch { return []; } }, (project, text) => forwardedTurn(root, ray, project, text),
-      project => { try { return boardTasks(root, ray, project, true); } catch { return []; } }),
-    commits:read<OutsideCommits>(turnCommitsFile(dir, id)) ?? undefined };
-  if (live) turnRows.delete(place); else turnRows.set(place, { key, row });
+  const facts = traceFacts(dir, id),
+    events = readEvents(dir, id);
+  const row: TurnRow = {
+    facts,
+    usd:
+      facts?.estimate !== undefined
+        ? facts.estimate
+        : facts?.usage
+          ? modelUsage({
+              provider: facts.provider,
+              model: facts.model,
+              usage: facts.usage,
+            }).estimate
+          : undefined,
+    events: chatEvents(events, live),
+    toolCount: events.filter(
+      (e) => e.kind === "start" && !NOT_TOOLS.includes(e.name),
+    ).length,
+    produced: turnProduced(
+      events,
+      readChanged(dir, id),
+      ray,
+      chat.projectId,
+      () => {
+        try {
+          return boardProjects(root, ray);
+        } catch {
+          return [];
+        }
+      },
+      (project, text) => forwardedTurn(root, ray, project, text),
+      (project) => {
+        try {
+          return boardTasks(root, ray, project, true);
+        } catch {
+          return [];
+        }
+      },
+    ),
+    commits: read<OutsideCommits>(turnCommitsFile(dir, id)) ?? undefined,
+  };
+  if (live) turnRows.delete(place);
+  else turnRows.set(place, { key, row });
   return row;
 }
 
-export async function projectChatView(root: string, ray: string, id: string, linked?: string) {
+export async function projectChatView(
+  root: string,
+  ray: string,
+  id: string,
+  linked?: string,
+) {
   const chat = getProjectChat(root, ray, id);
-  const dir = directory(root, ray, id), checkout = checkoutPath(root, ray, id);
+  const dir = directory(root, ray, id),
+    checkout = checkoutPath(root, ray, id);
   const turns = getTurns(dir);
-  const head = headFromFiles(checkout) ?? await git(checkout, ["rev-parse", "--verify", "HEAD"]).catch(() => null);
-  const saved = readConfig(root, ray), queue = queueState(root, ray, id);
+  const head =
+    headFromFiles(checkout) ??
+    (await git(checkout, ["rev-parse", "--verify", "HEAD"]).catch(() => null));
+  const saved = readConfig(root, ray),
+    queue = queueState(root, ray, id);
   const connection = saved && chatConfig(root, ray, chat, saved);
-  const shown = turns.filter((t,i) => i >= turns.length - 50 || t.id === linked);
+  const shown = turns.filter(
+    (t, i) => i >= turns.length - 50 || t.id === linked,
+  );
   // Turns recorded before the small summaries existed: read their traces one at a time and let other requests in between.
-  for (const turn of shown) if (!existsSync(factsFile(dir, turn.id)) && existsSync(traceFile(dir, turn.id))) {
-    traceFacts(dir, turn.id);
-    await new Promise(resolve => setImmediate(resolve));
-  }
+  for (const turn of shown)
+    if (
+      !existsSync(factsFile(dir, turn.id)) &&
+      existsSync(traceFile(dir, turn.id))
+    ) {
+      traceFacts(dir, turn.id);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
   return {
-    ...chat, ...(connection ? { model:connection.model, effort:connection.effort, provider:connection.provider, auth:connection.auth } : {}),
-    checkout, head, busy:busy(turns.at(-1)), turnCount:turns.length, waiting:waitingMessages(queue), quotaWait:quotaWaitOf(queue), restartWait:!!restartHold(root),
+    ...chat,
+    ...(connection
+      ? {
+          model: connection.model,
+          effort: connection.effort,
+          provider: connection.provider,
+          auth: connection.auth,
+        }
+      : {}),
+    checkout,
+    head,
+    busy: busy(turns.at(-1)),
+    turnCount: turns.length,
+    waiting: waitingMessages(queue),
+    quotaWait: quotaWaitOf(queue),
+    restartWait: !!restartHold(root),
     // The whole next request in estimated tokens (context file, instructions, tools), shown on the Context button
     // (owner 7 Dec); requestTokens has the split.
-    ...await viewRequestTokens(root, ray, id, chat, dir),
+    ...(await viewRequestTokens(root, ray, id, chat, dir)),
     // A working copy being made for this chat's project, shown as "Preparing working copy · 70%" (owner 7 Dec).
-    preparing:(() => { const all = preparingProjects(root, ray); return all[chat.projectId ?? ""] ?? all[id]; })(),
+    preparing: (() => {
+      const all = preparingProjects(root, ray);
+      return all[chat.projectId ?? ""] ?? all[id];
+    })(),
     // Owner 6 Dec: each message shows how long it took and its API price estimate.
-    turns: shown.map(({ id, at, endedAt, text, answer, error, source, stopped, provider, auth, images, continuedFrom, by, byOwner, author, model, effort, switchReason, switched, waitUntil }) => {
-      const last = id === turns.at(-1)?.id, live = last && busy(turns.at(-1));
-      const { facts, usd, events, toolCount, produced, commits } = turnRow(root, ray, dir, chat, id, live);
-      return { id, at, endedAt, text, answer, author, model:facts?.model || model, effort, switchReason, switched, waitUntil, error:error ? turnErrorSummary(error) : undefined, source, stopped, provider:facts?.provider ?? provider, auth:facts?.auth ?? auth,
-        hasSteps:error && continuedFrom && last ? hasProgress(dir,id) : undefined,
-        ...(images?.length && !continuedFrom ? { images:chatImageView(images) } : {}),
-        continued: error && turns.some(t => t.continuedFrom === id || t.id === id && t.resumedBy) || undefined,
-        stopping: live && existsSync(stopFile(dir, id)) || undefined,
-        by, sender:messageSender({ by, byOwner, source, text }), events, toolCount, produced, commits,
-        live: live ? read<Record<string, { tail: string; at: string }>>(liveFile(dir, id)) ?? undefined : undefined,
-        ms: facts?.ms ?? (endedAt ? Date.parse(endedAt) - Date.parse(at) : undefined), usd: usd ?? undefined };
-    }),
+    turns: shown.map(
+      ({
+        id,
+        at,
+        endedAt,
+        text,
+        answer,
+        error,
+        source,
+        stopped,
+        provider,
+        auth,
+        images,
+        continuedFrom,
+        by,
+        byOwner,
+        author,
+        model,
+        effort,
+        switchReason,
+        switched,
+        waitUntil,
+      }) => {
+        const last = id === turns.at(-1)?.id,
+          live = last && busy(turns.at(-1));
+        const { facts, usd, events, toolCount, produced, commits } = turnRow(
+          root,
+          ray,
+          dir,
+          chat,
+          id,
+          live,
+        );
+        return {
+          id,
+          at,
+          endedAt,
+          text,
+          answer,
+          author,
+          model: facts?.model || model,
+          effort,
+          switchReason,
+          switched,
+          waitUntil,
+          error: error ? turnErrorSummary(error) : undefined,
+          source,
+          stopped,
+          provider: facts?.provider ?? provider,
+          auth: facts?.auth ?? auth,
+          hasSteps:
+            error && continuedFrom && last ? hasProgress(dir, id) : undefined,
+          ...(images?.length && !continuedFrom
+            ? { images: chatImageView(images) }
+            : {}),
+          continued:
+            (error &&
+              turns.some(
+                (t) => t.continuedFrom === id || (t.id === id && t.resumedBy),
+              )) ||
+            undefined,
+          stopping: (live && existsSync(stopFile(dir, id))) || undefined,
+          by,
+          sender: messageSender({ by, byOwner, source, text }),
+          events,
+          toolCount,
+          produced,
+          commits,
+          live: live
+            ? (read<Record<string, { tail: string; at: string }>>(
+                liveFile(dir, id),
+              ) ?? undefined)
+            : undefined,
+          ms:
+            facts?.ms ??
+            (endedAt ? Date.parse(endedAt) - Date.parse(at) : undefined),
+          usd: usd ?? undefined,
+        };
+      },
+    ),
   };
 }
 
 /** The next request's token split for the chat view, cached until the context file, the chat or the workspace's
  * provider changes, and for at most a minute (the instructions quote the live board). */
-const tokenCache = new Map<string, { key: string; at: number; tokens: RequestTokens }>();
-async function viewRequestTokens(root: string, ray: string, id: string, chat: ProjectChat, dir: string) {
-  const fallback = () => { try { return { contextTokens: Math.ceil(statSync(contextPath(dir)).size / 4) }; } catch { return {}; } };
-  const key = [stampOf(contextPath(dir)), stampOf(path.join(dir, "chat.json")), stampOf(path.join(root, ray, ".board", "harness.json"))].join("|");
+const tokenCache = new Map<
+  string,
+  { key: string; at: number; tokens: RequestTokens }
+>();
+async function viewRequestTokens(
+  root: string,
+  ray: string,
+  id: string,
+  chat: ProjectChat,
+  dir: string,
+) {
+  const fallback = () => {
+    try {
+      return { contextTokens: Math.ceil(statSync(contextPath(dir)).size / 4) };
+    } catch {
+      return {};
+    }
+  };
+  const key = [
+    stampOf(contextPath(dir)),
+    stampOf(path.join(dir, "chat.json")),
+    stampOf(path.join(root, ray, ".board", "harness.json")),
+  ].join("|");
   const cached = tokenCache.get(ray + "/" + id);
-  if (cached && cached.key === key && Date.now() - cached.at < 60_000) return { contextTokens: cached.tokens.total, requestTokens: cached.tokens };
+  if (cached && cached.key === key && Date.now() - cached.at < 60_000)
+    return { contextTokens: cached.tokens.total, requestTokens: cached.tokens };
   try {
     const { tokens } = await nextChatRequest(root, ray, chat);
     tokenCache.set(ray + "/" + id, { key, at: Date.now(), tokens });
     return { contextTokens: tokens.total, requestTokens: tokens };
-  } catch { return fallback(); }
+  } catch {
+    return fallback();
+  }
 }
 
 /** The request the chat's next turn sends: the same prompt and options a turn builds (request-preview.ts). */
@@ -723,98 +1684,253 @@ async function nextChatRequest(root: string, ray: string, chat: ProjectChat) {
   const cfg = chatConfig(root, ray, chat);
   const checkout = checkoutPath(root, ray, chat.id);
   const { system, tools } = projectChatPrompt(ray, chat, checkout, cfg, root);
-  return nextRequest(system, tools, readChatContext(root, ray, chat.id), cfg, checkout);
+  return nextRequest(
+    system,
+    tools,
+    readChatContext(root, ray, chat.id),
+    cfg,
+    checkout,
+  );
 }
 
-const renderFresh = (chat: ProjectChat) => buildChatContext({ brief: chatBrief(chat), own: [] });
+const renderFresh = (chat: ProjectChat) =>
+  buildChatContext({ brief: chatBrief(chat), own: [] });
 
 /** The Context view: the exact context file, the fixed system text and tools, and the last request as it was sent. */
-export async function projectChatContext(root: string, ray: string, id: string, ownerAccess = false) {
+export async function projectChatContext(
+  root: string,
+  ray: string,
+  id: string,
+  ownerAccess = false,
+) {
   const chat = getProjectChat(root, ray, id);
   const cfg = chatConfig(root, ray, chat);
   const checkout = checkoutPath(root, ray, id);
-  const { system, toolList, tools } = projectChatPrompt(ray, chat, checkout, cfg, root, ownerAccess);
+  const { system, toolList, tools } = projectChatPrompt(
+    ray,
+    chat,
+    checkout,
+    cfg,
+    root,
+    ownerAccess,
+  );
   const dir = directory(root, ray, id);
   const turns = getTurns(dir);
   const context = readChatContext(root, ray, id);
   let lastRequest: { at: string; json: string } | null = null;
   for (const turn of [...turns].reverse()) {
     const steps = read<ChatTrace>(traceFile(dir, turn.id))?.steps ?? [];
-    const json = steps.map(step => step.capture.request).filter(Boolean).at(-1);
-    if (json) { lastRequest = { at: turn.at, json }; break; }
+    const json = steps
+      .map((step) => step.capture.request)
+      .filter(Boolean)
+      .at(-1);
+    if (json) {
+      lastRequest = { at: turn.at, json };
+      break;
+    }
   }
-  const outside = chat.projectId ? await previewOutsideCommits(root, ray, id).catch(() => "") : "";
-  const next = { model:cfg.model, ...extract(projectChatRequest(system, tools, context, outside + "(your next message)")) };
+  const outside = chat.projectId
+    ? await previewOutsideCommits(root, ray, id).catch(() => "")
+    : "";
+  const next = {
+    model: cfg.model,
+    ...extract(
+      projectChatRequest(
+        system,
+        tools,
+        context,
+        outside + "(your next message)",
+      ),
+    ),
+  };
   // Owner 7 Dec: Instructions and Tools tabs show the system text and tool definitions exactly as the request sends them.
   const { nextRequest } = await import("./request-preview.ts");
   const request = nextRequest(system, tools, context, cfg, checkout);
-  return { model:cfg.model, system, toolList, context, request, accessRule:ownerAccess && system.includes(OWNER_WORK_LINE) ? OWNER_WORK_LINE : undefined, outsideCommits:outside || undefined, chars:context.length, turnRecords:parseContextFile(context).turns.length,
-    raw:next, lastRequest, busy:busy(turns.at(-1)) };
+  return {
+    model: cfg.model,
+    system,
+    toolList,
+    context,
+    request,
+    accessRule:
+      ownerAccess && system.includes(OWNER_WORK_LINE)
+        ? OWNER_WORK_LINE
+        : undefined,
+    outsideCommits: outside || undefined,
+    chars: context.length,
+    turnRecords: parseContextFile(context).turns.length,
+    raw: next,
+    lastRequest,
+    busy: busy(turns.at(-1)),
+  };
 }
 
 const DETAIL_PAGE = 5;
 /** The summary of a turn: its numbers, and each step with its text and tool titles. `from` answers the tools of one page of
  * steps with input, output and pictures; `raw` answers one step's captured request and response. */
-export function projectChatTurnDetails(root: string, ray: string, id: string, turnId: string, want: { from?: number; raw?: number } = {}) {
+export function projectChatTurnDetails(
+  root: string,
+  ray: string,
+  id: string,
+  turnId: string,
+  want: { from?: number; raw?: number } = {},
+) {
   const chat = getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
   const turn = CHAT_ID.test(turnId) && readTurn(dir, turnId);
   if (!turn) throw new ChatError("Turn not found.", 404);
   const trace = traceSteps(dir, turnId);
   const events = readEvents(dir, turnId);
-  const order = [...new Set([...(trace?.steps ?? []).map(step => step.index), ...events.flatMap(e => e.kind === "start" ? [e.step ?? 0] : [])])].sort((a, b) => a - b);
+  const order = [
+    ...new Set([
+      ...(trace?.steps ?? []).map((step) => step.index),
+      ...events.flatMap((e) => (e.kind === "start" ? [e.step ?? 0] : [])),
+    ]),
+  ].sort((a, b) => a - b);
   if (want.raw !== undefined) {
-    const capture = read<ChatTrace>(traceFile(dir, turnId))?.steps.find(step => step.index === order[want.raw!])?.capture;
+    const capture = read<ChatTrace>(traceFile(dir, turnId))?.steps.find(
+      (step) => step.index === order[want.raw!],
+    )?.capture;
     return { step: want.raw, capture: capture ?? null };
   }
-  const page = new Set(want.from === undefined ? [] : order.slice(want.from, want.from + DETAIL_PAGE));
-  const ends = new Map(events.filter(e => e.kind === "end").map(e => [e.id, e]));
-  type Step = { index: number; ms?: number; tools: TurnRecord["steps"][number]["tools"] };
-  const steps = new Map<number, Step>((trace?.steps ?? []).map(step => [step.index, { ...step, tools: [] }]));
+  const page = new Set(
+    want.from === undefined
+      ? []
+      : order.slice(want.from, want.from + DETAIL_PAGE),
+  );
+  const ends = new Map(
+    events.filter((e) => e.kind === "end").map((e) => [e.id, e]),
+  );
+  type Step = {
+    index: number;
+    ms?: number;
+    tools: TurnRecord["steps"][number]["tools"];
+  };
+  const steps = new Map<number, Step>(
+    (trace?.steps ?? []).map((step) => [step.index, { ...step, tools: [] }]),
+  );
   for (const e of events) {
     if (e.kind !== "start") continue;
     const index = e.step ?? 0;
     const step: Step = steps.get(index) ?? { index, tools: [] };
     const end = ends.get(e.id);
-    step.tools.push({ name: e.name, title: e.title && e.name !== "task_check" ? e.title : taskToolTitle(root, ray, chat.projectId, e.name, e.input, e.title),
-      args: typeof e.input === "string" ? e.input : JSON.stringify(e.input, null, 2),
-      out: end?.output, error: end?.failed, images: page.has(index) ? toolImages(root, ray, id, e, end) : undefined,
+    step.tools.push({
+      name: e.name,
+      title:
+        e.title && e.name !== "task_check"
+          ? e.title
+          : taskToolTitle(root, ray, chat.projectId, e.name, e.input, e.title),
+      args:
+        typeof e.input === "string"
+          ? e.input
+          : JSON.stringify(e.input, null, 2),
+      out: end?.output,
+      error: end?.failed,
+      images: page.has(index) ? toolImages(root, ray, id, e, end) : undefined,
       startedMs: e.at ? Date.parse(e.at) - Date.parse(turn.at) : undefined,
-      ms: end?.durationMs ?? (e.at && end?.at ? Date.parse(end.at) - Date.parse(e.at) : undefined) });
+      ms:
+        end?.durationMs ??
+        (e.at && end?.at ? Date.parse(end.at) - Date.parse(e.at) : undefined),
+    });
     steps.set(index, step);
   }
   const recorded = [...steps.values()].sort((a, b) => a.index - b.index);
-  const details = turnDetails({ at: turn.at, model: trace?.model ?? turn.model ?? "", provider: trace?.provider ?? turn.provider ?? "", auth: trace?.auth ?? turn.auth,
-    ms: trace?.ms, usage: trace?.usage, message: turn.text, answer: turn.answer ?? "", error: turn.error,
-    steps: recorded.map(step => ({ ...step, ms: step.ms ?? 0 })) }, []);
-  if (want.from !== undefined) return { from: want.from, steps: details.steps.slice(want.from, want.from + DETAIL_PAGE).map(step => ({ tools: step.tools })) };
-  const traced = new Set((trace?.steps ?? []).map(step => step.index));
-  const light = details.steps.map((step, i) => ({ ...step, pending: step.tools.length > 0, rawPending: traced.has(recorded[i]!.index),
-    tools: step.tools.map(tool => ({ name: tool.name, title: tool.title || ("command" in tool && typeof tool.command === "string" ? tool.command.split("\n")[0] : undefined),
-      error: tool.error, startedMs: tool.startedMs, ms: tool.ms })) }));
-  return { ...details, ...(trace?.estimate !== undefined ? { estimate:trace.estimate } : {}), switched:turn.switched, switchReason:turn.switchReason, steps: light, pageSize: DETAIL_PAGE, toolExecution:trace?.toolExecution, stopReason:trace?.reason, busy:busy(turn), deletable:!busy(turn) };
+  const details = turnDetails(
+    {
+      at: turn.at,
+      model: trace?.model ?? turn.model ?? "",
+      provider: trace?.provider ?? turn.provider ?? "",
+      auth: trace?.auth ?? turn.auth,
+      ms: trace?.ms,
+      usage: trace?.usage,
+      message: turn.text,
+      answer: turn.answer ?? "",
+      error: turn.error,
+      steps: recorded.map((step) => ({ ...step, ms: step.ms ?? 0 })),
+    },
+    [],
+  );
+  if (want.from !== undefined)
+    return {
+      from: want.from,
+      steps: details.steps
+        .slice(want.from, want.from + DETAIL_PAGE)
+        .map((step) => ({ tools: step.tools })),
+    };
+  const traced = new Set((trace?.steps ?? []).map((step) => step.index));
+  const light = details.steps.map((step, i) => ({
+    ...step,
+    pending: step.tools.length > 0,
+    rawPending: traced.has(recorded[i]!.index),
+    tools: step.tools.map((tool) => ({
+      name: tool.name,
+      title:
+        tool.title ||
+        ("command" in tool && typeof tool.command === "string"
+          ? tool.command.split("\n")[0]
+          : undefined),
+      error: tool.error,
+      startedMs: tool.startedMs,
+      ms: tool.ms,
+    })),
+  }));
+  return {
+    ...details,
+    ...(trace?.estimate !== undefined ? { estimate: trace.estimate } : {}),
+    switched: turn.switched,
+    switchReason: turn.switchReason,
+    steps: light,
+    pageSize: DETAIL_PAGE,
+    toolExecution: trace?.toolExecution,
+    stopReason: trace?.reason,
+    busy: busy(turn),
+    deletable: !busy(turn),
+  };
 }
 
 /** Owner 10 Dec: delete a finished message with its reply (failed "Continue" turns clutter the chat). Its files move to
  * the chat's deleted folder, so it leaves the chat, the history tools and the agent's context file. */
-export function deleteChatTurn(root: string, ray: string, id: string, turnId: string, index = true) {
+export function deleteChatTurn(
+  root: string,
+  ray: string,
+  id: string,
+  turnId: string,
+  index = true,
+) {
   getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
   const turn = CHAT_ID.test(turnId) && readTurn(dir, turnId);
   if (!turn) throw new ChatError("Message not found.", 404);
-  if (busy(turn)) throw new ChatError("Stop this reply before deleting its message.", 409);
+  if (busy(turn))
+    throw new ChatError("Stop this reply before deleting its message.", 409);
   const date = new Date(turn.at);
-  const when = Number.isNaN(date.getTime()) ? turn.at : date.toISOString().slice(0, 16).replace("T", " ") + " UTC";
+  const when = Number.isNaN(date.getTime())
+    ? turn.at
+    : date.toISOString().slice(0, 16).replace("T", " ") + " UTC";
   const first = "> " + ((turn.text || "(empty)").split("\n")[0] ?? "");
   if (existsSync(contextPath(dir))) {
     const file = parseContextFile(readFileSync(contextPath(dir), "utf8"));
-    const at = file.turns.findIndex(block => block.split("\n")[0]!.includes(" \u00B7 " + when) && block.includes(first));
-    if (at >= 0) { file.turns.splice(at, 1); writeContext(dir, renderContextFile(file)); }
+    const at = file.turns.findIndex(
+      (block) =>
+        block.split("\n")[0]!.includes(" \u00B7 " + when) &&
+        block.includes(first),
+    );
+    if (at >= 0) {
+      file.turns.splice(at, 1);
+      writeContext(dir, renderContextFile(file));
+    }
   }
   const kept = path.join(dir, "deleted");
   mkdirSync(kept, { recursive: true });
-  for (const name of entries(path.join(dir, "turns"))) if (name.startsWith(turnId + ".")) renameSync(path.join(dir, "turns", name), path.join(kept, name));
-  if (index && process.versions.bun) try { updateHistoryIndex(path.resolve(dir, "..", "..", "..", "..")); } catch (error) { console.error("Could not update the history index:", error); }
+  for (const name of entries(path.join(dir, "turns")))
+    if (name.startsWith(turnId + "."))
+      renameSync(path.join(dir, "turns", name), path.join(kept, name));
+  if (index && process.versions.bun)
+    try {
+      updateHistoryIndex(path.resolve(dir, "..", "..", "..", ".."));
+    } catch (error) {
+      console.error("Could not update the history index:", error);
+    }
   return { deleted: turnId };
 }
 
@@ -822,228 +1938,679 @@ export function deleteChatTurn(root: string, ray: string, id: string, turnId: st
  * whole send path but is recorded in the workspace's probes.jsonl instead, so it never creates an agent or starts a
  * turn (each probe cost a turn). Returns true when the text was a probe. */
 export function recordProbe(root: string, ray: string, text: unknown): boolean {
-  if (typeof text !== "string" || !/^verify-chat probe \S+ [0-9a-f]{6}$/.test(text.trim())) return false;
+  if (
+    typeof text !== "string" ||
+    !/^verify-chat probe \S+ [0-9a-f]{6}$/.test(text.trim())
+  )
+    return false;
   const dir = path.join(root, ray, ".board", "harness");
   mkdirSync(dir, { recursive: true });
-  appendFileSync(path.join(dir, "probes.jsonl"), JSON.stringify({ at: new Date().toISOString(), text: text.trim() }) + "\n");
+  appendFileSync(
+    path.join(dir, "probes.jsonl"),
+    JSON.stringify({ at: new Date().toISOString(), text: text.trim() }) + "\n",
+  );
   return true;
 }
 
-export function queueProjectChat(root: string, ray: string, id: string, input: {
-  /** From the queue: the turn it goes on from, and its place there. */
-  continues?: { from: string; origin: string }; place?: string;
-  id?: unknown; text?: unknown; source?: Turn["source"]; uploads?: ChatImageUpload[]; retainedImages?: ChatImage[];
-  resumeTurnId?: unknown; author?:string; by?: string; byOwner?: boolean; ownerAccess?: boolean; via?: unknown;
-  /** Owner 22 Dec: a model and thinking level for this one request; the chat keeps its own saved choice. */ model?: string; effort?: ThinkingEffort;
-  /** Owner 20 Dec: wait in the chat's queue while a turn runs instead of refusing. */ queue?: boolean;
-  /** Several waiting messages joined into one turn. */ merged?: boolean;
-}) {
+export function queueProjectChat(
+  root: string,
+  ray: string,
+  id: string,
+  input: {
+    /** From the queue: the turn it goes on from, and its place there. */
+    continues?: { from: string; origin: string };
+    place?: string;
+    id?: unknown;
+    text?: unknown;
+    source?: Turn["source"];
+    uploads?: ChatImageUpload[];
+    retainedImages?: ChatImage[];
+    resumeTurnId?: unknown;
+    author?: string;
+    by?: string;
+    byOwner?: boolean;
+    ownerAccess?: boolean;
+    via?: unknown;
+    /** Owner 22 Dec: a model and thinking level for this one request; the chat keeps its own saved choice. */ model?: string;
+    effort?: ThinkingEffort;
+    /** Owner 20 Dec: wait in the chat's queue while a turn runs instead of refusing. */ queue?: boolean;
+    /** Several waiting messages joined into one turn. */ merged?: boolean;
+  },
+) {
   const requestedImages = input.uploads ?? input.retainedImages ?? [];
   const resume = input.resumeTurnId;
-  if (resume !== undefined && (typeof resume !== "string" || !CHAT_ID.test(resume) || requestedImages.length)) throw new ChatError("Invalid continuation.");
-  if (!resume && !input.source && !requestedImages.length && recordProbe(root, ray, input.text)) return { id: typeof input.id === "string" ? input.id : "probe", probe: true };
+  if (
+    resume !== undefined &&
+    (typeof resume !== "string" ||
+      !CHAT_ID.test(resume) ||
+      requestedImages.length)
+  )
+    throw new ChatError("Invalid continuation.");
+  if (
+    !resume &&
+    !input.source &&
+    !requestedImages.length &&
+    recordProbe(root, ray, input.text)
+  )
+    return {
+      id: typeof input.id === "string" ? input.id : "probe",
+      probe: true,
+    };
   const chat = getProjectChat(root, ray, id);
-  const cfg = chatConfig(root, ray, input.model ? { ...chat, model:input.model, effort:input.effort } : chat);
-  if (typeof input.id !== "string" || !CHAT_ID.test(input.id)) throw new ChatError("Invalid message ID.");
-  const text = resume ? "Continue" : typeof input.text === "string" ? input.text.trim() : "";
-  if ((!text && !requestedImages.length) || text.length > (input.merged ? MAX_QUEUED_TEXT : 16_000) || text.includes("\0")) throw new ChatError("Enter a message of up to 16,000 characters or attach a file.");
+  const cfg = chatConfig(
+    root,
+    ray,
+    input.model ? { ...chat, model: input.model, effort: input.effort } : chat,
+  );
+  if (typeof input.id !== "string" || !CHAT_ID.test(input.id))
+    throw new ChatError("Invalid message ID.");
+  const text = resume
+    ? "Continue"
+    : typeof input.text === "string"
+      ? input.text.trim()
+      : "";
+  if (
+    (!text && !requestedImages.length) ||
+    text.length > (input.merged ? MAX_QUEUED_TEXT : 16_000) ||
+    text.includes("\0")
+  )
+    throw new ChatError(
+      "Enter a message of up to 16,000 characters or attach a file.",
+    );
   const dir = directory(root, ray, id);
   const existing = read<Turn>(turnFile(dir, input.id));
-  if (existing?.text === text && existing.continuedFrom === resume && (resume || (existing.images?.length ?? 0) === requestedImages.length &&
-      requestedImages.every((image, i) => existing.images?.[i]?.hash === image.hash && existing.images[i]?.name === image.name))) return { id: existing.id };
-  if (existing) throw new ChatError("This message ID belongs to another message.", 409);
-  const turns = getTurns(dir), last = turns.at(-1);
-  const parked = !turns.some(busy) && queueState(root, ray, id).some(row => row.mark?.model === cfg.model);
-  const held = !!restartHold(root) && input.queue === true && !resume && !input.source;
+  if (
+    existing?.text === text &&
+    existing.continuedFrom === resume &&
+    (resume ||
+      ((existing.images?.length ?? 0) === requestedImages.length &&
+        requestedImages.every(
+          (image, i) =>
+            existing.images?.[i]?.hash === image.hash &&
+            existing.images[i]?.name === image.name,
+        )))
+  )
+    return { id: existing.id };
+  if (existing)
+    throw new ChatError("This message ID belongs to another message.", 409);
+  const turns = getTurns(dir),
+    last = turns.at(-1);
+  const parked =
+    !turns.some(busy) &&
+    queueState(root, ray, id).some((row) => row.mark?.model === cfg.model);
+  const held =
+    !!restartHold(root) && input.queue === true && !resume && !input.source;
   if (turns.some(busy) || parked || held) {
     // Owner 20 Dec: a message sent while the agent works waits and joins the chat's next turn; the running turn goes on.
-    if (!input.queue || resume || input.source) throw new ChatError(parked ? "No connected subscription has quota for this model. Choose another model, or wait until the quota resets." : "This chat is still working. You can send a message in another chat.", 409);
-    return waitForTurnEnd(root, ray, id, dir, { id:input.id, text, ...(input.by ? { by:input.by, author:input.author } : input.ownerAccess === true ? { ownerAccess:true as const } : {}),
-      ...(input.via === "workspace" ? { via:"workspace" as const } : {}), model:cfg.model, effort:cfg.effort, override:!!input.model }, input.uploads ?? []);
+    if (!input.queue || resume || input.source)
+      throw new ChatError(
+        parked
+          ? "No connected subscription has quota for this model. Choose another model, or wait until the quota resets."
+          : "This chat is still working. You can send a message in another chat.",
+        409,
+      );
+    return waitForTurnEnd(
+      root,
+      ray,
+      id,
+      dir,
+      {
+        id: input.id,
+        text,
+        ...(input.by
+          ? { by: input.by, author: input.author }
+          : input.ownerAccess === true
+            ? { ownerAccess: true as const }
+            : {}),
+        ...(input.via === "workspace" ? { via: "workspace" as const } : {}),
+        model: cfg.model,
+        effort: cfg.effort,
+        override: !!input.model,
+      },
+      input.uploads ?? [],
+    );
   }
-  if (resume && entries(queuedDir(dir)).some(f => f.endsWith(".json"))) throw new ChatError("Messages are waiting. Review the latest reply before continuing.", 409);
-  if (resume && (last?.id !== resume || !last.error)) throw new ChatError("Only the last interrupted turn can be continued.", 409);
-  if (resume && last?.originTurn && !existsSync(turnFile(dir,last.originTurn))) throw new ChatError("The original request was deleted. Send a new message instead.", 409);
+  if (resume && entries(queuedDir(dir)).some((f) => f.endsWith(".json")))
+    throw new ChatError(
+      "Messages are waiting. Review the latest reply before continuing.",
+      409,
+    );
+  if (resume && (last?.id !== resume || !last.error))
+    throw new ChatError(
+      "Only the last interrupted turn can be continued.",
+      409,
+    );
+  if (resume && last?.originTurn && !existsSync(turnFile(dir, last.originTurn)))
+    throw new ChatError(
+      "The original request was deleted. Send a new message instead.",
+      409,
+    );
   const uploaded = saveChatImages(root, ray, input.uploads ?? []);
-  const images = resume ? last?.images ?? [] : input.retainedImages ?? uploaded;
-  const at = new Date().toISOString(), turn: Turn = { id:input.id, text, at, model:cfg.model, effort:cfg.effort, provider:cfg.provider,
-    auth:cfg.auth, source:input.source,
-    ...(input.ownerAccess === true && !input.by && (!resume || last?.ownerAccess === true) ? {ownerAccess:true as const} : {}), ...(images.length ? { images } : {}), ...(input.by ? { by:input.by, author:input.author } : {}), ...((resume ? last?.via : input.via) === "workspace" ? { via:"workspace" as const } : {}),
-    ...(typeof resume === "string" ? { continuedFrom:resume, originTurn:last?.originTurn ?? resume } : input.continues ? { continuedFrom:input.continues.from, originTurn:input.continues.origin } : {}),
-    ...(input.byOwner && !input.by ? { byOwner:true as const } : {}), ...(input.place ? { place:input.place } : {}) };
+  const images = resume
+    ? (last?.images ?? [])
+    : (input.retainedImages ?? uploaded);
+  const at = new Date().toISOString(),
+    turn: Turn = {
+      id: input.id,
+      text,
+      at,
+      model: cfg.model,
+      effort: cfg.effort,
+      provider: cfg.provider,
+      auth: cfg.auth,
+      source: input.source,
+      ...(input.ownerAccess === true &&
+      !input.by &&
+      (!resume || last?.ownerAccess === true)
+        ? { ownerAccess: true as const }
+        : {}),
+      ...(images.length ? { images } : {}),
+      ...(input.by ? { by: input.by, author: input.author } : {}),
+      ...((resume ? last?.via : input.via) === "workspace"
+        ? { via: "workspace" as const }
+        : {}),
+      ...(typeof resume === "string"
+        ? { continuedFrom: resume, originTurn: last?.originTurn ?? resume }
+        : input.continues
+          ? {
+              continuedFrom: input.continues.from,
+              originTurn: input.continues.origin,
+            }
+          : {}),
+      ...(input.byOwner && !input.by ? { byOwner: true as const } : {}),
+      ...(input.place ? { place: input.place } : {}),
+    };
   const file = turnFile(dir, turn.id);
-  try { save(file, turn); }
-  catch (error) { discardChatImages(root, ray, uploaded); throw error; }
   try {
-    const child = Bun.spawn([process.execPath, fileURLToPath(new URL("./project-chat-agent.tsx", import.meta.url)), root, ray, id, turn.id], {
-      env:applySubscriptionEnv({ ...process.env, APETOWN_PIN_SUBSCRIPTIONS:"1", APETOWN_CLAUDE_SUBSCRIPTION:subscriptionInUse("claude", ray) }, ray), cwd: checkoutPath(root, ray, id), stdin: "ignore", stdout: "ignore", stderr: "inherit",
-    });
+    save(file, turn);
+  } catch (error) {
+    discardChatImages(root, ray, uploaded);
+    throw error;
+  }
+  try {
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        fileURLToPath(new URL("./project-chat-agent.tsx", import.meta.url)),
+        root,
+        ray,
+        id,
+        turn.id,
+      ],
+      {
+        env: applySubscriptionEnv(
+          {
+            ...process.env,
+            APETOWN_PIN_SUBSCRIPTIONS: "1",
+            APETOWN_CLAUDE_SUBSCRIPTION: subscriptionInUse("claude", ray),
+          },
+          ray,
+        ),
+        cwd: checkoutPath(root, ray, id),
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "inherit",
+      },
+    );
     save(file, { ...turn, pid: child.pid });
     child.unref();
   } catch (error) {
-    save(file, { ...turn, error: "Could not start the chat. " + (error as Error).message });
+    save(file, {
+      ...turn,
+      error: "Could not start the chat. " + (error as Error).message,
+    });
   }
   return { id: turn.id };
 }
 
 /** Waiting messages drain in order. Explicit requests and teammate turns retain their individual identity. */
 const queuedDir = (dir: string) => path.join(dir, "queued");
-type Waiting = { byOwner?: true; /** Out of quota: it waits here, and every message on the same model with it. */ quota?: QuotaMark; continuedFrom?: string; originTurn?: string; source?: Turn["source"]; author?:string; override?:boolean; model?: string; effort?: ThinkingEffort; id?: string; text: string; at?: string; by?: string; ownerAccess?: true; via?: "workspace"; images?: ChatImage[] };
-const queueName = (id: string) => new Date().toISOString().replace(/[:.]/g, "-") + "-" + id + ".json";
+type Waiting = {
+  byOwner?: true;
+  /** Out of quota: it waits here, and every message on the same model with it. */ quota?: QuotaMark;
+  continuedFrom?: string;
+  originTurn?: string;
+  source?: Turn["source"];
+  author?: string;
+  override?: boolean;
+  model?: string;
+  effort?: ThinkingEffort;
+  id?: string;
+  text: string;
+  at?: string;
+  by?: string;
+  ownerAccess?: true;
+  via?: "workspace";
+  images?: ChatImage[];
+};
+const queueName = (id: string) =>
+  new Date().toISOString().replace(/[:.]/g, "-") + "-" + id + ".json";
 
 /** Owner 21 Dec: a request that meets a used-up subscription is never lost. Owner 24 Dec: it never holds the chat either.
  * A turn that finds no quota anywhere goes back to its place in the queue with this mark. Messages on the same model wait
  * with it and the others start. It is tried again at the reset, or at once when a subscription changes. */
-type QuotaMark = { until: number; guessed?: true; /** Only asked to slow down: the quota is not used up. */ slow?: true; model: string; accounts: string; reason?: string };
-export const QUOTA_ERROR = /reached its usage limit|rate limited|local sign-in|local login|declined this model or authorization/i;
-const RESUME_NOTE = "(This request stopped when the subscription ran out of quota; what it already did is in your context. Continue it.)\n\n";
+type QuotaMark = {
+  until: number;
+  guessed?: true;
+  /** Only asked to slow down: the quota is not used up. */ slow?: true;
+  model: string;
+  accounts: string;
+  reason?: string;
+};
+export const QUOTA_ERROR =
+  /reached its usage limit|rate limited|local sign-in|local login|declined this model or authorization/i;
+const RESUME_NOTE =
+  "(This request stopped when the subscription ran out of quota; what it already did is in your context. Continue it.)\n\n";
 type QueueRow = { file: string; item: Waiting; mark?: QuotaMark };
 /** The waiting messages in order, each with the quota wait that holds it now. */
-function queueState(root: string, ray: string, id: string, now = Date.now()): QueueRow[] {
+function queueState(
+  root: string,
+  ray: string,
+  id: string,
+  now = Date.now(),
+): QueueRow[] {
   const dir = directory(root, ray, id);
-  const rows: QueueRow[] = entries(queuedDir(dir)).filter(file => file.endsWith(".json")).sort().flatMap(file => {
-    const item = read<Waiting>(path.join(queuedDir(dir), file));
-    return item ? [{ file, item }] : [];
-  });
-  if (!rows.some(row => row.item.quota)) return rows;
-  const accounts = subscriptionsKey(), marks = new Map<string, QuotaMark>();
-  for (const { item } of rows) if (item.quota && now < item.quota.until && item.quota.accounts === accounts) marks.set(item.quota.model, item.quota);
+  const rows: QueueRow[] = entries(queuedDir(dir))
+    .filter((file) => file.endsWith(".json"))
+    .sort()
+    .flatMap((file) => {
+      const item = read<Waiting>(path.join(queuedDir(dir), file));
+      return item ? [{ file, item }] : [];
+    });
+  if (!rows.some((row) => row.item.quota)) return rows;
+  const accounts = subscriptionsKey(),
+    marks = new Map<string, QuotaMark>();
+  for (const { item } of rows)
+    if (
+      item.quota &&
+      now < item.quota.until &&
+      item.quota.accounts === accounts
+    )
+      marks.set(item.quota.model, item.quota);
   if (!marks.size) return rows;
   let own = "";
-  try { own = chatConfig(root, ray, getProjectChat(root, ray, id)).model; } catch { /* No connection: only a named model can match. */ }
-  return rows.map(row => ({ ...row, mark:marks.get(row.item.model ?? own) }));
+  try {
+    own = chatConfig(root, ray, getProjectChat(root, ray, id)).model;
+  } catch {
+    /* No connection: only a named model can match. */
+  }
+  return rows.map((row) => ({
+    ...row,
+    mark: marks.get(row.item.model ?? own),
+  }));
 }
 /** What the chat and the project's card say while messages wait for quota. */
 function quotaWaitOf(rows: QueueRow[]) {
-  const held = rows.flatMap(row => row.mark ?? []);
+  const held = rows.flatMap((row) => row.mark ?? []);
   if (!held.length) return undefined;
-  const { until, guessed, slow, reason } = held.reduce((a, b) => b.until < a.until ? b : a);
-  return { resetsAt:until, guessed, slow, reason, count:held.length };
+  const { until, guessed, slow, reason } = held.reduce((a, b) =>
+    b.until < a.until ? b : a,
+  );
+  return { resetsAt: until, guessed, slow, reason, count: held.length };
 }
 /** "-0-" sorts it before a message sent in the same millisecond. */
-const queuedAs = (turn: Turn) => turn.place ?? turn.at.replace(/[:.]/g, "-") + "-0-" + turn.id + ".json";
+const queuedAs = (turn: Turn) =>
+  turn.place ?? turn.at.replace(/[:.]/g, "-") + "-0-" + turn.id + ".json";
 /** Puts a turn without quota back in the queue. One that did nothing yet leaves no trace in the chat (null); one that
  * did keeps its record, and what waits goes on from it. */
-function parkForQuota(root: string, ray: string, id: string, turn: Turn, error: unknown): Turn | null {
-  const dir = directory(root, ray, id), out = quotaOutOf(error), said = (error as Error).message;
+function parkForQuota(
+  root: string,
+  ray: string,
+  id: string,
+  turn: Turn,
+  error: unknown,
+): Turn | null {
+  const dir = directory(root, ray, id),
+    out = quotaOutOf(error),
+    said = (error as Error).message;
   const { model, effort } = turn.switched?.from ?? turn;
-  const quota: QuotaMark = { model:model ?? chatConfig(root, ray, getProjectChat(root, ray, id)).model, accounts:subscriptionsKey(), until:out?.until ?? Date.now() + RECHECK,
-    ...(out && !out.guessed ? {} : { guessed:true as const }), ...(out?.slow ? { slow:true as const } : {}), ...(/sign-in|login|authorization/i.test(said) ? { reason:said } : {}) };
-  const kept = { at:turn.at, quota, ...(turn.byOwner ? { byOwner:true as const } : {}), ...(turn.source ? { source:turn.source } : {}), ...(model ? { model, effort, override:true } : {}),
-    ...(turn.by ? { by:turn.by, author:turn.author } : turn.ownerAccess ? { ownerAccess:true as const } : {}),
-    ...(turn.via ? { via:turn.via } : {}), ...(turn.images?.length ? { images:turn.images } : {}) };
-  const steps = readEvents(dir, turn.id).filter(event => event.kind === "start" && !NOT_TOOLS.includes(event.name)).length;
+  const quota: QuotaMark = {
+    model: model ?? chatConfig(root, ray, getProjectChat(root, ray, id)).model,
+    accounts: subscriptionsKey(),
+    until: out?.until ?? Date.now() + RECHECK,
+    ...(out && !out.guessed ? {} : { guessed: true as const }),
+    ...(out?.slow ? { slow: true as const } : {}),
+    ...(/sign-in|login|authorization/i.test(said) ? { reason: said } : {}),
+  };
+  const kept = {
+    at: turn.at,
+    quota,
+    ...(turn.byOwner ? { byOwner: true as const } : {}),
+    ...(turn.source ? { source: turn.source } : {}),
+    ...(model ? { model, effort, override: true } : {}),
+    ...(turn.by
+      ? { by: turn.by, author: turn.author }
+      : turn.ownerAccess
+        ? { ownerAccess: true as const }
+        : {}),
+    ...(turn.via ? { via: turn.via } : {}),
+    ...(turn.images?.length ? { images: turn.images } : {}),
+  };
+  const steps = readEvents(dir, turn.id).filter(
+    (event) => event.kind === "start" && !NOT_TOOLS.includes(event.name),
+  ).length;
   mkdirSync(queuedDir(dir), { recursive: true });
   if (!steps) {
-    save(path.join(queuedDir(dir), queuedAs(turn)), { ...kept, id:turn.id, text:turn.text,
-      ...(turn.continuedFrom ? { continuedFrom:turn.continuedFrom, originTurn:turn.originTurn } : {}) } satisfies Waiting);
-    for (const file of [turnFile, eventFile, factsFile, stepsFile, traceFile]) rmSync(file(dir, turn.id), { force: true });
+    save(path.join(queuedDir(dir), queuedAs(turn)), {
+      ...kept,
+      id: turn.id,
+      text: turn.text,
+      ...(turn.continuedFrom
+        ? { continuedFrom: turn.continuedFrom, originTurn: turn.originTurn }
+        : {}),
+    } satisfies Waiting);
+    for (const file of [turnFile, eventFile, factsFile, stepsFile, traceFile])
+      rmSync(file(dir, turn.id), { force: true });
     return null;
   }
   // Someone else may have pressed Continue: the original words are never saved under their name.
-  const origin = turn.originTurn ?? turn.id, text = turn.text;
-  save(path.join(queuedDir(dir), queuedAs(turn)), { ...kept, id:randomUUID(), text:turn.continuedFrom || text.startsWith(RESUME_NOTE) ? text : RESUME_NOTE + text,
-    continuedFrom:turn.id, originTurn:origin } satisfies Waiting);
-  return { ...turn, endedAt:new Date().toISOString(), error:(quota.reason ? "The subscription could not be used (" + quota.reason.replace(/[.]$/, "") + ")" : quota.slow ? "The provider is not taking requests for this model right now" : "No connected subscription has quota left") +
-    ", so this turn paused after " + steps + (steps === 1 ? " step" : " steps") + ". It goes on from there by itself." };
+  const origin = turn.originTurn ?? turn.id,
+    text = turn.text;
+  save(path.join(queuedDir(dir), queuedAs(turn)), {
+    ...kept,
+    id: randomUUID(),
+    text:
+      turn.continuedFrom || text.startsWith(RESUME_NOTE)
+        ? text
+        : RESUME_NOTE + text,
+    continuedFrom: turn.id,
+    originTurn: origin,
+  } satisfies Waiting);
+  return {
+    ...turn,
+    endedAt: new Date().toISOString(),
+    error:
+      (quota.reason
+        ? "The subscription could not be used (" +
+          quota.reason.replace(/[.]$/, "") +
+          ")"
+        : quota.slow
+          ? "The provider is not taking requests for this model right now"
+          : "No connected subscription has quota left") +
+      ", so this turn paused after " +
+      steps +
+      (steps === 1 ? " step" : " steps") +
+      ". It goes on from there by itself.",
+  };
 }
 /** Starts the waiting messages of every chat whose quota wait has ended (the board checks each minute and on a switch). */
-export function resumeQuotaWaits(root: string, ray: string, { now = Date.now(), start = queueProjectChat }: { now?: number; start?: typeof queueProjectChat } = {}) {
+export function resumeQuotaWaits(
+  root: string,
+  ray: string,
+  {
+    now = Date.now(),
+    start = queueProjectChat,
+  }: { now?: number; start?: typeof queueProjectChat } = {},
+) {
   const resumed: string[] = [];
-  for (const id of entries(chatRoot(root, ray)).filter(id => CHAT_ID.test(id))) {
+  for (const id of entries(chatRoot(root, ray)).filter((id) =>
+    CHAT_ID.test(id),
+  )) {
     // Before 24 Dec one file held the whole chat; its messages are tried like any others.
-    const old = path.join(directory(root, ray, id), "quota-wait.json"), held = existsSync(old);
+    const old = path.join(directory(root, ray, id), "quota-wait.json"),
+      held = existsSync(old);
     if (held) rmSync(old, { force: true });
-    try { if ((held || queueState(root, ray, id, now).some(row => row.item.quota)) && startQueuedTurn(root, ray, id, start, now)) resumed.push(id); }
-    catch (error) { console.error("Could not start the waiting message:", error); }
+    try {
+      if (
+        (held ||
+          queueState(root, ray, id, now).some((row) => row.item.quota)) &&
+        startQueuedTurn(root, ray, id, start, now)
+      )
+        resumed.push(id);
+    } catch (error) {
+      console.error("Could not start the waiting message:", error);
+    }
   }
   return resumed;
 }
 /** Switch model on a quota wait: the messages it holds run on the chosen model. The chat's own model stays. */
-export function switchWaitingModel(root: string, ray: string, id: string, model: string, effort?: ThinkingEffort, start = queueProjectChat) {
+export function switchWaitingModel(
+  root: string,
+  ray: string,
+  id: string,
+  model: string,
+  effort?: ThinkingEffort,
+  start = queueProjectChat,
+) {
   getProjectChat(root, ray, id);
-  const dir = directory(root, ray, id), held = queueState(root, ray, id).filter(row => row.mark);
-  for (const { file, item } of held) { const { quota, ...rest } = item; save(path.join(queuedDir(dir), file), { ...rest, model, effort, override:true } satisfies Waiting); }
-  return { switched:held.length, started:startQueuedTurn(root, ray, id, start) };
+  const dir = directory(root, ray, id),
+    held = queueState(root, ray, id).filter((row) => row.mark);
+  for (const { file, item } of held) {
+    const { quota, ...rest } = item;
+    save(path.join(queuedDir(dir), file), {
+      ...rest,
+      model,
+      effort,
+      override: true,
+    } satisfies Waiting);
+  }
+  return {
+    switched: held.length,
+    started: startQueuedTurn(root, ray, id, start),
+  };
 }
 /** Stop on a quota wait: the messages it holds stay in the chat as stopped and are never tried again. */
-export function stopWaitingForQuota(root: string, ray: string, id: string, by = "owner") {
+export function stopWaitingForQuota(
+  root: string,
+  ray: string,
+  id: string,
+  by = "owner",
+) {
   getProjectChat(root, ray, id);
-  const dir = directory(root, ray, id), held = queueState(root, ray, id).filter(row => row.mark), at = new Date().toISOString();
+  const dir = directory(root, ray, id),
+    held = queueState(root, ray, id).filter((row) => row.mark),
+    at = new Date().toISOString();
   for (const { file, item } of held) {
-    const { quota, override, text, ...rest } = item, turnId = item.id && CHAT_ID.test(item.id) ? item.id : randomUUID();
-    const turn: Turn = { ...rest, id:turnId, text, at:item.at ?? at, endedAt:at, error:"Stopped by the " + by + " while it waited for quota.", stopped:{ by, at, ran:[] } };
+    const { quota, override, text, ...rest } = item,
+      turnId = item.id && CHAT_ID.test(item.id) ? item.id : randomUUID();
+    const turn: Turn = {
+      ...rest,
+      id: turnId,
+      text,
+      at: item.at ?? at,
+      endedAt: at,
+      error: "Stopped by the " + by + " while it waited for quota.",
+      stopped: { by, at, ran: [] },
+    };
     save(turnFile(dir, turnId), turn);
     rmSync(path.join(queuedDir(dir), file), { force: true });
-    try { foldChatTurn(dir, turn, []); } catch (error) { console.error("Could not fold the stopped message into the context file:", error); }
+    try {
+      foldChatTurn(dir, turn, []);
+    } catch (error) {
+      console.error(
+        "Could not fold the stopped message into the context file:",
+        error,
+      );
+    }
   }
-  return { chat:id, stopped:held.length > 0, killed:false, line:held.length ? "Stopped " + held.length + (held.length === 1 ? " waiting message." : " waiting messages.") : "Nothing is running in this chat." };
+  return {
+    chat: id,
+    stopped: held.length > 0,
+    killed: false,
+    line: held.length
+      ? "Stopped " +
+        held.length +
+        (held.length === 1 ? " waiting message." : " waiting messages.")
+      : "Nothing is running in this chat.",
+  };
 }
 
 /** A message from the board in the owner's name (an answered decision, owner 7 Dec): starts a turn at once, or, while a
  * turn runs, waits for the next one (the running turn starts it when it ends). */
-export function sendToChat(root: string, ray: string, id: string, text: string, start = queueProjectChat, turnId?: string, choice: { model?: string; effort?: ThinkingEffort } = {},
-  from: { by?: string; author?: string; byOwner?: boolean } = {}): "started" | "queued" {
+export function sendToChat(
+  root: string,
+  ray: string,
+  id: string,
+  text: string,
+  start = queueProjectChat,
+  turnId?: string,
+  choice: { model?: string; effort?: ThinkingEffort } = {},
+  from: { by?: string; author?: string; byOwner?: boolean } = {},
+): "started" | "queued" {
   const chat = getProjectChat(root, ray, id);
-  const snapshot = turnId && !choice.model ? chatConfig(root,ray,chat) : choice;
+  const snapshot =
+    turnId && !choice.model ? chatConfig(root, ray, chat) : choice;
   const dir = directory(root, ray, id);
   mkdirSync(queuedDir(dir), { recursive: true });
-  save(path.join(queuedDir(dir), queueName(randomUUID())), { text, at:new Date().toISOString(), ...(from.by ? { by:from.by, author:from.author } : from.byOwner ? { byOwner:true as const } : {}), ...(turnId ? { id: turnId } : {}), ...(snapshot.model ? { model:snapshot.model, effort:snapshot.effort, override:true } : {}) } satisfies Waiting);
+  save(path.join(queuedDir(dir), queueName(randomUUID())), {
+    text,
+    at: new Date().toISOString(),
+    ...(from.by
+      ? { by: from.by, author: from.author }
+      : from.byOwner
+        ? { byOwner: true as const }
+        : {}),
+    ...(turnId ? { id: turnId } : {}),
+    ...(snapshot.model
+      ? { model: snapshot.model, effort: snapshot.effort, override: true }
+      : {}),
+  } satisfies Waiting);
   return startQueuedTurn(root, ray, id, start) ? "started" : "queued";
 }
 
 /** Owner 20 Dec: a message sent from the chat box while the agent works. Saved once (a resend of the same message ID
  * is not queued again), shown in the chat as waiting, and started at once if the turn ended meanwhile. */
-function waitForTurnEnd(root: string, ray: string, id: string, dir: string, item: Waiting & { id: string }, uploads: ChatImageUpload[]) {
-  if (entries(queuedDir(dir)).some(file => file.endsWith("-" + item.id + ".json"))) return { id:item.id, queued:true as const };
+function waitForTurnEnd(
+  root: string,
+  ray: string,
+  id: string,
+  dir: string,
+  item: Waiting & { id: string },
+  uploads: ChatImageUpload[],
+) {
+  if (
+    entries(queuedDir(dir)).some((file) =>
+      file.endsWith("-" + item.id + ".json"),
+    )
+  )
+    return { id: item.id, queued: true as const };
   const images = saveChatImages(root, ray, uploads);
   mkdirSync(queuedDir(dir), { recursive: true });
-  try { save(path.join(queuedDir(dir), queueName(item.id)), { ...item, at:new Date().toISOString(), ...(images.length ? { images } : {}) } satisfies Waiting); }
-  catch (error) { discardChatImages(root, ray, images); throw error; }
-  try { startQueuedTurn(root, ray, id); } catch (error) { console.error("Could not start the waiting message:", error); }
-  return { id:item.id, queued:true as const };
+  try {
+    save(path.join(queuedDir(dir), queueName(item.id)), {
+      ...item,
+      at: new Date().toISOString(),
+      ...(images.length ? { images } : {}),
+    } satisfies Waiting);
+  } catch (error) {
+    discardChatImages(root, ray, images);
+    throw error;
+  }
+  try {
+    startQueuedTurn(root, ray, id);
+  } catch (error) {
+    console.error("Could not start the waiting message:", error);
+  }
+  return { id: item.id, queued: true as const };
 }
 
 /** The messages waiting in a chat, oldest first, as the chat view shows them. */
 function waitingMessages(rows: QueueRow[]) {
-  return rows.map(({ file, item, mark }) => ({ id:item.id ?? file.slice(0, -5), at:item.at, text:String(item.text ?? ""), by:item.by, author:item.author, sender:messageSender(item), model:item.model, effort:item.effort,
-    ...(mark ? { quota:true } : {}), ...(item.images?.length ? { images:chatImageView(item.images) } : {}) }));
+  return rows.map(({ file, item, mark }) => ({
+    id: item.id ?? file.slice(0, -5),
+    at: item.at,
+    text: String(item.text ?? ""),
+    by: item.by,
+    author: item.author,
+    sender: messageSender(item),
+    model: item.model,
+    effort: item.effort,
+    ...(mark ? { quota: true } : {}),
+    ...(item.images?.length ? { images: chatImageView(item.images) } : {}),
+  }));
 }
 
 /** One queued message may be a long decision answer with its questions. Short ones start together only up to 64,000
  * characters: a request over the limit was refused and stayed first in the queue, so the chat never went on. */
-const MAX_QUEUED_TEXT = 400_000, MAX_JOINED_TEXT = 64_000, MAX_RESUMED_TEXT = 300_000;
+const MAX_QUEUED_TEXT = 400_000,
+  MAX_JOINED_TEXT = 64_000,
+  MAX_RESUMED_TEXT = 300_000;
 /** Starts the waiting messages as one turn when the chat is idle: their texts in the order sent (each marked with its
  * writer when people differ), all their files, and the first message's ID; false when a turn still runs or nothing waits. */
-export function startQueuedTurn(root: string, ray: string, id: string, start = queueProjectChat, now = Date.now()): boolean {
+export function startQueuedTurn(
+  root: string,
+  ray: string,
+  id: string,
+  start = queueProjectChat,
+  now = Date.now(),
+): boolean {
   const dir = directory(root, ray, id);
   if (getTurns(dir).some(busy)) return false;
-  const open = queueState(root, ray, id, now).filter(row => !row.mark), files = open.map(row => row.file);
+  const open = queueState(root, ray, id, now).filter((row) => !row.mark),
+    files = open.map((row) => row.file);
   if (!files.length) return false;
-  if (restartHold(root)) { if (!existsSync(heldFile(dir))) save(heldFile(dir), {}); return false; }
-  const items = open.map(row => row.item);
+  if (restartHold(root)) {
+    if (!existsSync(heldFile(dir))) save(heldFile(dir), {});
+    return false;
+  }
+  const items = open.map((row) => row.item);
   const first = items[0]!;
   // Only ordinary, adjacent messages from one sender on the same settings may be coalesced.
-  const split = items.findIndex((item,i) => i > 0 && (first.continuedFrom || item.continuedFrom || first.source || item.source || first.override || item.override || !!first.by || !!item.by || first.author || item.author ||
-    item.by !== first.by || messageSender(item) !== messageSender(first) || item.ownerAccess !== first.ownerAccess || item.via !== first.via ||
-    (first.model && item.model !== first.model || first.effort !== item.effort && first.model)));
-  if (split > 0) { items.splice(split); files.splice(split); }
+  const split = items.findIndex(
+    (item, i) =>
+      i > 0 &&
+      (first.continuedFrom ||
+        item.continuedFrom ||
+        first.source ||
+        item.source ||
+        first.override ||
+        item.override ||
+        !!first.by ||
+        !!item.by ||
+        first.author ||
+        item.author ||
+        item.by !== first.by ||
+        messageSender(item) !== messageSender(first) ||
+        item.ownerAccess !== first.ownerAccess ||
+        item.via !== first.via ||
+        (first.model && item.model !== first.model) ||
+        (first.effort !== item.effort && first.model)),
+  );
+  if (split > 0) {
+    items.splice(split);
+    files.splice(split);
+  }
   let joined = 0;
-  const full = items.findIndex((item,i) => (joined += String(item.text ?? "").length + 2) > MAX_JOINED_TEXT && i > 0);
-  if (full > 0) { items.splice(full); files.splice(full); }
-  const text = items.map(item => String(item.text ?? "").trim()).filter(Boolean).join("\n\n");
-  const images = items.flatMap(item => item.images ?? []);
-  const input = { id:first.id && CHAT_ID.test(first.id) ? first.id : randomUUID(), text, merged:items.length > 1 || text.length > 16_000, place:files[0], ...(first.byOwner ? { byOwner:true } : {}),
-    ...(first.continuedFrom && first.originTurn ? { continues:{ from:first.continuedFrom, origin:first.originTurn } } : {}),
-    ...(images.length ? { retainedImages:images } : {}), ...(first.by ? { by:first.by, author:first.author } : {}),
-    ...(items.some(item => item.ownerAccess) && items.every(item => !item.by) ? { ownerAccess:true } : {}), ...(first.via ? { via:first.via } : {}),
-    ...(first.source ? { source:first.source } : {}), ...(first.model ? { model:first.model, effort:first.effort } : {}) };
-  try { start(root, ray, id, input); }
-  catch (error) {
+  const full = items.findIndex(
+    (item, i) =>
+      (joined += String(item.text ?? "").length + 2) > MAX_JOINED_TEXT && i > 0,
+  );
+  if (full > 0) {
+    items.splice(full);
+    files.splice(full);
+  }
+  const text = items
+    .map((item) => String(item.text ?? "").trim())
+    .filter(Boolean)
+    .join("\n\n");
+  const images = items.flatMap((item) => item.images ?? []);
+  const input = {
+    id: first.id && CHAT_ID.test(first.id) ? first.id : randomUUID(),
+    text,
+    merged: items.length > 1 || text.length > 16_000,
+    place: files[0],
+    ...(first.byOwner ? { byOwner: true } : {}),
+    ...(first.continuedFrom && first.originTurn
+      ? { continues: { from: first.continuedFrom, origin: first.originTurn } }
+      : {}),
+    ...(images.length ? { retainedImages: images } : {}),
+    ...(first.by ? { by: first.by, author: first.author } : {}),
+    ...(items.some((item) => item.ownerAccess) &&
+    items.every((item) => !item.by)
+      ? { ownerAccess: true }
+      : {}),
+    ...(first.via ? { via: first.via } : {}),
+    ...(first.source ? { source: first.source } : {}),
+    ...(first.model ? { model: first.model, effort: first.effort } : {}),
+  };
+  try {
+    start(root, ray, id, input);
+  } catch (error) {
     if (error instanceof ChatError && error.status === 409) return false;
     throw error;
   }
-  for (const file of files) rmSync(path.join(queuedDir(dir), file), { force: true });
+  for (const file of files)
+    rmSync(path.join(queuedDir(dir), file), { force: true });
   return true;
 }
 
@@ -1053,40 +2620,89 @@ const heldFile = (dir: string) => path.join(dir, "restart-held.json");
  * writer, model and files. The first one put back came from the head of the queue, so it returns there. */
 function stepAside(dir: string, turn: Turn) {
   const names = read<Record<string, string>>(heldFile(dir));
-  const name = names?.[turn.id] ?? (names ? "" : "0-") + turn.at.replace(/[:.]/g, "-") + "-" + turn.id + ".json";
+  const name =
+    names?.[turn.id] ??
+    (names ? "" : "0-") +
+      turn.at.replace(/[:.]/g, "-") +
+      "-" +
+      turn.id +
+      ".json";
   mkdirSync(queuedDir(dir), { recursive: true });
-  save(path.join(queuedDir(dir), name), { id:turn.id, text:turn.text, at:turn.at, ...(turn.byOwner ? { byOwner:true as const } : {}),
-    ...(turn.continuedFrom ? { continuedFrom:turn.continuedFrom, originTurn:turn.originTurn } : {}),
-    ...(turn.source ? { source:turn.source } : {}), ...(turn.model ? { model:turn.model, effort:turn.effort, override:true } : {}),
-    ...(turn.by ? { by:turn.by, author:turn.author } : turn.ownerAccess ? { ownerAccess:true as const } : {}),
-    ...(turn.via ? { via:turn.via } : {}), ...(turn.images?.length ? { images:turn.images } : {}) } satisfies Waiting);
-  save(heldFile(dir), { ...names, [turn.id]:name });
+  save(path.join(queuedDir(dir), name), {
+    id: turn.id,
+    text: turn.text,
+    at: turn.at,
+    ...(turn.byOwner ? { byOwner: true as const } : {}),
+    ...(turn.continuedFrom
+      ? { continuedFrom: turn.continuedFrom, originTurn: turn.originTurn }
+      : {}),
+    ...(turn.source ? { source: turn.source } : {}),
+    ...(turn.model
+      ? { model: turn.model, effort: turn.effort, override: true }
+      : {}),
+    ...(turn.by
+      ? { by: turn.by, author: turn.author }
+      : turn.ownerAccess
+        ? { ownerAccess: true as const }
+        : {}),
+    ...(turn.via ? { via: turn.via } : {}),
+    ...(turn.images?.length ? { images: turn.images } : {}),
+  } satisfies Waiting);
+  save(heldFile(dir), { ...names, [turn.id]: name });
   rmSync(turnFile(dir, turn.id), { force: true });
 }
 /** Starts what a pending restart held back, once the restart is over (at the board's start, then every minute). */
-export function resumeHeldTurns(root: string, ray: string, start = queueProjectChat) {
+export function resumeHeldTurns(
+  root: string,
+  ray: string,
+  start = queueProjectChat,
+) {
   const resumed: string[] = [];
   if (restartHold(root)) return resumed;
-  for (const id of entries(chatRoot(root, ray)).filter(id => CHAT_ID.test(id))) {
+  for (const id of entries(chatRoot(root, ray)).filter((id) =>
+    CHAT_ID.test(id),
+  )) {
     const dir = directory(root, ray, id);
     if (!existsSync(heldFile(dir))) continue;
     rmSync(heldFile(dir), { force: true });
-    try { if (startQueuedTurn(root, ray, id, start)) resumed.push(id); } catch (error) { console.error("Could not start the waiting message:", error); }
+    try {
+      if (startQueuedTurn(root, ray, id, start)) resumed.push(id);
+    } catch (error) {
+      console.error("Could not start the waiting message:", error);
+    }
   }
   return resumed;
 }
 
 export async function runProjectChatTurn(
-  root: string, ray: string, id: string, turnId: string,
-  reply: (input: { ownerAccess:boolean; context: string; message: string; heading: string; history: ReturnType<typeof contextHistory>; model?: string; effort?: ThinkingEffort; provider?: HarnessConfig["provider"]; auth?: HarnessConfig["auth"];
-    turnStarted: number; attachments: readonly MessageAttachment[];
-    record: (event: ChatEvent) => void; recordTrace: (trace: ChatTrace) => void;
+  root: string,
+  ray: string,
+  id: string,
+  turnId: string,
+  reply: (input: {
+    ownerAccess: boolean;
+    context: string;
+    message: string;
+    heading: string;
+    history: ReturnType<typeof contextHistory>;
+    model?: string;
+    effort?: ThinkingEffort;
+    provider?: HarnessConfig["provider"];
+    auth?: HarnessConfig["auth"];
+    turnStarted: number;
+    attachments: readonly MessageAttachment[];
+    record: (event: ChatEvent) => void;
+    recordTrace: (trace: ChatTrace) => void;
     /** Saves the running commands' last output lines for the chat view; an empty map removes them. */
     live: (map: Record<string, { tail: string; at: string }>) => void;
     /** Aborted when the owner stops the turn (stopProjectChatTurn): the model call and running commands end. */
-    previous?: RouteState; route:(state:RouteUpdate)=>void; stop: AbortSignal }) => Promise<string>,
+    previous?: RouteState;
+    route: (state: RouteUpdate) => void;
+    stop: AbortSignal;
+  }) => Promise<string>,
 ) {
-  const dir = directory(root, ray, id), file = turnFile(dir, turnId);
+  const dir = directory(root, ray, id),
+    file = turnFile(dir, turnId);
   let turn = read<Turn>(file);
   // Do not finish a very fast turn before the board has saved the running process information.
   for (let i = 0; turn && !turn.pid && !turn.error && i < 50; i++) {
@@ -1095,7 +2711,8 @@ export async function runProjectChatTurn(
   }
   if (turn?.pid !== process.pid || !busy(turn)) return;
   if (restartHold(root)) return stepAside(dir, turn);
-  const context = readChatContext(root, ray, id), heading = messageHeading(turn.source);
+  const context = readChatContext(root, ray, id),
+    heading = messageHeading(turn.source);
   // A merge that conflicted at the end of the last turn: this turn starts by resolving it (owner 7 Dec).
   let traced: ChatTrace | undefined;
   // Owner 7 Dec: Stop on the board (or the stop command) writes a stop request; the turn acknowledges it and aborts.
@@ -1105,7 +2722,10 @@ export async function runProjectChatTurn(
     try {
       const request = read<StopRequest>(stopFile(dir, turnId));
       if (!request) return;
-      save(stopFile(dir, turnId), { ...request, ack: new Date().toISOString() });
+      save(stopFile(dir, turnId), {
+        ...request,
+        ack: new Date().toISOString(),
+      });
       stop.abort(Error("Stopped by the " + request.by + "."));
     } catch {}
   };
@@ -1117,102 +2737,280 @@ export async function runProjectChatTurn(
     const outside = await turnOutsideCommits(root, ray, id, dir, turnId);
     if (stop.signal.aborted) throw stop.signal.reason;
     const attachments = chatImageAttachments(root, ray, turn.images);
-    const original = turn.originTurn && read<Turn>(turnFile(dir, turn.originTurn));
-    const request = turn.continuedFrom && original
-      ? (turn.by ? "[" + turn.by + "] " : "") + continuationMessage((original.by ? "[" + original.by + "] " : "") + original.text, progressEvents(dir, turn.continuedFrom))
-      : (turn.by ? "[" + turn.by + "] " : "") + (turn.text || "Look at the attached image."); // owner 11 Dec: the agent sees who wrote
-    const message = conflictNote(readMerges(dir)) + outsideCommitsSection(outside) + request + chatFileNote(root, ray, turn.images);
-    let answer = await reply({ ownerAccess:turn.ownerAccess === true && !turn.by, context, message, heading, history:contextHistory(context, message, heading), model:turn.model, effort:turn.effort, provider:turn.provider === "claude" || turn.provider === "codex" ? turn.provider : undefined, auth:turn.auth,
-      previous:getTurns(dir).filter(t => t.id !== turnId).at(-1),
-      route:state => { Object.assign(turn!,state); save(file,turn!); },
-      turnStarted:Date.parse(turn.at), attachments, stop:stop.signal,
-      record: event => appendFileSync(eventFile(dir, turnId), JSON.stringify(event) + "\n"),
-      recordTrace: trace => { traced = trace; save(factsFile(dir, turnId), factsOf(trace)); save(stepsFile(dir, turnId), stepsOf(trace)); save(traceFile(dir, turnId), trace); },
-      live: map => { if (Object.keys(map).length) save(liveFile(dir, turnId), map); else rmSync(liveFile(dir, turnId), { force: true }); } });
+    const original =
+      turn.originTurn && read<Turn>(turnFile(dir, turn.originTurn));
+    const request =
+      turn.continuedFrom && original
+        ? (turn.by ? "[" + turn.by + "] " : "") +
+          continuationMessage(
+            (original.by ? "[" + original.by + "] " : "") + original.text,
+            progressEvents(dir, turn.continuedFrom),
+          )
+        : (turn.by ? "[" + turn.by + "] " : "") +
+          (turn.text || "Look at the attached image."); // owner 11 Dec: the agent sees who wrote
+    const message =
+      conflictNote(readMerges(dir)) +
+      outsideCommitsSection(outside) +
+      request +
+      chatFileNote(root, ray, turn.images);
+    let answer = await reply({
+      ownerAccess: turn.ownerAccess === true && !turn.by,
+      context,
+      message,
+      heading,
+      history: contextHistory(context, message, heading),
+      model: turn.model,
+      effort: turn.effort,
+      provider:
+        turn.provider === "claude" || turn.provider === "codex"
+          ? turn.provider
+          : undefined,
+      auth: turn.auth,
+      previous: getTurns(dir)
+        .filter((t) => t.id !== turnId)
+        .at(-1),
+      route: (state) => {
+        Object.assign(turn!, state);
+        save(file, turn!);
+      },
+      turnStarted: Date.parse(turn.at),
+      attachments,
+      stop: stop.signal,
+      record: (event) =>
+        appendFileSync(eventFile(dir, turnId), JSON.stringify(event) + "\n"),
+      recordTrace: (trace) => {
+        traced = trace;
+        save(factsFile(dir, turnId), factsOf(trace));
+        save(stepsFile(dir, turnId), stepsOf(trace));
+        save(traceFile(dir, turnId), trace);
+      },
+      live: (map) => {
+        if (Object.keys(map).length) save(liveFile(dir, turnId), map);
+        else rmSync(liveFile(dir, turnId), { force: true });
+      },
+    });
     clearInterval(stopTimer);
     answer = await mergeAtTurnEnd(root, ray, id, dir, turnId, answer);
-    try { const project = getProjectChat(root, ray, id).projectId; if (project) noteResultChanges(root, ray, dir, project, turnId, Date.parse(turn.at)); }
-    catch (error) { console.error("Could not note the Result files this turn changed:", error); }
+    try {
+      const project = getProjectChat(root, ray, id).projectId;
+      if (project)
+        noteResultChanges(root, ray, dir, project, turnId, Date.parse(turn.at));
+    } catch (error) {
+      console.error(
+        "Could not note the Result files this turn changed:",
+        error,
+      );
+    }
     turn = { ...turn, answer, endedAt: new Date().toISOString() };
   } catch (error) {
     clearInterval(stopTimer);
-    if (stop.signal.aborted) turn = await recordStoppedTurn(root, ray, id, dir, turn, read<StopRequest>(stopFile(dir, turnId)));
+    if (stop.signal.aborted)
+      turn = await recordStoppedTurn(
+        root,
+        ray,
+        id,
+        dir,
+        turn,
+        read<StopRequest>(stopFile(dir, turnId)),
+      );
     else {
-      const said = (error as Error).message || "The chat ended before it replied.";
-      const parked = quotaOutOf(error) || QUOTA_ERROR.test(said) ? parkForQuota(root, ray, id, turn!, error) : undefined;
+      const said =
+        (error as Error).message || "The chat ended before it replied.";
+      const parked =
+        quotaOutOf(error) || QUOTA_ERROR.test(said)
+          ? parkForQuota(root, ray, id, turn!, error)
+          : undefined;
       if (parked === null) {
         rmSync(liveFile(dir, turnId), { force: true });
-        try { startQueuedTurn(root, ray, id); } catch (error) { console.error("Could not start the waiting message:", error); }
+        try {
+          startQueuedTurn(root, ray, id);
+        } catch (error) {
+          console.error("Could not start the waiting message:", error);
+        }
         return;
       }
-      turn = parked ?? { ...turn!, error: said, endedAt: new Date().toISOString() };
+      turn = parked ?? {
+        ...turn!,
+        error: said,
+        endedAt: new Date().toISOString(),
+      };
     }
   }
   if (turn) delete turn.waitUntil;
   rmSync(liveFile(dir, turnId), { force: true });
   // Fold the finished turn into the context file before the board sees it finished, so the next turn reads it.
-  try { foldChatTurn(dir, turn, readEvents(dir, turnId), traced ?? read<ChatTrace>(traceFile(dir, turnId))); }
-  catch (error) { console.error("Could not fold the turn into the context file:", error); }
+  try {
+    foldChatTurn(
+      dir,
+      turn,
+      readEvents(dir, turnId),
+      traced ?? read<ChatTrace>(traceFile(dir, turnId)),
+    );
+  } catch (error) {
+    console.error("Could not fold the turn into the context file:", error);
+  }
   save(file, turn);
   // Owner 21 Dec: a rename the workspace agent asked for happens once its turn has ended.
   let here = ray;
-  try { here = (await import("../workspace-admin.ts")).finishPendingRename(root, ray); } catch (error) { console.error("Could not rename the workspace:", error); }
+  try {
+    here = (await import("../workspace-admin.ts")).finishPendingRename(
+      root,
+      ray,
+    );
+  } catch (error) {
+    console.error("Could not rename the workspace:", error);
+  }
   // A message that arrived while this turn ran (an answered decision) is the next turn.
-  try { startQueuedTurn(root, here, id); } catch (error) { console.error("Could not start the waiting message:", error); }
+  try {
+    startQueuedTurn(root, here, id);
+  } catch (error) {
+    console.error("Could not start the waiting message:", error);
+  }
 }
 
 /** The outside commits a turn opens with: saved beside the turn for the chat's marker, and the pointer moved on. */
-async function turnOutsideCommits(root: string, ray: string, id: string, dir: string, turnId: string): Promise<OutsideCommits | null> {
+async function turnOutsideCommits(
+  root: string,
+  ray: string,
+  id: string,
+  dir: string,
+  turnId: string,
+): Promise<OutsideCommits | null> {
   try {
     const chat = getProjectChat(root, ray, id);
-    const repo = chat.projectId && projectAgentRepository(root, ray, chat.projectId);
+    const repo =
+      chat.projectId && projectAgentRepository(root, ray, chat.projectId);
     if (!repo) return null;
-    const found = await outsideCommits(dir, repo, undefined, firstLook(root, ray, id, dir, repo, turnId), projectMainRef(root, ray, getProjectChat(root, ray, id).projectId ?? id));
+    const found = await outsideCommits(
+      dir,
+      repo,
+      undefined,
+      firstLook(root, ray, id, dir, repo, turnId),
+      projectMainRef(root, ray, getProjectChat(root, ray, id).projectId ?? id),
+    );
     // A message that waited for quota already moved the pointer on: it still opens with those commits.
     const kept = read<OutsideCommits>(turnCommitsFile(dir, turnId));
     if (!found) return kept ?? null;
-    if (kept?.commits.length) found.commits.push(...kept.commits.filter(commit => !found.commits.some(other => JSON.stringify(other) === JSON.stringify(commit))));
+    if (kept?.commits.length)
+      found.commits.push(
+        ...kept.commits.filter(
+          (commit) =>
+            !found.commits.some(
+              (other) => JSON.stringify(other) === JSON.stringify(commit),
+            ),
+        ),
+      );
     if (found.commits.length) save(turnCommitsFile(dir, turnId), found);
     markOutsideSeen(dir, found.head);
     return found;
-  } catch (error) { console.error("Could not read the commits by others:", error); return null; }
+  } catch (error) {
+    console.error("Could not read the commits by others:", error);
+    return null;
+  }
 }
 
 /** The section the chat's next turn would open with, without moving the pointer (Context view, previews). */
-export async function previewOutsideCommits(root: string, ray: string, id: string) {
+export async function previewOutsideCommits(
+  root: string,
+  ray: string,
+  id: string,
+) {
   const chat = getProjectChat(root, ray, id);
-  const repo = chat.projectId && projectAgentRepository(root, ray, chat.projectId);
+  const repo =
+    chat.projectId && projectAgentRepository(root, ray, chat.projectId);
   const dir = directory(root, ray, id);
-  return outsideCommitsSection(repo ? await outsideCommits(dir, repo, undefined, firstLook(root, ray, id, dir, repo), projectMainRef(root, ray, getProjectChat(root, ray, id).projectId ?? id)) : null);
+  return outsideCommitsSection(
+    repo
+      ? await outsideCommits(
+          dir,
+          repo,
+          undefined,
+          firstLook(root, ray, id, dir, repo),
+          projectMainRef(
+            root,
+            ray,
+            getProjectChat(root, ray, id).projectId ?? id,
+          ),
+        )
+      : null,
+  );
 }
 
 /** Owner 7 Dec: a chat with no pointer yet looks back to the end of its last turn (not at the latest 10 commits), leaving
  * out what its own checkout holds (the agent's merged work); a chat with no earlier turn starts from the current head. */
-function firstLook(root: string, ray: string, id: string, dir: string, repo: string, currentTurn?: string) {
-  const last = getTurns(dir).filter(turn => turn.id !== currentTurn).at(-1);
+function firstLook(
+  root: string,
+  ray: string,
+  id: string,
+  dir: string,
+  repo: string,
+  currentTurn?: string,
+) {
+  const last = getTurns(dir)
+    .filter((turn) => turn.id !== currentTurn)
+    .at(-1);
   if (!last) return {};
   const checkout = checkoutPath(root, ray, id);
-  const own = !samePath(repo, checkout) && existsSync(path.join(checkout, ".git")) ? headFromFiles(checkout) : null;
+  const own =
+    !samePath(repo, checkout) && existsSync(path.join(checkout, ".git"))
+      ? headFromFiles(checkout)
+      : null;
   return { since: last.endedAt ?? last.at, exclude: own ? [own] : [] };
 }
 
 /** The steps a turn ran, in plain words (a tool's description, else its name), for a stopped turn's record. */
 function ranSteps(dir: string, turnId: string) {
-  return readEvents(dir, turnId).flatMap(event =>
-    event.kind === "start" && event.name !== "context_fold" && event.name !== "merge" ? [String(event.title || event.name)] : []);
+  return readEvents(dir, turnId).flatMap((event) =>
+    event.kind === "start" &&
+    event.name !== "context_fold" &&
+    event.name !== "merge"
+      ? [String(event.title || event.name)]
+      : [],
+  );
 }
 export const stoppedLine = (by: string, steps: number) =>
-  "Stopped by the " + by + " after " + (steps ? steps + (steps === 1 ? " step" : " steps") : "no steps") + ". What it changed so far is kept.";
+  "Stopped by the " +
+  by +
+  " after " +
+  (steps ? steps + (steps === 1 ? " step" : " steps") : "no steps") +
+  ". What it changed so far is kept.";
 
 /** Records a stopped turn: who stopped it and what ran, then the end-of-turn merge for what it changed, as for a reply.
  * Called by the turn's own process when it aborts, or by the board when that process had to be killed. */
-async function recordStoppedTurn(root: string, ray: string, id: string, dir: string, turn: Turn, request: StopRequest | undefined, killed = false) {
-  const ran = ranSteps(dir, turn.id), by = request?.by || "owner";
-  const stopped: TurnStop = { by, at: request?.at ?? new Date().toISOString(), ran: ran.slice(-40), ...(killed ? { killed } : {}) };
-  let record: Turn = { ...turn, error: stoppedLine(by, ran.length), stopped, endedAt: new Date().toISOString() };
+async function recordStoppedTurn(
+  root: string,
+  ray: string,
+  id: string,
+  dir: string,
+  turn: Turn,
+  request: StopRequest | undefined,
+  killed = false,
+) {
+  const ran = ranSteps(dir, turn.id),
+    by = request?.by || "owner";
+  const stopped: TurnStop = {
+    by,
+    at: request?.at ?? new Date().toISOString(),
+    ran: ran.slice(-40),
+    ...(killed ? { killed } : {}),
+  };
+  let record: Turn = {
+    ...turn,
+    error: stoppedLine(by, ran.length),
+    stopped,
+    endedAt: new Date().toISOString(),
+  };
   // Saved before the merge when the board finishes it: a dead turn without a record would be resumed after a restart.
   if (killed) save(turnFile(dir, turn.id), record);
-  const summary = "Stopped by the " + by + ": " + (turn.text.split("\n").find(line => line.trim())?.trim().slice(0, 120) ?? "turn");
+  const summary =
+    "Stopped by the " +
+    by +
+    ": " +
+    (turn.text
+      .split("\n")
+      .find((line) => line.trim())
+      ?.trim()
+      .slice(0, 120) ?? "turn");
   const merged = await mergeAtTurnEnd(root, ray, id, dir, turn.id, summary);
   const notes = merged.slice(summary.length).trim();
   if (notes) record = { ...record, error: record.error + "\n" + notes };
@@ -1223,78 +3021,202 @@ async function recordStoppedTurn(root: string, ray: string, id: string, dir: str
  * aborts its model call and running commands, records the turn as stopped with what ran, and merges what it changed.
  * When the process does not acknowledge within `graceMs` (or dies), its whole process tree is killed and the board
  * records and merges the turn itself. Resolves once the turn has ended. */
-export async function stopProjectChatTurn(root: string, ray: string, id: string,
-  { by = "owner", graceMs = 15_000, finishMs = 5 * 60_000, poll = 250 }: { by?: string; graceMs?: number; finishMs?: number; poll?: number } = {}) {
+export async function stopProjectChatTurn(
+  root: string,
+  ray: string,
+  id: string,
+  {
+    by = "owner",
+    graceMs = 15_000,
+    finishMs = 5 * 60_000,
+    poll = 250,
+  }: { by?: string; graceMs?: number; finishMs?: number; poll?: number } = {},
+) {
   getProjectChat(root, ray, id);
-  const dir = directory(root, ray, id), turn = getTurns(dir).at(-1);
+  const dir = directory(root, ray, id),
+    turn = getTurns(dir).at(-1);
   if (!turn || !busy(turn)) return stopWaitingForQuota(root, ray, id, by);
   const file = stopFile(dir, turn.id);
-  if (!read<StopRequest>(file)) save(file, { at: new Date().toISOString(), by } satisfies StopRequest);
-  const ended = () => { const t = read<Turn>(turnFile(dir, turn.id)); return t && (t.answer !== undefined || t.error) ? t : undefined; };
-  const done = (t: Turn, killed = false) => ({ chat: id, turn: turn.id, stopped: true, killed, line: t.error ?? "It replied before it stopped." });
+  if (!read<StopRequest>(file))
+    save(file, { at: new Date().toISOString(), by } satisfies StopRequest);
+  const ended = () => {
+    const t = read<Turn>(turnFile(dir, turn.id));
+    return t && (t.answer !== undefined || t.error) ? t : undefined;
+  };
+  const done = (t: Turn, killed = false) => ({
+    chat: id,
+    turn: turn.id,
+    stopped: true,
+    killed,
+    line: t.error ?? "It replied before it stopped.",
+  });
   const started = Date.now();
   for (;;) {
     const t = ended();
     if (t) return done(t);
-    const acknowledged = !!read<StopRequest>(file)?.ack, dead = !!turn.pid && !isAlive(turn.pid), waited = Date.now() - started;
-    if (dead || !acknowledged && waited > graceMs || waited > finishMs) break;
+    const acknowledged = !!read<StopRequest>(file)?.ack,
+      dead = !!turn.pid && !isAlive(turn.pid),
+      waited = Date.now() - started;
+    if (dead || (!acknowledged && waited > graceMs) || waited > finishMs) break;
     await Bun.sleep(poll);
   }
   if (turn.pid) await killProcessTree(turn.pid);
   const t = ended();
   if (t) return done(t);
-  const record = await recordStoppedTurn(root, ray, id, dir, read<Turn>(turnFile(dir, turn.id)) ?? turn, read<StopRequest>(file), true);
-  try { foldChatTurn(dir, record, readEvents(dir, turn.id), read<ChatTrace>(traceFile(dir, turn.id))); }
-  catch (error) { console.error("Could not fold the stopped turn into the context file:", error); }
+  const record = await recordStoppedTurn(
+    root,
+    ray,
+    id,
+    dir,
+    read<Turn>(turnFile(dir, turn.id)) ?? turn,
+    read<StopRequest>(file),
+    true,
+  );
+  try {
+    foldChatTurn(
+      dir,
+      record,
+      readEvents(dir, turn.id),
+      read<ChatTrace>(traceFile(dir, turn.id)),
+    );
+  } catch (error) {
+    console.error(
+      "Could not fold the stopped turn into the context file:",
+      error,
+    );
+  }
   save(turnFile(dir, turn.id), record);
-  try { startQueuedTurn(root, ray, id); } catch (error) { console.error("Could not start the waiting message:", error); }
+  try {
+    startQueuedTurn(root, ray, id);
+  } catch (error) {
+    console.error("Could not start the waiting message:", error);
+  }
   return done(record, true);
 }
 
 /** Stops every running turn of a workspace (stop-turn.ts <workspace> all). */
-export async function stopAllTurns(root: string, ray: string, options: Parameters<typeof stopProjectChatTurn>[3] = {}) {
-  return Promise.all(runningTurns(root, ray).map(t => stopProjectChatTurn(root, ray, t.chat, options)));
+export async function stopAllTurns(
+  root: string,
+  ray: string,
+  options: Parameters<typeof stopProjectChatTurn>[3] = {},
+) {
+  return Promise.all(
+    runningTurns(root, ray).map((t) =>
+      stopProjectChatTurn(root, ray, t.chat, options),
+    ),
+  );
 }
 
 /** The end-of-turn merge: one step in the turn per project, and a plain line under the reply when it did not merge. */
-async function mergeAtTurnEnd(root: string, ray: string, id: string, dir: string, turnId: string, answer: string) {
+async function mergeAtTurnEnd(
+  root: string,
+  ray: string,
+  id: string,
+  dir: string,
+  turnId: string,
+  answer: string,
+) {
   let results: MergeResult[] = [];
-  const started = new Date().toISOString(), t0 = Date.now();
-  try { results = await mergeChatProjects(root, ray, id, answer); }
-  catch (error) { results = [{ status: "failed", line: "Not merged: " + (error as Error).message + ". It tries again at the end of the next turn." }]; }
+  const started = new Date().toISOString(),
+    t0 = Date.now();
+  try {
+    results = await mergeChatProjects(root, ray, id, answer);
+  } catch (error) {
+    results = [
+      {
+        status: "failed",
+        line:
+          "Not merged: " +
+          (error as Error).message +
+          ". It tries again at the end of the next turn.",
+      },
+    ];
+  }
   const notes: string[] = [];
   for (const [i, r] of results.entries()) {
     if (r.status === "nothing") continue;
     const stepId = "merge-" + turnId.slice(0, 8) + "-" + i;
-    appendFileSync(eventFile(dir, turnId), JSON.stringify({ kind: "start", id: stepId, at: started, name: "merge",
-      title: r.status === "merged" ? "Merge into " + (r.main ?? "main") : "Merge not done", input: { project: r.project } }) + "\n");
-    appendFileSync(eventFile(dir, turnId), JSON.stringify({ kind: "end", id: stepId, at: new Date().toISOString(), durationMs: Date.now() - t0,
-      output: r.line, size: r.line.length, failed: r.status !== "merged" }) + "\n");
+    appendFileSync(
+      eventFile(dir, turnId),
+      JSON.stringify({
+        kind: "start",
+        id: stepId,
+        at: started,
+        name: "merge",
+        title:
+          r.status === "merged"
+            ? "Merge into " + (r.main ?? "main")
+            : "Merge not done",
+        input: { project: r.project },
+      }) + "\n",
+    );
+    appendFileSync(
+      eventFile(dir, turnId),
+      JSON.stringify({
+        kind: "end",
+        id: stepId,
+        at: new Date().toISOString(),
+        durationMs: Date.now() - t0,
+        output: r.line,
+        size: r.line.length,
+        failed: r.status !== "merged",
+      }) + "\n",
+    );
     if (r.status !== "merged") notes.push(r.line);
   }
   return notes.length ? answer + "\n\n" + notes.join("\n") : answer;
 }
 
 /** Appends a finished turn's record to the context file (re-read now: the agent or the owner may have edited it). */
-export function foldChatTurn(dir: string, turn: StoredTurn, events: ChatEvent[], trace?: ChatTrace) {
-  const current = existsSync(contextPath(dir)) ? readFileSync(contextPath(dir), "utf8") : "";
+export function foldChatTurn(
+  dir: string,
+  turn: StoredTurn,
+  events: ChatEvent[],
+  trace?: ChatTrace,
+) {
+  const current = existsSync(contextPath(dir))
+    ? readFileSync(contextPath(dir), "utf8")
+    : "";
   // dir is <workspace>/.board/harness/chats/<id>: the fold limits are the workspace's own (Settings > Board).
   const workspace = path.resolve(dir, "..", "..", "..", "..");
-  writeContext(dir, withHistoryNote(autoCompact(appendTurnRecord(current, storedTurnRecord(turn, events, trace)), readWorkspaceSettings(workspace))));
+  writeContext(
+    dir,
+    withHistoryNote(
+      autoCompact(
+        appendTurnRecord(current, storedTurnRecord(turn, events, trace)),
+        readWorkspaceSettings(workspace),
+      ),
+    ),
+  );
   // The raw logs are the memory; the SQLite index the history tools query is a cache brought up to date here.
-  if (process.versions.bun) try { updateHistoryIndex(workspace); } catch (error) { console.error("Could not update the history index:", error); }
+  if (process.versions.bun)
+    try {
+      updateHistoryIndex(workspace);
+    } catch (error) {
+      console.error("Could not update the history index:", error);
+    }
 }
 
 /** The Earlier section opens with the line that the full raw history is searchable (owner 7 Dec). */
 export function withHistoryNote(text: string) {
   const file = parseContextFile(text);
   if (file.earlier.includes(HISTORY_NOTE)) return text;
-  file.earlier = [HISTORY_NOTE, file.earlier.replace(OLD_HISTORY_NOTE, "").trim()].filter(Boolean).join("\n\n");
+  file.earlier = [
+    HISTORY_NOTE,
+    file.earlier.replace(OLD_HISTORY_NOTE, "").trim(),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   return renderContextFile(file);
 }
 
 /** A project's agent chat carries the project's current title (the board can rename or replace projects). */
-export function syncProjectChatTitle(root: string, ray: string, id: string, title: string) {
+export function syncProjectChatTitle(
+  root: string,
+  ray: string,
+  id: string,
+  title: string,
+) {
   const chat = getProjectChat(root, ray, id);
   if (!title || chat.title === title) return false;
   save(path.join(directory(root, ray, id), "chat.json"), { ...chat, title });
@@ -1306,36 +3228,101 @@ export const projectChatFolder = directory;
 
 /** Turns running right now in a workspace (a live agent process with no reply yet). */
 export function runningTurns(root: string, ray: string) {
-  return entries(chatRoot(root, ray)).filter(id => CHAT_ID.test(id)).flatMap(id => {
-    const last = getTurns(directory(root, ray, id)).at(-1);
-    return last && busy(last) && last.pid ? [{ ray, chat: id, turn: last.id, at: last.at }] : [];
-  });
+  return entries(chatRoot(root, ray))
+    .filter((id) => CHAT_ID.test(id))
+    .flatMap((id) => {
+      const last = getTurns(directory(root, ray, id)).at(-1);
+      return last && busy(last) && last.pid
+        ? [{ ray, chat: id, turn: last.id, at: last.at }]
+        : [];
+    });
 }
 
 /** Owner 7 Dec: a board restart killed a running turn (20 tools in, about to reply). When the board starts again it
  * continues every turn that was cut off that way: the turn is marked as interrupted, and a new turn tells the agent the
  * board restarted, lists what had already run, and asks it to finish. The chat shows "Resumed after a board restart".
  * Only a chat's newest turn younger than `maxAgeMs` is resumed, and only once. */
-export function resumeInterruptedTurns(root: string, ray: string, { maxAgeMs = 6 * 3_600_000, now = Date.now(), queue = queueProjectChat } = {}) {
+export function resumeInterruptedTurns(
+  root: string,
+  ray: string,
+  { maxAgeMs = 6 * 3_600_000, now = Date.now(), queue = queueProjectChat } = {},
+) {
   const resumed: string[] = [];
-  for (const id of entries(chatRoot(root, ray)).filter(id => CHAT_ID.test(id))) {
+  for (const id of entries(chatRoot(root, ray)).filter((id) =>
+    CHAT_ID.test(id),
+  )) {
     const dir = directory(root, ray, id);
-    const files = entries(path.join(dir, "turns")).filter(file => file.endsWith(".json") && CHAT_ID.test(file.slice(0, -5)));
-    const raw = files.flatMap(file => read<Turn>(path.join(dir, "turns", file)) ?? []).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
-    if (!raw || raw.answer !== undefined || raw.error || raw.resumedBy || !raw.pid || isAlive(raw.pid)) continue;
+    const files = entries(path.join(dir, "turns")).filter(
+      (file) => file.endsWith(".json") && CHAT_ID.test(file.slice(0, -5)),
+    );
+    const raw = files
+      .flatMap((file) => read<Turn>(path.join(dir, "turns", file)) ?? [])
+      .sort((a, b) => a.at.localeCompare(b.at))
+      .at(-1);
+    if (
+      !raw ||
+      raw.answer !== undefined ||
+      raw.error ||
+      raw.resumedBy ||
+      !raw.pid ||
+      isAlive(raw.pid)
+    )
+      continue;
     if (now - Date.parse(raw.at) > maxAgeMs) continue;
-    const ran = readEvents(dir, raw.id).filter(event => event.kind === "start" && event.name !== "context_fold")
-      .map(event => "- " + String((event as { title?: string }).title || (event as { name?: string }).name)).slice(-40);
-    const text = ["The board restarted while your previous turn was running, so that turn stopped before it replied.",
-      ran.length ? "What had already run in it (" + ran.length + " steps):\n" + ran.join("\n") : "Nothing had run in it yet.",
-      "Check what is already done, finish the work, and reply to the message it was answering:", raw.text.length > MAX_RESUMED_TEXT ? raw.text.slice(0, MAX_RESUMED_TEXT) + "… (shortened; turn_read " + raw.id + " gives it in full)" : raw.text].join("\n\n");
+    const ran = readEvents(dir, raw.id)
+      .filter(
+        (event) => event.kind === "start" && event.name !== "context_fold",
+      )
+      .map(
+        (event) =>
+          "- " +
+          String(
+            (event as { title?: string }).title ||
+              (event as { name?: string }).name,
+          ),
+      )
+      .slice(-40);
+    const text = [
+      "The board restarted while your previous turn was running, so that turn stopped before it replied.",
+      ran.length
+        ? "What had already run in it (" +
+          ran.length +
+          " steps):\n" +
+          ran.join("\n")
+        : "Nothing had run in it yet.",
+      "Check what is already done, finish the work, and reply to the message it was answering:",
+      raw.text.length > MAX_RESUMED_TEXT
+        ? raw.text.slice(0, MAX_RESUMED_TEXT) +
+          "… (shortened; turn_read " +
+          raw.id +
+          " gives it in full)"
+        : raw.text,
+    ].join("\n\n");
     const next = randomUUID();
-    save(turnFile(dir, raw.id), { ...raw, error: "Interrupted by a board restart; it continues in the next turn.", resumedBy: next });
+    save(turnFile(dir, raw.id), {
+      ...raw,
+      error: "Interrupted by a board restart; it continues in the next turn.",
+      resumedBy: next,
+    });
     try {
-      queue(root, ray, id, { id: next, text, merged:true, source:"restart", model:(raw.switched?.from ?? raw).model, effort:(raw.switched?.from ?? raw).effort, author:raw.author, by:raw.by, ownerAccess:raw.ownerAccess === true && !raw.by,  ...(raw.images?.length ? { retainedImages:raw.images } : {}) });
+      queue(root, ray, id, {
+        id: next,
+        text,
+        merged: true,
+        source: "restart",
+        model: (raw.switched?.from ?? raw).model,
+        effort: (raw.switched?.from ?? raw).effort,
+        author: raw.author,
+        by: raw.by,
+        ownerAccess: raw.ownerAccess === true && !raw.by,
+        ...(raw.images?.length ? { retainedImages: raw.images } : {}),
+      });
       resumed.push(id);
     } catch (error) {
-      console.error("Resuming " + ray + "/" + id + ":", (error as Error).message);
+      console.error(
+        "Resuming " + ray + "/" + id + ":",
+        (error as Error).message,
+      );
     }
   }
   return resumed;
@@ -1343,48 +3330,120 @@ export function resumeInterruptedTurns(root: string, ray: string, { maxAgeMs = 6
 
 /** Owner 19 Dec: the workspace chat is separate from the projects' chats: only the turns sent from the workspace view, oldest first. */
 export function workspaceFeed(root: string, ray: string, limit = 60) {
-  return entries(chatRoot(root, ray)).filter(id => CHAT_ID.test(id)).flatMap(id => {
-    const dir = directory(root, ray, id), chat = read<ProjectChat>(path.join(dir, "chat.json"));
-    if (!chat?.projectId) return [];
-    const projectId = chat.projectId, turns = getTurns(dir), last = turns.at(-1);
-    // Eligibility belongs to the complete source chat, not the filtered feed or Mine.
-    const pending = turns.some(busy) ? "busy" : quotaWaitOf(queueState(root, ray, id)) ? "quota" : entries(queuedDir(dir)).some(f => f.endsWith(".json")) ? "queued" : undefined;
-    return turns.filter(t => t.via === "workspace").slice(-limit).map(t => ({ chat: id, projectId, turn: t.id, at: t.at, endedAt: t.endedAt, text: t.text, by: t.by, author:t.author, sender:messageSender(t),
-      latest:last?.id, pending, continued: t.error && (t.resumedBy || turns.some(next => next.continuedFrom === t.id)) ? true : undefined, model:t.model, effort:t.effort, switched:t.switched, waitUntil:t.waitUntil,
-      answer: t.answer?.slice(0, 20_000), error: t.error ? turnErrorSummary(t.error) : undefined, busy: busy(t), source: t.source }));
-  }).sort((a, b) => a.at.localeCompare(b.at)).slice(-limit).map(row => ({...row,
-    hasSteps:row.error && row.latest === row.turn ? hasProgress(directory(root,ray,row.chat),row.turn) : undefined }));
+  return entries(chatRoot(root, ray))
+    .filter((id) => CHAT_ID.test(id))
+    .flatMap((id) => {
+      const dir = directory(root, ray, id),
+        chat = read<ProjectChat>(path.join(dir, "chat.json"));
+      if (!chat?.projectId) return [];
+      const projectId = chat.projectId,
+        turns = getTurns(dir),
+        last = turns.at(-1);
+      // Eligibility belongs to the complete source chat, not the filtered feed or Mine.
+      const pending = turns.some(busy)
+        ? "busy"
+        : quotaWaitOf(queueState(root, ray, id))
+          ? "quota"
+          : entries(queuedDir(dir)).some((f) => f.endsWith(".json"))
+            ? "queued"
+            : undefined;
+      return turns
+        .filter((t) => t.via === "workspace")
+        .slice(-limit)
+        .map((t) => ({
+          chat: id,
+          projectId,
+          turn: t.id,
+          at: t.at,
+          endedAt: t.endedAt,
+          text: t.text,
+          by: t.by,
+          author: t.author,
+          sender: messageSender(t),
+          latest: last?.id,
+          pending,
+          continued:
+            t.error &&
+            (t.resumedBy || turns.some((next) => next.continuedFrom === t.id))
+              ? true
+              : undefined,
+          model: t.model,
+          effort: t.effort,
+          switched: t.switched,
+          waitUntil: t.waitUntil,
+          answer: t.answer?.slice(0, 20_000),
+          error: t.error ? turnErrorSummary(t.error) : undefined,
+          busy: busy(t),
+          source: t.source,
+        }));
+    })
+    .sort((a, b) => a.at.localeCompare(b.at))
+    .slice(-limit)
+    .map((row) => ({
+      ...row,
+      hasSteps:
+        row.error && row.latest === row.turn
+          ? hasProgress(directory(root, ray, row.chat), row.turn)
+          : undefined,
+    }));
 }
 
 /** A shared #turn link predates the project query parameter. Search only this workspace,
  * including turns older than the feed and turns written directly on a project. */
-export function linkedChat(root:string, ray:string, turn:string) {
+export function linkedChat(root: string, ray: string, turn: string) {
   if (!CHAT_ID.test(turn)) return null;
-  for (const id of entries(chatRoot(root,ray))) {
+  for (const id of entries(chatRoot(root, ray))) {
     if (!CHAT_ID.test(id)) continue;
-    const dir = directory(root,ray,id);
-    if (!existsSync(turnFile(dir,turn))) continue;
-    const chat = read<ProjectChat>(path.join(dir,"chat.json"));
-    if (chat?.projectId || chat?.workspace) return { chat:id, projectId:chat.projectId };
+    const dir = directory(root, ray, id);
+    if (!existsSync(turnFile(dir, turn))) continue;
+    const chat = read<ProjectChat>(path.join(dir, "chat.json"));
+    if (chat?.projectId || chat?.workspace)
+      return { chat: id, projectId: chat.projectId };
   }
   return null;
 }
 
 /** Owner 19 Dec: the workspace page's own agent has one fixed chat per workspace. */
 export function workspaceAgentId(ray: string) {
-  const h = createHash("sha256").update("workspace-agent:" + ray).digest("hex");
-  return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20, 32);
+  const h = createHash("sha256")
+    .update("workspace-agent:" + ray)
+    .digest("hex");
+  return (
+    h.slice(0, 8) +
+    "-" +
+    h.slice(8, 12) +
+    "-" +
+    h.slice(12, 16) +
+    "-" +
+    h.slice(16, 20) +
+    "-" +
+    h.slice(20, 32)
+  );
 }
 const workspaceAgents = new Map<string, Promise<ProjectChat>>();
-export function ensureWorkspaceAgent(root: string, ray: string): Promise<ProjectChat> {
+export function ensureWorkspaceAgent(
+  root: string,
+  ray: string,
+): Promise<ProjectChat> {
   // After a rename the workspace agent keeps its chat, made under the old name.
-  const saved = read<ProjectChat>(path.join(directory(root, ray, workspaceAgentId(ray)), "chat.json"))
-    ?? entries(chatRoot(root, ray)).filter(id => CHAT_ID.test(id)).map(id => read<ProjectChat>(path.join(directory(root, ray, id), "chat.json"))).find(chat => chat?.workspace);
+  const saved =
+    read<ProjectChat>(
+      path.join(directory(root, ray, workspaceAgentId(ray)), "chat.json"),
+    ) ??
+    entries(chatRoot(root, ray))
+      .filter((id) => CHAT_ID.test(id))
+      .map((id) =>
+        read<ProjectChat>(path.join(directory(root, ray, id), "chat.json")),
+      )
+      .find((chat) => chat?.workspace);
   if (saved) return Promise.resolve(saved);
   const key = root + "\0" + ray;
   let pending = workspaceAgents.get(key);
   if (!pending) {
-    pending = createProjectChat(root, ray, { title: "Workspace agent", workspace: true });
+    pending = createProjectChat(root, ray, {
+      title: "Workspace agent",
+      workspace: true,
+    });
     workspaceAgents.set(key, pending);
     void pending.finally(() => workspaceAgents.delete(key)).catch(() => {});
   }
@@ -1396,44 +3455,97 @@ export function ensureWorkspaceAgent(root: string, ray: string): Promise<Project
  * project checkouts are never committed; an existing repository or .gitignore is left as it is. */
 export async function ensureWorkspaceRepository(dir: string) {
   const top = await git(dir, ["rev-parse", "--show-toplevel"]).catch(() => "");
-  if (top && samePath(top, dir) || existsSync(path.join(dir, ".git"))) return;
+  if ((top && samePath(top, dir)) || existsSync(path.join(dir, ".git"))) return;
   await git(dir, ["init", "--quiet", "--initial-branch=main"]);
   // The ignore-everything rule lives in the repository's private exclude file, so no existing .gitignore is touched.
   appendFileSync(path.join(dir, ".git", "info", "exclude"), "\n/*\n");
-  await git(dir, ["-c", "user.name=Apetown", "-c", "user.email=apetown@localhost", "commit", "--quiet", "--allow-empty", "-m", "Initialize workspace repository"]);
+  await git(dir, [
+    "-c",
+    "user.name=Apetown",
+    "-c",
+    "user.email=apetown@localhost",
+    "commit",
+    "--quiet",
+    "--allow-empty",
+    "-m",
+    "Initialize workspace repository",
+  ]);
 }
 
-export type PruneOptions = { keep: string[]; includeUnattributed?: boolean; before?: string; apply?: boolean };
+export type PruneOptions = {
+  keep: string[];
+  includeUnattributed?: boolean;
+  before?: string;
+  apply?: boolean;
+};
 /** Owner 22 Dec: removes old messages of one chat by author, each into the chat's deleted folder (restorable). Keeps every
  * turn written by a named person, turns with no recorded author unless included, and any running or queued turn. */
-export function pruneChatTurns(root: string, ray: string, id: string, opts: PruneOptions) {
+export function pruneChatTurns(
+  root: string,
+  ray: string,
+  id: string,
+  opts: PruneOptions,
+) {
   getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
-  const keep = new Set(opts.keep.map(name => name.trim().toLowerCase()).filter(Boolean));
-  const counts = { total: 0, running: 0, keptByAuthor: {} as Record<string, number>, keptUnattributed: 0, keptNewer: 0, remove: 0 };
+  const keep = new Set(
+    opts.keep.map((name) => name.trim().toLowerCase()).filter(Boolean),
+  );
+  const counts = {
+    total: 0,
+    running: 0,
+    keptByAuthor: {} as Record<string, number>,
+    keptUnattributed: 0,
+    keptNewer: 0,
+    remove: 0,
+  };
   const remove: string[] = [];
   for (const turn of getTurns(dir)) {
     counts.total++;
-    if (busy(turn)) { counts.running++; continue; }
+    if (busy(turn)) {
+      counts.running++;
+      continue;
+    }
     const author = turn.by?.trim();
-    if (author && keep.has(author.toLowerCase())) { counts.keptByAuthor[author] = (counts.keptByAuthor[author] ?? 0) + 1; continue; }
-    if (!author && !opts.includeUnattributed) { counts.keptUnattributed++; continue; }
-    if (opts.before && turn.at >= opts.before) { counts.keptNewer++; continue; }
+    if (author && keep.has(author.toLowerCase())) {
+      counts.keptByAuthor[author] = (counts.keptByAuthor[author] ?? 0) + 1;
+      continue;
+    }
+    if (!author && !opts.includeUnattributed) {
+      counts.keptUnattributed++;
+      continue;
+    }
+    if (opts.before && turn.at >= opts.before) {
+      counts.keptNewer++;
+      continue;
+    }
     remove.push(turn.id);
   }
   counts.remove = remove.length;
   if (!opts.apply) return { ...counts, applied: false };
   for (const turnId of remove) deleteChatTurn(root, ray, id, turnId, false);
-  if (remove.length && process.versions.bun) try { updateHistoryIndex(path.resolve(dir, "..", "..", "..", "..")); } catch (error) { console.error("Could not update the history index:", error); }
+  if (remove.length && process.versions.bun)
+    try {
+      updateHistoryIndex(path.resolve(dir, "..", "..", "..", ".."));
+    } catch (error) {
+      console.error("Could not update the history index:", error);
+    }
   return { ...counts, applied: true };
 }
 
 /** Puts every message of the chat's deleted folder back into the chat and its history (not into the agent's context file). */
 export function restoreChatTurns(root: string, ray: string, id: string) {
   getProjectChat(root, ray, id);
-  const dir = directory(root, ray, id), kept = path.join(dir, "deleted");
+  const dir = directory(root, ray, id),
+    kept = path.join(dir, "deleted");
   const names = entries(kept);
-  for (const name of names) renameSync(path.join(kept, name), path.join(dir, "turns", name));
-  if (names.length && process.versions.bun) try { updateHistoryIndex(path.resolve(dir, "..", "..", "..", "..")); } catch (error) { console.error("Could not update the history index:", error); }
-  return { restored: names.filter(name => name.endsWith(".json")).length };
+  for (const name of names)
+    renameSync(path.join(kept, name), path.join(dir, "turns", name));
+  if (names.length && process.versions.bun)
+    try {
+      updateHistoryIndex(path.resolve(dir, "..", "..", "..", ".."));
+    } catch (error) {
+      console.error("Could not update the history index:", error);
+    }
+  return { restored: names.filter((name) => name.endsWith(".json")).length };
 }

@@ -58,7 +58,7 @@ const db = new Database('app.db', {
 
 ```typescript
 // ── INSERT ──────────────────────────────────────────────────
-const alice = db.users.insert({ name: 'Alice', email: 'alice@co.com' });
+const alice = db.users.insert({ name: 'Alice', email: 'alice@example.test' });
 // alice.id is auto-generated, alice.role is 'member' (default)
 
 // Insert with FK
@@ -66,8 +66,8 @@ const post = db.posts.insert({ title: 'Hello', body: '...', user_id: alice.id })
 
 // Bulk insert (transactional — fast)
 const users = db.users.insertMany([
-    { name: 'Bob', email: 'bob@co.com' },
-    { name: 'Carol', email: 'carol@co.com' },
+    { name: 'Bob', email: 'bob@example.test' },
+    { name: 'Carol', email: 'carol@example.test' },
 ]);
 
 // ── READ ────────────────────────────────────────────────────
@@ -92,8 +92,8 @@ db.users.update({ role: 'member' }).where({ role: 'guest' }).exec();
 
 // ── UPSERT ──────────────────────────────────────────────────
 db.users.upsert(
-    { email: 'alice@co.com' },                                  // match condition
-    { name: 'Alice', email: 'alice@co.com', role: 'admin' },   // full data
+    { email: 'alice@example.test' },                                  // match condition
+    { name: 'Alice', email: 'alice@example.test', role: 'admin' },   // full data
 );
 
 // ── DELETE ──────────────────────────────────────────────────
@@ -321,7 +321,7 @@ const db = new Database('app.db', schemas, { reactive: false });
 
 ```typescript
 const result = db.transaction(() => {
-    const user = db.users.insert({ name: 'New', email: 'new@co.com' });
+    const user = db.users.insert({ name: 'New', email: 'new@example.test' });
     const post = db.posts.insert({ title: 'First', body: '...', user_id: user.id });
     return { user, post };
 });
@@ -357,7 +357,7 @@ db.exec('UPDATE users SET score = ? WHERE name = ?', 999, 'Alice');
 ```typescript
 const db = new Database('app.db', schemas, { timestamps: true });
 
-const user = db.users.insert({ name: 'Alice', email: 'a@co.com' });
+const user = db.users.insert({ name: 'Alice', email: 'a@example.test' });
 // user row has createdAt + updatedAt set to current ISO timestamp
 
 db.users.update(user.id, { name: 'Alice Updated' });
@@ -432,8 +432,8 @@ const db = new Database('app.db', schemas, {
         posts: [['slug'], ['title', 'author_id']], // multiple unique constraints
     },
 });
-db.users.insert({ name: 'Bob', email: 'bob@co.com' });  // OK
-db.users.insert({ name: 'Bob2', email: 'bob@co.com' }); // throws — duplicate email
+db.users.insert({ name: 'Bob', email: 'bob@example.test' });  // OK
+db.users.insert({ name: 'Bob2', email: 'bob@example.test' }); // throws — duplicate email
 ```
 
 ---
@@ -452,8 +452,8 @@ db.columns('users');    // [{ name: 'id', type: 'INTEGER', ... }, { name: 'email
 ```typescript
 // Batch upsert — inserts or updates based on id/conditions
 db.users.upsertMany([
-    { name: 'Alice', email: 'a@co.com', score: 100 },
-    { name: 'Bob',   email: 'b@co.com', score: 200 },
+    { name: 'Alice', email: 'a@example.test', score: 100 },
+    { name: 'Bob',   email: 'b@example.test', score: 200 },
 ]);
 ```
 
@@ -472,7 +472,7 @@ db.users.select('role').groupBy('role').countGrouped()
 
 ```typescript
 const { entity, created } = db.users.findOrCreate(
-    { email: 'alice@co.com' },          // conditions to match
+    { email: 'alice@example.test' },          // conditions to match
     { name: 'Alice', role: 'member' },  // defaults if creating
 );
 created;       // true if new, false if found
@@ -601,8 +601,8 @@ db.load(backup, { append: true }); // inserts without truncating
 ```typescript
 db.seed({
     users: [
-        { name: 'Alice', email: 'a@co.com' },
-        { name: 'Bob', email: 'b@co.com' },
+        { name: 'Alice', email: 'a@example.test' },
+        { name: 'Bob', email: 'b@example.test' },
     ],
     posts: [
         { title: 'Hello', body: '...' },
@@ -744,7 +744,7 @@ db.users.insert({ name: 'X' } as any);         // throws — missing required em
 
 Defaults are applied automatically:
 ```typescript
-const user = db.users.insert({ name: 'Bob', email: 'bob@co.com' });
+const user = db.users.insert({ name: 'Bob', email: 'bob@example.test' });
 user.role;  // → 'member' (from z.string().default('member'))
 user.score; // → 0 (from z.number().int().default(0))
 ```
@@ -772,7 +772,7 @@ SatiDB automatically caches compiled SQL statements. Repeated operations with id
 ```typescript
 // These all reuse cached statements internally:
 for (let i = 0; i < 1000; i++) {
-    db.users.insert({ name: `User ${i}`, email: `u${i}@co.com` });
+    db.users.insert({ name: `User ${i}`, email: `u${i}@example.test` });
 }
 db.users.select().where({ name: 'Alice' }).get(); // cached
 db.users.count();                                  // cached
@@ -834,7 +834,7 @@ const db = new Database('jobs.db', {
 });
 
 // Enqueue
-db.jobs.insert({ type: 'email', payload: JSON.stringify({ to: 'a@b.com' }) });
+db.jobs.insert({ type: 'email', payload: JSON.stringify({ to: 'a@example.test' }) });
 
 // Dequeue next pending
 const next = db.jobs.select()

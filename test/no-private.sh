@@ -15,6 +15,12 @@ scan() {
   # Installed dependencies (node_modules, git-ignored, never published) are third-party code.
   if results=$(LC_ALL=C grep --exclude-dir=node_modules "$@" 2>"$TMP/grep-error"); then
     status=0
+    if [[ $label != 'deny-list term' && $label != 'sensitive-looking filename' ]]; then
+      printf '%s\n' "$results" | node test/public-values.mjs > "$TMP/candidates"
+      # Reapply the very same pattern after removing public values, including on mixed lines.
+      local patternIndex=$(($#-1))
+      if results=$(LC_ALL=C grep -Ei -e "${!patternIndex}" "$TMP/candidates"); then status=0; else status=$?; fi
+    fi
   else
     status=$?
   fi

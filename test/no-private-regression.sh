@@ -5,7 +5,7 @@ REPO=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 TMP=$(mktemp -d)
 trap 'rm -rf -- "$TMP"' EXIT
 mkdir -p "$TMP/repo/test" "$TMP/bin"
-cp "$REPO/test/no-private.sh" "$REPO/test/deny-list.txt" "$TMP/repo/test/"
+cp "$REPO/test/public-values.mjs" "$REPO/test/no-private.sh" "$REPO/test/deny-list.txt" "$TMP/repo/test/"
 
 bash "$TMP/repo/test/no-private.sh"
 

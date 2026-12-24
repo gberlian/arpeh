@@ -1,6 +1,7 @@
 name: install-demo-checks
 
 on:
+  workflow_call:
   push:
   pull_request:
   workflow_dispatch:
@@ -14,9 +15,10 @@ jobs:
         os: [windows-latest, macos-latest, ubuntu-latest]
     steps:
       - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       - name: Node test suite
         run: node --test test/index.js test/arpe-demo-example.test.mjs test/npx-install.test.mjs test/sharing.test.mjs
       - name: Clean installation and disclosure scan (Bash)

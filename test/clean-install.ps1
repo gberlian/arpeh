@@ -44,7 +44,7 @@ try {
   }
   $base = "http://localhost:$env:RAY_BOARD_PORT"
   $page = Invoke-WebRequest -UseBasicParsing "$base/board"
-  if ($page.StatusCode -ne 200 -or $page.Content -notmatch '/board/p/demo"' -or $page.Content -notmatch '/board/p/demo2"') { throw 'Board listing missing' }
+  if ($page.StatusCode -ne 200 -or $page.Content -notmatch '/board/w/demo"' -or $page.Content -notmatch '/board/w/demo2"') { throw 'Board listing missing' }
   $numeric = Invoke-WebRequest -UseBasicParsing ("http://" + (@(127,0,0,1) -join '.') + ":$env:RAY_BOARD_PORT/board")
   if ($numeric.StatusCode -ne 200) { throw 'Board does not answer on the numeric loopback address' }
   $data = Invoke-RestMethod "$base/api/board/projects"

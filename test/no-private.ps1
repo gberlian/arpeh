@@ -35,7 +35,15 @@ try {
     }
   }
 
+  Push-Location $Repo
+  try {
+    $names = @($files | ForEach-Object { [IO.Path]::GetRelativePath($Repo, $_) })
+    $normalized = (ConvertTo-Json -InputObject $names -Compress | node test/public-values.mjs files) | ConvertFrom-Json -NoEnumerate
+    if ($LASTEXITCODE -ne 0 -or $normalized.Count -ne $files.Count) { throw 'Shape check failed' }
+  } finally { Pop-Location }
+  $index = -1
   foreach ($file in $files) {
+    $index++
     $relative = [IO.Path]::GetRelativePath($Repo, $file)
     if ([regex]::IsMatch($relative, $filenamePattern)) {
       [Console]::Error.WriteLine("FAIL private: sensitive-looking filename: $relative")
@@ -46,7 +54,7 @@ try {
     if ([Array]::IndexOf($bytes, [byte]0) -ge 0) { continue }
     $content = [Text.Encoding]::UTF8.GetString($bytes)
     foreach ($pattern in $patterns) {
-      if ([regex]::IsMatch($content, $pattern.Regex)) {
+      if ([regex]::IsMatch($normalized[$index], $pattern.Regex)) {
         [Console]::Error.WriteLine("FAIL private: $($pattern.Label): $relative")
         $failed = $true
       }

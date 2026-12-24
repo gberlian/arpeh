@@ -45,7 +45,7 @@ import assert from 'node:assert/strict';
 import { Script } from 'node:vm';
 const base=process.argv[2];
 const r=await fetch(base+'/board');assert.equal(r.status,200);const html=await r.text();
-for(const n of ['demo','demo2']) assert.ok(html.includes('/board/p/'+n+'"'));
+for(const n of ['demo','demo2']) assert.ok(html.includes('/board/w/'+n+'"'));
 const j=await (await fetch(base+'/api/board/projects')).json();assert.deepEqual(j.projects.map(x=>x.ray).sort(),['demo','demo2']);
 for(const n of ['demo','demo2']) {const page=await fetch(base+'/board/p/'+n);assert.equal(page.status,200);for(const script of (await page.text()).matchAll(/<script>([\s\S]*?)<\/script>/g))new Script(script[1]);const p=await (await fetch(base+'/api/board/project/'+n)).json();assert.equal(p.results[0].cards.length,3);assert.equal(p.results[0].cards[0].must,true);assert.match(p.results[0].check,/resume note/i);const doc=await fetch(base+'/api/board/project/'+n+'/doc?path='+n+'/plans/resume.md');assert.equal(doc.status,200);assert.match(await doc.text(),/Project created/);}
 const run=await fetch(base+'/api/checks/run?ray=demo&goal=1',{method:'POST',headers:{origin:base}});
