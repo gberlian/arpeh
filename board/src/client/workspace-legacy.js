@@ -1605,6 +1605,15 @@ function tracePayloadNode(key, label, text, fallback) {
     text != null ? h("pre", { key:"text", class:"scroll-pane", tabindex:"0", "aria-label":label }, String(text)) :
       h("p", { key:"none", class:"mute" }, fallback || "Unavailable"));
 }
+/** Owner 23 Dec: "Subscription changed" under a reply said too little; turn details says in plain words what happened. */
+function switchExplained(reason) {
+  if (/previous unavailable/.test(reason)) return "The subscription this chat used before was no longer available, so another one answered.";
+  if (/model or sign-in unavailable/.test(reason)) return "One subscription could not run this model or needs a new sign-in, so another one answered.";
+  if (/quota reached/.test(reason)) return "One subscription was out of quota, so another one answered.";
+  if (/Provider changed/.test(reason)) return "The chosen model belongs to another provider, so that provider’s subscription answered.";
+  if (/at quota|quota wait/.test(reason)) return "Every subscription that can run this model was out of quota, so the turn waited for the reset.";
+  return reason;
+}
 function turnTraceNode(t, only) {
   const direct = t.auth === "chatgpt-plan";
   const native = t.provider === "codex" && !direct;
@@ -1622,10 +1631,11 @@ function turnTraceNode(t, only) {
   // line under it, and the tools that ran at the same time in one group.
   let elapsed = 0;
   const all = t.steps || [];
+  const folds = all.flatMap(step => step.tools || []).filter(tool => tool.name === "context_fold").length;
   const chapters = [];
   const steps = all.map((step, i) => {
     const runs = (step.tools || []).filter(t => !["context_fold", "no_progress"].includes(t.name));
-    const notes = (step.tools || []).filter(t => ["context_fold", "no_progress"].includes(t.name));
+    const notes = (step.tools || []).filter(t => t.name === "no_progress");
     const count = runs.length;
     const calls = count + (count === 1 ? " tool call" : " tool calls");
     const starts = runs.map(tool => tool.startedMs).filter(v => v != null);
@@ -1702,7 +1712,8 @@ function turnTraceNode(t, only) {
     h("p", { key:"meta", class:"trace-meta" }, [t.model, new Date(t.at).toLocaleTimeString(), spanMs(t.ms), t.estimate ? t.estimate.map(money).join("–") : ""].filter(Boolean).join(" · ")),
     steps.length || diagnostics ? h("label", { key:"switch", class:"sk trace-switch" }, "Raw ",
       h("input", { key:"input", type:"checkbox", role:"switch", "data-trace-switch":"1", "aria-label":"Show raw turn details" })) : null,
-    null,
+    t.switchReason ? h("p", { key:"why-switched", class:"trace-meta", "data-switch-reason":"" }, switchExplained(t.switchReason)) : null,
+    folds ? h("p", { key:"folds", class:"trace-meta", "data-context-folds":String(folds) }, "Earlier tool output was shortened to fit the model’s context.") : null,
     native && steps.length ? h("p", { key:"native", class:"trace-meta" }, "Codex reports aggregate usage for each turn. Its internal model request count is unavailable. Tool times measure local execution.") : null,
     stats.length ? h("dl", { key:"stats" }, stats.map(([label, value]) => h("div", { key:label }, h("dt", { key:"label" }, label), h("dd", { key:"value" }, String(value))))) : null,
     billing && estimate ? h("p", { key:"prices", class:"mute" }, "The estimate uses API list prices.") : null,
@@ -3311,7 +3322,7 @@ function stoppedAction(data, turn, current) {
   const latest = data.feed ? turn.latest : current?.id;
   const pending = data.feed ? turn.pending : data.busy ? "busy" : data.quotaWait ? "quota" : data.waiting?.length ? "queued" : null;
   const reason = pending === "quota" ? "Waiting for quota. This chat resumes automatically."
-    : pending === "busy" ? "The agent is working. Wait for its reply."
+    : pending === "busy" ? "The agent is now working on a newer message."
     : pending === "queued" ? "Messages are waiting. Let the agent finish first."
     : latest !== turn.id ? "There’s a newer message in this chat. Review it before sending a follow-up."
     : access && !turn.retryable ? "Check the last action before sending a new message."
@@ -3324,8 +3335,9 @@ function stoppedAction(data, turn, current) {
 }
 function chatTurnNode(data, turn, current) {
   const live = data.feed ? turn.busy : data.busy && turn === current;
-  const blocked = turn.error && stoppedAction(data, turn, current);
-  const canResume = !blocked;
+  // A stopped message that was already continued needs neither a note nor a button.
+  const blocked = turn.error && !turn.continued && stoppedAction(data, turn, current);
+  const canResume = !blocked && !turn.continued;
   const direct = turn.auth === "chatgpt-plan";
   const starts = turn.events.filter(event => event.kind === "start" && !["context_fold", "no_progress"].includes(event.name));
   let tools = null;
@@ -3357,7 +3369,7 @@ function chatTurnNode(data, turn, current) {
   // Owner 11 Dec: the row links to the commit this message merged; it opens in the commit window.
   const mergedTo = data.projectId && !data.feed ? [...turn.events].reverse().map(e => e.kind === "end" && typeof e.output === "string" ? /^Merged .*[.]{2}([0-9a-f]{7,40})[)]/.exec(e.output) : null).find(Boolean)?.[1] : "";
   const facts = [live ? (turn.waitUntil ? "Waiting for quota · resumes " + new Date(turn.waitUntil).toLocaleString() : "Working…") : usd || toolLabel,
-    !live && spanMs(turn.ms), turn.model, turn.effort, turn.switchReason].filter(Boolean);
+    !live && spanMs(turn.ms), turn.model, turn.effort].filter(Boolean);
   const message = (who, html) => {
     const key = "message:" + who + ":" + turn.id;
     return h("div", { key:who, class:"msg" + (openMessages.has(key) ? " open" : ""), "data-scroll-key":key, ref:rawHtml(html) });
@@ -3367,7 +3379,6 @@ function chatTurnNode(data, turn, current) {
     () => (turn.source ? agentEventHtml(turn) : chatMd(turn.text)) + chatImagesHtml(turn.images));
   const reply = () => cachedChatHtml("reply:" + turn.id, turn.answer + "|" + (turn.events?.length || 0), () => linkAskedDecisions(chatMd(turn.answer, { project:data.projectId }), turn));
   const start = data.projectId && turn.id === data.projectId;
-  const folds = (turn.events || []).filter(e => e.kind === "start" && e.name === "context_fold" && e.title);
   return h("div", { key:turn.id, class:"ex", id:"turn-" + turn.id, "data-agent-turn":turn.id },
     start ? null : h("div", { key:"asked", class:"turn " + (turn.source ? "board-event" : "owner") }, (sender || data.shared) ? h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, sender || "Owner") : null, message("owner", incoming())),
     h("div", { key:"session", class:"turn session" },
@@ -3379,8 +3390,6 @@ function chatTurnNode(data, turn, current) {
         !live && mayManage() && !data.feed ? h("details", { key:"menu", class:"row-menu turn-menu" }, h("summary", { key:"s", "aria-label":"Message actions" }, "⋯"),
           h("div", { key:"d" }, h("button", { type:"button", "data-delete-turn":turn.id }, "Delete message"))) : null),
       tools,
-      // Owner 7 Dec: a fold in the middle of a turn shows as a line in that turn, in plain words.
-      folds.map((e, i) => h("p", { key:"fold:" + i, class:"turn-fold" }, e.title)),
       turn.answer ? message("reply", reply()) : null,
       turn.answer && !live && turn.produced?.length ? producedNode(turn.produced) : null,
       turn.error ? h("p", canResume ? { key:"error", class:"bad", role:"status" } : { key:"error", class:"mute" }, plainStop(turn.error)) : null,

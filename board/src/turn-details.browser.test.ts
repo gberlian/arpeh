@@ -81,3 +81,40 @@ test('turn details copies its reference at once, loads steps in parts and offers
     expect(errors).toEqual([]);
   });
 }, 120_000);
+
+// Owner 23 Dec: 82 "Context was getting full" lines, "Subscription changed" and "The agent is working" on an old message confused the chat.
+test('the chat leaves out shortening and subscription lines, and a stopped message says plainly what is going on', async () => {
+  await withTeam(async ({ agent, owner, browser, board }) => {
+    const turns = path.join(board, 'harness', 'chats', agent.id, 'turns'), began = Date.now() - 600_000;
+    const [old, stopped, next, running] = Array.from({ length: 4 }, () => crypto.randomUUID()) as [string, string, string, string];
+    const at = (s: number) => new Date(began + s * 1000).toISOString();
+    mkdirSync(turns, { recursive: true });
+    const save = (id: string, s: number, more: object) => writeFileSync(path.join(turns, id + '.json'), JSON.stringify({ id, at: at(s), text: 'Question ' + s, model: 'gpt-6.3-astra', provider: 'codex', auth: 'chatgpt-plan', ...more }));
+    save(old, 0, { error: 'It broke off.', endedAt: at(5) });
+    save(stopped, 10, { error: 'It broke off.', endedAt: at(15) });
+    save(next, 20, { continuedFrom: stopped, originTurn: stopped, answer: 'Finished', endedAt: at(90), switchReason: 'Subscription changed · previous unavailable' });
+    save(running, 100, { pid: process.pid });
+    writeFileSync(path.join(turns, next + '.jsonl'), Array.from({ length: 41 }, (_, i) => [
+      { kind: 'start', id: 'r' + i, step: i, at: at(20 + i), name: 'run', title: 'Tool ' + i, input: { command: 'echo' } }, { kind: 'end', id: 'r' + i, at: at(20 + i), output: 'ok', failed: false },
+      { kind: 'start', id: 'fold-' + i, step: i, at: at(20 + i), name: 'context_fold', title: 'Context was getting full (636,986 tokens)', input: {} }, { kind: 'end', id: 'fold-' + i, at: at(20 + i), output: 'x', failed: false }]).flat().map(e => JSON.stringify(e)).join('\n') + '\n');
+    const tab = await browser.newPage(), errors: string[] = [];
+    tab.on('pageerror', e => errors.push(String(e)));
+    await tab.setViewport({ width: 1280, height: 800 });
+    await tab.goto(owner + '/board/p/team', { waitUntil: 'domcontentloaded' });
+    await tab.waitForSelector('#turn-' + next, { timeout: 20_000 });
+    const chat = await tab.$eval('#parallel-log', e => e.textContent ?? '');
+    expect(chat).not.toMatch(/getting full|Subscription changed|Wait for its reply/);
+    expect(await tab.$eval('#turn-' + old + ' [data-resume-note]', e => e.textContent)).toContain('now working on a newer message');
+    expect(await tab.$('#turn-' + stopped + ' [data-resume-note]')).toBeNull();
+    expect(await tab.$('#turn-' + stopped + ' [data-continue-turn]')).toBeNull();
+    if (process.env.SHOT_DIR) await tab.screenshot({ path: process.env.SHOT_DIR + '/chat-lines.png' });
+    await tab.click('#turn-' + next + ' button[data-chat-turn]');
+    await tab.waitForSelector('#pbody [data-context-folds="41"]', { timeout: 10_000 });
+    const details = await tab.$eval('#pbody', e => e.textContent ?? '');
+    expect(details.split('Earlier tool output was shortened').length).toBe(2);
+    expect(details).not.toContain('getting full');
+    expect(details).toContain('no longer available, so another one answered');
+    if (process.env.SHOT_DIR) await tab.screenshot({ path: process.env.SHOT_DIR + '/plain-details.png' });
+    expect(errors).toEqual([]);
+  });
+}, 60_000);

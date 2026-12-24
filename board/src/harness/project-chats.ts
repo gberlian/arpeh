@@ -687,6 +687,7 @@ export async function projectChatView(root: string, ray: string, id: string, lin
       return { id, at, endedAt, text, answer, author, model:facts?.model || model, effort, switchReason, waitUntil, error:error ? turnErrorSummary(error) : undefined, source, stopped, provider:facts?.provider ?? provider, auth:facts?.auth ?? auth,
         hasSteps:error && continuedFrom && last ? hasProgress(dir,id) : undefined,
         ...(images?.length && !continuedFrom ? { images:chatImageView(images) } : {}),
+        continued: error && turns.some(t => t.continuedFrom === id || t.id === id && t.resumedBy) || undefined,
         stopping: live && existsSync(stopFile(dir, id)) || undefined,
         by, events, toolCount, produced, commits,
         live: live ? read<Record<string, { tail: string; at: string }>>(liveFile(dir, id)) ?? undefined : undefined,
@@ -784,7 +785,7 @@ export function projectChatTurnDetails(root: string, ray: string, id: string, tu
   const light = details.steps.map((step, i) => ({ ...step, pending: step.tools.length > 0, rawPending: traced.has(recorded[i]!.index),
     tools: step.tools.map(tool => ({ name: tool.name, title: tool.title || ("command" in tool && typeof tool.command === "string" ? tool.command.split("\n")[0] : undefined),
       error: tool.error, startedMs: tool.startedMs, ms: tool.ms })) }));
-  return { ...details, steps: light, pageSize: DETAIL_PAGE, toolExecution:trace?.toolExecution, stopReason:trace?.reason, busy:busy(turn), deletable:!busy(turn) };
+  return { ...details, switchReason:turn.switchReason, steps: light, pageSize: DETAIL_PAGE, toolExecution:trace?.toolExecution, stopReason:trace?.reason, busy:busy(turn), deletable:!busy(turn) };
 }
 
 /** Owner 10 Dec: delete a finished message with its reply (failed "Continue" turns clutter the chat). Its files move to
@@ -1286,7 +1287,7 @@ export function workspaceFeed(root: string, ray: string, limit = 60) {
     // Eligibility belongs to the complete source chat, not the filtered feed or Mine.
     const pending = turns.some(busy) ? "busy" : publicWait(dir) ? "quota" : entries(queuedDir(dir)).some(f => f.endsWith(".json")) ? "queued" : undefined;
     return turns.filter(t => t.via === "workspace").slice(-limit).map(t => ({ chat: id, projectId, turn: t.id, at: t.at, endedAt: t.endedAt, text: t.text, by: t.by, author:t.author,
-      latest:last?.id, pending, model:t.model, effort:t.effort, waitUntil:t.waitUntil,
+      latest:last?.id, pending, continued: t.error && (t.resumedBy || turns.some(next => next.continuedFrom === t.id)) ? true : undefined, model:t.model, effort:t.effort, waitUntil:t.waitUntil,
       answer: t.answer?.slice(0, 20_000), error: t.error ? turnErrorSummary(t.error) : undefined, busy: busy(t), source: t.source }));
   }).sort((a, b) => a.at.localeCompare(b.at)).slice(-limit).map(row => ({...row,
     hasSteps:row.error && row.latest === row.turn ? hasProgress(directory(root,ray,row.chat),row.turn) : undefined }));

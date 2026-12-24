@@ -91,6 +91,12 @@ When the connection drops, ChatGPT reports a failure or its server returns a 5xx
 
 ![[../../board/src/harness/chatgpt-responses.ts#createChatGPTPlanCall]]
 
+## Shortening a long turn
+
+Near the model's context limit, tool output from earlier steps is replaced by one line each. The size is the model's own count of the last request where it reports one, else the readable text; encrypted reasoning is left out. It happens only when it frees at least a twentieth of the limit, stays out of the chat and shows as one line in turn details.
+
+![[../../board/src/harness/context-fold.ts#shouldFold]]
+
 ## Turn details
 
 Every step shows its comment, its tools, each tool's command and output, with nothing folded.

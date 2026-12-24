@@ -386,5 +386,12 @@
   "The board could not be reached.": "Не удалось связаться с доской.",
   "The answer was cut off.": "Ответ оборвался.",
   "The details could not be loaded.": "Не удалось загрузить подробности.",
-  "Retry": "Повторить"
+  "Retry": "Повторить",
+  "The agent is now working on a newer message.": "Агент сейчас отвечает на более новое сообщение.",
+  "The subscription this chat used before was no longer available, so another one answered.": "Подписка, которой этот чат пользовался раньше, стала недоступна, поэтому ответила другая.",
+  "One subscription could not run this model or needs a new sign-in, so another one answered.": "Одна подписка не смогла запустить эту модель или требует нового входа, поэтому ответила другая.",
+  "One subscription was out of quota, so another one answered.": "У одной подписки закончилась квота, поэтому ответила другая.",
+  "The chosen model belongs to another provider, so that provider’s subscription answered.": "Выбранная модель принадлежит другому провайдеру, поэтому ответила его подписка.",
+  "Every subscription that can run this model was out of quota, so the turn waited for the reset.": "У всех подписок с этой моделью закончилась квота, поэтому ответ ждал её сброса.",
+  "Earlier tool output was shortened to fit the model’s context.": "Более ранний вывод инструментов сокращён, чтобы уместиться в контекст модели."
 }

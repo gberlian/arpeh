@@ -2,7 +2,7 @@
 import { remoteStatusText, serviceBindings } from "../remote-services.ts";
 import { publishedStatusText } from "../published-services.ts";
 import { configForModel } from "./model-catalog.ts";
-import { CHARS_PER_TOKEN, midTurnFoldTokens, readWorkspaceSettings, turnDurationMs } from "../workspace-settings.ts";
+import { midTurnFoldTokens, readWorkspaceSettings, turnDurationMs } from "../workspace-settings.ts";
 import { contextPath } from "./chat-context.ts";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -14,6 +14,7 @@ import { responsesEfforts } from "./provider.ts";
 import { isCustomId } from "./custom-urls.ts";
 import { callCustomUrl } from "./custom-url-call.ts";
 import { subscriptionEnv } from "./subscriptions.ts";
+import { countsOneRequest, readableTokens, shouldFold } from "./context-fold.ts";
 import { extract, callLLM, runAgent, type CanonicalToolCall, type MessageAttachment } from "jsx-ai";
 import { readConfig, usesChatGPTPlan, usesClaudeCode } from "./provider.ts";
 import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
@@ -392,7 +393,7 @@ if (import.meta.main) {
     // resort (earlier tool output of this turn shrinks to one line each, the current file replaces the opening) and
     // logs it in the turn's events and trace.
     let context = opening;
-    let stepBoundary = history.length, compactThrough = history.length, previousPromptBytes = 0;
+    let stepBoundary = history.length, compactThrough = history.length, previousPromptBytes = 0, promptTokens = 0;
     // Owner 7 Dec: a running command shows its last output lines in the turn while it runs.
     const liveOutput = new LiveOutput(live);
     const executeWithContext = async (call: CanonicalToolCall) => {
@@ -407,9 +408,9 @@ if (import.meta.main) {
         return { content:(error as Error).message, isError:true };
       }
     };
-    const overflowFold = (before: number, step: number) => {
-      const estimate = Math.ceil(previousPromptBytes / CHARS_PER_TOKEN);
-      if (estimate < foldAt || compactThrough >= before) return;
+    const overflowFold = (messages: readonly unknown[], before: number, step: number) => {
+      const estimate = promptTokens + readableTokens(messages.slice(before));
+      if (!shouldFold(estimate, foldAt, messages.slice(compactThrough, before))) return;
       // Everything before the last step's results shrinks; the results the model has not seen yet stay whole.
       compactThrough = before;
       try { context = readFileSync(contextPath(path.join(root, ray, ".board", "harness", "chats", id)), "utf8"); } catch {}
@@ -475,7 +476,7 @@ if (import.meta.main) {
         buildPrompt: (messages, { step }) => {
           const before = stepBoundary;
           stepBoundary = messages.length;
-          overflowFold(before, step);
+          overflowFold(messages, before, step);
           if (nudgeIndex < 0) nudge(messages, step);
           const turn = messages.slice(history.length).map((message, offset) => {
             const index = history.length + offset;
@@ -491,6 +492,7 @@ if (import.meta.main) {
           try {
             const extracted = extract(prompt);
             previousPromptBytes = Buffer.byteLength(JSON.stringify(extracted));
+            promptTokens = readableTokens(extracted);
             capturePayload(capture, "request", extracted);
           } catch { capture.requestOmitted = true; }
           return prompt;
@@ -544,6 +546,7 @@ if (import.meta.main) {
             entry.responseText = response.text?.slice(0, 8000);
             if (response.text?.trim() && response.toolCalls?.length)
               record({ kind:"say", id:"say:" + step, step, at:new Date().toISOString(), text:response.text.trim().slice(0, 2000) });
+            if (response.usage && countsOneRequest(response.raw)) promptTokens = modelUsage({ model:trace.model, provider:trace.provider, usage:{ thinkingTokens:0, ...response.usage } }).input?.total || promptTokens;
             if (response.usage) entry.modelTokens = { thinkingTokens: 0, ...response.usage };
             if (cfg.provider === "codex" && !direct) recordCodexItems(response.raw, step, record);
           }

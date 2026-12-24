@@ -54,9 +54,9 @@ test('shared Continue from a workspace link, Mine, Everyone, feed and project ta
   expect((await ann.ask(route,{id:randomUUID(),resumeTurnId:first})).status).toBe(409);
   loginAs(ann);
   await visit('?project='+project+'#turn-'+first);
-  await tab.waitForSelector('#turn-'+first+' [data-resume-note]');
-  expect(await tab.$eval('#turn-'+first+' [data-resume-note]',e=>e.textContent)).toContain('newer message');
-  await tab.click('#turn-'+first+' [data-resume-note] a');await tab.waitForSelector('#turn-'+next.id,{visible:true});
+  await tab.waitForSelector('#turn-'+first,{visible:true});
+  // Bob already continued it: no note and no second Continue.
+  expect(await tab.$('#turn-'+first+' [data-resume-note]')).toBeNull();expect(await tab.$(button(first))).toBeNull();
   const second=await stop(false);
   await visit('?project='+project+'#turn-'+second);
   expect((await resume(second,'Retry')).author).toBe(author);
