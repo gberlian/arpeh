@@ -1,4 +1,4 @@
-/** Owner 22 Dec: pictures and pages a document embeds show in its Book and its PDF, and an embedded document's title
+/** Owner 22 Dec: pictures and pages a document embeds show in its Read tab and its PDF, and an embedded document's title
  * shows once. Runs the board's own document routes on a throwaway workspace in headless Chrome. */
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import path from "node:path";
 import { findChrome } from "./check-lib.ts";
 import { handleDocSources } from "./doc-embeds.ts";
 
-test("a document's Book and PDF load its pictures, show an embedded document's title once and an embedded page itself", async () => {
+test("a document's Read tab and PDF load its pictures, show an embedded document's title once and an embedded page itself", async () => {
   const puppeteer = (await import("puppeteer-core")).default;
   const browser = await puppeteer.launch({ executablePath: findChrome(), headless: true, args: ["--no-sandbox"] });
   const rays = mkdtempSync(path.join(os.tmpdir(), "book-pictures-"));
@@ -33,16 +33,22 @@ test("a document's Book and PDF load its pictures, show an embedded document's t
     const book = "http://127.0.0.1:" + port + "/api/rays/ws/book?ref=" + encodeURIComponent("rays:ws/docs/main.md");
     const lines: string[] = [];
     for (const print of [false, true]) {
-      await page.goto(book + (print ? "&print=1" : ""), { waitUntil: "networkidle0" });
+      if (print) await page.goto(book + "&print=1", { waitUntil: "networkidle0" });
+      else {
+        const { html } = await (await fetch(book)).json() as { html: string };
+        await page.goto("http://127.0.0.1:" + port + "/");
+        await page.evaluate((body: string) => { document.body.innerHTML = body; }, html);
+        await page.waitForNetworkIdle();
+      }
       const seen = await page.evaluate(() => ({
         pictures: [...document.images].map(i => i.complete ? i.naturalWidth : 0),
         raw: document.body.textContent!.includes("![["),
-        titles: [...document.querySelectorAll(".book-embed header, .book-embed h1")].filter(e => e.textContent === "Part title").length,
-        code: [...document.querySelectorAll(".book-embed pre")].some(p => p.textContent!.includes("<!doctype html>")),
+        titles: [...document.querySelectorAll(".book-embed header, .book-embed h1, .reader-embed summary > span, .reader-embed h1")].filter(e => e.textContent === "Part title").length,
+        code: [...document.querySelectorAll(".book-embed pre, .reader-embed pre")].some(p => p.textContent!.includes("<!doctype html>")),
       }));
       const frame = page.frames().find(f => f.url().includes("/page/"));
       const slide = frame ? await frame.waitForFunction(() => (document.getElementById("slide") as HTMLImageElement | null)?.naturalWidth || 0, { timeout: 8000 }).then(h => h.jsonValue() as Promise<number>, () => 0) : -1;
-      lines.push((print ? "PDF page" : "Book") + ": pictures " + seen.pictures.join(", ") + " px wide, embedded page's picture " + slide + " px, 'Part title' shown " + seen.titles + "×, page code " + (seen.code ? "shown" : "missing"));
+      lines.push((print ? "PDF page" : "Read tab") + ": pictures " + seen.pictures.join(", ") + " px wide, embedded page's picture " + slide + " px, 'Part title' shown " + seen.titles + "×, page code " + (seen.code ? "shown" : "missing"));
       expect(seen.pictures).toEqual([40, 40, 40]);
       expect(slide).toBe(40);
       expect(seen.titles).toBe(1);

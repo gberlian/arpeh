@@ -412,5 +412,12 @@
   "Get a new code": "Получить новый код",
   "The code expired before the sign-in was finished.": "Код истёк раньше, чем вход был завершён.",
   "This sign-in is no longer open: the board restarted or its time ran out. Start it again.": "Этот вход прерван: доска перезапустилась или время вышло. Начните вход заново.",
-  "The board is updating. Your message is saved and will start by itself.": "Доска обновляется. Ваше сообщение сохранено и начнёт выполняться само."
+  "The board is updating. Your message is saved and will start by itself.": "Доска обновляется. Ваше сообщение сохранено и начнёт выполняться само.",
+  "Read": "Чтение",
+  "Contents": "Содержание",
+  "Open all": "Развернуть все",
+  "Fold all": "Свернуть все",
+  "Previous page": "Предыдущая страница",
+  "Next page": "Следующая страница",
+  "This document is empty.": "Документ пуст."
 }

@@ -1,13 +1,15 @@
 /** @jsxImportSource tradjs/client */
 import { render } from "tradjs/client";
 import type { DocChange } from "../doc-history-types";
+import { markdownInto } from "./document-markdown.js";
+import { mountReader } from "./document-reader";
 
-// Owner 21 Dec: the rendered Document view is gone; a document opens in Book, next to PDF.
+// Owner 24 Dec: one Read tab replaces Book and PDF; a file that is not a document shows plain, without tabs.
 const tabs = [
-  ["book", "Book"], ["pdf", "PDF"],
+  ["read", "Read"],
   ["history", "History"], ["source", "Markdown source"],
 ] as const;
-type Tab = "read" | typeof tabs[number][0];
+type Tab = "plain" | typeof tabs[number][0];
 type Range = { change?: string; from?: string; to?: string };
 type Part = { ref: string; title?: string };
 type Change = DocChange & { part?: string };
@@ -23,6 +25,7 @@ type Options = {
   copyReference: (button: HTMLButtonElement) => void;
   reference: (ref: string) => URL;
   openSource: (ref: string) => void;
+  openLinked: (ref: string, line?: number) => void;
   saveSource: (url: string, change: { ref: string; text: string; before: string }) => Promise<void>;
   /** The change of a turn whose link opened the document (owner 21 Dec): History opens on it. */
   change?: Range | null;
@@ -54,18 +57,18 @@ export function mountDocumentTabs(options: Options) {
   const actions = document.createElement("div");
   actions.className = "document-actions";
   const panels = {
-    read: documentBody,
-    book: document.createElement("div"),
-    pdf: document.createElement("div"),
+    plain: documentBody,
+    read: document.createElement("div"),
     history: document.createElement("div"),
     source: document.createElement("div"),
   };
+  panels.read.className = "document-reader";
   panels.history.className = "doc-history";
   // These slots live inside the legacy controller's rendered card. Claim the new roots
   // while detached; they are independent of the card's renderer.
-  for (const slot of [actions, panels.book, panels.pdf, panels.history, panels.source]) render(null, slot);
+  for (const slot of [actions, panels.read, panels.history, panels.source]) render(null, slot);
   heading.after(actions);
-  documentBody.after(panels.book, panels.pdf, panels.history, panels.source);
+  documentBody.after(panels.read, panels.history, panels.source);
   const base = "/api/rays/" + encodeURIComponent(options.workspace);
   const partQuery = new URLSearchParams(parts.map(part => ["ref", part.ref]));
   let sourceLoading = false;
@@ -135,6 +138,23 @@ export function mountDocumentTabs(options: Options) {
     } finally { sourceLoading = false; }
   }
 
+  async function loadRead() {
+    render(<p className="mute">Loading…</p>, panels.read);
+    try {
+      const response = await fetch(`${base}/book?${partQuery}`, { cache: "no-store" });
+      const doc: { title: string; html: string; error?: string } = await response.json();
+      if (!response.ok) throw Error(doc.error || "Could not open the document.");
+      if (!options.isOpen()) return;
+      const content = document.createElement("div");
+      markdownInto(content, doc.html);
+      render(null, panels.read);
+      mountReader({ host: panels.read, parts: [...content.children] as HTMLElement[], title: doc.title, workspace: options.workspace,
+        place: `${options.workspace}|${partQuery}`, line: options.line, open: options.openLinked });
+    } catch (error) {
+      if (options.isOpen()) render(<p className="mute">{errorMessage(error)}</p>, panels.read);
+    }
+  }
+
   function select(tab: Tab) {
     for (const [name, panel] of Object.entries(panels)) panel.hidden = name !== tab;
     options.setEditing(tab === "source");
@@ -145,12 +165,8 @@ export function mountDocumentTabs(options: Options) {
       {parts.length === 1 && !deleted && <a className="document-download" data-download="md" href={`${base}/download?${new URLSearchParams({ ref: parts[0]!.ref })}`} download="">Download .md</a>}
       {parts.length > 0 && !deleted && <a className="document-download" data-download="pdf" href={`${base}/pdf?${partQuery}&download=1`} download="">Download PDF</a>}
     </>, actions);
-    if (tab === "book" && !panels.book.hasChildNodes()) {
-      render(<iframe title="Book" className="document-book-frame" src={`${base}/book?${partQuery}`} />, panels.book);
-    } else if (tab === "pdf" && !panels.pdf.hasChildNodes()) {
-      // Do not assign a PDF URL until the tab is selected: the initial request may start Chrome.
-      const src = `${base}/pdf?${partQuery}`;
-      render(<iframe title="PDF" className="document-book-frame" src={src} />, panels.pdf);
+    if (tab === "read" && !panels.read.hasChildNodes()) {
+      void loadRead();
     } else if (tab === "history" && !panels.history.hasChildNodes()) {
       void loadHistory();
     } else if (tab === "source") {
@@ -158,5 +174,5 @@ export function mountDocumentTabs(options: Options) {
     }
   }
 
-  select(range ? "history" : options.edit && editable ? "source" : !parts.length || (options.line ?? 0) > 1 ? "read" : "book");
+  select(range ? "history" : options.edit && editable ? "source" : parts.length ? "read" : "plain");
 }

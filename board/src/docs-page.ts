@@ -245,7 +245,7 @@ export const DOC_STYLE = `.board-document { max-width: var(--my-document-width, 
 .document-actions { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:8px 0 14px; }
 .board-document { line-height:var(--document-line-height, 1.7); }
 .document-tabs { display:inline-flex; gap:2px; border-bottom:1px solid var(--rule); } .document-tabs button { border:0; border-bottom:2px solid transparent; border-radius:0; background:none; color:var(--mute); padding:6px 12px; font:inherit; cursor:pointer; }
-.document-tabs button[aria-selected=true] { color:var(--text); border-bottom-color:var(--done); } .document-book-frame { display:block; width:100%; height:72vh; border:1px solid var(--rule); border-radius:6px; background:#fff; }
+.document-tabs button[aria-selected=true] { color:var(--text); border-bottom-color:var(--done); }
 .doc-history { display:flex; flex-direction:column; gap:12px; } .doc-history .doc-change { margin:0; padding:10px 12px; border:1px solid var(--rule); border-radius:8px; min-width:0; }
 .doc-history .doc-change.selected { border-color:var(--done); box-shadow:0 0 0 1px var(--done); background:color-mix(in srgb, var(--done) 7%, transparent); }
 .doc-history header { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; margin:0 0 8px; } .doc-change-summary { flex:1 1 24ch; min-width:0; overflow-wrap:anywhere; } .doc-change-facts { color:var(--mute); font-size:12.5px; overflow-wrap:anywhere; }

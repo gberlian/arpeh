@@ -282,22 +282,42 @@ A merge records which files it added and deleted and its commits; a document lin
 
 ![[../../board/src/doc-history.ts#documentHistory]]
 
-## Book, PDF and transclusions
+## Read tab, PDF and transclusions
 
-A document opens in Book; transclusion lines show their part framed and titled, in Book and in the PDF.
+A document opens in Read. The server renders it once, with its transclusions and pictures inside:
 
-| Line in a document | Book and PDF show |
+![[../../board/src/doc-book.ts#readingHtml]]
+
+The browser divides that into pages at the headings and holds them all, so turning a page loads nothing:
+
+![[../../board/src/client/document-reader.tsx#splitPages]]
+
+![[../../board/src/client/document-reader.tsx#mountReader]]
+
+The reading font, Source Serif 4, is served by the board; the person's document font, size, spacing and width override it:
+
+![[../../board/src/reader-style.ts#READING_FONTS]]
+
+| Line in a document | Read and the PDF show |
 |---|---|
 | `![[part.md]]` | the document in a frame titled with its first heading, which the body then leaves out |
 | `![[x.jpg]]`, `![](x.png)` | the picture, relative to the document that names it, inside embedded documents too |
-| `![[site/page.html]]` | the page itself in a sandboxed frame (the PDF prints it as shown) and a link that opens it |
+| `![[site/page.html]]` | the page itself in a sandboxed frame |
 | `![[site/page.html#show]]`, `![[site/page.html#L10-L20]]` | that code |
+
+In Read a frame folds: whole documents, long code and nested frames start folded. The PDF prints everything open.
+
+![[../../board/src/doc-book.ts#expandEmbeds]]
+
+![[../../board/src/doc-book.ts#separateEmbedLines]]
 
 ![[../../board/src/doc-embeds.ts#withoutTitle]]
 
 ![[../../board/src/doc-embeds.ts#servePage]]
 
-![[../../board/src/doc-book.ts#expandEmbeds]]
+Download PDF prints this page:
+
+![[../../board/src/doc-book.ts#printHtml]]
 
 ## Workspace theme
 

@@ -8,6 +8,7 @@ import { chatFileNote, parseChatImages, saveChatImages } from "./harness/chat-im
 import { projectPage, projectsPage } from "./projects-page.ts";
 
 import { buildBoardClients } from "./client-entry.ts";
+import { readingHtml } from "./doc-book.ts";
 const clientBundles = buildBoardClients();
 
 const PORT = process.env.APETOWN_BOARD_PORT || "5197", RAY = process.env.APETOWN_BOARD_WORKSPACE || "arpeh";
@@ -63,6 +64,11 @@ async function withPage(running: boolean, work: (page: any, browser: any, reopen
         const bundle = bundles.get(new URL(u).pathname);
         if (bundle) return r.respond({ status:200, contentType:"text/javascript", body:await bundle.text() });
         if (intercept && await intercept(r, u)) return;
+        // The Read tab's page comes from this checkout's code, over the running board's documents.
+        if (new URL(u).pathname.endsWith("/book")) {
+          const docs = await Promise.all(new URL(u).searchParams.getAll("ref").map(ref => fetch(new URL("/api/rays/" + RAY + "/source?" + new URLSearchParams({ ref }), url)).then(res => res.json())));
+          return r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ title:docs[0].title, html:readingHtml(docs, RAY, () => null, () => ({ error:"not read in this test" })) }) });
+        }
         if (r.method() !== "GET" && r.method() !== "HEAD" && !/\/(source|doc|turns)\b/.test(u) && !(/\/context$/.test(u) && (r.postData() || "{}") === "{}") && !u.includes("token")) return r.respond({ status:400, contentType:"application/json", body:'{"error":"test: nothing is sent"}' });
         const asked = running && /\/turns\/[^/?]+\?/.test(u) ? new URL(u).searchParams.get("tool") : null;
         if (asked) {
@@ -131,9 +137,9 @@ test("a document link in a chat reply opens the document window, not a new tab",
     if (DOC_PROJECT !== PROJECT) { await page.goto(base + "?project=" + encodeURIComponent(DOC_PROJECT), { waitUntil:"domcontentloaded" }); await page.waitForSelector("#parallel-log .ex, #parallel-log p", { timeout:20000 }); await sleep(1500); }
     const tabs = (await browser.pages()).length;
     await page.evaluate('(() => { const a = document.createElement("a"); a.id = "probe-doc-link"; a.setAttribute("href", ' + JSON.stringify(DOC) + '); a.target = "_blank"; a.textContent = ' + JSON.stringify(DOC) + '; document.getElementById("parallel-log").prepend(a); a.click(); })()');
-    await page.waitForFunction('!document.getElementById("panel").hidden && (document.querySelector("#pbody .board-document")?.textContent || "").length > 40', { timeout:15000 });
+    await page.waitForFunction('!document.getElementById("panel").hidden && (document.querySelector("#pbody .reader-text")?.textContent || "").length > 40', { timeout:15000 });
     expect((await browser.pages()).length).toBe(tabs);
-    expect(String(await page.evaluate('document.querySelector("#pbody .board-document").textContent')).length).toBeGreaterThan(40);
+    expect(String(await page.evaluate('document.querySelector("#pbody .reader-text").textContent')).length).toBeGreaterThan(40);
   });
 }, 60000);
 
@@ -551,27 +557,6 @@ import { rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
-test("a transclusion is a framed container that folds and unfolds", async () => {
-  await withPage(false, async (page) => {
-    intercept = (r, u) => u.includes("/embed?") ? (r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ kind:"md", title:"Return policy", label:"Gift returns", source:"rays:" + RAY + "/README.md", start:3, text:"PROBE pulled-in text" }) }), true) : false;
-    try {
-      const embedOnly = intercept!;
-      intercept = (r, u) => u.includes("/source?") ? (r.respond({ status:200, contentType:"application/json", body:JSON.stringify({ title:"Probe document", text:"Before\n\n![[README.md#Gift returns]]\n", editable:false }) }), true) : embedOnly(r, u);
-      await page.evaluate('(() => { const a = document.createElement("a"); a.setAttribute("href", "docs/onboarding.md"); a.target = "_blank"; a.textContent = "docs/onboarding.md"; document.getElementById("parallel-log").prepend(a); a.click(); })()');
-      await page.waitForFunction('(document.querySelector("#pbody details.doc-embed .doc-embed-body")?.textContent || "").includes("PROBE")', { timeout:15000 });
-      // The frame's colour is a theme variable; the board adds the theme when it serves the page, this test page has none.
-      await page.evaluate('document.documentElement.style.setProperty("--rule", "#2C2C2C")');
-      const state = () => page.evaluate('(() => { const e = document.querySelector("#pbody details.doc-embed"); return e && { open:e.open, name:e.querySelector("summary .doc-embed-name").textContent, link:e.querySelector("summary a.doc-embed-source").textContent, body:e.querySelector(".doc-embed-body").textContent.trim(), border:getComputedStyle(e).borderTopStyle }; })()') as Promise<any>;
-      expect(await state()).toEqual({ open:true, name:"Return policy · Gift returns", link:"Open", body:"PROBE pulled-in text", border:"solid" });
-      await page.evaluate('document.querySelector("#pbody summary .doc-embed-name").click()');
-      expect((await state()).open).toBe(false);
-      await page.evaluate('document.querySelector("#pbody summary .doc-embed-name").click()');
-      expect((await state()).open).toBe(true);
-      console.log("transclusion: framed, source name and Open link in the header, folds and unfolds on a header click");
-    } finally { intercept = null; }
-  });
-}, 60000);
-
 test("the documents list sorts by date by default and by size on request", async () => {
   await withPage(false, async (page) => {
     const items = [
@@ -624,7 +609,7 @@ test("the History tab lists a document's changes with their added and removed li
     try {
       await page.evaluate('(() => { const a = document.createElement("a"); a.setAttribute("href", "docs/onboarding.md"); a.target = "_blank"; a.textContent = "docs/onboarding.md"; document.getElementById("parallel-log").prepend(a); a.click(); })()');
       await page.waitForSelector("#pbody [data-doc-tab=history]", { timeout:15000 });
-      expect(await page.evaluate('[...document.querySelectorAll("#pbody [data-doc-tab]")].map(b => b.textContent).join("|")')).toContain("PDF|History");
+      expect(await page.evaluate('[...document.querySelectorAll("#pbody [data-doc-tab]")].map(b => b.textContent).join("|")')).toContain("Read|History");
       await page.evaluate('document.querySelector("#pbody [data-doc-tab=history]").click()');
       await page.waitForFunction('!!document.querySelector("#pbody .doc-history .doc-change pre")', { timeout:10000 });
       const seen = await page.evaluate('(() => { const c = document.querySelector("#pbody .doc-history .doc-change"); return { subject:c.querySelector("b").textContent, add:c.querySelector("pre .add").textContent, del:c.querySelector("pre .del").textContent, facts:c.querySelector(".doc-change-facts").textContent }; })()') as any;
@@ -639,18 +624,15 @@ test("the History tab lists a document's changes with their added and removed li
 }, 60000);
 
 
-test("opening a document or its Book tab does not request a PDF; selecting PDF loads it once", async () => {
+test("opening a document does not request a PDF; only Download PDF asks for one", async () => {
   await withPage(false, async (page) => {
     let pdfRequests = 0;
     intercept = (request, url) => {
-      if (url.includes("/pdf?")) {
-        pdfRequests++;
-        void request.respond({ status:200, contentType:"text/html", body:"PDF preview fixture" });
-      } else if (url.includes("/book?")) {
-        void request.respond({ status:200, contentType:"text/html", body:"Book preview fixture" });
-      } else if (url.includes("/source?")) {
-        void request.respond({ status:200, contentType:"application/json", body:JSON.stringify({ title:"Probe", text:"Hello", editable:true, version:"v" }) });
-      } else return false;
+      const json = (body: object) => void request.respond({ status:200, contentType:"application/json", body:JSON.stringify(body) });
+      if (url.includes("/pdf?")) { pdfRequests++; json({}); }
+      else if (url.includes("/book?")) json({ title:"Probe", html:'<section data-ref="rays:probe.md"><p>PROBE text</p></section>' });
+      else if (url.includes("/source?")) json({ title:"Probe", text:"Hello", editable:true, version:"v" });
+      else return false;
       return true;
     };
     try {
@@ -660,18 +642,9 @@ test("opening a document or its Book tab does not request a PDF; selecting PDF l
         document.getElementById("parallel-log")!.prepend(link);
         link.click();
       });
-      await page.waitForSelector("[data-doc-tab=pdf]", { timeout:10000 });
-      expect(await page.$('iframe[title="PDF"]')).toBeNull();
-      await page.click("[data-doc-tab=book]");
-      await page.waitForSelector('iframe[title="Book"]');
+      await page.waitForFunction(() => document.querySelector(".reader-page")?.textContent === "PROBE text", { timeout:10000 });
       expect(pdfRequests).toBe(0);
-      const preview = page.waitForResponse((response: { url: () => string }) => response.url().includes("/pdf?"), { timeout: 10_000 });
-      await page.click("[data-doc-tab=pdf]");
-      await preview;
-      expect(pdfRequests).toBe(1);
-      await page.click("[data-doc-tab=book]");
-      await page.click("[data-doc-tab=pdf]");
-      expect(pdfRequests).toBe(1);
+      expect(await page.$("[data-doc-tab=pdf], [data-doc-tab=book]")).toBeNull();
       expect(await page.$eval("[data-download=pdf]", (link: HTMLAnchorElement) => new URL(link.href).searchParams.get("download"))).toBe("1");
     } finally { intercept = null; }
   });
@@ -782,25 +755,6 @@ test("the project documents tab sorts by date by default and by size on request"
     } finally { intercept = null; }
   });
 }, 60000);
-
-test('a whole-document transclusion starts folded and opens in a scrollable frame', async () => {
-  await withPage(false, async (page) => {
-    const embed = JSON.stringify({ kind:'md', title:'Return policy', label:'', source:'rays:' + RAY + '/README.md', start:1, text:'PROBE whole document' });
-    const source = JSON.stringify({ title:'Probe document', text:['Before', '', '![[README.md]]', ''].join(String.fromCharCode(10)), editable:false });
-    intercept = (r, u) => u.includes('/embed?') ? (r.respond({ status:200, contentType:'application/json', body:embed }), true)
-      : u.includes('/source?') ? (r.respond({ status:200, contentType:'application/json', body:source }), true) : false;
-    try {
-      await page.evaluate(`(() => { const a = document.createElement('a'); a.setAttribute('href', 'docs/onboarding.md'); a.target = '_blank'; a.textContent = 'docs/onboarding.md'; document.getElementById('parallel-log').prepend(a); a.click(); })()`);
-      await page.waitForFunction(`(document.querySelector('#pbody details.doc-embed .doc-embed-body')?.textContent || '').includes('PROBE')`, { timeout:15000 });
-      const state = () => page.evaluate(`(() => { const e = document.querySelector('#pbody details.doc-embed'), b = e.querySelector('.doc-embed-body'); return { open:e.open, name:e.querySelector('summary .doc-embed-name').textContent, scroll:getComputedStyle(b).overflowY }; })()`);
-      expect(await state()).toEqual({ open:false, name:'Return policy', scroll:'auto' });
-      await page.evaluate(`document.querySelector('#pbody summary .doc-embed-name').click()`);
-      expect(await state()).toEqual({ open:true, name:'Return policy', scroll:'auto' });
-      console.log('whole document: folded spoiler named after the source, opens in place in a scrollable frame');
-    } finally { intercept = null; }
-  });
-}, 60000);
-
 
 import { readFileSync as readStyleFile } from "node:fs";
 
@@ -965,7 +919,7 @@ test("a reply lists the documents its turn changed and the requests it sent to o
       expect(links[1].text).toContain(String(target?.title));
       expect(links[1].href).toContain("project=" + target?.id + "#turn-" + sent);
       await page.evaluate('document.querySelector("#parallel-log .ex:last-child .turn-produced a[data-produced-doc]").click()');
-      await page.waitForFunction('(() => { const d = document.querySelector("#pbody .board-document"); return !!d && d.textContent.length > 20; })()', { timeout:15000 });
+      await page.waitForFunction('(() => { const d = document.querySelector("#pbody .reader-text"); return !!d && d.textContent.length > 20; })()', { timeout:15000 });
       await page.evaluate('document.querySelector("#parallel-log .ex:last-child .turn-produced a[data-produced-turn]").click()');
       await sleep(300);
       const where = await page.evaluate('({ search:location.search, hash:location.hash })') as any;
@@ -1120,13 +1074,14 @@ test("personal settings change the document font, text size and width", async ()
     }, apetown);
     const pick = (name: string, value: string) => page.evaluate((n: string, v: string) => { const s: any = document.querySelector('#personal-sidebar [data-ps="' + n + '"]'); s.value = v; s.dispatchEvent(new Event("change")); }, name, value);
     const read = '(() => { const d = document.getElementById("probe-doc"), s = getComputedStyle(d); return { family:s.fontFamily, heading:getComputedStyle(d.querySelector("h1")).fontFamily, size:parseFloat(s.fontSize), line:parseFloat(s.lineHeight) / parseFloat(s.fontSize), width:s.maxWidth }; })()';
-    for (const layout of ["not all", "all"]) {
+    for (const kind of ["board-document", "reader-text"]) for (const layout of ["not all", "all"]) {
+      await page.evaluate((kind: string) => { document.getElementById("probe-doc")!.className = kind; }, kind);
       await page.evaluate((media: string) => { const style: any = document.getElementById("apetown-theme"); style.media = media; }, layout);
       for (const name of ["font", "size", "line", "width"]) await pick(name, "");
       const base = await page.evaluate(read) as any;
       await pick("font", "mono"); await pick("size", "1.3"); await pick("line", "1.9"); await pick("width", "full");
       const mine = await page.evaluate(read) as any;
-      console.log("document settings, " + (layout === "all" ? "Apetown" : "other themes") + ":", JSON.stringify({ base, mine }));
+      console.log(kind + " settings, " + (layout === "all" ? "Apetown" : "other themes") + ":", JSON.stringify({ base, mine }));
       expect(base.family).not.toContain("Menlo");
       expect(base.width).not.toBe("none");
       expect(mine.family).toContain("Menlo");

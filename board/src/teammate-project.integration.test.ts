@@ -259,7 +259,7 @@ globalThis.fetch=async (url, options)=>{
           expect(await tab.$eval('#result-panel-content iframe',el=>el.getAttribute('src'))).toBe('https://app.example.test/');
           await tab.click('#pclose'); await tab.click('[data-project-detail=documents]');
           await tab.waitForSelector('[data-project-document]'); await tab.click('[data-project-document]');
-          await tab.waitForFunction(marker=>document.querySelector('#panel .board-document')?.textContent?.includes(marker),{},stageMarker);
+          await tab.waitForFunction(marker=>document.querySelector('#panel .document-reader')?.textContent?.includes(marker),{},stageMarker);
           await tab.click('#pclose'); await tab.click('[data-project-detail=chat]');
           await tab.type('#chat-text','Change Start to Begin and make the background red.'); await tab.keyboard.press('Enter');
           await tab.waitForFunction(()=>document.querySelector('#parallel-log .session .msg')?.textContent?.includes('Verified release'));

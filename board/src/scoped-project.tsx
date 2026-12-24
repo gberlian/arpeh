@@ -23,12 +23,13 @@ import { publishBackground, type Release, type StagingBinding } from "./staging-
 import { projectPage } from "./projects-page.ts";
 import { DEFAULT_THEME, injectTheme } from "./themes.ts";
 import { injectLocale } from "./locale.ts";
+import { READING_FONTS } from "./reader-style.ts";
 import { injectSidebar } from "./personal-sidebar.ts";
 import { ChatImageError, chatFileContents, chatImageAttachments, parseChatImages, saveChatImages, serveChatImage, type ChatImage } from "./harness/chat-images.ts";
 import { scopedDocument, scopedDocuments, scopedRepository, scopedRequirements, scopedTool, scopedTools } from "./scoped-project-tools.tsx";
 
 export const SCOPED_API = "/api/team/project";
-const boardAssets = new Set(["/board/client/workspace.js", "/board/vendor/markdown-it.js"]);
+const boardAssets = new Set(["/board/client/workspace.js", "/board/vendor/markdown-it.js", ...READING_FONTS.map(name => "/board/vendor/fonts/" + name)]);
 const forbidden = () => Response.json({ error: "Forbidden" }, { status: 403 });
 const failure = (error: string, status: number) => Response.json({ error }, { status });
 type Grant = TeamMember & { projectId: string };
@@ -185,7 +186,7 @@ export class ScopedProject {
     let project;
     try { project = getDeliveryProject(this.root, grant.workspace, grant.projectId); }
     catch { return forbidden(); }
-    if (safe && boardAssets.has(url.pathname) && client) return new Response(client, { headers: { "content-type": "text/javascript; charset=utf-8" } });
+    if (safe && boardAssets.has(url.pathname) && client) return new Response(client, { headers: { "content-type": url.pathname.endsWith(".woff2") ? "font/woff2" : "text/javascript; charset=utf-8" } });
     if (safe && url.pathname === page) {
       const wanted = url.searchParams.get("doc") ?? "", prefix = `repo:${grant.projectId}/`;
       if (wanted && !wanted.startsWith(prefix)) return forbidden();
@@ -198,7 +199,7 @@ export class ScopedProject {
       const html = injectSidebar(injectLocale(themed), { guest:true, name:member.name, username:member.username, workspace:member.workspace, projectId:member.projectId });
       const nonce = randomUUID();
       return new Response(html.replaceAll("<script>", `<script nonce="${nonce}">`), {
-        headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src ${result || "'self'"}; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`, "referrer-policy": "same-origin" },
+        headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src ${result || "'self'"}; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`, "referrer-policy": "same-origin" },
       });
     }
     if (safe && url.pathname === `${SCOPED_API}/board`) {

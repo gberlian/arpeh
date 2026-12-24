@@ -1,0 +1,188 @@
+/** @jsxImportSource tradjs/client */
+import { render } from 'tradjs/client';
+import { wireDocumentLinks } from './document-markdown.js';
+
+// Owner 24 Dec: one Read tab instead of Book and PDF. Every page is in the window from the start, so turning one only
+// shows another; hidden=until-found lets the browser's own Find reach the pages that are out of view.
+type Options = {
+  host: HTMLElement;
+  /** The rendered documents, one element each; data-ref names the source its links are relative to. */
+  parts: readonly HTMLElement[];
+  title: string;
+  workspace: string;
+  /** Names the document, so opening it again returns to the page it was left on. */
+  place?: string;
+  /** The source line a link points at. */
+  line?: number;
+  open?: (source: string, line?: number) => void;
+};
+type Entry = { page: number; level: number; text: string; target: HTMLElement };
+
+/** A document shorter than this is one page; a section shorter than SHORT shares its page with the next one. */
+const ONE_PAGE = 4000, SHORT = 400;
+const places = new Map<string, { page: number; top: number }>();
+
+/** What a node adds to a page before anything is unfolded: a folded transclusion is one line. */
+const shown = (node: Node) => node instanceof HTMLDetailsElement && !node.open ? 80 : node.textContent?.trim().length ?? 0;
+const headingLevel = (node: Node) => node instanceof HTMLHeadingElement ? Number(node.tagName.slice(1)) : 0;
+
+/** A page is a section of the document: it starts at a first or second level heading (third, when there is no second). */
+export function splitPages(parts: readonly HTMLElement[]): HTMLElement[] {
+  const nodes = parts.flatMap(part => [...part.childNodes]);
+  const deepest = nodes.some(node => headingLevel(node) === 2) ? 2 : 3;
+  const whole = nodes.reduce((sum, node) => sum + shown(node), 0) < ONE_PAGE;
+  const pages: HTMLElement[] = [];
+  for (const part of parts) {
+    let page: HTMLElement | undefined, size = 0;
+    for (const node of [...part.childNodes]) {
+      const level = headingLevel(node);
+      if (!page || !whole && level > 0 && level <= deepest && size >= SHORT) {
+        page = document.createElement('article');
+        page.className = 'reader-page';
+        if (part.dataset.ref) page.dataset.ref = part.dataset.ref;
+        pages.push(page);
+        size = 0;
+      }
+      page.append(node);
+      size += shown(node);
+    }
+  }
+  if (!pages.length) pages.push(Object.assign(document.createElement('article'), { className: 'reader-page', textContent: 'This document is empty.' }));
+  return pages;
+}
+
+/** The list beside the text: each page, then the headings and the whole documents inside it. */
+function contents(pages: readonly HTMLElement[], title: string): Entry[] {
+  return pages.flatMap((page, index) => {
+    const marks = [...page.querySelectorAll<HTMLElement>('h1,h2,h3,details.reader-embed.whole')].filter(mark => !mark.parentElement?.closest('details.reader-embed'));
+    const text = (mark: HTMLElement) => (mark instanceof HTMLDetailsElement ? mark.querySelector('summary > span') : mark)?.textContent?.trim() || title;
+    const [first, ...rest] = marks[0] && headingLevel(marks[0]) ? marks : [undefined, ...marks];
+    return [{ page: index, level: 1, text: first ? text(first) : title, target: page },
+      ...rest.flatMap(mark => mark ? [{ page: index, level: headingLevel(mark) === 3 || !headingLevel(mark) ? 3 : 2, text: text(mark), target: mark }] : [])];
+  });
+}
+
+export function mountReader({ host, parts, title, workspace, place, line = 0, open }: Options) {
+  const pages = splitPages(parts), entries = contents(pages, title);
+  const titles = pages.map((_, index) => entries.find(entry => entry.page === index)?.text ?? title);
+  // Innermost first: a link inside an embedded document is relative to that document.
+  for (const scope of pages.flatMap(page => [page, ...page.querySelectorAll<HTMLElement>('[data-ref]')]).reverse()) wireDocumentLinks(scope, scope.dataset.ref, workspace);
+  const nav = document.createElement('nav'), scroller = document.createElement('div'), text = document.createElement('div'), bar = document.createElement('div');
+  nav.className = 'reader-nav'; scroller.className = 'reader-scroll'; text.className = 'reader-text'; bar.className = 'reader-bar';
+  nav.setAttribute('aria-label', 'Contents');
+  nav.dataset.noTranslate = text.dataset.noTranslate = '';
+  scroller.tabIndex = 0;
+  // The window around them has a renderer of its own: claim these two while they are still detached.
+  render(null, nav); render(null, bar);
+  text.append(...pages);
+  scroller.append(text);
+  host.classList.toggle('single', entries.length < 2);
+  host.replaceChildren(nav, scroller, bar);
+  render(<>{entries.map((entry, index) => <a key={index} href='#' data-entry={index} data-level={entry.level}>{entry.level === 1 && <span>{entry.page + 1}</span>}{entry.text}</a>)}</>, nav);
+  const links = [...nav.querySelectorAll('a')];
+  let current = 0, marked = -1;
+
+  const folds = () => [...pages[current]!.querySelectorAll<HTMLDetailsElement>('details.reader-embed')];
+  function drawBar() {
+    const all = folds(), opened = all.every(fold => fold.open), last = pages.length - 1;
+    render(<>
+      <button type='button' className='reader-contents' data-reader='contents' onClick={() => host.classList.toggle('contents-open')}>Contents</button>
+      {last > 0 && <button type='button' data-reader='prev' aria-label='Previous page' disabled={current === 0} onClick={() => show(current - 1)}>‹ <span data-no-translate=''>{titles[current - 1] ?? ''}</span></button>}
+      {last > 0 && <output data-reader='place'>{`${current + 1} / ${pages.length}`}</output>}
+      {last > 0 && <button type='button' data-reader='next' aria-label='Next page' disabled={current === last} onClick={() => show(current + 1)}><span data-no-translate=''>{titles[current + 1] ?? ''}</span> ›</button>}
+      {all.length > 1 && <button type='button' data-reader='folds' onClick={() => { for (const fold of all) fold.open = !opened; }}>{opened ? 'Fold all' : 'Open all'}</button>}
+    </>, bar);
+  }
+  /** Marks the heading being read in the list and keeps it in the list's view. */
+  function mark() {
+    const top = scroller.getBoundingClientRect().top + 90;
+    let now = entries.findIndex(entry => entry.page === current);
+    entries.forEach((entry, index) => { if (entry.page === current && entry.target !== pages[current] && entry.target.getBoundingClientRect().top <= top) now = index; });
+    if (place) places.set(place, { page: current, top: scroller.scrollTop });
+    if (now === marked) return;
+    links[marked]?.removeAttribute('aria-current');
+    marked = now;
+    const link = links[now];
+    if (!link) return;
+    link.setAttribute('aria-current', 'true');
+    if (link.offsetTop < nav.scrollTop + 40) nav.scrollTop = link.offsetTop - 40;
+    else if (link.offsetTop + link.offsetHeight > nav.scrollTop + nav.clientHeight - 40) nav.scrollTop = link.offsetTop + link.offsetHeight - nav.clientHeight + 40;
+  }
+  function show(index: number) {
+    if (index < 0 || index >= pages.length) return;
+    current = index;
+    pages.forEach((page, at) => { if (at === index) page.removeAttribute('hidden'); else page.setAttribute('hidden', 'until-found'); });
+    scroller.scrollTop = 0;
+    host.classList.remove('contents-open');
+    drawBar();
+    mark();
+  }
+  function reveal(target: Element) {
+    const index = pages.findIndex(page => page.contains(target));
+    if (index < 0) return;
+    show(index);
+    if (target === pages[index]) return;
+    for (let fold = target.closest('details'); fold; fold = fold.parentElement?.closest('details') ?? null) fold.open = true;
+    const frame = target.parentElement?.closest('.reader-embed.whole > .reader-embed-body');
+    if (frame) frame.scrollTop += target.getBoundingClientRect().top - frame.getBoundingClientRect().top - 12;
+    scroller.scrollTop += (frame ?? target).getBoundingClientRect().top - scroller.getBoundingClientRect().top - 20;
+    mark();
+  }
+
+  async function follow(link: HTMLAnchorElement) {
+    const address = new URL(link.href);
+    address.searchParams.delete('open');
+    try {
+      const found: { source?: string; start?: number; error?: string } = await (await fetch(address, { cache: 'no-store' })).json();
+      if (!found.source) throw Error(found.error || 'Document not found.');
+      open?.(found.source, found.start);
+    } catch (error) {
+      link.classList.add('broken');
+      link.title = error instanceof Error ? error.message : String(error);
+    }
+  }
+  text.addEventListener('click', event => {
+    const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
+    if (!link || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const href = link.getAttribute('href') ?? '';
+    if (href.startsWith('#')) {
+      event.preventDefault();
+      let id = href.slice(1);
+      try { id = decodeURIComponent(id); } catch {}
+      const named = [...text.querySelectorAll('[id]')].filter(element => element.id === id), ref = link.closest<HTMLElement>('[data-ref]')?.dataset.ref;
+      const target = named.find(element => element.closest<HTMLElement>('[data-ref]')?.dataset.ref === ref) ?? named[0];
+      if (target) reveal(target);
+    } else if (open && link.dataset.source) {
+      event.preventDefault();
+      open(link.dataset.source, Number(link.dataset.start) || undefined);
+    } else if (open && href.startsWith('/api/rays/') && href.includes('/embed?')) {
+      event.preventDefault();
+      void follow(link);
+    }
+  });
+  nav.addEventListener('click', event => {
+    const link = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-entry]') : null, entry = entries[Number(link?.dataset.entry)];
+    if (!link || !entry) return;
+    event.preventDefault();
+    reveal(entry.target);
+    scroller.focus({ preventScroll: true });
+  });
+  pages.forEach((page, index) => page.addEventListener('beforematch', () => show(index)));
+  scroller.addEventListener('scroll', mark, { passive: true });
+  scroller.addEventListener('toggle', drawBar, true);
+  document.addEventListener('keydown', function turn(event) {
+    if (!host.isConnected) return document.removeEventListener('keydown', turn);
+    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (!step || host.hidden || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable],[role=tablist],pre,.work-code-scroll')) return;
+    event.preventDefault();
+    show(current + step);
+  });
+
+  const left = place ? places.get(place) : undefined;
+  const at = line > 1 ? [...text.querySelectorAll<HTMLElement>('[data-source-line]')].filter(element => !element.closest('details') && Number(element.dataset.sourceLine) <= line).at(-1) : undefined;
+  show(!at && left && left.page < pages.length ? left.page : 0);
+  if (at) { reveal(at); at.classList.add('hit'); }
+  else if (left) scroller.scrollTop = left.top;
+  scroller.focus({ preventScroll: true });
+}

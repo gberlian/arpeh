@@ -73,6 +73,8 @@ import { buildBoardClients } from './client-entry.ts';
 const browserBundles = await buildBoardClients();
 const markdownModule = readFileSync(new URL(import.meta.resolve("markdown-it/browser")));
 const tradjsRenderer = readFileSync(new URL("./vendor/tradjs-render.js", import.meta.url));
+import { READING_FONTS } from "./reader-style.ts";
+const readingFonts = new Map(READING_FONTS.map(name => ["/board/vendor/fonts/" + name, readFileSync(new URL("./vendor/fonts/" + name, import.meta.url))]));
 import { seedBundledSkills } from "./harness/skills.ts";
 if (process.env.NODE_ENV !== "test") seedBundledSkills();
 const s=settings();
@@ -192,7 +194,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     if(member?.projectId!==undefined){
       await send(res,await scopedProject.handle({member,url:u,method:req.method||'GET',sameOrigin,request:()=>request(req,'https'),
         account:req.headers['x-expected-account']?.toString(),
-        client:p==='/board/vendor/markdown-it.js'?new Blob([markdownModule]):browserBundles.get(p),active:()=>{
+        client:p==='/board/vendor/markdown-it.js'?new Blob([markdownModule]):readingFonts.has(p)?new Blob([readingFonts.get(p)!]):browserBundles.get(p),active:()=>{
         const current=teamAccounts.member(teamToken);
         return current?.id===member.id&&current.projectId===member.projectId&&!current.mustChange;
       }}));return;
@@ -246,6 +248,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     else if (p==='/shutdown' && req.method==='POST' && req.headers.authorization===`Bearer ${s.token}`) {r=Response.json({ok:true});res.once('finish',()=>{setTimeout(()=>process.exit(0),1500).unref();closeGuests();server.close();server.closeAllConnections();alt.close();alt.closeAllConnections();});}
     else if(req.method==='GET' && browserBundles.has(p)) r=new Response(browserBundles.get(p),{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-cache'}});
     else if(p==='/board/vendor/markdown-it.js' && req.method==='GET') r=new Response(markdownModule,{headers:{'content-type':'text/javascript; charset=utf-8'}});
+    else if(req.method==='GET' && readingFonts.has(p)) r=new Response(readingFonts.get(p),{headers:{'content-type':'font/woff2','cache-control':'max-age=31536000, immutable'}});
     else if(p==='/board/vendor/tradjs-render.js' && req.method==='GET') r=new Response(tradjsRenderer,{headers:{'content-type':'text/javascript; charset=utf-8'}});
     else if(p==='/board/sharing'||p==='/api/companies'||p.startsWith('/api/companies/')){
       const q=await request(req);r=ownerRequest(q,req.socket.remoteAddress)?await companies.owner(q):new Response('forbidden',{status:403});

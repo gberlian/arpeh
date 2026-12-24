@@ -5,13 +5,14 @@ import { mountSubscriptions } from "./subscriptions.js";
 import { h, render as tradRender, Fragment } from "tradjs/client";
 import { esc, ago, post } from "./page-shared.js";
 import { mountRowMenu } from "./row-menu.js";
-import { copyDocumentReference, markdownInto, documentMarkdown, renderBoardDocument, finishDocumentMarkdown, wireDocumentLinks, setDocumentLinkOpener } from "./document-markdown.js";
+import { copyDocumentReference, markdownInto, documentMarkdown, finishDocumentMarkdown, wireDocumentLinks, setDocumentLinkOpener } from "./document-markdown.js";
 import { taskLane, taskWord, checkLine, taskResult, cardLane, cardLaneWord } from "../card-lane.ts";
 import { CHAT_IMAGE_TYPES, MAX_CHAT_IMAGES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_FILE_BYTES } from "../chat-image-limits.ts";
 import { createChatMarkdown } from "../session-chat-render.ts";
 import { bashTokens } from "../bash-highlight.ts";
 import { highlightLines } from "./file-explorer";
 import { mountDocumentTabs } from "./document-tabs";
+import { mountReader } from "./document-reader";
 import { WorkspaceGrid, workspaceGroups, feedChat, WorkspaceRepo, serviceGroups } from "./workspace-view";
 import { WorkspaceSubscriptionList, readUsage, loadingSubscriptions } from "./subscription-usage";
 import { openFileExplorer } from "./file-explorer";
@@ -1950,12 +1951,10 @@ async function openDocument(relative, edit = false) {
     const html = await response.text(); if (request !== docRequest) return;
     const fragment = new DOMParser().parseFromString(html,"text/html");
     const data = JSON.parse(fragment.getElementById("doc-data").textContent);
-    const article = document.createElement("article"); article.className="board-document";
-    docContent.replaceChildren(article);
+    docContent.replaceChildren();
     addDocumentControls(session, docContent, "doc:" + relative, () => openDocument(relative), {
       edit, parts:data.map(part => ({ ref:"rays:" + part.rel, title:part.rel.split("/").pop() })),
     });
-    await renderBoardDocument(article,data,RAY);
   } catch(err) { if(request===docRequest) docContent.textContent=err.message; }
 }
 pbody.addEventListener("click", e => { const a=e.target.closest(".doc-body a[href], .mdoc a[href], .plinks a[href]"); if(!a || a.target || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)return; const u=new URL(a.href,location.href);
@@ -5439,6 +5438,7 @@ function addDocumentControls(session, area, ref, reopen, { parts = [], edit = fa
     copyReference: button => void copyDocumentReference(documentReference(ref).href, button),
     reference: documentReference,
     openSource: source => void openSourceInPanel(source, 0, true),
+    openLinked: (source, line) => void openSourceInPanel(source, line),
     async saveSource(url, change) {
       await projectAction(url, change);
       session.editing = false;
@@ -5567,7 +5567,11 @@ async function openSourceInPanel(source, start, edit = false, change = null) {
     }
     if (access) {
       const doc = await access.document(source);
-      if (panelCard === session) await renderProjectMarkdown(area, doc.text);
+      const part = document.createElement("section");
+      await renderProjectMarkdown(part, doc.text);
+      if (panelCard !== session) return;
+      area.className = "document-reader";
+      mountReader({ host:area, parts:[part], title:source.split("/").at(-1), workspace:RAY, place:source });
       return;
     }
     const response = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/source?" + new URLSearchParams({ ref:source }), { cache:"no-store" });
@@ -5575,7 +5579,8 @@ async function openSourceInPanel(source, start, edit = false, change = null) {
     if (!response.ok) throw Error(doc.error || "Could not open the source.");
     if (panelCard !== session) return;
     pbody.querySelector("h2").textContent = doc.title;
-    if (source.startsWith("artifact:") || /\.(md|markdown)$/i.test(source)) await renderProjectMarkdown(area, doc.text, source);
+    if (doc.editable) area.replaceChildren(); // the Read tab draws it
+    else if (source.startsWith("artifact:") || /\.(md|markdown)$/i.test(source)) await renderProjectMarkdown(area, doc.text, source);
     else {
       const pre = document.createElement("pre");
       pre.className = "source-lines";

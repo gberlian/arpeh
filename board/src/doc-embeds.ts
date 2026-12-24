@@ -345,9 +345,9 @@ export async function handleDocSources(req: Request, roots: Roots, names: string
   const json = (d: unknown, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
   const [, ray, kind] = m;
   if (!names.includes(ray!)) return json({ error: "Workspace not found." }, 404);
-  // Transclusions in Book and the PDF open in place (owner 21 Dec).
-  const embeds = (from: string, target: string) => { const r = resolveEmbed(roots, ray!, from, target); return "source" in r && r.source ? r : null; };
-  // The pictures inlined into one Book or PDF page: at most 24 MB together.
+  // Transclusions in the Read tab and the PDF show in place (owner 21 Dec).
+  const embeds = (from: string, target: string) => resolveEmbed(roots, ray!, from, target);
+  // The pictures inlined into one document: at most 24 MB together.
   const pictures = () => { let left = 24_000_000; return (from: string, src: string) => { const data = documentImage(roots, ray!, from, src); if (!data || data.length > left) return null; left -= data.length; return data; }; };
   try {
     if (req.method === "GET" && kind === "embed") {
@@ -363,7 +363,7 @@ export async function handleDocSources(req: Request, roots: Roots, names: string
       return json(resolveEmbed(roots, ray!, from, ref, url.searchParams.get("include") === "1"));
     }
     if (req.method === "GET" && kind === "pdf") {
-      // Owner 11 Dec: documents are Markdown; the PDF tab prints one from the Markdown on request.
+      // Owner 11 Dec: documents are Markdown; Download PDF prints one from the Markdown on request.
       const refs = url.searchParams.getAll("ref").slice(0, 80);
       if (!refs.length) return json({ error: "No document." }, 400);
       const parts = refs.map(ref => readSource(roots, ray!, ref));
@@ -375,7 +375,7 @@ export async function handleDocSources(req: Request, roots: Roots, names: string
       if (!pdf) try {
         const { documentPdf } = await import("./doc-pdf.ts");
         pdf = roots.team
-          ? await documentPdf({ html: (await import("./doc-book.ts")).bookHtml(parts, ray!, true, pictures(), embeds) })
+          ? await documentPdf({ html: (await import("./doc-book.ts")).printHtml(parts, ray!, pictures(), embeds) })
           : await documentPdf("http://127.0.0.1:" + port + "/api/rays/" + encodeURIComponent(ray!) + "/book?" + query);
       }
       catch (error) { return json({ error: "Could not build the PDF: " + (error instanceof Error ? error.message : String(error)) }, 503); }
@@ -405,11 +405,13 @@ export async function handleDocSources(req: Request, roots: Roots, names: string
       return json({ commits: commits.map(c => turns.has(c.hash) ? { ...c, turn: turns.get(c.hash) } : c) });
     }
     if (req.method === "GET" && kind === "book") {
-      // Owner 11 Dec: the document window's Book tab, rendered with md-aio.
+      // Owner 24 Dec: the document window's Read tab; print=1 is the page its PDF is printed from.
       const refs = url.searchParams.getAll("ref").slice(0, 80);
       if (!refs.length) return json({ error: "No document." }, 400);
-      const { bookHtml } = await import("./doc-book.ts");
-      return new Response(bookHtml(refs.map(ref => readSource(roots, ray!, ref)), ray!, url.searchParams.get("print") === "1", pictures(), embeds), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+      const { printHtml, readingHtml } = await import("./doc-book.ts");
+      const docs = refs.map(ref => readSource(roots, ray!, ref));
+      if (url.searchParams.get("print") !== "1") return json({ title: docs[0]!.title, html: readingHtml(docs, ray!, pictures(), embeds) });
+      return new Response(printHtml(docs, ray!, pictures(), embeds), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
     if (req.method === "GET") return json(readSource(roots, ray!, url.searchParams.get("ref") ?? ""));
     if (req.method !== "POST" || kind !== "source") return json({ error: "method not allowed" }, 405);
