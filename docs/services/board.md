@@ -569,6 +569,12 @@ The name comes from the answer to What do you want to build? until the owner edi
 
 The workspace agent creates a workspace with workspace_create, only when the owner asks, through the New workspace form's code; it starts on the default model from Settings. project_move refuses while the project's agent is replying or has waiting messages. It carries the project's cards (their checks' board addresses rewritten), chats, decisions, documents, Result and the state of its running previews, which keep running. A record of the move makes the old links forward: the project page, its documents, its Result and API addresses, a pasted turn link, and a workspace_message naming the old workspace.
 
+In a message the owner typed in a workspace's own chat, project_move also takes projects from another workspace into that one, one or all. All are checked before the first moves. workspace_archive sets the source aside once it has no projects, running replies or waiting messages. A teammate's message and a message forwarded from another workspace have neither.
+
+![[../../board/src/workspace-admin.ts#moveWorkspaceProjects]]
+
+![[../../board/src/workspace-admin.ts#archiveWorkspace]]
+
 ![[../../board/src/workspace-admin.ts#moveProject]]
 ![[../../board/src/workspace-admin.ts#movedProjectLocation]]
 

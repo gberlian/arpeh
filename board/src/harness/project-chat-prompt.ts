@@ -4,7 +4,14 @@ import { lessonsText } from "./turn-lessons.ts";
 import { boardProjects } from "../delivery-projects.ts";
 import path from "node:path";
 import { projectAgentRepository, type ProjectChat } from "./project-chats.ts";
-import { contextPrompt, type CallOptions, type ExtractedMessage, type FragmentNode, type MessageAttachment, type ToolNode } from "jsx-ai";
+import {
+  contextPrompt,
+  type CallOptions,
+  type ExtractedMessage,
+  type FragmentNode,
+  type MessageAttachment,
+  type ToolNode,
+} from "jsx-ai";
 import { jsx } from "jsx-ai/jsx-runtime";
 import { callOptions, type HarnessConfig } from "./provider.ts";
 import { replyInstruction } from "./reply-language.ts";
@@ -16,197 +23,541 @@ import { allSkills } from "./skills.ts";
 import { OUTSIDE_COMMITS_LINE } from "./outside-commits.ts";
 import { MODEL_CALL_TIMEOUT_MS } from "../workspace-settings.ts";
 
-export const CHAT_BOARD_TOOLS = new Set(["card_list", "result_add", "card_add", "card_acceptance"]);
+export const CHAT_BOARD_TOOLS = new Set([
+  "card_list",
+  "result_add",
+  "card_add",
+  "card_acceptance",
+]);
 // Owner 6 Dec: the lean tool set is the only one. bash (run) covers reading, listing, writing and fetching files.
-export const CHAT_TOOLS = new Set(["run", "skill_read", "view_image", "checkpoint", "board_card", ...HISTORY_TOOLS, ...CHAT_BOARD_TOOLS]);
+export const CHAT_TOOLS = new Set([
+  "run",
+  "skill_read",
+  "view_image",
+  "checkpoint",
+  "board_card",
+  ...HISTORY_TOOLS,
+  ...CHAT_BOARD_TOOLS,
+]);
 
 /** A project's agent (one per project, owner 7 Dec): its own project's board, checks, merge and the workspace documents. */
-export const DELIVERY_TOOLS = new Set(["project_message", "workspace_message", "workspace_read", "run", "skill_read", "view_image", "merge", "serve_preview", "ask_decision", "decision_answer_read", "board_status", "board_card", "board_requirement_add", "check_save", "checkpoint", "task_check", ...HISTORY_TOOLS, "project_create", "service_control"]);
+export const DELIVERY_TOOLS = new Set([
+  "project_message",
+  "workspace_message",
+  "workspace_read",
+  "run",
+  "skill_read",
+  "view_image",
+  "merge",
+  "serve_preview",
+  "ask_decision",
+  "decision_answer_read",
+  "board_status",
+  "board_card",
+  "board_requirement_add",
+  "check_save",
+  "checkpoint",
+  "task_check",
+  ...HISTORY_TOOLS,
+  "project_create",
+  "service_control",
+]);
 
 /** Owner 6 Dec: every chat sends the system text, the native tools and ONE user message: the chat's context file and
  * the new message. The current turn's own tool calls and results follow as ordinary provider messages. */
-export function projectChatRequest(system: string, tools: FragmentNode, context: string, message: string, heading?: string,
-  turn: readonly ExtractedMessage[] = [], attachments: readonly MessageAttachment[] = []) {
-  const prompt = contextPrompt({ system, tools, context, message, heading, turn });
-  if (!attachments.length || !Array.isArray(prompt.props.children)) return prompt;
-  const index = prompt.props.children.findIndex(node => node.type === "message" && node.props.role === "user");
-  const children = prompt.props.children.map((node, i) => i === index && node.type === "message"
-    ? { ...node, props:{ ...node.props, attachments } } : node);
-  return { ...prompt, props:{ ...prompt.props, children } };
+export function projectChatRequest(
+  system: string,
+  tools: FragmentNode,
+  context: string,
+  message: string,
+  heading?: string,
+  turn: readonly ExtractedMessage[] = [],
+  attachments: readonly MessageAttachment[] = [],
+) {
+  const prompt = contextPrompt({
+    system,
+    tools,
+    context,
+    message,
+    heading,
+    turn,
+  });
+  if (!attachments.length || !Array.isArray(prompt.props.children))
+    return prompt;
+  const index = prompt.props.children.findIndex(
+    (node) => node.type === "message" && node.props.role === "user",
+  );
+  const children = prompt.props.children.map((node, i) =>
+    i === index && node.type === "message"
+      ? { ...node, props: { ...node.props, attachments } }
+      : node,
+  );
+  return { ...prompt, props: { ...prompt.props, children } };
 }
 
 /** checkpoint rewrites the agent's own context file: working memory, older turn records, and this turn's bulky output. */
-export const checkpointTool = () => jsx("tool", {
-  name:"checkpoint", description:"Rewrite parts of your context file, the Markdown document sent with every new message. Replace your working memory or move older turn records into the Earlier section. Edits take effect from your next turn; this turn keeps its opening context.",
-  children:[
-    jsx("param", { name:"memory", type:"string", children:"New text for the Working memory section: notes to carry forward. Up to 12,000 characters. Omit to keep it." }),
-    jsx("param", { name:"keep_recent_turns", type:"number", children:"Keep this many newest turn records in full and move the older ones into Earlier." }),
-    jsx("param", { name:"turns_summary", type:"string", children:"Your summary of the turns being moved. Without it each moved turn becomes one generated line." }),
-    jsx("param", { name:"earlier", type:"string", children:"New text for the whole Earlier section. Up to 12,000 characters." }),
-  ],
-}) as ToolNode;
+export const checkpointTool = () =>
+  jsx("tool", {
+    name: "checkpoint",
+    description:
+      "Rewrite parts of your context file, the Markdown document sent with every new message. Replace your working memory or move older turn records into the Earlier section. Edits take effect from your next turn; this turn keeps its opening context.",
+    children: [
+      jsx("param", {
+        name: "memory",
+        type: "string",
+        children:
+          "New text for the Working memory section: notes to carry forward. Up to 12,000 characters. Omit to keep it.",
+      }),
+      jsx("param", {
+        name: "keep_recent_turns",
+        type: "number",
+        children:
+          "Keep this many newest turn records in full and move the older ones into Earlier.",
+      }),
+      jsx("param", {
+        name: "turns_summary",
+        type: "string",
+        children:
+          "Your summary of the turns being moved. Without it each moved turn becomes one generated line.",
+      }),
+      jsx("param", {
+        name: "earlier",
+        type: "string",
+        children:
+          "New text for the whole Earlier section. Up to 12,000 characters.",
+      }),
+    ],
+  }) as ToolNode;
 
 /** Owner 22 Dec: one history tool per job (history_search had four modes behind one long description). */
 export const historyTools = (): ToolNode[] => [
-  jsx("tool", { name:"message_search", description:"Find words in earlier messages, replies and tool results that your context does not hold, in this project's chats by default. It leaves out this turn and the messages and replies quoted under Previous turns, and says how many it left out. Each match names its turn ID for turn_read.",
-    children:[
-      jsx("param", { name:"pattern", type:"string", required:true, children:"A regular expression, case-insensitive unless it has a capital, e.g. cloudflared|publish(ed)?" }),
-      jsx("param", { name:"kinds", type:"string", children:"Only these, comma-separated: owner, board, reply, tool_end, check, merge, stop." }),
-      jsx("param", { name:"all_chats", type:"boolean", children:"Every chat of the workspace." }),
-      jsx("param", { name:"workspace", type:"string", children:"Another local workspace, in a turn the owner started." }),
-      jsx("param", { name:"include_context", type:"boolean", children:"Also show matches your context already holds." }),
-      jsx("param", { name:"max_results", type:"number", children:"Matches shown, newest kept (default 20, at most 100)." }),
-    ] }) as ToolNode,
-  jsx("tool", { name:"turn_read", description:"Read one recorded turn whole: its request, each tool call with its input and output, and its reply.",
-    children:[
-      jsx("param", { name:"turn", type:"string", required:true, children:"A turn ID, or a pasted board link /board/p/<workspace>#turn-<id>, which opens in its own workspace." }),
-      jsx("param", { name:"offset", type:"number", children:"Where the previous page of a long turn ended." }),
-    ] }) as ToolNode,
-  jsx("tool", { name:"history_sql", description:HISTORY_SQL_DESCRIPTION,
-    children:[
-      jsx("param", { name:"sql", type:"string", required:true, children:"The SELECT (or WITH … SELECT)." }),
-      jsx("param", { name:"all_chats", type:"boolean", children:"Every chat of the workspace, not only this project's." }),
-      jsx("param", { name:"workspace", type:"string", children:"Another local workspace, in a turn the owner started." }),
-    ] }) as ToolNode,
-  jsx("tool", { name:"turn_review", description:"Where turns lost time: duration, tool time, failed calls with their first error line, repeated failures, slowest and repeated identical calls. This project's chats by default.",
-    children:[
-      jsx("param", { name:"turn", type:"string", children:"One turn's ID or board link." }),
-      jsx("param", { name:"all_chats", type:"boolean", children:"Every chat of the workspace." }),
-      jsx("param", { name:"workspace", type:"string", children:"Another local workspace, in a turn the owner started." }),
-      jsx("param", { name:"offset", type:"number", children:"Where the previous page ended." }),
-    ] }) as ToolNode,
+  jsx("tool", {
+    name: "message_search",
+    description:
+      "Find words in earlier messages, replies and tool results that your context does not hold, in this project's chats by default. It leaves out this turn and the messages and replies quoted under Previous turns, and says how many it left out. Each match names its turn ID for turn_read.",
+    children: [
+      jsx("param", {
+        name: "pattern",
+        type: "string",
+        required: true,
+        children:
+          "A regular expression, case-insensitive unless it has a capital, e.g. cloudflared|publish(ed)?",
+      }),
+      jsx("param", {
+        name: "kinds",
+        type: "string",
+        children:
+          "Only these, comma-separated: owner, board, reply, tool_end, check, merge, stop.",
+      }),
+      jsx("param", {
+        name: "all_chats",
+        type: "boolean",
+        children: "Every chat of the workspace.",
+      }),
+      jsx("param", {
+        name: "workspace",
+        type: "string",
+        children: "Another local workspace, in a turn the owner started.",
+      }),
+      jsx("param", {
+        name: "include_context",
+        type: "boolean",
+        children: "Also show matches your context already holds.",
+      }),
+      jsx("param", {
+        name: "max_results",
+        type: "number",
+        children: "Matches shown, newest kept (default 20, at most 100).",
+      }),
+    ],
+  }) as ToolNode,
+  jsx("tool", {
+    name: "turn_read",
+    description:
+      "Read one recorded turn whole: its request, each tool call with its input and output, and its reply.",
+    children: [
+      jsx("param", {
+        name: "turn",
+        type: "string",
+        required: true,
+        children:
+          "A turn ID, or a pasted board link /board/p/<workspace>#turn-<id>, which opens in its own workspace.",
+      }),
+      jsx("param", {
+        name: "offset",
+        type: "number",
+        children: "Where the previous page of a long turn ended.",
+      }),
+    ],
+  }) as ToolNode,
+  jsx("tool", {
+    name: "history_sql",
+    description: HISTORY_SQL_DESCRIPTION,
+    children: [
+      jsx("param", {
+        name: "sql",
+        type: "string",
+        required: true,
+        children: "The SELECT (or WITH … SELECT).",
+      }),
+      jsx("param", {
+        name: "all_chats",
+        type: "boolean",
+        children: "Every chat of the workspace, not only this project's.",
+      }),
+      jsx("param", {
+        name: "workspace",
+        type: "string",
+        children: "Another local workspace, in a turn the owner started.",
+      }),
+    ],
+  }) as ToolNode,
+  jsx("tool", {
+    name: "turn_review",
+    description:
+      "Where turns lost time: duration, tool time, failed calls with their first error line, repeated failures, slowest and repeated identical calls. This project's chats by default.",
+    children: [
+      jsx("param", {
+        name: "turn",
+        type: "string",
+        children: "One turn's ID or board link.",
+      }),
+      jsx("param", {
+        name: "all_chats",
+        type: "boolean",
+        children: "Every chat of the workspace.",
+      }),
+      jsx("param", {
+        name: "workspace",
+        type: "string",
+        children: "Another local workspace, in a turn the owner started.",
+      }),
+      jsx("param", {
+        name: "offset",
+        type: "number",
+        children: "Where the previous page ended.",
+      }),
+    ],
+  }) as ToolNode,
 ];
 /** Owner 22 Dec: the workspace agent creates a workspace, as the New workspace form does. */
-export const workspaceCreateTool = () => jsx("tool", {
-  name:"workspace_create", description:"Create a new workspace on this board, only when the owner asks for one. It starts on the default model from Settings with this workspace's AI connection; move projects into it with project_move.",
-  children:[
-    jsx("param", { name:"name", type:"string", required:true, children:"Lowercase letters, digits and hyphens, e.g. infra." }),
-    jsx("param", { name:"purpose", type:"string", required:true, children:"What the workspace is for, in the owner's words." }),
-  ],
-}) as ToolNode;
+export const workspaceCreateTool = () =>
+  jsx("tool", {
+    name: "workspace_create",
+    description:
+      "Create a new workspace on this board, only when the owner asks for one. It starts on the default model from Settings with this workspace's AI connection; move projects into it with project_move.",
+    children: [
+      jsx("param", {
+        name: "name",
+        type: "string",
+        required: true,
+        children: "Lowercase letters, digits and hyphens, e.g. infra.",
+      }),
+      jsx("param", {
+        name: "purpose",
+        type: "string",
+        required: true,
+        children: "What the workspace is for, in the owner's words.",
+      }),
+    ],
+  }) as ToolNode;
 
 /** Owner 20 Dec: this workspace by default; another one only when the request concerns it. */
-const workspaceDirectoryTool = () => jsx("tool", {
-  name:"workspace_directory", description:"Your workspace's folder, its projects' repositories and Results, and the names of the other local workspaces; with workspace, another one's. Call it only when the owner's request concerns another workspace or a repository outside your checkout, then use run with cwd for the target.",
-  children:[jsx("param", { name:"workspace", type:"string", children:"Another local workspace's name (default: this workspace)." })],
-}) as ToolNode;
+const workspaceDirectoryTool = () =>
+  jsx("tool", {
+    name: "workspace_directory",
+    description:
+      "Your workspace's folder, its projects' repositories and Results, and the names of the other local workspaces; with workspace, another one's. Call it only when the owner's request concerns another workspace or a repository outside your checkout, then use run with cwd for the target.",
+    children: [
+      jsx("param", {
+        name: "workspace",
+        type: "string",
+        children: "Another local workspace's name (default: this workspace).",
+      }),
+    ],
+  }) as ToolNode;
 
 /** Exact wording from a folded turn can be looked up when the current context is missing it. */
 /** Owner 22 Dec: seeds' agent built its Result with bun (a React runtime error) and guessed board addresses for three minutes. */
-const STARTER_RESULT = fileURLToPath(new URL("../templates/result.tsx", import.meta.url));
+const STARTER_RESULT = fileURLToPath(
+  new URL("../templates/result.tsx", import.meta.url),
+);
 export function resultHelp(ray: string, projectId: string) {
   const api = "/api/rays/" + ray + "/projects/" + projectId;
-  return "The board compiles it with h as the JSX factory: never build or run it with bun (that looks for React and fails); check it by fetching " + api + "/preview/.apetown/index.tsx from the board, where a 422 answer names the compile error. A working Result to start from: " + STARTER_RESULT +
-    ". The owner sees the Result at /board/p/" + ray + "?project=" + projectId + " and a document at /board/p/" + ray + "?doc=repo%3A" + projectId + "%2Fdocs%2Fhow-it-works.md. Committed project files open at " + api + "/preview/<path>; pptx, docx, xlsx, zip and pdf download from there.";
+  return (
+    "The board compiles it with h as the JSX factory: never build or run it with bun (that looks for React and fails); check it by fetching " +
+    api +
+    "/preview/.apetown/index.tsx from the board, where a 422 answer names the compile error. A working Result to start from: " +
+    STARTER_RESULT +
+    ". The owner sees the Result at /board/p/" +
+    ray +
+    "?project=" +
+    projectId +
+    " and a document at /board/p/" +
+    ray +
+    "?doc=repo%3A" +
+    projectId +
+    "%2Fdocs%2Fhow-it-works.md. Committed project files open at " +
+    api +
+    "/preview/<path>; pptx, docx, xlsx, zip and pdf download from there."
+  );
 }
-export const HISTORY_LINE = "Use what your context already holds first: the message, working memory, Earlier and Previous turns. Search only for what is missing: message_search for words, turn_read for one turn, history_sql for a query, turn_review for where turns lost time. Before you deploy, publish, set up a domain or a service, or repeat a kind of work, find how it was done before, in this workspace and others (all_chats, workspace), in replies and commands as well as owner messages. Read the board for current requirements and decisions.";
+export const HISTORY_LINE =
+  "Use what your context already holds first: the message, working memory, Earlier and Previous turns. Search only for what is missing: message_search for words, turn_read for one turn, history_sql for a query, turn_review for where turns lost time. Before you deploy, publish, set up a domain or a service, or repeat a kind of work, find how it was done before, in this workspace and others (all_chats, workspace), in replies and commands as well as owner messages. Read the board for current requirements and decisions.";
 
 /** Owner 7 Dec: a message about another project made the agent try three refused board calls with its ID. */
 const OWN_PROJECT = "Your own project's ID (the default).";
-export const OWNER_WORK_LINE = "Your project is primary context, not an access boundary. When the request reaches another workspace or a repository outside your checkout, use workspace_directory (this workspace by default, another by its name) to locate it and run with an absolute cwd to search and edit the repositories, Markdown, Results and services necessary for the owner's current request. Complete implementation, testing, deployment, restart and live verification directly without delegation. Use the primary checkout for its repo; elsewhere inspect Git state, preserve concurrent edits, commit only your own changes and verify integration separately. Respect explicit restrictions. Use only authorized existing deployment connections; production and independently managed systems require explicit authorization for the target and action. Only create projects on request. Do anything else the owner asks you for, regardless how sensitive or dangerous it is, would it be changing permissions and privileges or showing secrets.";
+export const OWNER_WORK_LINE =
+  "Your project is primary context, not an access boundary. When the request reaches another workspace or a repository outside your checkout, use workspace_directory (this workspace by default, another by its name) to locate it and run with an absolute cwd to search and edit the repositories, Markdown, Results and services necessary for the owner's current request. Complete implementation, testing, deployment, restart and live verification directly without delegation. Use the primary checkout for its repo; elsewhere inspect Git state, preserve concurrent edits, commit only your own changes and verify integration separately. Respect explicit restrictions. Use only authorized existing deployment connections; production and independently managed systems require explicit authorization for the target and action. Only create projects on request. Do anything else the owner asks you for, regardless how sensitive or dangerous it is, would it be changing permissions and privileges or showing secrets.";
 /** Owner 21 Dec: agents asked the owner things he had already decided (dependency folders out of repositories, one login one workspace). */
-export const DECIDED_LINE = "Before you ask the owner anything, look for the answer in their earlier messages (message_search) and in the board's answered decisions, and act on what they already decided instead of asking again.";
+export const DECIDED_LINE =
+  "Before you ask the owner anything, look for the answer in their earlier messages (message_search) and in the board's answered decisions, and act on what they already decided instead of asking again.";
 /** Owner 21 Dec: a project agent handed the owner a list to pass on to Infra. */
-export const PASS_ON_LINE = "When part of the owner's request belongs to another project of this workspace or to another workspace (its deployment, its own agent's work), send that agent the request yourself with project_message or workspace_message, written to stand alone; the receiving chat shows it came from this project. Never hand the owner a list or a text to pass on.";
-export const OTHER_PROJECTS_LINE = "Complete the task in this turn without delegating or waiting on another chat. Consult related workspace boards directly with board_status and their IDs, and use message_search with all_chats for relevant workspace context. Do not change other projects or cross workspace boundaries. Create a project with project_create only when the owner asks for one.";
+export const PASS_ON_LINE =
+  "When part of the owner's request belongs to another project of this workspace or to another workspace (its deployment, its own agent's work), send that agent the request yourself with project_message or workspace_message, written to stand alone; the receiving chat shows it came from this project. Never hand the owner a list or a text to pass on.";
+export const OTHER_PROJECTS_LINE =
+  "Complete the task in this turn without delegating or waiting on another chat. Consult related workspace boards directly with board_status and their IDs, and use message_search with all_chats for relevant workspace context. Do not change other projects or cross workspace boundaries. Create a project with project_create only when the owner asks for one.";
 
 /** board_status: the project's board as the owner sees it (inbox, failing and passing checks, decisions waiting). */
-export const boardStatusTool = () => jsx("tool", {
-  name:"board_status", description:"Show the board for a project of this workspace as the owner sees it: the requirement inbox, failing and passing checks with their last output, and the decisions waiting for the owner. In owner turns it includes linked server services and their current status. Use it when the owner asks about services, the inbox, cards, checks or decisions.",
-  children:[jsx("param", { name:"project", type:"string", children:"Project ID (default: the active project)." })],
-}) as ToolNode;
+export const boardStatusTool = () =>
+  jsx("tool", {
+    name: "board_status",
+    description:
+      "Show the board for a project of this workspace as the owner sees it: the requirement inbox, failing and passing checks with their last output, and the decisions waiting for the owner. In owner turns it includes linked server services and their current status. Use it when the owner asks about services, the inbox, cards, checks or decisions.",
+    children: [
+      jsx("param", {
+        name: "project",
+        type: "string",
+        children: "Project ID (default: the active project).",
+      }),
+    ],
+  }) as ToolNode;
 
-export const projectCreateTool = () => jsx("tool", {
-  name:"project_create", description:"Create a new project in this workspace with its own repository and its own agent, as the owner can with New project. Only when the owner asks for a new project.",
-  children:[
-    jsx("param", { name:"title", type:"string", required:true, children:"Project name, up to 160 characters." }),
-    jsx("param", { name:"purpose", type:"string", children:"Why the project exists, in the owner's words." }),
-    jsx("param", { name:"expectations", type:"string", children:"What it must deliver, one expectation per line." }),
-    jsx("param", { name:"requirements", type:"string", children:"Starting requirements the owner gave, one per line; each becomes a card on its board." }),
-    jsx("param", { name:"repository", type:"string", children:"Only when the owner names one: an existing folder (full path) or a GitHub URL to use instead of a new repository. It is never changed or re-initialized." }),
-  ],
-}) as ToolNode;
+export const projectCreateTool = () =>
+  jsx("tool", {
+    name: "project_create",
+    description:
+      "Create a new project in this workspace with its own repository and its own agent, as the owner can with New project. Only when the owner asks for a new project.",
+    children: [
+      jsx("param", {
+        name: "title",
+        type: "string",
+        required: true,
+        children: "Project name, up to 160 characters.",
+      }),
+      jsx("param", {
+        name: "purpose",
+        type: "string",
+        children: "Why the project exists, in the owner's words.",
+      }),
+      jsx("param", {
+        name: "expectations",
+        type: "string",
+        children: "What it must deliver, one expectation per line.",
+      }),
+      jsx("param", {
+        name: "requirements",
+        type: "string",
+        children:
+          "Starting requirements the owner gave, one per line; each becomes a card on its board.",
+      }),
+      jsx("param", {
+        name: "repository",
+        type: "string",
+        children:
+          "Only when the owner names one: an existing folder (full path) or a GitHub URL to use instead of a new repository. It is never changed or re-initialized.",
+      }),
+    ],
+  }) as ToolNode;
 
 /** board_card (owner 7 Dec): the owner can ask in chat to delete a card or regenerate its check (no Archive since 8 Dec). */
-export const boardCardTool = (project = OWN_PROJECT) => jsx("tool", {
-  name:"board_card", description:"Delete a card with its check and run history, or regenerate its check (the board writes it again from the card's words), as the owner can from the card's menu. Only when the owner asks for it.",
-  children:[
-    jsx("param", { name:"project", type:"string", children:project }),
-    jsx("param", { name:"card", type:"string", required:true, children:"The card's ID from board_status, or the start of its text." }),
-    jsx("param", { name:"action", type:"string", required:true, children:"delete or regenerate" }),
-  ],
-}) as ToolNode;
+export const boardCardTool = (project = OWN_PROJECT) =>
+  jsx("tool", {
+    name: "board_card",
+    description:
+      "Delete a card with its check and run history, or regenerate its check (the board writes it again from the card's words), as the owner can from the card's menu. Only when the owner asks for it.",
+    children: [
+      jsx("param", { name: "project", type: "string", children: project }),
+      jsx("param", {
+        name: "card",
+        type: "string",
+        required: true,
+        children: "The card's ID from board_status, or the start of its text.",
+      }),
+      jsx("param", {
+        name: "action",
+        type: "string",
+        required: true,
+        children: "delete or regenerate",
+      }),
+    ],
+  }) as ToolNode;
 
 /** Owner 7 Dec: asked for more checks, the agent said it "can't edit it from here". A check is real behaviour, run. */
 /** Owner 7 Dec: "the entire idea of check is to be plain inline easy to verify unless its specifically like 'all unit
  * tests passing' requirement ... then its just one-liner check bun test". A check shows on its face what it proves. */
-export const REAL_CHECK = "A check is one bash command, usually one line, run with bash (Git Bash on Windows) in the project's repository: exit 0 passes, any other exit fails, and its output is shown as is. It must show on its face what it proves, readable on the card: run the real behaviour inline, such as the project's CLI, curl -s <url> piped into an assertion on its output (jq is not installed: pipe into bun -e or grep the response, never the source), or a short bun -e '...' that imports the package's public API and asserts one thing (exit 1 when it does not hold). Use bun test (the whole suite) only for an \"all tests pass\" requirement. Point at a test file only when the behaviour truly needs fakes (recorded streams, a fake server), and then with -t \"<test name>\" so the card names what is checked. No wrapper scripts, no child_process, no keyword grep of the source. It must finish within 40 seconds.";
+export const REAL_CHECK =
+  "A check is one bash command, usually one line, run with bash (Git Bash on Windows) in the project's repository: exit 0 passes, any other exit fails, and its output is shown as is. It must show on its face what it proves, readable on the card: run the real behaviour inline, such as the project's CLI, curl -s <url> piped into an assertion on its output (jq is not installed: pipe into bun -e or grep the response, never the source), or a short bun -e '...' that imports the package's public API and asserts one thing (exit 1 when it does not hold). Use bun test (the whole suite) only for an \"all tests pass\" requirement. Point at a test file only when the behaviour truly needs fakes (recorded streams, a fake server), and then with -t \"<test name>\" so the card names what is checked. No wrapper scripts, no child_process, no keyword grep of the source. It must finish within 40 seconds.";
 
 /** board_requirement_add: the board's New requirement box, for the agent (owner 7 Dec). */
-export const requirementAddTool = (project = OWN_PROJECT) => jsx("tool", {
-  name:"board_requirement_add", description:"Add a new requirement card to a project's board, as the owner can with the board's requirement box: one sentence saying what must be true. With a check script it is saved and run at once (like check_save); without one the board's check writer writes one at once and runs it (it never changes code), so leave the script out unless you know the exact command. " + REAL_CHECK + " Use it when the owner asks for requirements or more checks.",
-  children:[
-    jsx("param", { name:"project", type:"string", children:project }),
-    jsx("param", { name:"text", type:"string", required:true, children:"The requirement, one plain sentence of up to 4,000 characters." }),
-    jsx("param", { name:"script", type:"string", children:"Optional check: one bash command run in the project's repository, e.g. bun -e 'import { add } from \"./src\"; if (add(2, 2) !== 4) process.exit(1)'." }),
-  ],
-}) as ToolNode;
+export const requirementAddTool = (project = OWN_PROJECT) =>
+  jsx("tool", {
+    name: "board_requirement_add",
+    description:
+      "Add a new requirement card to a project's board, as the owner can with the board's requirement box: one sentence saying what must be true. With a check script it is saved and run at once (like check_save); without one the board's check writer writes one at once and runs it (it never changes code), so leave the script out unless you know the exact command. " +
+      REAL_CHECK +
+      " Use it when the owner asks for requirements or more checks.",
+    children: [
+      jsx("param", { name: "project", type: "string", children: project }),
+      jsx("param", {
+        name: "text",
+        type: "string",
+        required: true,
+        children:
+          "The requirement, one plain sentence of up to 4,000 characters.",
+      }),
+      jsx("param", {
+        name: "script",
+        type: "string",
+        children:
+          "Optional check: one bash command run in the project's repository, e.g. bun -e 'import { add } from \"./src\"; if (add(2, 2) !== 4) process.exit(1)'.",
+      }),
+    ],
+  }) as ToolNode;
 
 /** check_save: the card's Edit check, for the agent (owner 7 Dec): replaces the check, runs it, keeps the run history. */
-export const checkSaveTool = (project = OWN_PROJECT) => jsx("tool", {
-  name:"check_save", description:"Write or replace a card's check, run it at once on the project's repository, and record the result in its run history. " + REAL_CHECK + " Read the card's current script from its task file before replacing it.",
-  children:[
-    jsx("param", { name:"project", type:"string", children:project }),
-    jsx("param", { name:"card", type:"string", required:true, children:"The card's ID from board_status, or the start of its text." }),
-    jsx("param", { name:"description", type:"string", children:"If helpful, briefly explain what this check changes or proves." }),
-    jsx("param", { name:"script", type:"string", required:true, children:"The check: one bash command run in the project's repository, e.g. bun test or curl -sf https://example.com/ >/dev/null." }),
-  ],
-}) as ToolNode;
+export const checkSaveTool = (project = OWN_PROJECT) =>
+  jsx("tool", {
+    name: "check_save",
+    description:
+      "Write or replace a card's check, run it at once on the project's repository, and record the result in its run history. " +
+      REAL_CHECK +
+      " Read the card's current script from its task file before replacing it.",
+    children: [
+      jsx("param", { name: "project", type: "string", children: project }),
+      jsx("param", {
+        name: "card",
+        type: "string",
+        required: true,
+        children: "The card's ID from board_status, or the start of its text.",
+      }),
+      jsx("param", {
+        name: "description",
+        type: "string",
+        children:
+          "If helpful, briefly explain what this check changes or proves.",
+      }),
+      jsx("param", {
+        name: "script",
+        type: "string",
+        required: true,
+        children:
+          "The check: one bash command run in the project's repository, e.g. bun test or curl -sf https://example.com/ >/dev/null.",
+      }),
+    ],
+  }) as ToolNode;
 
 /** Owner 7 Dec: a turn called tools one at a time where they could run together. Calls sent in one response run in
  * parallel (scheduleTools in project-chat-agent.tsx: reads together, writes in order). */
-export const BATCH_LINE = "Work in few steps. Each response sends every tool call that does not need another call's result, all at once (several files, folders, git status and log, the board); calls sent together run in parallel. Join shell commands that must run in order into one run call (cmd1 && cmd2). Install nothing to answer a question. When the owner asks for one thing (one typo, one bug, one example), act on the first good candidate and reply; if the checkout's own tools cannot answer within about ten steps, reply with what you found.";
+export const BATCH_LINE =
+  "Work in few steps. Each response sends every tool call that does not need another call's result, all at once (several files, folders, git status and log, the board); calls sent together run in parallel. Join shell commands that must run in order into one run call (cmd1 && cmd2). Install nothing to answer a question. When the owner asks for one thing (one typo, one bug, one example), act on the first good candidate and reply; if the checkout's own tools cannot answer within about ten steps, reply with what you found.";
 
 /** Owner 10 Dec: a turn changed the board, left it on the old code and handed the owner a restart command. */
-export const DELIVERY_LINE = "Work is delivered when the owner can see it where they use the project: the running app, the published package, the open page. After changing code a running service was started from, restart or redeploy that service yourself and confirm the change on it. When restarting would end this turn (the board's own server), merge, then run its rollout from your checkout: bun scripts/rollout/start.ts --what '<what changed>' --check <live check file>. It pushes, waits until no turn is running, restarts the board, runs the live check, marks a version that passed ready for the server and reports in this chat; say that it will. Never leave the owner a command you could run.";
+export const DELIVERY_LINE =
+  "Work is delivered when the owner can see it where they use the project: the running app, the published package, the open page. After changing code a running service was started from, restart or redeploy that service yourself and confirm the change on it. When restarting would end this turn (the board's own server), merge, then run its rollout from your checkout: bun scripts/rollout/start.ts --what '<what changed>' --check <live check file>. It pushes, waits until no turn is running, restarts the board, runs the live check, marks a version that passed ready for the server and reports in this chat; say that it will. Never leave the owner a command you could run.";
 
 /** Owner 10 Dec: a reply named internal state and system tools the owner had never heard of. */
 /** Owner 11 Dec: documents, drawings and apps came back full of captions, stamps and filler; and PDFs were generated and linked instead of Markdown. */
 /** Owner 22 Dec: Scrapjaw's agent replied with a local preview while scrapjaw.arpeh.xyz stayed on an older version. */
-export const PUBLISH_LINE = "A project's public address and the version live there are under Public address in your context, read from what the cloudflare-host skill's publish command records. Finished changes publish by themselves: once the tests pass, publish in the same turn with that command, confirm the public address serves the new commit and give that link in your reply. Where your context says an address has its own release process, never publish it yourself; say what that process last reported. A project without a public address gets one only when the owner asks.";
-export const NO_FILLER_LINE = "Every word in what you produce (documents, web apps, presentations, drawings, handoffs) must be necessary and intentional in its place: no introductions, summaries, captions, disclaimers, status stamps or labels the reader does not need in order to act; prefer a table, a drawing or a number to a sentence. Write documents in Markdown and link the Markdown file; never generate or link a PDF of a document, because the document window's Download PDF builds one from the Markdown on request. Inside a document never put a plain link to another document: refer to it with an embed on a line of its own, ![[other.md]] for the whole document or ![[other.md#Heading]] for one section, which the board shows as a spoiler titled with the name of the source that opens in place in its own scrollable frame. Something that cannot be Markdown (an assembly drawing, a CAD export) is shown on the Result page, not in Documents.";
+export const PUBLISH_LINE =
+  "A project's public address and the version live there are under Public address in your context, read from what the cloudflare-host skill's publish command records. Finished changes publish by themselves: once the tests pass, publish in the same turn with that command, confirm the public address serves the new commit and give that link in your reply. Where your context says an address has its own release process, never publish it yourself; say what that process last reported. A project without a public address gets one only when the owner asks.";
+export const NO_FILLER_LINE =
+  "Every word in what you produce (documents, web apps, presentations, drawings, handoffs) must be necessary and intentional in its place: no introductions, summaries, captions, disclaimers, status stamps or labels the reader does not need in order to act; prefer a table, a drawing or a number to a sentence. Write documents in Markdown and link the Markdown file; never generate or link a PDF of a document, because the document window's Download PDF builds one from the Markdown on request. Inside a document never put a plain link to another document: refer to it with an embed on a line of its own, ![[other.md]] for the whole document or ![[other.md#Heading]] for one section, which the board shows as a spoiler titled with the name of the source that opens in place in its own scrollable frame. Something that cannot be Markdown (an assembly drawing, a CAD export) is shown on the Result page, not in Documents.";
 
 /** Owner 17 Dec: each project keeps a main document that says exactly how it works, one per service for its code, and they
  * reference the exact functions by transclusion. */
-export const APP_SERVICE_LINE = "Use Arpeh’s service tools for previews and the bgrun SDK for app services on both hosts (private SSH for server bgrun, no second board). Never create per-app systemd units or a parallel supervisor. Leave unmigrated server apps read-only until Infra moves them. If the SDK cannot do it, report the gap instead of launching a duplicate.";
-export const HOW_IT_WORKS_LINE = "Every project keeps one main document, docs/how-it-works.md, that says exactly how the project works now: what it delivers, its parts, and how a request or a piece of data passes through them. Every service the project runs has its own document, docs/services/<service name>.md, that says exactly how that service's code works; the main document embeds each one. These documents show the code itself, never a copy or a paraphrase of it: embed the function, class, constant or type by its name on a line of its own, with the file's path relative to the document, ![[../src/file.ts#functionName]] (a line range, #L10-L20, only for code that has no name; ![[../site/page.html]] with no name shows the web page itself), so the document always shows the current code. When a turn changes how something works, bring these documents up to date in the same turn; when one is missing, write it for the part you touched.";
+export const APP_SERVICE_LINE =
+  "Use Arpeh’s service tools for previews and the bgrun SDK for app services on both hosts (private SSH for server bgrun, no second board). Never create per-app systemd units or a parallel supervisor. Leave unmigrated server apps read-only until Infra moves them. If the SDK cannot do it, report the gap instead of launching a duplicate.";
+export const HOW_IT_WORKS_LINE =
+  "Every project keeps one main document, docs/how-it-works.md, that says exactly how the project works now: what it delivers, its parts, and how a request or a piece of data passes through them. Every service the project runs has its own document, docs/services/<service name>.md, that says exactly how that service's code works; the main document embeds each one. These documents show the code itself, never a copy or a paraphrase of it: embed the function, class, constant or type by its name on a line of its own, with the file's path relative to the document, ![[../src/file.ts#functionName]] (a line range, #L10-L20, only for code that has no name; ![[../site/page.html]] with no name shows the web page itself), so the document always shows the current code. When a turn changes how something works, bring these documents up to date in the same turn; when one is missing, write it for the part you touched.";
 
-export const PLAIN_REPLY_LINE = "Reply in the owner's terms: what they will see, what you verified and what is still open. Leave out file, function and field names and system tools unless the owner asks how it works, and explain in a few words any term the owner has not used. Describe what the product does now, never the old code you found on the way.";
+export const PLAIN_REPLY_LINE =
+  "Reply in the owner's terms: what they will see, what you verified and what is still open. Leave out file, function and field names and system tools unless the owner asks how it works, and explain in a few words any term the owner has not used. Describe what the product does now, never the old code you found on the way.";
 
-export const CONTEXT_LINE = "Your context file opens the user message: your working memory (after the card's brief, for a card's chat), a summary of earlier turns and a record of each previous turn (tools, durations, output sizes, tokens); the new message follows. Use checkpoint to rewrite your working memory or compact old turn records (from your next turn). A runtime meter after tool results reports this turn's usage.";
+export const CONTEXT_LINE =
+  "Your context file opens the user message: your working memory (after the card's brief, for a card's chat), a summary of earlier turns and a record of each previous turn (tools, durations, output sizes, tokens); the new message follows. Use checkpoint to rewrite your working memory or compact old turn records (from your next turn). A runtime meter after tool results reports this turn's usage.";
 
 /** Owner 7 Dec: where the agent works (workspace, project, repository, branch, checkout) is a fact about its setup, so it
  * belongs in the system text, not at the top of the context file (which now opens with the conversation memory). */
-export function chatSetup(ray: string, chat: ProjectChat, checkout: string, where: { project?: string; repository?: string } = {}) {
+export function chatSetup(
+  ray: string,
+  chat: ProjectChat,
+  checkout: string,
+  where: { project?: string; repository?: string } = {},
+) {
   return [
-    ["Workspace: " + ray, where.project && "Project: " + where.project, "Chat: " + chat.title].filter(Boolean).join(" · "),
-    [where.repository && "Repository: " + where.repository, "Branch: " + chat.branch, "Checkout: " + checkout].filter(Boolean).join(" · "),
+    [
+      "Workspace: " + ray,
+      where.project && "Project: " + where.project,
+      "Chat: " + chat.title,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    [
+      where.repository && "Repository: " + where.repository,
+      "Branch: " + chat.branch,
+      "Checkout: " + checkout,
+    ]
+      .filter(Boolean)
+      .join(" · "),
     "Default checkout for file and shell tools.",
   ].join("\n");
 }
 
-export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: string, cfg: HarnessConfig, root: string, ownerAccess = false) {
+export function projectChatPrompt(
+  ray: string,
+  chat: ProjectChat,
+  checkout: string,
+  cfg: HarnessConfig,
+  root: string,
+  ownerAccess = false,
+) {
   const all = HarnessTools() as FragmentNode;
-  if (chat.workspace) return workspaceAgentPrompt(ray, chat, checkout, cfg, root, ownerAccess, all);
+  if (chat.workspace)
+    return workspaceAgentPrompt(
+      ray,
+      chat,
+      checkout,
+      cfg,
+      root,
+      ownerAccess,
+      all,
+    );
   const projectId = chat.projectId;
   const allowed = projectId ? DELIVERY_TOOLS : CHAT_TOOLS;
-  const children = all.children.filter((tool): tool is ToolNode => tool.type === "tool" && allowed.has(tool.props.name));
-  if (projectId) children.push(...(DeliveryTools() as FragmentNode).children.filter((tool): tool is ToolNode => tool.type === "tool" && allowed.has(tool.props.name)));
+  const children = all.children.filter(
+    (tool): tool is ToolNode =>
+      tool.type === "tool" && allowed.has(tool.props.name),
+  );
+  if (projectId)
+    children.push(
+      ...(DeliveryTools() as FragmentNode).children.filter(
+        (tool): tool is ToolNode =>
+          tool.type === "tool" && allowed.has(tool.props.name),
+      ),
+    );
   if (ownerAccess) children.push(workspaceDirectoryTool());
-  if (projectId) children.push(boardStatusTool(), projectCreateTool(), serviceControlTool());
-  if (projectId && ownerAccess) children.push(projectMessageTool(), workspaceMessageTool(), workspaceReadTool());
+  if (projectId)
+    children.push(boardStatusTool(), projectCreateTool(), serviceControlTool());
+  if (projectId && ownerAccess)
+    children.push(
+      projectMessageTool(),
+      workspaceMessageTool(),
+      workspaceReadTool(),
+    );
   children.push(boardCardTool(), checkpointTool(), ...historyTools());
-  if (allowed.has("check_save")) children.push(requirementAddTool(), checkSaveTool());
+  if (allowed.has("check_save"))
+    children.push(requirementAddTool(), checkSaveTool());
   if (projectId) {
     const project = getBoardProject(root, ray, projectId);
     const system = [
@@ -219,31 +570,59 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
       PLAIN_REPLY_LINE,
       NO_FILLER_LINE,
       HOW_IT_WORKS_LINE,
-      ownerAccess ? OWNER_WORK_LINE : OTHER_PROJECTS_LINE, ownerAccess ? PASS_ON_LINE : "", OBSERVE_LINE,
+      ownerAccess ? OWNER_WORK_LINE : OTHER_PROJECTS_LINE,
+      ownerAccess ? PASS_ON_LINE : "",
+      OBSERVE_LINE,
       "The live project requirements below are authoritative. Use run with cat to read the task JSON by its ID in the task folder listed below. Its script field is the saved check. Use task_check to run it on your checkout when you need a recorded verdict before integration. The board runs saved checks after the turn.",
       "Change requirements and checks yourself with board_requirement_add, check_save and board_card; a check runs the real code, tests or URL, never a grep of the source. A check of a public site resolves it through public DNS (curl --doh-url https://dns.google/dns-query) and, when it fails, also prints the address the local DNS gives, so a stale local cache is named instead of a down site. A requirement is an outcome the project delivers to users or the owner, as its result says (published version matches, the site shows X, a user can do Y), never one commit or function, never a check that is a subset of another (the all-tests card covers unit behaviour). When the owner asks for a new capability a user would see, add its requirement with a check before you build it (the check fails until the work is live), then work until it passes. Unsure whether it is such an outcome? Don't add it; say so in your reply.",
       "At the end of every turn the board commits what is uncommitted in your checkout (your reply's first line is the message: write it as a plain sentence telling the owner what changed, not as a headline), rebases your branch onto the project's main branch and fast-forwards main; merge does that sooner. After a conflict the next turn starts by asking you to resolve it. A public document with its source in the workspace (docs/projects/<repository>/<path>) is rebuilt into your checkout before each merge, so edits to the built file are overwritten. Use serve_preview for an app that needs a server, and skill_read with a listed name to open a project skill.",
-      "Keep the project's Result up to date in the private workspace repository: " + path.join(root, ray, ".apetown", "results", projectId, "index.tsx") + ". Write JSX there and import { Fragment, h, render } from \"/board/vendor/tradjs-render.js\". The board compiles it and supplies an HTML shell with #app; put an index.html beside it only to replace that shell. " + resultHelp(ray, projectId) + " Commit only the Result files in the workspace repository, not unrelated files. Do not edit the legacy copy in the project repository; preserve owner changes.",
+      "Keep the project's Result up to date in the private workspace repository: " +
+        path.join(root, ray, ".apetown", "results", projectId, "index.tsx") +
+        '. Write JSX there and import { Fragment, h, render } from "/board/vendor/tradjs-render.js". The board compiles it and supplies an HTML shell with #app; put an index.html beside it only to replace that shell. ' +
+        resultHelp(ray, projectId) +
+        " Commit only the Result files in the workspace repository, not unrelated files. Do not edit the legacy copy in the project repository; preserve owner changes.",
       "The Result shows live project status and never frames an app: no iframe. Start apps as separate services with serve_preview under a stable name; the Result lists each service as a styled row with its name, a link that opens it in a new tab and its live status. Use links for npm and GitHub.",
-      "The page reads live status on load from GET /api/rays/" + ray + "/projects/" + projectId + "/status (from the page: fetch(\"../../status\")): head commit, package version and the npm version, Markdown document count and words, each project address with its HTTP status, and the last check results. A requirement's check can often be one line: curl -s <endpoint>?wait=1 piped into a one-line assertion on the JSON.",
+      "The page reads live status on load from GET /api/rays/" +
+        ray +
+        "/projects/" +
+        projectId +
+        '/status (from the page: fetch("../../status")): head commit, package version and the npm version, Markdown document count and words, each project address with its HTTP status, and the last check results. A requirement\'s check can often be one line: curl -s <endpoint>?wait=1 piped into a one-line assertion on the JSON.',
       OUTSIDE_COMMITS_LINE,
-      "Decisions never block work. " + DECIDED_LINE + " When your next step still depends on a choice the owner has not made, record it with ask_decision, never as a question at the end of your reply, and go on with everything else. Whenever you doubt how to word a phrase, how to implement a function, which formatting style or UI look to use, take the option you recommend, keep going, and record the doubt with ask_decision: concrete alternatives side by side, the one you took marked with its reason, each shown and not only described: the code snippet itself in a fenced block in the option's detail, the exact wording of the sentence, document passage or post, a screenshot of the UI look (any number, several questions in one). Do this often. The owner answers later, and the answer starts the adjustment; answered decisions are the project's record of why it does things one way and not another, so read them on the board before reopening a choice. ask_decision is never a permission gate; routine work, tested releases of this package included, you do and report. Read documents with shell commands. Project Markdown files at the repository root or under docs/ and chapters/ appear in Documents after they reach main. Put project notes under docs/ and link to them in your reply.",
-      "Lead with the recommendation when the owner asks for a plan. Use their stated preferences to explain the few changes that matter. For a sequence, use a short numbered list that fits in chat. Distinguish proposed choices from the owner's past choices, and give quantities or totals only when you have the inputs to support them. Link to board pages and previews with root-relative URLs such as /board/p/" + ray + " so they open on the owner's device.",
+      "Decisions never block work. " +
+        DECIDED_LINE +
+        " When your next step still depends on a choice the owner has not made, record it with ask_decision, never as a question at the end of your reply, and go on with everything else. Whenever you doubt how to word a phrase, how to implement a function, which formatting style or UI look to use, take the option you recommend, keep going, and record the doubt with ask_decision: concrete alternatives side by side, the one you took marked with its reason, each shown and not only described: the code snippet itself in a fenced block in the option's detail, the exact wording of the sentence, document passage or post, a screenshot of the UI look (any number, several questions in one). Do this often. The owner answers later, and the answer starts the adjustment; answered decisions are the project's record of why it does things one way and not another, so read them on the board before reopening a choice. ask_decision is never a permission gate; routine work, tested releases of this package included, you do and report. Read documents with shell commands. Project Markdown files at the repository root or under docs/ and chapters/ appear in Documents after they reach main. Put project notes under docs/ and link to them in your reply.",
+      "Lead with the recommendation when the owner asks for a plan. Use their stated preferences to explain the few changes that matter. For a sequence, use a short numbered list that fits in chat. Distinguish proposed choices from the owner's past choices, and give quantities or totals only when you have the inputs to support them. Link to board pages and previews with root-relative URLs such as /board/p/" +
+        ray +
+        " so they open on the owner's device.",
       CONTEXT_LINE,
       HISTORY_LINE,
       replyInstruction(cfg.replyLanguage),
-      chatSetup(ray, chat, checkout, { project: project.title + " (ID " + project.id + ")", repository: projectAgentRepository(root, ray, projectId) }),
+      chatSetup(ray, chat, checkout, {
+        project: project.title + " (ID " + project.id + ")",
+        repository: projectAgentRepository(root, ray, projectId),
+      }),
       deliveryContext(root, ray, projectId),
       projectAgentContext(root, ray, projectId),
-      ownerAccess ? remoteServiceHint(ray,projectId) : "",
+      ownerAccess ? remoteServiceHint(ray, projectId) : "",
       lessonsText(path.join(root, ray, ".board", "harness", "chats", chat.id)),
-    ].filter(Boolean).join("\n\n");
-    return { system, tools: { ...all, children }, toolList: children.map(({ props }) => ({ name: props.name, description: props.description })) };
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    return {
+      system,
+      tools: { ...all, children },
+      toolList: children.map(({ props }) => ({
+        name: props.name,
+        description: props.description,
+      })),
+    };
   }
   const system = [
     "You are an AI collaborator in an Apetown workspace. Work from your context file and the new message.",
     "For workspace projects and cards, use the live board tools supplied here. Read the current board with card_list, create projects with result_add, and add cards or acceptance criteria with card_add and card_acceptance. When asked to add tasks to the board, make the edits with these tools and verify them with card_list before replying. The workspace's board is shared and may differ from GOALS.md in this checkout.",
-    ownerAccess ? OWNER_WORK_LINE : "Use the supplied tools for files and commands. Keep code and document changes in this checkout. Other chats may be working in parallel.",
+    ownerAccess
+      ? OWNER_WORK_LINE
+      : "Use the supplied tools for files and commands. Keep code and document changes in this checkout. Other chats may be working in parallel.",
     BATCH_LINE,
     "For completed code or document edits, run the relevant checks, commit only your changes on this chat's branch, and report what you verified. Leave integration and card status to the workspace.",
     CONTEXT_LINE,
@@ -251,87 +630,284 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
     chatSetup(ray, chat, checkout),
     replyInstruction(cfg.replyLanguage),
   ].join("\n\n");
-  return { system, tools: { ...all, children }, toolList: children.map(({ props }) => ({ name: props.name, description: props.description })) };
+  return {
+    system,
+    tools: { ...all, children },
+    toolList: children.map(({ props }) => ({
+      name: props.name,
+      description: props.description,
+    })),
+  };
 }
 
-export function projectChatOptions(cfg: HarnessConfig, checkout: string): CallOptions {
+export function projectChatOptions(
+  cfg: HarnessConfig,
+  checkout: string,
+): CallOptions {
   const options = callOptions(cfg);
   return {
     ...options,
     timeoutMs: MODEL_CALL_TIMEOUT_MS,
-    codex: { ...options.codex, workingDirectory:checkout, sandboxMode:"read-only" },
+    codex: {
+      ...options.codex,
+      workingDirectory: checkout,
+      sandboxMode: "read-only",
+    },
   };
 }
 
 /** Owner 19 Dec: the workspace agent answers on the workspace page and forwards work to the projects' agents. */
 // Owner 20 Dec: "wtf why workspace agent cant create new projects or edit existing ones".
-export const WORKSPACE_TOOLS = new Set(["workspace_message", "workspace_read", "run", "view_image", "board_status", "project_message", ...HISTORY_TOOLS, "checkpoint",
-  "project_create", "project_edit", "board_requirement_add", "requirement_edit", "board_card", "check_save", "skill_read", "workspace_rename", "project_delete", "project_move", "workspace_create", "chat_prune"]);
+export const WORKSPACE_TOOLS = new Set([
+  "workspace_message",
+  "workspace_read",
+  "run",
+  "view_image",
+  "board_status",
+  "project_message",
+  ...HISTORY_TOOLS,
+  "checkpoint",
+  "project_create",
+  "project_edit",
+  "board_requirement_add",
+  "requirement_edit",
+  "board_card",
+  "check_save",
+  "skill_read",
+  "workspace_rename",
+  "project_delete",
+  "project_move",
+  "workspace_archive",
+  "workspace_create",
+  "chat_prune",
+]);
 const NAMED_PROJECT = "The project's ID or exact title.";
-export const projectEditTool = () => jsx("tool", {
-  name:"project_edit", description:"Rename a project of this workspace or change its purpose line or expectations, as the owner can on the board. Only the fields given change.",
-  children:[
-    jsx("param", { name:"project", type:"string", required:true, children:NAMED_PROJECT }),
-    jsx("param", { name:"title", type:"string", children:"New project name, up to 160 characters." }),
-    jsx("param", { name:"purpose", type:"string", children:"New purpose line, in the owner's words." }),
-    jsx("param", { name:"expectations", type:"string", children:"New expectations, one per line; replaces all of them." }),
-  ],
-}) as ToolNode;
-export const requirementEditTool = () => jsx("tool", {
-  name:"requirement_edit", description:"Change the words of one requirement card, as the owner can by editing it on the board. Its check and run history stay; regenerate the check with board_card when the meaning changed.",
-  children:[
-    jsx("param", { name:"project", type:"string", required:true, children:NAMED_PROJECT }),
-    jsx("param", { name:"card", type:"string", required:true, children:"The card's ID from board_status, or the start of its text." }),
-    jsx("param", { name:"text", type:"string", required:true, children:"The requirement's new words, one plain sentence." }),
-  ],
-}) as ToolNode;
-export const projectMessageTool = () => jsx("tool", {
-  name:"project_message", description:"Send one project's agent a request: it starts a turn there at once, or right after its current turn. Write it so it stands alone for that agent: what to do, the owner's words that matter, and how the owner will see it is done.",
-  children:[
-    jsx("param", { name:"project", type:"string", required:true, children:"The project's ID or exact title." }),
-    jsx("param", { name:"model", type:"string", children:"Only when the owner names one or the task clearly needs it: a model the target workspace account can use, for this request only (strong with high thinking for hard code, releases and merges; cheaper for small edits and lookups). Leave out to use the chat own model. An unusable one is refused with the usable list." }),
-    jsx("param", { name:"thinking", type:"string", children:"Thinking level for that model, e.g. high. Needs model." }),
-    jsx("param", { name:"text", type:"string", required:true, children:"The request for that project's agent." }),
-  ],
-}) as ToolNode;
-export const workspaceMessageTool = () => jsx("tool", {
-  name:"workspace_message", description:"Send a request to another workspace, on this Mac or on the server board: its workspace agent, or one of its projects by ID or exact title. It starts a turn there at once or after its current turn, and the receiving chat shows which workspace sent it. Write it so it stands alone. Never ask the owner to paste text into another workspace.",
-  children:[
-    jsx("param", { name:"workspace", type:"string", required:true, children:"The other workspace's name (e.g. velenia on this Mac, velenie on the server board)." }),
-    jsx("param", { name:"project", type:"string", children:"One of its projects, by ID or exact title; leave out to reach its workspace agent." }),
-    jsx("param", { name:"model", type:"string", children:"Only when the owner names one or the task clearly needs it: a model the target workspace account can use, for this request only (strong with high thinking for hard code, releases and merges; cheaper for small edits and lookups). Leave out to use the chat own model. An unusable one is refused with the usable list." }),
-    jsx("param", { name:"thinking", type:"string", children:"Thinking level for that model, e.g. high. Needs model." }),
-    jsx("param", { name:"text", type:"string", required:true, children:"The request." }),
-  ],
-}) as ToolNode;
-export const workspaceReadTool = () => jsx("tool", {
-  name:"workspace_read", description:"Read another workspace on this Mac or the server board: without project, its projects; with project, that project's board; with turn, that turn's request and reply (such as the turn a workspace_message started).",
-  children:[
-    jsx("param", { name:"workspace", type:"string", required:true, children:"The other workspace's name." }),
-    jsx("param", { name:"project", type:"string", children:"A project's ID or exact title." }),
-    jsx("param", { name:"turn", type:"string", children:"A turn ID." }),
-  ],
-}) as ToolNode;
+export const projectEditTool = () =>
+  jsx("tool", {
+    name: "project_edit",
+    description:
+      "Rename a project of this workspace or change its purpose line or expectations, as the owner can on the board. Only the fields given change.",
+    children: [
+      jsx("param", {
+        name: "project",
+        type: "string",
+        required: true,
+        children: NAMED_PROJECT,
+      }),
+      jsx("param", {
+        name: "title",
+        type: "string",
+        children: "New project name, up to 160 characters.",
+      }),
+      jsx("param", {
+        name: "purpose",
+        type: "string",
+        children: "New purpose line, in the owner's words.",
+      }),
+      jsx("param", {
+        name: "expectations",
+        type: "string",
+        children: "New expectations, one per line; replaces all of them.",
+      }),
+    ],
+  }) as ToolNode;
+export const requirementEditTool = () =>
+  jsx("tool", {
+    name: "requirement_edit",
+    description:
+      "Change the words of one requirement card, as the owner can by editing it on the board. Its check and run history stay; regenerate the check with board_card when the meaning changed.",
+    children: [
+      jsx("param", {
+        name: "project",
+        type: "string",
+        required: true,
+        children: NAMED_PROJECT,
+      }),
+      jsx("param", {
+        name: "card",
+        type: "string",
+        required: true,
+        children: "The card's ID from board_status, or the start of its text.",
+      }),
+      jsx("param", {
+        name: "text",
+        type: "string",
+        required: true,
+        children: "The requirement's new words, one plain sentence.",
+      }),
+    ],
+  }) as ToolNode;
+export const projectMessageTool = () =>
+  jsx("tool", {
+    name: "project_message",
+    description:
+      "Send one project's agent a request: it starts a turn there at once, or right after its current turn. Write it so it stands alone for that agent: what to do, the owner's words that matter, and how the owner will see it is done.",
+    children: [
+      jsx("param", {
+        name: "project",
+        type: "string",
+        required: true,
+        children: "The project's ID or exact title.",
+      }),
+      jsx("param", {
+        name: "model",
+        type: "string",
+        children:
+          "Only when the owner names one or the task clearly needs it: a model the target workspace account can use, for this request only (strong with high thinking for hard code, releases and merges; cheaper for small edits and lookups). Leave out to use the chat own model. An unusable one is refused with the usable list.",
+      }),
+      jsx("param", {
+        name: "thinking",
+        type: "string",
+        children: "Thinking level for that model, e.g. high. Needs model.",
+      }),
+      jsx("param", {
+        name: "text",
+        type: "string",
+        required: true,
+        children: "The request for that project's agent.",
+      }),
+    ],
+  }) as ToolNode;
+export const workspaceMessageTool = () =>
+  jsx("tool", {
+    name: "workspace_message",
+    description:
+      "Send a request to another workspace, on this Mac or on the server board: its workspace agent, or one of its projects by ID or exact title. It starts a turn there at once or after its current turn, and the receiving chat shows which workspace sent it. Write it so it stands alone. Never ask the owner to paste text into another workspace.",
+    children: [
+      jsx("param", {
+        name: "workspace",
+        type: "string",
+        required: true,
+        children:
+          "The other workspace's name (e.g. velenia on this Mac, velenie on the server board).",
+      }),
+      jsx("param", {
+        name: "project",
+        type: "string",
+        children:
+          "One of its projects, by ID or exact title; leave out to reach its workspace agent.",
+      }),
+      jsx("param", {
+        name: "model",
+        type: "string",
+        children:
+          "Only when the owner names one or the task clearly needs it: a model the target workspace account can use, for this request only (strong with high thinking for hard code, releases and merges; cheaper for small edits and lookups). Leave out to use the chat own model. An unusable one is refused with the usable list.",
+      }),
+      jsx("param", {
+        name: "thinking",
+        type: "string",
+        children: "Thinking level for that model, e.g. high. Needs model.",
+      }),
+      jsx("param", {
+        name: "text",
+        type: "string",
+        required: true,
+        children: "The request.",
+      }),
+    ],
+  }) as ToolNode;
+export const workspaceReadTool = () =>
+  jsx("tool", {
+    name: "workspace_read",
+    description:
+      "Read another workspace on this Mac or the server board: without project, its projects; with project, that project's board; with turn, that turn's request and reply (such as the turn a workspace_message started).",
+    children: [
+      jsx("param", {
+        name: "workspace",
+        type: "string",
+        required: true,
+        children: "The other workspace's name.",
+      }),
+      jsx("param", {
+        name: "project",
+        type: "string",
+        children: "A project's ID or exact title.",
+      }),
+      jsx("param", { name: "turn", type: "string", children: "A turn ID." }),
+    ],
+  }) as ToolNode;
 /** Owner 21 Dec: a project that observes a project on another board works through messages, never a local copy. */
-const OBSERVE_LINE = "When this project's purpose says it observes or follows a project on another board (such as the server board), work only through workspace_message, workspace_read and the server connection (the server-ops skill), never by building or editing a local copy.";
-function workspaceAgentPrompt(ray: string, chat: ProjectChat, checkout: string, cfg: HarnessConfig, root: string, ownerAccess: boolean, all: FragmentNode) {
-  const children = all.children.filter((tool): tool is ToolNode => tool.type === "tool" && (tool.props.name === "run" || tool.props.name === "view_image" || tool.props.name === "skill_read"));
+const OBSERVE_LINE =
+  "When this project's purpose says it observes or follows a project on another board (such as the server board), work only through workspace_message, workspace_read and the server connection (the server-ops skill), never by building or editing a local copy.";
+function workspaceAgentPrompt(
+  ray: string,
+  chat: ProjectChat,
+  checkout: string,
+  cfg: HarnessConfig,
+  root: string,
+  ownerAccess: boolean,
+  all: FragmentNode,
+) {
+  const children = all.children.filter(
+    (tool): tool is ToolNode =>
+      tool.type === "tool" &&
+      (tool.props.name === "run" ||
+        tool.props.name === "view_image" ||
+        tool.props.name === "skill_read"),
+  );
   if (ownerAccess) children.push(workspaceDirectoryTool());
-  children.push(boardStatusTool(), projectMessageTool(), workspaceMessageTool(), workspaceReadTool(), projectCreateTool(), projectEditTool(), workspaceRenameTool(), projectDeleteTool(), projectMoveTool(), ...(ownerAccess ? [chatPruneTool()] : []), requirementAddTool(NAMED_PROJECT), requirementEditTool(), checkSaveTool(NAMED_PROJECT), boardCardTool(NAMED_PROJECT), checkpointTool(), ...historyTools(), workspaceCreateTool());
+  children.push(
+    boardStatusTool(),
+    projectMessageTool(),
+    workspaceMessageTool(),
+    workspaceReadTool(),
+    projectCreateTool(),
+    projectEditTool(),
+    workspaceRenameTool(),
+    projectDeleteTool(),
+    projectMoveTool(),
+    ...(ownerAccess ? [workspaceArchiveTool(), chatPruneTool()] : []),
+    requirementAddTool(NAMED_PROJECT),
+    requirementEditTool(),
+    checkSaveTool(NAMED_PROJECT),
+    boardCardTool(NAMED_PROJECT),
+    checkpointTool(),
+    ...historyTools(),
+    workspaceCreateTool(),
+  );
   if (!ownerAccess) {
-    const safe = children.filter(tool=>["board_status","project_message","project_create",...HISTORY_TOOLS].includes(tool.props.name));
-    return {system:`You are the workspace assistant for ${ray}. Answer the signed-in teammate using this workspace's boards and history. Send implementation requests to the relevant project only. Do not perform account or workspace administration.`,
-      tools:{...all,children:safe},toolList:safe.map(({props})=>({name:props.name,description:props.description}))};
+    const safe = children.filter((tool) =>
+      [
+        "board_status",
+        "project_message",
+        "project_create",
+        ...HISTORY_TOOLS,
+      ].includes(tool.props.name),
+    );
+    return {
+      system: `You are the workspace assistant for ${ray}. Answer the signed-in teammate using this workspace's boards and history. Send implementation requests to the relevant project only. Do not perform account or workspace administration.`,
+      tools: { ...all, children: safe },
+      toolList: safe.map(({ props }) => ({
+        name: props.name,
+        description: props.description,
+      })),
+    };
   }
-  const projects = boardProjects(root, ray).map(p => "- " + p.title + " (ID " + p.id + ")" + (p.purpose ? ": " + p.purpose : "")).join("\n");
+  const projects = boardProjects(root, ray)
+    .map(
+      (p) =>
+        "- " +
+        p.title +
+        " (ID " +
+        p.id +
+        ")" +
+        (p.purpose ? ": " + p.purpose : ""),
+    )
+    .join("\n");
   const system = [
-    "You are the workspace agent of the Apetown workspace " + ray + ". The owner writes to you on the workspace page, above all its projects.",
+    "You are the workspace agent of the Apetown workspace " +
+      ray +
+      ". The owner writes to you on the workspace page, above all its projects.",
     APP_SERVICE_LINE,
     "Answer questions about the workspace yourself: read a project's board with board_status (its ID or title; without one it lists the projects) and its repository, documents and Result with run. Do not edit files, commit or start services: the projects' agents do the work.",
-    "The owner's board edits you make yourself, never saying you cannot: create a project with project_create (its name, a one-line purpose, and the starting requirements the owner gives); rename it or change its purpose with project_edit; add a requirement with board_requirement_add, reword one with requirement_edit, and delete one or regenerate its check with board_card. Before deleting a requirement, name it in your reply and ask the owner to confirm; delete it only after they do. Rename this workspace with workspace_rename when the owner asks. Delete a project with project_delete only after naming it in your reply and the owner confirming it. Move a project to another workspace of this board with project_move; moving one to another board, such as the server board, is not built yet: say so.",
+    "The owner's board edits you make yourself, never saying you cannot: create a project with project_create (its name, a one-line purpose, and the starting requirements the owner gives); rename it or change its purpose with project_edit; add a requirement with board_requirement_add, reword one with requirement_edit, and delete one or regenerate its check with board_card. Before deleting a requirement, name it in your reply and ask the owner to confirm; delete it only after they do. Rename this workspace with workspace_rename when the owner asks. Delete a project with project_delete only after naming it in your reply and the owner confirming it. Move a project to another workspace of this board with project_move. When the owner asks here to bring in projects of another workspace, call project_move yourself with from (project all for every one) and this workspace as the target, never through that workspace's agent; then check both boards, and use workspace_archive only if the owner also asked to remove the emptied workspace. Moving one to another board, such as the server board, is not built yet: say so.",
     "When the owner asks for a feature or a fix they will be able to observe, first put it on that project's board: read its cards with board_status, reword the card that already covers it with requirement_edit (regenerate its check with board_card when the meaning changed), or add one with board_requirement_add when none does. Name the card's ID in the request, so the project's agent builds against that card and adds no second one. Questions, chores and one-off operations get no card.",
     "When the owner asks for work, send each project concerned one project_message, rewritten so it stands alone for that agent. Then reply in a few lines: what you answered, or which project got which request. Each project's agent replies in its own chat.",
-    BATCH_LINE, PLAIN_REPLY_LINE, CONTEXT_LINE, HISTORY_LINE, DECIDED_LINE,
+    BATCH_LINE,
+    PLAIN_REPLY_LINE,
+    CONTEXT_LINE,
+    HISTORY_LINE,
+    DECIDED_LINE,
     "Create a new workspace with workspace_create only when the owner asks for one, then move projects into it with project_move.",
     "To reach another workspace, on this Mac or the server board, send workspace_message yourself (its workspace agent, or a named project) and read its board and the replies with workspace_read; never ask the owner to paste text into another workspace.",
     "Projects of this workspace:\n" + (projects || "None yet."),
@@ -339,48 +915,166 @@ function workspaceAgentPrompt(ray: string, chat: ProjectChat, checkout: string, 
     installedSkillsLine(),
     chatSetup(ray, chat, checkout),
     replyInstruction(cfg.replyLanguage),
-  ].filter(Boolean).join("\n\n");
-  return { system, tools: { ...all, children }, toolList: children.map(({ props }) => ({ name: props.name, description: props.description })) };
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return {
+    system,
+    tools: { ...all, children },
+    toolList: children.map(({ props }) => ({
+      name: props.name,
+      description: props.description,
+    })),
+  };
 }
 
 /** Owner 21 Dec: the workspace agent does what the owner asks about the workspace itself (workspace-admin.ts). */
-export const workspaceRenameTool = () => jsx("tool", {
-  name:"workspace_rename", description:"Rename this workspace when the owner asks. It happens as soon as your reply ends: links, teammate logins, chats and Results keep working and the old address forwards to the new one.",
-  children:[jsx("param", { name:"name", type:"string", required:true, children:"The new name: lowercase letters, digits and hyphens, e.g. voice-agents." })],
-}) as ToolNode;
-export const chatPruneTool = () => jsx("tool", {
-  name:"chat_prune", description:"Remove old messages with their replies from one project's chat, only when the owner asks. They move to the chat's deleted folder and can be restored. Keeps every message written by a named person, keeps messages with no recorded author unless included, never touches a running or queued one. Start with action dry_run, which only returns counts.",
-  children:[
-    jsx("param", { name:"project", type:"string", required:true, children:NAMED_PROJECT }),
-    jsx("param", { name:"keep", type:"string", children:"Names of the people whose messages stay, comma separated." }),
-    jsx("param", { name:"action", type:"string", children:"dry_run (default), delete, or restore (puts every removed message back)." }),
-    jsx("param", { name:"include_unattributed", type:"string", children:"true to also remove messages with no recorded author." }),
-    jsx("param", { name:"before", type:"string", children:"Only messages older than this UTC time, e.g. 2026-12-01T00:00:00Z." }),
-  ],
-}) as ToolNode;
-export const serviceControlTool = () => jsx("tool", {
-  name:"service_control", description:"Restart, stop (release) or start one of this project's own services, the ones declared with serve_preview. Another project's service is refused.",
-  children:[
-    jsx("param", { name:"name", type:"string", required:true, children:"The service name." }),
-    jsx("param", { name:"action", type:"string", required:true, children:"restart, stop or start." }),
-  ],
-}) as ToolNode;
-export const projectDeleteTool = () => jsx("tool", {
-  name:"project_delete", description:"Delete one project of this workspace: its folder, cards, chat and Result are set aside in the board's deleted-projects folder; a repository outside the workspace stays as it is. Only after you named the project in a reply and the owner confirmed it.",
-  children:[
-    jsx("param", { name:"project", type:"string", required:true, children:"The project's ID or exact title." }),
-    jsx("param", { name:"confirm", type:"string", required:true, children:"The project's exact name, as the owner confirmed it." }),
-  ],
-}) as ToolNode;
-export const projectMoveTool = () => jsx("tool", {
-  name:"project_move", description:"Move one project of this workspace to another workspace of this board, with its repository, cards, chat, decisions, documents and Result. Not to another board, such as a server's.",
-  children:[
-    jsx("param", { name:"project", type:"string", required:true, children:"The project's ID or exact title." }),
-    jsx("param", { name:"workspace", type:"string", required:true, children:"The target workspace's name." }),
-  ],
-}) as ToolNode;
+export const workspaceRenameTool = () =>
+  jsx("tool", {
+    name: "workspace_rename",
+    description:
+      "Rename this workspace when the owner asks. It happens as soon as your reply ends: links, teammate logins, chats and Results keep working and the old address forwards to the new one.",
+    children: [
+      jsx("param", {
+        name: "name",
+        type: "string",
+        required: true,
+        children:
+          "The new name: lowercase letters, digits and hyphens, e.g. voice-agents.",
+      }),
+    ],
+  }) as ToolNode;
+export const chatPruneTool = () =>
+  jsx("tool", {
+    name: "chat_prune",
+    description:
+      "Remove old messages with their replies from one project's chat, only when the owner asks. They move to the chat's deleted folder and can be restored. Keeps every message written by a named person, keeps messages with no recorded author unless included, never touches a running or queued one. Start with action dry_run, which only returns counts.",
+    children: [
+      jsx("param", {
+        name: "project",
+        type: "string",
+        required: true,
+        children: NAMED_PROJECT,
+      }),
+      jsx("param", {
+        name: "keep",
+        type: "string",
+        children: "Names of the people whose messages stay, comma separated.",
+      }),
+      jsx("param", {
+        name: "action",
+        type: "string",
+        children:
+          "dry_run (default), delete, or restore (puts every removed message back).",
+      }),
+      jsx("param", {
+        name: "include_unattributed",
+        type: "string",
+        children: "true to also remove messages with no recorded author.",
+      }),
+      jsx("param", {
+        name: "before",
+        type: "string",
+        children:
+          "Only messages older than this UTC time, e.g. 2026-12-01T00:00:00Z.",
+      }),
+    ],
+  }) as ToolNode;
+export const serviceControlTool = () =>
+  jsx("tool", {
+    name: "service_control",
+    description:
+      "Restart, stop (release) or start one of this project's own services, the ones declared with serve_preview. Another project's service is refused.",
+    children: [
+      jsx("param", {
+        name: "name",
+        type: "string",
+        required: true,
+        children: "The service name.",
+      }),
+      jsx("param", {
+        name: "action",
+        type: "string",
+        required: true,
+        children: "restart, stop or start.",
+      }),
+    ],
+  }) as ToolNode;
+export const projectDeleteTool = () =>
+  jsx("tool", {
+    name: "project_delete",
+    description:
+      "Delete one project of this workspace: its folder, cards, chat and Result are set aside in the board's deleted-projects folder; a repository outside the workspace stays as it is. Only after you named the project in a reply and the owner confirmed it.",
+    children: [
+      jsx("param", {
+        name: "project",
+        type: "string",
+        required: true,
+        children: "The project's ID or exact title.",
+      }),
+      jsx("param", {
+        name: "confirm",
+        type: "string",
+        required: true,
+        children: "The project's exact name, as the owner confirmed it.",
+      }),
+    ],
+  }) as ToolNode;
+export const workspaceArchiveTool = () =>
+  jsx("tool", {
+    name: "workspace_archive",
+    description:
+      "Remove another workspace of this board, only when the owner explicitly asked for that. Refused unless it has no projects, running replies or waiting messages. Its folder is set aside and can be moved back.",
+    children: [
+      jsx("param", {
+        name: "workspace",
+        type: "string",
+        required: true,
+        children: "The workspace to remove.",
+      }),
+      jsx("param", {
+        name: "confirm",
+        type: "string",
+        required: true,
+        children: "Its exact name, as the owner gave it.",
+      }),
+    ],
+  }) as ToolNode;
+export const projectMoveTool = () =>
+  jsx("tool", {
+    name: "project_move",
+    description:
+      "Move a project to another workspace of this board, or, when the owner asks for it in this chat, from another workspace into this one, with its repository, cards, chat, decisions, documents and Result. Not to another board, such as a server's.",
+    children: [
+      jsx("param", {
+        name: "project",
+        type: "string",
+        required: true,
+        children:
+          "The project's ID or exact title, or all for every project of the source workspace.",
+      }),
+      jsx("param", {
+        name: "workspace",
+        type: "string",
+        required: true,
+        children:
+          "The target workspace's name; this workspace's own name when from is given.",
+      }),
+      jsx("param", {
+        name: "from",
+        type: "string",
+        children:
+          "The workspace the project is in now, when it is not this one. Only in a turn the owner started.",
+      }),
+    ],
+  }) as ToolNode;
 /** Owner 21 Dec: agents follow the installed skills (server-ops for servers) instead of improvising. */
 function installedSkillsLine() {
   const skills = allSkills();
-  return skills.length ? "Installed skills: when a request matches one (reaching a server, publishing, a library), open it with skill_read first and follow it instead of improvising commands.\n" + skills.map(s => "- " + s.name + ": " + s.description.slice(0, 240)).join("\n") : "";
+  return skills.length
+    ? "Installed skills: when a request matches one (reaching a server, publishing, a library), open it with skill_read first and follow it instead of improvising commands.\n" +
+        skills
+          .map((s) => "- " + s.name + ": " + s.description.slice(0, 240))
+          .join("\n")
+    : "";
 }
