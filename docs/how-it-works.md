@@ -12,3 +12,9 @@ A request: the owner writes on the workspace page → the board picks the projec
 ![[services/board.md]]
 
 ![[services-on-bgrun.md]]
+
+## Formatting before a commit
+
+This Mac's Arpeh checkout uses `tools/hooks` as Git's hooks directory. Prettier formats staged source files. A syntax error or a partially staged source file stops the commit. Other clones need their own Git configuration. A failed commit at the end of a chat turn does not start another turn.
+
+![[../tools/hooks/pre-commit#L1-L17]]

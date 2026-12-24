@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "diamond",
-      "source": "./plugins/diamond",
+      "source": "./diamond",
       "description": "Review pending agent replies"
     }
   ]

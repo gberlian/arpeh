@@ -22,11 +22,11 @@ claude --plugin-dir ./plugins/diamond
 ```
 
 For persistent, marketplace-based installation, this repository also has
-`.claude-plugin/marketplace.json` with source `./plugins/diamond`. From the
+`plugins/.claude-plugin/marketplace.json` with source `./diamond`. From the
 arpe checkout, run:
 
 ```sh
-claude plugin marketplace add .
+claude plugin marketplace add ./plugins
 claude plugin install diamond@arpe-local
 ```
 
@@ -36,7 +36,7 @@ Claude Code installation when available, use:
 
 ```sh
 claude plugin validate ./plugins/diamond
-claude plugin validate .
+claude plugin validate ./plugins
 claude plugin list
 ```
 
