@@ -400,5 +400,16 @@
   "Mine": "Мои",
   "Everyone": "Все",
   "Publishes automatically": "Публикуется автоматически",
-  "Last release failed": "Последний выпуск не удался"
+  "Last release failed": "Последний выпуск не удался",
+  "Copy the code.": "Скопируйте код.",
+  "Open the ChatGPT sign-in page": "Откройте страницу входа ChatGPT",
+  "Sign in to your own ChatGPT account.": "Войдите в свой аккаунт ChatGPT.",
+  "Paste the code. Enter only this one, never a code someone sent you.": "Вставьте код. Вводите только этот код, а не присланный кем-то.",
+  "The code expires at": "Код действует до",
+  "The page mentions Codex because ChatGPT uses that name for this sign-in. Codex does not need to be installed.": "На странице упоминается Codex: так ChatGPT называет этот вход. Устанавливать Codex не нужно.",
+  "If ChatGPT says code sign-in is turned off: in ChatGPT open Settings, Security and turn on device code authorization for Codex. For a work account, its ChatGPT admin allows device code login in the workspace permissions. Then get a new code.": "Если ChatGPT пишет, что вход по коду выключен: в ChatGPT откройте «Настройки», «Безопасность» и включите вход по коду устройства (device code authorization) для Codex. В рабочем аккаунте его разрешает администратор ChatGPT в правах рабочего пространства. Затем получите новый код.",
+  "Get a new code": "Получить новый код",
+  "The code expired before the sign-in was finished.": "Код истёк раньше, чем вход был завершён.",
+  "This sign-in is no longer open: the board restarted or its time ran out. Start it again.": "Этот вход прерван: доска перезапустилась или время вышло. Начните вход заново.",
+  "The board is updating. Your message is saved and will start by itself.": "Доска обновляется. Ваше сообщение сохранено и начнёт выполняться само."
 }

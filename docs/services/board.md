@@ -85,6 +85,22 @@ Each reading runs on the subscription it is for, also inside the board's own pro
 
 ![[../../board/src/harness/claude-code.ts#probeClaudeCodeQuotaOf]]
 
+## ChatGPT sign-in with a one-time code
+
+ChatGPT's normal sign-in page returns to the computer that runs the board. A teammate, or the owner on another device, gets a one-time code instead:
+
+![[../../board/src/client/subscriptions.js#ChatGPTCodeSignIn]]
+
+![[../../board/src/harness/subscriptions.ts#startSubscriptionSignIn]]
+
+The board closes a sign-in after 10 minutes. Open sign-ins are listed with the running turns, so a restart waits for them:
+
+![[../../board/src/harness/subscriptions.ts#openSignIns]]
+
+A restart that comes anyway ends the sign-in: the window says so and offers a new code, and the next start removes the unfinished subscription.
+
+![[../../board/src/harness/subscriptions.ts#clearInterruptedSignIns]]
+
 ## Interrupted ChatGPT answers
 
 When the connection drops, ChatGPT reports a failure or its server returns a 5xx error, the board asks for the same step again after 2, 15 and 60 seconds, then stops the turn with Continue. The request already holds every finished tool result, so no tool runs twice. A stop, a refusal, a content filter and a used-up quota are not retried here.
@@ -597,7 +613,7 @@ The rollout does these steps itself.
 | Exit 0: restart | `bgrun --restart arpeh-board` |
 | The restart failed: start what waited | `bun board/src/wait-idle.ts --release` |
 
-Running turns finish. A new request waits in its chat, marked **starts when the board has restarted**, and the restarted board starts it with the same sender, model and files. The hold ends by itself five minutes after the timeout.
+Running turns and open sign-ins finish. A new request waits in its chat, marked **The board is updating. Your message is saved and will start by itself.**, and the restarted board starts it with the same sender, model and files. The hold ends by itself five minutes after the timeout.
 
 ![[../../board/src/harness/restart-hold.ts#holdTurns]]
 

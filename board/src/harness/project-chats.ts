@@ -611,7 +611,7 @@ export function headFromFiles(checkout: string): string | null {
 export function projectChatRevision(root: string, ray: string, id: string): string {
   const dir = directory(root, ray, id), turns = path.join(dir, "turns");
   const parts = [stampOf(path.join(dir, "chat.json")), stampOf(path.join(root, ray, ".board", "harness.json")),
-    headFromFiles(checkoutPath(root, ray, id)) ?? "t" + Math.floor(Date.now() / 15_000)];
+    headFromFiles(checkoutPath(root, ray, id)) ?? "t" + Math.floor(Date.now() / 15_000), restartHold(root) ? "held" : ""];
   for (const file of entries(turns).sort()) parts.push(file + "@" + stampOf(path.join(turns, file)));
   for (const file of entries(preparingDir(root, ray)).sort()) parts.push("prep:" + file + "@" + stampOf(path.join(preparingDir(root, ray), file)));
   for (const file of entries(queuedDir(dir)).sort()) parts.push("queued:" + file + "@" + stampOf(path.join(queuedDir(dir), file)));

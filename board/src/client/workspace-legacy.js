@@ -3473,7 +3473,7 @@ function waitingTurnNode(item, data) {
     h("div", { key:"asked", class:"turn owner" }, (item.by || data.shared) ? h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, item.by || "Owner") : null,
       h("div", { key:"msg", class:"msg", ref:rawHtml(html) })),
     h("p", { key:"note", class:"turn-waiting mute" }, item.quota ? "Waiting for quota"
-      : data?.restartWait ? "Waiting · starts when the board has restarted" : "Waiting · answered after the current reply"));
+      : data?.restartWait ? "The board is updating. Your message is saved and will start by itself." : "Waiting · answered after the current reply"));
 }
 /** Owner 24 Dec: only when nothing has quota does a message wait; the chat says until when and offers a way out right there. */
 async function endQuotaWait(button, route, body) {

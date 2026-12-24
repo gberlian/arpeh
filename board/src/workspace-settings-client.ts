@@ -92,6 +92,13 @@ export const SUBSCRIPTIONS_CSS = `.custom-url-form { box-sizing:border-box; just
 .subscription-signin p { margin:0; color:var(--mute); }
 .subscription-signin form { display:flex; gap:6px; width:100%; }
 .subscription-signin input { flex:1; min-width:0; }
+.code-signin { gap:10px; padding:14px; }
+.code-signin-code { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; }
+.code-signin-code code { font-size:calc(28px * var(--font-scale)); line-height:1.2; font-weight:700; letter-spacing:.06em; white-space:nowrap; color:var(--text); background:transparent; padding:0; user-select:all; }
+.code-signin ol { margin:0; padding-inline-start:22px; display:grid; gap:6px; color:var(--text); }
+.code-signin p { overflow-wrap:anywhere; }
+.code-signin p strong { color:var(--text); }
+.code-signin-actions { display:flex; flex-wrap:wrap; gap:8px; }
 #board-subscriptions-status.bad { color:var(--bad, #d66); }
 .subscription-usage { display:block; color:var(--mute); }
 `;

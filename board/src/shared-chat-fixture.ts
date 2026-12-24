@@ -18,7 +18,7 @@ async function freePorts() {
 
 // Only the AI subscriptions are fixtures. Use real HTTPS sessions, worker processes, Git and chat persistence.
 type Session = {cookie:string; ask:(route:string,body?:object)=>Promise<Response>};
-export async function withTeam(run:(fixture:{ann:Session;bob:Session;agent:{id:string};owner:string;browser:import('puppeteer-core').Browser;origin:string;board:string;dir:string;project:string;gpt:string;claude:string;post:(route:string,body:object)=>Promise<Response>;loginAs:(session:Session)=>void})=>Promise<void>, options:{claude?:string[];prepare?:(dir:string)=>Record<string,string>}={}) {
+export async function withTeam(run:(fixture:{ann:Session;bob:Session;agent:{id:string};owner:string;browser:import('puppeteer-core').Browser;origin:string;board:string;dir:string;project:string;gpt:string;claude:string;post:(route:string,body:object)=>Promise<Response>;loginAs:(session:Session)=>void;restart:()=>Promise<void>})=>Promise<void>, options:{claude?:string[];prepare?:(dir:string)=>Record<string,string>}={}) {
  const [port,teamPort,sharePort]=await freePorts(), dir=mkdtempSync(path.join(tmpdir(),'team-chat-'));
  const root=path.join(dir,'workspaces'),data=path.join(dir,'data'),home=path.join(dir,'home'),bin=path.join(dir,'bin'),code=path.join(dir,'code');
  const board=path.join(root,'team','.board'),host='board.example.test',origin='https://'+host,owner='http://127.0.0.1:'+port,ws='/api/rays/team';
@@ -42,10 +42,13 @@ cat > "$HOME/fixture-prompt"
 if [ -z "$CLAUDE_CONFIG_DIR" ]; then echo '{"type":"result","is_error":true,"result":"usage limit reached"}'; exit 1; fi
 echo '{"type":"result","is_error":false,"result":"answered","structured_output":{"text":"answered by backup","calls":[]}}'
 `,{mode:0o755});
- const child=Bun.spawn([process.execPath,new URL('./server.ts',import.meta.url).pathname],{env:{NODE_ENV:'test',HOME:home,USERPROFILE:home,PATH:bin+path.delimiter+process.env.PATH,APETOWN_HOME:data,ARPEH_RELEASE_LOGS:path.join(dir,'logs'),GIT_AUTHOR_NAME:'Test',GIT_AUTHOR_EMAIL:'t@local',GIT_COMMITTER_NAME:'Test',GIT_COMMITTER_EMAIL:'t@local',...options.prepare?.(dir)},stdout:'ignore',stderr:'inherit'});
+ const extra=options.prepare?.(dir),start=()=>Bun.spawn([process.execPath,new URL('./server.ts',import.meta.url).pathname],{env:{NODE_ENV:'test',HOME:home,USERPROFILE:home,PATH:bin+path.delimiter+process.env.PATH,APETOWN_HOME:data,ARPEH_RELEASE_LOGS:path.join(dir,'logs'),GIT_AUTHOR_NAME:'Test',GIT_AUTHOR_EMAIL:'t@local',GIT_COMMITTER_NAME:'Test',GIT_COMMITTER_EMAIL:'t@local',...extra},stdout:'ignore',stderr:'inherit'});
+ let child=start();
+ const up=async()=>{for(let i=0;i<80;i++){if(await fetch(owner+'/health').then(r=>r.ok,()=>false))return;await Bun.sleep(50);}};
+ const restart=async()=>{child.kill();await child.exited;child=start();await up();};
  const req=(url:string,init?:RequestInit)=>fetch('http://127.0.0.1:'+teamPort+url,{...init,redirect:'manual',headers:{host,'x-forwarded-proto':'https',...init?.headers}});
  try {
-  for(let i=0;i<80;i++){if(await fetch(owner+'/health').then(r=>r.ok,()=>false))break;await Bun.sleep(50);}
+  await up();
   const html=await fetch(owner+'/board/p/team').then(r=>r.text()),token=JSON.parse(/id="board-page-data">([^<]+)/.exec(html)![1]!).token;
   const post=(route:string,body:object)=>fetch(owner+ws+route,{method:'POST',headers:{origin:owner,'x-decision-token':token,'content-type':'application/json'},body:JSON.stringify(body)});
   const project=randomUUID();expect((await post('/projects',{id:project,title:'Demo',repository:{kind:'new'}})).status).toBe(201);
@@ -71,7 +74,7 @@ echo '{"type":"result","is_error":false,"result":"answered","structured_output":
   }});
   const browser=await (await import('puppeteer-core')).default.launch({executablePath:process.env.HARNESS_CHROME||(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'/usr/bin/chromium'),args:['--no-sandbox','--ignore-certificate-errors','--no-proxy-server',`--host-resolver-rules=MAP ${host} 127.0.0.1:${proxy.port}, EXCLUDE 127.0.0.1, MAP * ~NOTFOUND`]});
   try {
-   await run({ann,bob,agent,owner,browser,origin,board,dir,project,gpt,claude,post,loginAs:(session:typeof ann)=>{cookie=session.cookie;}});
+   await run({ann,bob,agent,owner,browser,origin,board,dir,project,gpt,claude,post,loginAs:(session:typeof ann)=>{cookie=session.cookie;},restart});
   } finally {await browser.close();proxy.stop(true);}
  } finally {child.kill();await child.exited;rmSync(dir,{recursive:true,force:true});}
 }

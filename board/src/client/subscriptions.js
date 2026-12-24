@@ -4,6 +4,31 @@ import { CustomUrlForm, customAbout, providerNames, usageLines } from "./subscri
 // Tells the New workspace form, on this page or in another tab, to look for an AI account again.
 function announce() { const channel = new BroadcastChannel("board-subscriptions"); channel.postMessage("changed"); channel.close(); }
 
+/** Owner 24 Dec: ChatGPT's page for a one-time code talks about Codex, so a teammate looked for a key in a program they did not have. */
+export function ChatGPTCodeSignIn(signIn, { onCopy, onNew, onCancel }) {
+  const off = signIn.renewing ? true : undefined;
+  if (signIn.ended) return h("div", { key:"signin", class:"subscription-signin code-signin", "data-code-ended":"1" },
+    h("p", { key:"why", role:"alert" }, signIn.ended),
+    h("div", { key:"actions", class:"code-signin-actions" },
+      h("button", { key:"new", type:"button", class:"primary-action", disabled:off, "data-new-code":"1", onClick:onNew }, "Get a new code"),
+      h("button", { key:"close", type:"button", class:"quiet", disabled:off, onClick:onCancel }, "Close")));
+  return h("div", { key:"signin", class:"subscription-signin code-signin" },
+    h("div", { key:"code", class:"code-signin-code" },
+      h("code", { key:"text", "data-device-code":"1", "data-no-translate":"" }, signIn.deviceCode),
+      h("button", { key:"copy", type:"button", "data-copy-code":"1", onClick:onCopy }, signIn.copied || "Copy")),
+    h("p", { key:"until" }, h("span", { key:"words" }, "The code expires at"), " ", h("strong", { key:"time", "data-no-translate":"" }, new Date(signIn.until).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" }))),
+    h("ol", { key:"steps" },
+      h("li", { key:"1" }, "Copy the code."),
+      h("li", { key:"2" }, h("a", { key:"link", href:signIn.url, target:"_blank", rel:"noopener" }, "Open the ChatGPT sign-in page")),
+      h("li", { key:"3" }, "Sign in to your own ChatGPT account."),
+      h("li", { key:"4" }, "Paste the code. Enter only this one, never a code someone sent you.")),
+    h("p", { key:"codex" }, "The page mentions Codex because ChatGPT uses that name for this sign-in. Codex does not need to be installed."),
+    h("p", { key:"off" }, "If ChatGPT says code sign-in is turned off: in ChatGPT open Settings, Security and turn on device code authorization for Codex. For a work account, its ChatGPT admin allows device code login in the workspace permissions. Then get a new code."),
+    h("div", { key:"actions", class:"code-signin-actions" },
+      h("button", { key:"new", type:"button", class:"quiet", disabled:off, "data-new-code":"1", onClick:onNew }, "Get a new code"),
+      h("button", { key:"cancel", type:"button", class:"quiet", disabled:off, onClick:onCancel }, "Cancel")));
+}
+
 export function mountSubscriptions({ workspace, withPageToken, onDraw, onNote, onChange, onCustom }) {
   // Owner 10 Dec: sign in to Claude or ChatGPT subscriptions from the board (no terminal), keep several side by side,
   // and choose the one the agents use. Drawn with the TradJS renderer.
@@ -51,9 +76,21 @@ export function mountSubscriptions({ workspace, withPageToken, onDraw, onNote, o
     if (!r.ok) throw Error(data.error || "Could not update the subscriptions.");
     return data;
   }
+  function endSignIn(signIn) {
+    if (signIn.ended) { subscriptionSignIn = null; subscriptionsNote(""); drawSubscriptions(); return; }
+    signIn.cancelled = true;
+    void subscriptionPost({ action:"cancel", attempt:signIn.attempt }).catch(() => {});
+  }
+  async function copyDeviceCode(signIn, button) {
+    try { await navigator.clipboard.writeText(signIn.deviceCode); signIn.copied = "Copied"; }
+    catch { getSelection().selectAllChildren(button.parentElement.querySelector("code")); signIn.copied = "Copy failed"; }
+    drawSubscriptions();
+  }
   function subscriptionSignInNode(signIn, name) {
+    if (signIn.deviceCode) return ChatGPTCodeSignIn(signIn, { onCopy:e => void copyDeviceCode(signIn, e.target.closest("button")),
+      onNew:() => void beginSubscriptionSignIn(signIn.provider, signIn.requested), onCancel:() => endSignIn(signIn) });
     return h("div", { key:"signin", class:"subscription-signin" },
-          h("p", { key:"how" }, signIn.deviceCode ? "Open ChatGPT and enter this code: " + signIn.deviceCode : signIn.opensHere ? "The " + name + " sign-in page opened in the browser on this computer. Finish there; this window follows along." :
+          h("p", { key:"how" }, signIn.opensHere ? "The " + name + " sign-in page opened in the browser on this computer. Finish there; this window follows along." :
             "Open the " + name + " sign-in page, approve, then paste the code it shows."),
           h("a", { key:"link", href:signIn.url, target:"_blank", rel:"noopener" }, "Open the sign-in page"),
           signIn.takesCode ? h("form", { key:"code", onSubmit:e => { e.preventDefault(); sendSubscriptionCode(e.target.closest("form").querySelector("input")); } },
@@ -136,14 +173,18 @@ export function mountSubscriptions({ workspace, withPageToken, onDraw, onNote, o
     catch (error) { subscriptionsNote(error.message, true); }
   }
   async function beginSubscriptionSignIn(provider, account) {
+    const before = subscriptionSignIn;
+    if (before) before.renewing = true;
     subscriptionBusy = true; drawSubscriptions();
     subscriptionsNote("Opening the " + (subscriptionNames[provider] || provider) + " sign-in… The first time can take a minute.");
     try {
-      subscriptionSignIn = await subscriptionPost({ action:"signin", provider, account });
-      if (!subscriptionSignIn.opensHere) window.open(subscriptionSignIn.url, "_blank", "noopener");
+      const opened = await subscriptionPost({ action:"signin", provider, account });
+      subscriptionSignIn = { ...opened, requested:account, until:Date.now() + (opened.leftMs || 0) };
+      // With a one-time code the person copies it first and opens the page from the steps.
+      if (!opened.opensHere && !opened.deviceCode) window.open(subscriptionSignIn.url, "_blank", "noopener");
       subscriptionsNote("Waiting for the sign-in to finish…");
       watchSubscriptionSignIn();
-    } catch (error) { subscriptionsNote(error.message, true); }
+    } catch (error) { if (before) { clearInterval(subscriptionPoll); before.renewing = false; before.ended = error.message; subscriptionsNote(""); } else subscriptionsNote(error.message, true); }
     finally { subscriptionBusy = false; drawSubscriptions(); }
   }
   function watchSubscriptionSignIn() {
@@ -153,8 +194,9 @@ export function mountSubscriptions({ workspace, withPageToken, onDraw, onNote, o
       if (!current) { clearInterval(subscriptionPoll); return; }
       try {
         const state = await (await fetch(endpoint + (workspace ? "&attempt=" : "?attempt=") + encodeURIComponent(current.attempt), { cache:"no-store" })).json();
-        if (!state.done || subscriptionSignIn !== current) return;
+        if (!state.done || subscriptionSignIn !== current || current.renewing) return;
         clearInterval(subscriptionPoll);
+        if (current.deviceCode && !state.ok && !current.cancelled) { current.ended = state.detail || "The sign-in did not finish."; subscriptionsNote(""); drawSubscriptions(); return; }
         subscriptionSignIn = null;
         subscriptionsNote(state.detail || (state.ok ? "Signed in." : "The sign-in did not finish."), !state.ok);
         announce();

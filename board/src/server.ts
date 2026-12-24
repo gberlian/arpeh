@@ -48,7 +48,7 @@ import { isCustomId } from './harness/custom-urls.ts';
 import { forgetCustomLimits } from './harness/turn-routing.ts';
 import { connectCustomUrl, saveCustomUrl } from './custom-url-routes.ts';
 import { teamSubscriptions } from "./team-subscriptions.ts";
-import { cancelSubscriptionSignIn, listSubscriptions, removeSubscription, startSubscriptionSignIn, submitSubscriptionCode, subscriptionInUse, subscriptionSignInState, useSubscription } from './harness/subscriptions.ts';
+import { cancelSubscriptionSignIn, clearInterruptedSignIns, openSignIns, listSubscriptions, removeSubscription, startSubscriptionSignIn, submitSubscriptionCode, subscriptionInUse, subscriptionSignInState, useSubscription } from './harness/subscriptions.ts';
 import { probeClaudeCodeQuota, probeClaudeCodeQuotaOf } from './harness/claude-code.ts';
 import { handleWorkspaceChat, WORKSPACE_CHAT_ROUTE } from './workspace-chat.ts';
 import { movedProjectLocation, workspaceAlias } from './workspace-admin.ts';
@@ -92,6 +92,7 @@ if(process.env.APETOWN_AGENTS!=='off'){
 startServiceManager(s.root,config.features);
 // Owner 22 Dec: this start is the restart new turns waited for; they start now, and each minute any that arrived late.
 endHold(s.root);
+void clearInterruptedSignIns().catch(e=>console.error('Interrupted sign-ins:',(e as Error).message));
 const startHeld=()=>{for(const ray of projectNames(s.root)){try{const resumed=resumeHeldTurns(s.root,ray);if(resumed.length)console.log('Started after the board restart: '+ray+' '+resumed.join(', '));}catch(e){console.error('Held turns in '+ray+':',e);}}};
 setTimeout(startHeld,5000).unref?.();setInterval(startHeld,60_000).unref?.();
 // Owner 7 Dec: turns a restart cut off continue by themselves once the board is back.
@@ -281,7 +282,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
       }catch(error){r=Response.json({error:error instanceof Error?error.message:String(error)},{status:400});}
     } else if(p==='/api/board/running-turns'&&req.method==='GET') {
       // Turns running anywhere: restart only when this is empty (src/wait-idle.ts waits for it; owner 7 Dec).
-      r=Response.json({turns:projectNames(s.root).flatMap(ray=>{try{return runningTurns(s.root,ray);}catch{return [];}})},{headers:{'cache-control':'no-store'}});
+      r=Response.json({turns:[...projectNames(s.root).flatMap(ray=>{try{return runningTurns(s.root,ray);}catch{return [];}}),...openSignIns()]},{headers:{'cache-control':'no-store'}});
     } else if(p==='/api/board/subscription-usage'&&req.method==='GET') {
       // Owner 10 Dec: the Claude subscription's 5-hour and weekly quota above the chat. ?refresh asks Claude Code again, at most once a minute.
       // ?workspace reads the subscription that workspace uses; without it, the board default.
