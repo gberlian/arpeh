@@ -1,3 +1,4 @@
+import { changedCards } from "./requirement-changes.ts";
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -85,11 +86,16 @@ test("workspace agent creates a project and edits an existing one and its requir
     expect(listProjectChats(root, ray).some(chat => chat.projectId === charts.id)).toBe(true);
     expect((await run({ name:"project_edit", id:"2", args:{ project:"site", title:"Website", purpose:"Show the guide online" } })).isError).toBeFalsy();
     expect(boardProjects(root, ray).find(project => project.id === site.id)).toMatchObject({ title:"Website", purpose:"Show the guide online" });
-    expect(String((await run({ name:"board_requirement_add", id:"3", args:{ project:"Website", text:"The site loads", script:"true" } })).content)).toContain("PASS");
+    const added = String((await run({ name:"board_requirement_add", id:"3", args:{ project:"Website", text:"The site loads", script:"true" } })).content);
+    expect(added).toContain("PASS");
+    // The links under a reply read these answers, so they are checked on the tools' own words.
+    expect(changedCards("board_requirement_add", {}, added)).toMatchObject([{ text:"The site loads", change:"added" }]);
+    const loads = boardTasks(root, ray, site.id).find(task => task.text === "The site loads")!;
+    expect(changedCards("check_save", {}, String((await run({ name:"check_save", id:"6", args:{ project:"Website", card:loads.id, script:"echo ok" } })).content))).toEqual([{ id:loads.id, text:"The site loads", change:"check" }]);
     expect(boardTasks(root, ray, site.id).some(task => task.text === "The site loads")).toBe(true);
-    expect((await run({ name:"requirement_edit", id:"4", args:{ project:"Website", card:card.id, text:"The site shows the whole guide" } })).isError).toBeFalsy();
+    expect(changedCards("requirement_edit", {}, String((await run({ name:"requirement_edit", id:"4", args:{ project:"Website", card:card.id, text:"The site shows the whole guide" } })).content))).toEqual([{ id:card.id, text:"The site shows the whole guide", change:"edited" }]);
     expect(boardTask(root, ray, site.id, card.id).text).toBe("The site shows the whole guide");
-    expect((await run({ name:"board_card", id:"5", args:{ project:"Website", card:card.id, action:"delete" } })).isError).toBeFalsy();
+    expect(changedCards("board_card", {}, String((await run({ name:"board_card", id:"5", args:{ project:"Website", card:card.id, action:"delete" } })).content))).toEqual([{ id:card.id, text:"The site shows the whole guide", change:"deleted" }]);
     expect(boardTasks(root, ray, site.id).some(task => task.id === card.id)).toBe(false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

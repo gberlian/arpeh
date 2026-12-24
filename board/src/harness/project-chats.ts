@@ -28,6 +28,7 @@ import { chatFileNote, chatImageAttachments, chatImageView, discardChatImages, s
 import { taskToolTitle } from "../board-tasks.ts";
 import { turnErrorSummary } from "./model-fetch.ts";
 import { turnProduced, type Changed } from "./turn-produced.ts";
+import { boardTasks } from "../board-tasks.ts";
 
 export const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 type Card = { project: string; result: string; title: string; acceptance?: string };
@@ -653,7 +654,8 @@ function turnRow(root: string, ray: string, dir: string, chat: ProjectChat, id: 
   const facts = traceFacts(dir, id), events = readEvents(dir, id);
   const row: TurnRow = { facts, usd:facts?.usage ? modelUsage({ provider:facts.provider, model:facts.model, usage:facts.usage }).estimate : undefined,
     events:chatEvents(events, live), toolCount:events.filter(e => e.kind === "start" && !NOT_TOOLS.includes(e.name)).length,
-    produced:turnProduced(events, readChanged(dir, id), ray, chat.projectId, () => { try { return boardProjects(root, ray); } catch { return []; } }, (project, text) => forwardedTurn(root, ray, project, text)),
+    produced:turnProduced(events, readChanged(dir, id), ray, chat.projectId, () => { try { return boardProjects(root, ray); } catch { return []; } }, (project, text) => forwardedTurn(root, ray, project, text),
+      project => { try { return boardTasks(root, ray, project, true); } catch { return []; } }),
     commits:read<OutsideCommits>(turnCommitsFile(dir, id)) ?? undefined };
   if (live) turnRows.delete(place); else turnRows.set(place, { key, row });
   return row;

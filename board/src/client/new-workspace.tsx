@@ -1,4 +1,5 @@
 /** @jsxImportSource tradjs/client */
+import { enterAddsLine } from './touch';
 import { render } from 'tradjs/client';
 import { REPLY_LANGUAGES } from '../harness/reply-language';
 
@@ -130,7 +131,7 @@ function mountForm(host: HTMLElement, post: Post, cancel: (() => void) | null) {
     if (event.target === mission) fillName(); else ready();
   });
   mission.addEventListener('keydown', event => {
-    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || enterAddsLine()) return;
     event.preventDefault(); if (!create.disabled) form.requestSubmit();
   });
   new BroadcastChannel('board-subscriptions').onmessage = () => { if (host.isConnected && !creating) void probe(); };

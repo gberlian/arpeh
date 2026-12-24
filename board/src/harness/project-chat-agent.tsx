@@ -1,4 +1,5 @@
 // @jsxImportSource jsx-ai
+import { requirementLines } from "./requirement-changes.ts";
 import { remoteStatusText, serviceBindings } from "../remote-services.ts";
 import { publishedStatusText } from "../published-services.ts";
 import { configForModel } from "./model-catalog.ts";
@@ -106,15 +107,17 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
     try {
       const input = { id: randomUUID(), title: args.title, purpose: args.purpose, expectations: args.expectations };
       projectBrief(input);
-      const requirements = typeof args.requirements === "string"
-        ? args.requirements.split(/\r?\n/).map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter(Boolean) : [];
+      const requirements = requirementLines(args.requirements), cards: string[] = [];
       if (requirements.length > 24) return { content: "Give up to 24 starting requirements.", isError: true };
       const repository = await provisionRepository(root, ray, input.id, String(args.title ?? ""), parseRepositoryChoice(existingRepository(args.repository)), { folder: deps.repoFolder });
       const made = createDeliveryProject(root, ray, input, repository);
       if (readConfig(root, ray)) await enableDeliveryAgent(root, ray, made);
-      for (const text of requirements) await addRequirement(root, ray, made.id, text);
+      for (const text of requirements) {
+        const card = await addRequirement(root, ray, made.id, text);
+        cards.push("\n- card " + card.id + ": " + card.text.replace(/\s+/g, " ").slice(0, 160));
+      }
       return { content: "Created project " + made.title + " (ID " + made.id + ") with its own repository and its own agent" +
-        (requirements.length ? ", and " + requirements.length + " requirement cards whose checks the board's check writer is writing" : "") + "." };
+        (requirements.length ? ", and " + requirements.length + " requirement cards whose checks the board's check writer is writing" : "") + "." + cards.join("") };
     } catch (error) { return { content: (error as Error).message, isError: true }; }
   };
   return async (call: CanonicalToolCall, onOutput?: (chunk: string) => void) => {

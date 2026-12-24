@@ -18,6 +18,7 @@ import { openFileExplorer } from "./file-explorer";
 import { openNewWorkspace } from './new-workspace';
 import { createDictation, showDictation } from './dictation';
 import { overAnswerLimit } from '../decision-limits.ts';
+import { enterAddsLine } from './touch';
 export async function mountWorkspaceLegacy({ ray: RAY, token, view, taskBoard, access }) {
 const TASK_BOARD = !access && (taskBoard || location.hash.startsWith("#card"));
 let VIEW = view, DECISION_TOKEN = token;
@@ -2541,7 +2542,7 @@ workspaceLibrary.addEventListener("click", (e) => {
   if (doc) { e.preventDefault(); openDocument(doc.dataset.doc); }
 });
 rpm.addEventListener("click", (e) => { const a = e.target.closest("a[data-doc]"); if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); openDocument(a.dataset.doc); } });
-chatText.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); compose.requestSubmit(); } });
+chatText.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !enterAddsLine()) { e.preventDefault(); compose.requestSubmit(); } });
 chatText.addEventListener("input", () => { growChatText(); const draft = composerState(); draft.text = chatText.value; keepDraft(draft.id, draft.text); paintComposer(); });
 // The shared places switch in place (no reload); the address follows, so Back and a pasted link work.
 const placeHref = (v) => v === "project"
@@ -3526,8 +3527,46 @@ function drawParallelChat(data) {
 // result says: Asked "<title>" (<id>).
 // Owner 20 Dec: under a reply, what its turn produced: decisions, changed documents and Result files, requests sent to
 // other projects. Each opens it: the decision, the document, or that project's chat at the turn the request started.
+// Owner 23 Dec: a requirement the turn changed shows its card's status as it is now, read from the board's own list.
+const producedTask = id => { for (const project of deliveryData?.projects || []) { const task = project.tasks?.find(item => item.id === id); if (task) return task; } };
+function requirementState(task) {
+  if (!task) return null;
+  if (task.checking) return task.script ? ["running", "Running"] : ["unchecked", "Writing check"];
+  const lane = access ? task.lane : taskLane(task);
+  return lane === "passing" ? ["passing", "Passing"] : lane === "failing" ? ["failing", "Failing"] : ["unchecked", "Not checked yet"];
+}
+function producedRequirementNode(item) {
+  const task = producedTask(item.id), gone = item.change === "deleted" || !!deliveryData && !task;
+  const kind = ({ added:"Added", edited:"Edited", check:"Check changed", deleted:"Deleted" })[item.change];
+  const text = String(task?.text || item.text), start = text.length > 72 ? text.slice(0, 72).trimEnd() + "…" : text;
+  const state = gone ? (item.change === "deleted" ? null : ["unchecked", "No longer on the board"]) : requirementState(task);
+  const parts = [h("small", { key:"kind" }, kind), " " + start, state ? h("small", { key:"state", class:"req-state req-" + state[0] }, state[1]) : null];
+  if (gone) return h("span", { key:"req:" + item.id, class:"produced-gone", title:text }, ...parts);
+  return h("a", { key:"req:" + item.id, "data-produced-card":item.id, "data-produced-text":kind + ": " + text,
+    href:"/board/p/" + encodeURIComponent(RAY) + "?project=" + encodeURIComponent(task?.project || item.projectId) + "&requirement=" + encodeURIComponent(item.id) }, ...parts);
+}
+let producedStates = "";
+/** The chat's own data does not change when a check runs, so its requirement links are drawn again when the board's list does. */
+function refreshProducedRequirements() {
+  const items = (activeChatData?.turns || []).flatMap(turn => (turn.produced || []).filter(item => item.kind === "requirement"));
+  if (!items.length) return;
+  const states = JSON.stringify([activeChat, ...items.map(item => { const task = producedTask(item.id); return [item.id, task?.text, requirementState(task)]; })]);
+  if (states === producedStates) return;
+  producedStates = states;
+  drawParallelChat(activeChatData);
+}
+/** ?requirement=<card> (a link opened in a new tab) opens that card once. */
+function openLinkedRequirement() {
+  const url = new URL(location.href), id = url.searchParams.get("requirement");
+  if (!id || !P) return;
+  url.searchParams.delete("requirement");
+  history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+  const task = producedTask(id);
+  if (task) inspectBoardTask(task);
+}
 function producedNode(items) {
   return h("nav", { key:"produced", class:"turn-produced", "aria-label":"What this turn produced" }, items.map((item, i) => {
+    if (item.kind === "requirement") return producedRequirementNode(item);
     if (item.kind === "more") return h("span", { key:"more", class:"turn-produced-more" }, item.count + " more");
     const kind = item.kind === "decision" ? (item.answered ? "Answer read" : "Decision") : item.kind === "message" ? "Sent to" : item.result ? "Result" : ({ added:"Added", edited:"Edited", deleted:"Deleted" })[item.change] || "Document";
     // Owner 21 Dec: a document link says whether the turn added, edited or deleted it and opens its History at that change.
@@ -3568,6 +3607,11 @@ parallelLog.addEventListener("click", event => {
   const link = event.target.closest("a[href]");
   if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   if (link.dataset.producedDoc) { const d = link.dataset; event.preventDefault(); void openSourceInPanel(d.producedDoc, 0, false, d.producedChange ? { change:d.producedChange, from:d.producedFrom, to:d.producedTo } : null); return; }
+  if (link.dataset.producedCard) {
+    const task = producedTask(link.dataset.producedCard);
+    if (task) { event.preventDefault(); clearTimeout(sentHoverTimer); hideSentHover(); inspectBoardTask(task); }
+    return;
+  }
   if (link.dataset.producedTurn) { event.preventDefault(); openProducedTurn(link.dataset.producedProject, link.dataset.producedTurn); return; }
   if (openChatDocument(event, link) || !link.dataset.decision) return;
   event.preventDefault();
@@ -4544,7 +4588,8 @@ function projectTasksNodes(project) {
   const error = taskErrors.get(project.id);
   return [h('section', { class:'task-inbox', 'aria-label':'Requirements' }, heading('Inbox', inbox.length),
       mayManage() ? h('form', { class:'task-add', 'data-add-task':project.id },
-        h('textarea', { rows:'1', name:'text', maxlength:'4000', required:true, 'aria-label':'New requirement', placeholder:'Describe a requirement…', value:taskDrafts.get(project.id)?.text || '' })) : null,
+        h('textarea', { rows:'1', name:'text', enterkeyhint:'enter', maxlength:'4000', required:true, 'aria-label':'New requirement', placeholder:'Describe a requirement…', value:taskDrafts.get(project.id)?.text || '' }),
+        h('button', { type:'submit', class:'task-add-send' }, 'Add')) : null,
       h('p', { class:'delivery-error task-add-error', role:'alert' }, String(error || '')),
       h('div', { class:'task-items' }, inbox)),
     h('div', { class:'task-lanes' }, lane('Failing', failing), lane('Passing', passing))];
@@ -4668,6 +4713,8 @@ async function fetchDeliveryBoard() {
     if (!deliveryData.projects.some(project => project.id === selectedProject)) selectBoardProject(deliveryData.projects[0]?.id || "");
     else syncProjectChat();
     refreshBoardTaskPanel();
+    refreshProducedRequirements();
+    openLinkedRequirement();
   } catch (error) { deliveryError = error.message; }
   finally { renderDeliveryBoard(); void loadProjectDetail(); if (VIEW === "decisions") renderLibrary(); }
 }
@@ -4689,7 +4736,7 @@ rpm.addEventListener("focusout", e => {
 rpm.addEventListener("keydown", e => {
   // Task cards are role=button blocks (they hold their ⋯ menu): Enter and Space open them.
   if (e.target.matches?.(".board-task-card") && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.target.click(); return; }
-  if (!e.target.matches(".task-add textarea") || e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+  if (!e.target.matches(".task-add textarea") || e.key !== "Enter" || e.shiftKey || e.isComposing || enterAddsLine()) return;
   e.preventDefault();
   e.target.form.requestSubmit();
 });
@@ -4824,7 +4871,7 @@ function editInlineBrief(event) {
     if (e.isComposing) return;
     // Escape cancels the edit only; the window around it stays open.
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelled = true; input.blur(); }
-    if (e.key === "Enter" && (field === "title" || !e.shiftKey)) { e.preventDefault(); input.blur(); }
+    if (e.key === "Enter" && (enterAddsLine() ? input.tagName === "INPUT" : field === "title" || !e.shiftKey)) { e.preventDefault(); input.blur(); }
   };
   if (taskId) {
     input.onblur = async () => {

@@ -1,5 +1,6 @@
 import type { ChatEvent } from "./project-chats.ts";
 import { outsideOwnFiles } from "./generated-paths.ts";
+import { changedCards, mainChange, type RequirementChange } from "./requirement-changes.ts";
 
 /** One line of turns/<id>.changed.jsonl: files a merge brought to main, or Result files the turn wrote. */
 /** added and deleted (owner 21 Dec) mark how a merge changed each file; from..to are its commits. */
@@ -8,6 +9,8 @@ export type Produced =
   | { kind: "decision"; id: string; title: string; answered?: true }
   | { kind: "document"; ref: string; name: string; result?: true; change?: "added" | "edited" | "deleted"; from?: string; to?: string }
   | { kind: "message"; project: string; projectId: string; turn: string; text?: string; href?: string; selection?:string }
+  /** Without its status: the page reads the card's current one from the board it already polls. */
+  | { kind: "requirement"; id: string; projectId: string; text: string; change: RequirementChange }
   | { kind: "more"; count: number };
 
 const DOCUMENT = /\.(md|markdown|txt|csv)$/i;
@@ -20,13 +23,20 @@ const SHOWN_DOCUMENTS = 5;
 /** Owner 20 Dec: what a turn produced, shown as links under its reply: decisions it asked or read the answer of,
  * documents and Result files it changed, and requests it sent to other projects' agents. */
 export function turnProduced(events: readonly ChatEvent[], changed: readonly Changed[], ray: string, projectId: string | undefined,
-  projects: () => { id: string; title: string }[], forwarded?: (projectId: string, text: string) => string | undefined): Produced[] {
+  projects: () => { id: string; title: string }[], forwarded?: (projectId: string, text: string) => string | undefined,
+  cards?: (projectId: string) => { id: string; text: string }[]): Produced[] {
   const out: Produced[] = [], seen = new Set<string>();
   const add = (key: string, item: Produced) => { if (!seen.has(key)) { seen.add(key); out.push(item); } };
   const ends = new Map(events.filter((e): e is Extract<ChatEvent, { kind: "end" }> => e.kind === "end").map(e => [e.id, e]));
+  const requirements = new Map<string, Extract<Produced, { kind: "requirement" }>>();
   for (const e of events) {
     if (e.kind !== "start") continue;
     const end = ends.get(e.id);
+    for (const card of end ? changedCards(e.name, e.input, end.output, cards) : []) {
+      const named = String((e.input as { project?: unknown } | null)?.project ?? "").trim().toLowerCase(), before = requirements.get(card.id);
+      const project = card.projectId ?? (named ? projects().find(p => p.id === named || p.title.toLowerCase() === named)?.id : projectId);
+      requirements.set(card.id, { kind: "requirement", id: card.id, projectId: project ?? before?.projectId ?? "", text: card.text, change: mainChange(before?.change, card.change) });
+    }
     if (!end || end.failed) continue;
     const picked = /Runs on ([\w.-]+)(?: with (\w+) thinking)? for this request only/.exec(end.output);
     const badge = picked ? {selection:[picked[1],picked[2]].filter(Boolean).join(" · ")} : {};
@@ -49,6 +59,7 @@ export function turnProduced(events: readonly ChatEvent[], changed: readonly Cha
       if (m) add("m:" + m[2], { kind: "message", ...badge, project: m[1]!, projectId: "", turn: m[2]!, href: m[3]!, text: String(input?.text ?? "").trim().slice(0, 4000) });
     }
   }
+  out.push(...requirements.values());
   const docs: Produced[] = [];
   const addDoc = (key: string, item: Produced) => { if (!seen.has(key)) { seen.add(key); docs.push(item); } };
   for (const c of changed) {

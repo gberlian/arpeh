@@ -150,6 +150,14 @@ Under a reply, links name what its turn produced: decisions asked or read, docum
 
 ![[../../board/src/client/workspace-legacy.js#producedNode]]
 
+Requirements the turn added, reworded, deleted or gave another check are listed too, one link per card. The chat carries only the card and what happened to it; its status is read from the board's own list each time that list changes, and a click opens the card's window in the same tab, also for another project's card.
+
+![[../../board/src/harness/requirement-changes.ts#changedCards]]
+
+![[../../board/src/client/workspace-legacy.js#producedRequirementNode]]
+
+![[../../board/src/client/workspace-legacy.js#refreshProducedRequirements]]
+
 Links never point into hidden folders, installed dependencies or build output (node_modules, dist, build, android/app/build); a turn that changed more than five documents shows the first five and "N more".
 
 ![[../../board/src/harness/generated-paths.ts#generatedDir]]
@@ -508,6 +516,12 @@ An answer cut off partway counts as a failed load and is never kept. A slow load
 Every test run gets its own temporary folder and a watcher. When the run ends, is killed or loses the shell that started it, the watcher ends everything the run started and removes the folder:
 
 ![[../../board/test-reaper.ts#L7-L27]]
+
+## Enter on a touch screen
+
+In the chat box, the requirement box, a card's words and the New workspace form, Enter adds a line on a phone or tablet and only the button sends. On a computer Enter sends and Shift+Enter adds a line, at any window width.
+
+![[../../board/src/client/touch.ts#enterAddsLine]]
 
 ## Dictating a message or a decision answer
 
