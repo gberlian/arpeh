@@ -164,7 +164,7 @@ test("while the model thinks, the status line shows the time and the tokens prod
 test("the turn details, context and subscription usage windows open with their content and their switches work", async () => {
   await withPage(false, async (page) => {
     await page.evaluate('document.querySelector("#parallel-log button[data-chat-turn]").click()');
-    await page.waitForFunction('!!document.querySelector("#pbody .pcard.trace #copy-ref")', { timeout:15000 });
+    await page.waitForFunction('!!document.querySelector("#pbody .pcard.trace .trace-main #copy-ref")', { timeout:15000 });
     const trace = await page.evaluate('(() => { const b = document.getElementById("pbody"); const sw = b.querySelector("[data-trace-switch]"); const raw = b.querySelector("[data-trace-raw]"); const before = raw ? raw.hidden : null; if (sw) sw.click(); return { title:b.querySelector("h2").textContent, input:!!b.querySelector(".trace-payload"), before, after:raw ? raw.hidden : null }; })()') as any;
     expect(trace.title).toBe("Turn details");
     expect(trace.input).toBe(true);

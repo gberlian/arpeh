@@ -1605,7 +1605,7 @@ function tracePayloadNode(key, label, text, fallback) {
     text != null ? h("pre", { key:"text", class:"scroll-pane", tabindex:"0", "aria-label":label }, String(text)) :
       h("p", { key:"none", class:"mute" }, fallback || "Unavailable"));
 }
-function turnTraceNode(t) {
+function turnTraceNode(t, only) {
   const direct = t.auth === "chatgpt-plan";
   const native = t.provider === "codex" && !direct;
   const diagnostics = t.error && t.errorSummary && t.error !== t.errorSummary;
@@ -1631,6 +1631,7 @@ function turnTraceNode(t) {
     const starts = runs.map(tool => tool.startedMs).filter(v => v != null);
     const at = starts.length ? Math.min(...starts) : elapsed;
     elapsed = Math.max(elapsed, at) + (step.ms || 0);
+    if (only && !only.has(i)) return null;
     const k = step.tokens;
     const modelTime = step.modelMs == null ? "" : spanMs(step.modelMs) + " model";
     const caption = native ? "Codex App Server turn " + (i + 1) + " · " + calls +
@@ -1646,7 +1647,7 @@ function turnTraceNode(t) {
         h("div", { key:"head", class:"trace-tool-head" }, h("code", { key:"name" }, tool.name), tool.title || shell ? h("span", { key:"title", class:"tt" }, String(tool.title || tool.command.split(String.fromCharCode(10))[0])) : null,
           h("small", { key:"meta" }, [tool.error ? "Failed" : "", direct && tool.startedMs != null ? "+" + spanMs(tool.startedMs) : "",
             tool.ms != null ? spanMs(tool.ms) : ""].filter(Boolean).join(" · "))),
-        h("div", { key:"pair", class:"trace-pair" },
+        step.pending ? null : h("div", { key:"pair", class:"trace-pair" },
           h("div", { key:"in" }, h("h5", { key:"label" }, shell ? "Command" : "Input"), h("pre", { key:"text" }, String(shell ? tool.command : tool.args || "Unavailable"))),
           h("div", { key:"out" }, h("h5", { key:"label" }, "Output"), h("pre", { key:"text" }, String(tool.out ?? "Unavailable")))),
         // Owner 20 Dec: a picture the tool returned shows in its step; a click shows it full size.
@@ -1673,18 +1674,19 @@ function turnTraceNode(t) {
       tools:ordered.map(tool => ({ id:"trace-tool-" + i + "-" + runs.indexOf(tool), name:tool.name, bad:!!tool.error,
         title:String(tool.title || (typeof tool.command === "string" ? tool.command.split(String.fromCharCode(10))[0] : "")) })) });
     // Owner 19 Dec: no folds inside the window: every step shows its tools, commands and output.
-    return h("section", { key:"step:" + i, id:"trace-step-" + i, class:"trace-step" },
+    return h("section", { key:"step:" + i, id:"trace-step-" + i, class:"trace-step", "data-lazy-step":step.pending ? String(i) : undefined },
       h("header", { key:"caption", class:"trace-step-head" }, h("span", { key:"title", class:"trace-step-title" }, caption)),
         tokenLine,
       notes.map((note, n) => h("p", { key:"note:" + n, class:"trace-meta", "data-trace-formatted":"1" }, String(note.title || note.out || note.name))),
       count && !native ? reply : null,
       tools.length ? h("div", { key:"groups", class:"trace-groups", "data-trace-formatted":"1" }, tools) : null,
+      step.pending ? h("p", { key:"pending", class:"mute", "data-trace-formatted":"1", "data-lazy-note":"1" }, "Loading…") : null,
       !count || native ? reply : null,
-      h("div", { key:"raw", class:"trace-pair", "data-trace-raw":"1", hidden:true },
+      h("div", { key:"raw", class:"trace-pair", "data-trace-raw":"1", "data-lazy-raw":step.rawPending ? String(i) : undefined, hidden:true },
         tracePayloadNode("request", direct ? "Responses API request" : native && capture?.runtimeRequest ? "Codex App Server input" : native ? "Apetown prompt" : "Runtime input", capture?.request,
-          capture?.requestOmitted ? "Capture exceeded the size limit or could not be serialized." : "Input was not captured."),
+          step.rawPending ? "Loading…" : capture?.requestOmitted ? "Capture exceeded the size limit or could not be serialized." : "Input was not captured."),
         tracePayloadNode("response", direct ? "Responses API response" : native ? "Codex App Server output" : "Runtime output", capture?.response,
-          capture?.responseOmitted ? "Capture exceeded the size limit or could not be serialized." : "Output was not captured.")));
+          step.rawPending ? "Loading…" : capture?.responseOmitted ? "Capture exceeded the size limit or could not be serialized." : "Output was not captured.")));
   });
   // Owner 6 Dec: Copy reference comes first; the formatted view is the default and the runtime payloads show only in Raw.
   const chapterNav = chapters.length > 1 || chapters[0]?.tools.length > 2 ? h("nav", { key:"chapters", class:"trace-chapters", "aria-label":"Steps" },
@@ -1743,7 +1745,7 @@ function wireTraceChapters() {
     if (target && !target.getClientRects().length) target = target.closest(".trace-step");
     if (!target) return;
     pinned = button.closest("li[data-chapter]");
-    mark(pinned);
+    mark(pinned); panel.dataset.traceJump = target.id;
     target.scrollIntoView({ block:"start", behavior:"instant" });
     target.classList.remove("trace-flash"); void target.offsetWidth; target.classList.add("trace-flash");
   };
@@ -3610,20 +3612,122 @@ async function openChatInspection(title, url, draw) {
     if (!response.ok) throw Error(data.error || "Could not load details.");
     if (panelCard === request) draw(data);
   } catch (error) {
-    if (panelCard === request) panelRender(panelNoteNode(title, error.message));
+    if (panelCard !== request) return;
+    panelRender(h('div', { class:'pcard trace' }, h('h2', { key:'title' }, title), retryNode(inspectionProblem(error))));
+    pbody.querySelector('[data-retry]').onclick = () => openChatInspection(title, url, draw);
   }
+}
+function inspectionProblem(error) {
+  if (error?.name === 'TimeoutError' || error?.name === 'AbortError') return 'The board is taking too long to answer.';
+  if (error instanceof TypeError) return 'The board could not be reached.';
+  if (error instanceof SyntaxError) return 'The answer was cut off.';
+  return error?.message || 'The details could not be loaded.';
+}
+function retryNode(text) {
+  return h('p', { key:'note', class:'mute', role:'status' }, h('span', { key:'text' }, text), ' ', h('button', { key:'retry', type:'button', class:'trace-copy', 'data-retry':'1' }, 'Retry'));
+}
+for (const kind of ['wheel', 'touchmove', 'keydown', 'pointerdown']) panel.addEventListener(kind, event => {
+  if (!event.target.closest?.('[data-trace-jump]')) delete panel.dataset.traceJump;
+}, { passive:true });
+// Owner 23 Dec: Copy reference works at once (the turn is already known), the summary comes first, and a step's commands,
+// output and raw data load when that step is reached. A failed load says so plainly and offers Retry.
+function openTurnDetails(id, turn) {
+  delete panel.dataset.traceJump;
+  const url = thisChatUrl(id) + '/turns/' + encodeURIComponent(turn);
+  const ref = location.origin + location.pathname + location.search + '#turn-' + turn;
+  const request = { inspection:url }, open = () => panelCard === request;
+  const ask = async body => {
+    const response = await withPageToken(url, JSON.stringify(body), AbortSignal.timeout(20000));
+    const data = await response.json();
+    if (!response.ok) throw Error(data.error || 'The details could not be loaded.');
+    return data;
+  };
+  const frame = note => {
+    panelRender(h('div', { class:'pcard trace' }, h('h2', { key:'title' }, 'Turn details'),
+      h('button', { key:'copy', class:'trace-copy', type:'button', id:'copy-ref' }, 'Copy reference'), note));
+    wireCopyReference(ref);
+    panel.classList.add('wide');
+  };
+  const load = async () => {
+    frame(h('p', { key:'note', class:'mute', role:'status' }, 'Loading…'));
+    let data;
+    try { data = await ask({}); }
+    catch (error) {
+      if (!open()) return;
+      frame(retryNode(inspectionProblem(error)));
+      pbody.querySelector('[data-retry]').onclick = load;
+      return;
+    }
+    if (open()) draw(data);
+  };
+  const draw = data => {
+    panelRender(turnTraceNode(data));
+    wireCopyReference(ref);
+    const del = pbody.querySelector('#delete-turn');
+    if (del) del.onclick = async () => { del.disabled = true; if (await deleteChatTurn(turn)) closePanel(); else del.disabled = false; };
+    const asked = new Set();
+    // Redraws only these steps and keeps what the reader is looking at in place.
+    const place = indexes => {
+      const box = panel.getBoundingClientRect();
+      const mark = [...pbody.querySelectorAll('.trace-step, .trace-tool')].find(el => { const y = el.getBoundingClientRect().top; return y >= box.top - 2 && y < box.bottom; });
+      const markId = mark?.id, top = mark?.getBoundingClientRect().top;
+      const drawn = tradNodes(turnTraceNode(data, new Set(indexes)))[0];
+      const raw = !!pbody.querySelector('[data-trace-switch]')?.checked;
+      for (const i of indexes) {
+        const fresh = drawn.querySelector('#trace-step-' + i), old = pbody.querySelector('#trace-step-' + i);
+        if (!fresh || !old) continue;
+        for (const part of fresh.querySelectorAll('[data-trace-raw]')) part.hidden = !raw;
+        for (const part of fresh.querySelectorAll('[data-trace-formatted]')) part.hidden = raw;
+        old.replaceWith(fresh);
+      }
+      // A step just jumped to stays at the top while the steps around it load.
+      const jumped = panel.dataset.traceJump && document.getElementById(panel.dataset.traceJump), now = markId && document.getElementById(markId);
+      if (jumped?.getClientRects().length) jumped.scrollIntoView({ block:'start', behavior:'instant' });
+      else if (now) panel.scrollTop += now.getBoundingClientRect().top - top;
+      watch();
+    };
+    const want = async el => {
+      const isRaw = el.dataset.lazyRaw != null, i = Number(isRaw ? el.dataset.lazyRaw : el.dataset.lazyStep);
+      const from = Math.floor(i / data.pageSize) * data.pageSize, key = isRaw ? 'raw:' + i : 'page:' + from;
+      if (asked.has(key)) return;
+      asked.add(key);
+      try {
+        const part = await ask(isRaw ? { raw:i } : { from });
+        if (!open()) return;
+        if (isRaw) { data.steps[i] = { ...data.steps[i], capture:part.capture, rawPending:false }; return place([i]); }
+        part.steps.forEach((step, n) => { if (data.steps[from + n]) data.steps[from + n] = { ...data.steps[from + n], tools:step.tools, pending:false }; });
+        place(part.steps.map((_, n) => from + n));
+      } catch (error) {
+        if (!open()) return;
+        // Every step of the page that failed says so; one Retry loads them all.
+        const failed = isRaw ? [pbody.querySelector('[data-lazy-raw="' + i + '"]')] : Array.from({ length:data.pageSize }, (_, n) => pbody.querySelector('[data-lazy-step="' + (from + n) + '"]'));
+        const notes = failed.filter(Boolean).map(part => {
+          const note = tradNodes(retryNode(inspectionProblem(error)))[0], old = isRaw ? null : part.querySelector('[data-lazy-note]');
+          note.dataset.lazyNote = '1';
+          if (isRaw) part.replaceChildren(note); else { note.dataset.traceFormatted = '1'; note.hidden = !!old?.hidden; old ? old.replaceWith(note) : part.append(note); }
+          return note;
+        });
+        for (const note of notes) note.querySelector('[data-retry]').onclick = () => { for (const each of notes) each.textContent = 'Loading…'; asked.delete(key); want(el); };
+      }
+    };
+    const seen = new IntersectionObserver(rows => {
+      if (!open()) return seen.disconnect();
+      for (const row of rows) if (row.isIntersecting) want(row.target);
+    }, { root:panel, rootMargin:'400px 0px' });
+    const watch = () => { for (const el of pbody.querySelectorAll('[data-lazy-step], [data-lazy-raw]')) seen.observe(el); };
+    watch();
+  };
+  beginPanel(request);
+  panel.style.overflowAnchor = 'none';
+  load();
+  showPanel();
 }
 parallelLog.onclick = e => {
   const button = e.target.closest("button[data-chat-turn]");
   if (!button) return;
   // Owner 19 Dec: a workspace chat row opens the turn in the project chat that answered it.
   const id = button.dataset.turnChat || activeChat, turn = button.dataset.chatTurn;
-  openChatInspection("Turn details", thisChatUrl(id) + "/turns/" + encodeURIComponent(turn), data => {
-    panelRender(turnTraceNode(data));
-    wireCopyReference(location.origin + location.pathname + location.search + "#turn-" + turn);
-    const del = pbody.querySelector("#delete-turn");
-    if (del) del.onclick = async () => { del.disabled = true; if (await deleteChatTurn(turn)) closePanel(); else del.disabled = false; };
-  });
+  openTurnDetails(id, turn);
 };
 // Owner 6 Dec: Context shows the chat's context file, the exact Markdown sent with every new message, for the owner
 // to edit and save; the next turn uses the saved text. The last request as it was sent stays readable below.

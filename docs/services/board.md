@@ -93,6 +93,12 @@ On the left, a chapter list names each step (its number, tool count and the firs
 
 ![[../../board/src/client/workspace-legacy.js#wireTraceChapters]]
 
+Copy reference works as soon as the window opens. The summary and the step list come first; a step's commands, output and pictures load five steps at a time as they are reached, and its raw request and response only when Raw shows that step. A load that fails says why and offers Retry.
+
+![[../../board/src/client/workspace-legacy.js#openTurnDetails]]
+
+![[../../board/src/harness/project-chats.ts#projectChatTurnDetails]]
+
 ## Tool arguments that do not parse
 
 A backslash JSON does not escape is read as a plain backslash; arguments that still do not parse (a response cut off mid-call) go back to the model as that tool's error, and the turn goes on.

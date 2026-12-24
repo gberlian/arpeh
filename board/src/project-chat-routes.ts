@@ -47,7 +47,8 @@ export async function handleProjectChats(req: Request, root: string, names: stri
         if (memberName(req) && !fullAccess) throw new ChatError("Only the owner deletes messages.", 403);
         return Response.json(deleteChatTurn(root, ray, id, turnId));
       }
-      return Response.json(projectChatTurnDetails(root, ray, id, turnId));
+      const at = (value: unknown) => Number.isInteger(value) && (value as number) >= 0 ? value as number : undefined;
+      return Response.json(projectChatTurnDetails(root, ray, id, turnId, { from:at(asked?.from), raw:at(asked?.raw) }));
     }
     // Owner 7 Dec: Stop ends a running turn (model call, commands), records it as stopped by the owner and merges what
     // it changed. POST /chats/<id>/stop, or /chats/all/stop for every running turn; answers once the turns ended.

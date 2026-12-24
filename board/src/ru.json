@@ -381,5 +381,10 @@
   "Restarted": "Перезапущено",
   "More": "Ещё",
   "Add": "Добавить",
-  "Project": "Проект"
+  "Project": "Проект",
+  "The board is taking too long to answer.": "Доска слишком долго не отвечает.",
+  "The board could not be reached.": "Не удалось связаться с доской.",
+  "The answer was cut off.": "Ответ оборвался.",
+  "The details could not be loaded.": "Не удалось загрузить подробности.",
+  "Retry": "Повторить"
 }

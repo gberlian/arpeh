@@ -13,7 +13,7 @@ import { chatConnection } from "./chat-models.ts";
 import { restartHold } from "./restart-hold.ts";
 import type { RouteState } from "./turn-routing.ts";
 import { killProcessTree, spawnAsync } from "./tasks.ts";
-import { modelUsage, turnDetails, type RuntimeCapture } from "./turn-trace.ts";
+import { capturedUsage, modelUsage, turnDetails, type RuntimeCapture } from "./turn-trace.ts";
 import type { TurnRecord } from "./runner.tsx";
 import { appendTurnRecord, contextHistory, parseContextFile, renderContextFile, replaceContextSection, compactTurnRecords, extract, type MessageAttachment } from "jsx-ai";
 import { readWorkspaceSettings } from "../workspace-settings.ts";
@@ -84,6 +84,20 @@ function traceFacts(dir: string, id: string): TraceFacts | undefined {
   if (!trace) return;
   save(factsFile(dir, id), factsOf(trace));
   return factsOf(trace);
+}
+/** Owner 23 Dec (turn details timed out): nearly all of a trace is the raw requests and responses. Its steps without them are
+ * kept beside it, so turn details opens from a few KB and reads the trace only for one step's raw data. */
+type TraceSteps = Omit<ChatTrace, "steps"> & { steps: Omit<ChatTrace["steps"][number], "capture">[] };
+const stepsFile = (dir: string, id: string) => path.join(dir, "turns", id + ".steps.json");
+const stepsOf = (trace: ChatTrace): TraceSteps => ({ ...trace, steps: (trace.steps ?? []).map(({ capture, ...step }) => ({ ...step, modelTokens: step.modelTokens ?? capturedUsage(capture?.response) })) });
+function traceSteps(dir: string, id: string): TraceSteps | undefined {
+  const kept = read<TraceSteps>(stepsFile(dir, id));
+  if (kept) return kept;
+  const trace = read<ChatTrace>(traceFile(dir, id));
+  if (!trace) return;
+  const steps = stepsOf(trace);
+  save(stepsFile(dir, id), steps);
+  return steps;
 }
 /** Owner 20 Dec: what a turn changed (merged files, Result files), for the links under its reply. */
 const changedFile = (dir: string, id: string) => path.join(dir, "turns", id + ".changed.jsonl");
@@ -730,23 +744,33 @@ export async function projectChatContext(root: string, ray: string, id: string, 
     raw:next, lastRequest, busy:busy(turns.at(-1)) };
 }
 
-export function projectChatTurnDetails(root: string, ray: string, id: string, turnId: string) {
+const DETAIL_PAGE = 5;
+/** The summary of a turn: its numbers, and each step with its text and tool titles. `from` answers the tools of one page of
+ * steps with input, output and pictures; `raw` answers one step's captured request and response. */
+export function projectChatTurnDetails(root: string, ray: string, id: string, turnId: string, want: { from?: number; raw?: number } = {}) {
   const chat = getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
   const turn = CHAT_ID.test(turnId) && readTurn(dir, turnId);
   if (!turn) throw new ChatError("Turn not found.", 404);
-  const trace = read<ChatTrace>(traceFile(dir, turnId));
+  const trace = traceSteps(dir, turnId);
   const events = readEvents(dir, turnId);
+  const order = [...new Set([...(trace?.steps ?? []).map(step => step.index), ...events.flatMap(e => e.kind === "start" ? [e.step ?? 0] : [])])].sort((a, b) => a - b);
+  if (want.raw !== undefined) {
+    const capture = read<ChatTrace>(traceFile(dir, turnId))?.steps.find(step => step.index === order[want.raw!])?.capture;
+    return { step: want.raw, capture: capture ?? null };
+  }
+  const page = new Set(want.from === undefined ? [] : order.slice(want.from, want.from + DETAIL_PAGE));
   const ends = new Map(events.filter(e => e.kind === "end").map(e => [e.id, e]));
-  const steps = new Map((trace?.steps ?? []).map(step => [step.index, { ...step, tools: [] as TurnRecord["steps"][number]["tools"] }]));
+  type Step = { index: number; ms?: number; tools: TurnRecord["steps"][number]["tools"] };
+  const steps = new Map<number, Step>((trace?.steps ?? []).map(step => [step.index, { ...step, tools: [] }]));
   for (const e of events) {
     if (e.kind !== "start") continue;
     const index = e.step ?? 0;
-    const step = steps.get(index) ?? { index, capture: {}, tools: [] };
+    const step: Step = steps.get(index) ?? { index, tools: [] };
     const end = ends.get(e.id);
     step.tools.push({ name: e.name, title: e.title && e.name !== "task_check" ? e.title : taskToolTitle(root, ray, chat.projectId, e.name, e.input, e.title),
       args: typeof e.input === "string" ? e.input : JSON.stringify(e.input, null, 2),
-      out: end?.output, error: end?.failed, images: toolImages(root, ray, id, e, end),
+      out: end?.output, error: end?.failed, images: page.has(index) ? toolImages(root, ray, id, e, end) : undefined,
       startedMs: e.at ? Date.parse(e.at) - Date.parse(turn.at) : undefined,
       ms: end?.durationMs ?? (e.at && end?.at ? Date.parse(end.at) - Date.parse(e.at) : undefined) });
     steps.set(index, step);
@@ -754,8 +778,13 @@ export function projectChatTurnDetails(root: string, ray: string, id: string, tu
   const recorded = [...steps.values()].sort((a, b) => a.index - b.index);
   const details = turnDetails({ at: turn.at, model: trace?.model ?? turn.model ?? "", provider: trace?.provider ?? turn.provider ?? "", auth: trace?.auth ?? turn.auth,
     ms: trace?.ms, usage: trace?.usage, message: turn.text, answer: turn.answer ?? "", error: turn.error,
-    steps: recorded.map(step => ({ ...step, ms: step.ms ?? 0 })) }, recorded.map(step => step.capture));
-  return { ...details, toolExecution:trace?.toolExecution, stopReason:trace?.reason, busy:busy(turn), deletable:!busy(turn) };
+    steps: recorded.map(step => ({ ...step, ms: step.ms ?? 0 })) }, []);
+  if (want.from !== undefined) return { from: want.from, steps: details.steps.slice(want.from, want.from + DETAIL_PAGE).map(step => ({ tools: step.tools })) };
+  const traced = new Set((trace?.steps ?? []).map(step => step.index));
+  const light = details.steps.map((step, i) => ({ ...step, pending: step.tools.length > 0, rawPending: traced.has(recorded[i]!.index),
+    tools: step.tools.map(tool => ({ name: tool.name, title: tool.title || ("command" in tool && typeof tool.command === "string" ? tool.command.split("\n")[0] : undefined),
+      error: tool.error, startedMs: tool.startedMs, ms: tool.ms })) }));
+  return { ...details, steps: light, pageSize: DETAIL_PAGE, toolExecution:trace?.toolExecution, stopReason:trace?.reason, busy:busy(turn), deletable:!busy(turn) };
 }
 
 /** Owner 10 Dec: delete a finished message with its reply (failed "Continue" turns clutter the chat). Its files move to
@@ -1043,7 +1072,7 @@ export async function runProjectChatTurn(
       route:state => { Object.assign(turn!,state); save(file,turn!); },
       turnStarted:Date.parse(turn.at), attachments, stop:stop.signal,
       record: event => appendFileSync(eventFile(dir, turnId), JSON.stringify(event) + "\n"),
-      recordTrace: trace => { traced = trace; save(factsFile(dir, turnId), factsOf(trace)); save(traceFile(dir, turnId), trace); },
+      recordTrace: trace => { traced = trace; save(factsFile(dir, turnId), factsOf(trace)); save(stepsFile(dir, turnId), stepsOf(trace)); save(traceFile(dir, turnId), trace); },
       live: map => { if (Object.keys(map).length) save(liveFile(dir, turnId), map); else rmSync(liveFile(dir, turnId), { force: true }); } });
     clearInterval(stopTimer);
     answer = await mergeAtTurnEnd(root, ray, id, dir, turnId, answer);
