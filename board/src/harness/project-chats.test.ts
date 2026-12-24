@@ -1,19 +1,51 @@
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { handleProjectChats } from "../project-chat-routes.ts";
-import { checkoutOfRepository, checkoutPath, createProjectChat, projectAgentRepository, getProjectChat, listProjectChats, plainGitError, preparingProjects, prepareProjectCheckout, projectChatView } from "./project-chats.ts";
+import {
+  checkoutOfRepository,
+  checkoutPath,
+  createProjectChat,
+  projectAgentRepository,
+  getProjectChat,
+  listProjectChats,
+  plainGitError,
+  preparingProjects,
+  prepareProjectCheckout,
+  projectChatView,
+} from "./project-chats.ts";
 import { projectChatTools } from "./project-chat-agent.tsx";
 import { chatSetup, projectChatPrompt } from "./project-chat-prompt.ts";
 import { continuationMessage } from "./project-chats.ts";
 
 test("Continue gives the agent the original request and completed tool results", () => {
   const message = continuationMessage("Complete the catalogue.", [
-    { kind:"start", id:"edit", name:"run", title:"Write recipes", input:{} },
-    { kind:"end", id:"edit", output:"Saved recipes.json", failed:false },
-    { kind:"start", id:"waiting", name:"run", title:"Run integration check", input:{} },
+    {
+      kind: "start",
+      id: "edit",
+      name: "run",
+      title: "Write recipes",
+      input: {},
+    },
+    { kind: "end", id: "edit", output: "Saved recipes.json", failed: false },
+    {
+      kind: "start",
+      id: "waiting",
+      name: "run",
+      title: "Run integration check",
+      input: {},
+    },
   ]);
   expect(message).toContain("Complete the catalogue.");
   expect(message).toContain("Write recipes\n  Saved recipes.json");
@@ -23,11 +55,18 @@ test("Continue gives the agent the original request and completed tool results",
 test("parallel chats branch from the same commit, retain their own edits, and stay in their workspace", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "apetown-parallel-chats-"));
   const workspace = path.join(root, "museum");
-  const git = (dir: string, ...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "pipe" }).toString().trim();
+  const git = (dir: string, ...args: string[]) =>
+    execFileSync("git", args, { cwd: dir, stdio: "pipe" }).toString().trim();
   try {
     mkdirSync(path.join(workspace, ".board"), { recursive: true });
-    writeFileSync(path.join(workspace, ".board", "harness.json"), JSON.stringify({ provider: "codex", auth: "oauth" }));
-    writeFileSync(path.join(workspace, "GOALS.md"), "# Museum\n\n## 1. Open the museum\n- **Plan:**\n  - [ ] Draft a welcome sign\n    acceptance: Include hours.\n");
+    writeFileSync(
+      path.join(workspace, ".board", "harness.json"),
+      JSON.stringify({ provider: "codex", auth: "oauth" }),
+    );
+    writeFileSync(
+      path.join(workspace, "GOALS.md"),
+      "# Museum\n\n## 1. Open the museum\n- **Plan:**\n  - [ ] Draft a welcome sign\n    acceptance: Include hours.\n",
+    );
     writeFileSync(path.join(workspace, "sign.txt"), "Original sign");
     git(workspace, "init", "-q");
     git(workspace, "config", "user.name", "Chat Test");
@@ -35,7 +74,11 @@ test("parallel chats branch from the same commit, retain their own edits, and st
     git(workspace, "add", ".");
     git(workspace, "commit", "-qm", "Start workspace");
     const [first, second] = await Promise.all([
-      createProjectChat(root, "museum", { title: "Welcome", result: "1", index: 0 }),
+      createProjectChat(root, "museum", {
+        title: "Welcome",
+        result: "1",
+        index: 0,
+      }),
       createProjectChat(root, "museum", { title: "Hours" }),
     ]);
     expect(first.card?.acceptance).toBe("Include hours.");
@@ -46,34 +89,93 @@ test("parallel chats branch from the same commit, retain their own edits, and st
       writeFileSync(path.join(checkout, "sign.txt"), chat.title);
       git(checkout, "commit", "-qam", chat.title);
     }
-    const views = await Promise.all([first, second].map(chat => projectChatView(root, "museum", chat.id)));
-    expect(views.map(view => readFileSync(path.join(view.checkout, "sign.txt"), "utf8"))).toEqual(["Welcome", "Hours"]);
+    const views = await Promise.all(
+      [first, second].map((chat) => projectChatView(root, "museum", chat.id)),
+    );
+    expect(
+      views.map((view) =>
+        readFileSync(path.join(view.checkout, "sign.txt"), "utf8"),
+      ),
+    ).toEqual(["Welcome", "Hours"]);
     expect(views[0]!.head).not.toBe(views[1]!.head);
-    expect(readFileSync(path.join(workspace, "sign.txt"), "utf8")).toBe("Original sign");
+    expect(readFileSync(path.join(workspace, "sign.txt"), "utf8")).toBe(
+      "Original sign",
+    );
     expect(git(workspace, "status", "--short")).toBe("");
     expect(listProjectChats(root, "other")).toEqual([]);
 
-    const detail = (ray: string) => new Request("http://localhost/api/rays/" + ray + "/chats/" + first.id);
-    expect((await handleProjectChats(detail("other"), root, ["museum", "other"], false)).status).toBe(404);
-    const untrusted = new Request(detail("museum"), { method: "POST", body: "{}" });
-    expect((await handleProjectChats(untrusted, root, ["museum"], false)).status).toBe(403);
+    const detail = (ray: string) =>
+      new Request("http://localhost/api/rays/" + ray + "/chats/" + first.id);
+    expect(
+      (
+        await handleProjectChats(
+          detail("other"),
+          root,
+          ["museum", "other"],
+          false,
+        )
+      ).status,
+    ).toBe(404);
+    const untrusted = new Request(detail("museum"), {
+      method: "POST",
+      body: "{}",
+    });
+    expect(
+      (await handleProjectChats(untrusted, root, ["museum"], false)).status,
+    ).toBe(403);
 
     const checkout = checkoutPath(root, "museum", first.id);
     const execute = projectChatTools(root, "museum", checkout);
-    const { toolList } = projectChatPrompt("museum", first, checkout, { provider: "codex", auth: "oauth", model: "test" }, root);
-    expect(toolList.map(tool => tool.name)).toContain("card_add");
-    const add = await execute({ id: "add", name: "card_add", args: { result: 1, text: "Plan the audio guide", duration: "30m" } });
+    const { toolList, system } = projectChatPrompt(
+      "museum",
+      first,
+      checkout,
+      { provider: "codex", auth: "oauth", model: "test" },
+      root,
+    );
+    for (const phrase of [
+      "linked under the reply",
+      "one or two sentences",
+      "essential caveats",
+      "unless the user explicitly asks",
+      "raw preview URL",
+    ])
+      expect(system).toContain(phrase);
+    expect(toolList.map((tool) => tool.name)).toContain("card_add");
+    const add = await execute({
+      id: "add",
+      name: "card_add",
+      args: { result: 1, text: "Plan the audio guide", duration: "30m" },
+    });
     expect(add.isError).toBeUndefined();
     const shared = await execute({ id: "list", name: "card_list", args: {} });
     expect(shared.content).toContain("Plan the audio guide");
     // Owner 6 Dec: bash covers files; read_file and write_file are gone from chats.
-    expect((await execute({ id: "old", name: "read_file", args: { path: "GOALS.md" } })).isError).toBe(true);
-    const file = await execute({ id: "read", name: "run", args: { command: "cat GOALS.md" } });
+    expect(
+      (
+        await execute({
+          id: "old",
+          name: "read_file",
+          args: { path: "GOALS.md" },
+        })
+      ).isError,
+    ).toBe(true);
+    const file = await execute({
+      id: "read",
+      name: "run",
+      args: { command: "cat GOALS.md" },
+    });
     expect(file.content).toContain("Museum");
     expect(file.content).not.toContain("Plan the audio guide");
-    const privateWrite = await execute({ id: "write", name: "run", args: { command: "printf 'Audio guide draft' > notes.md" } });
+    const privateWrite = await execute({
+      id: "write",
+      name: "run",
+      args: { command: "printf 'Audio guide draft' > notes.md" },
+    });
     expect(privateWrite.isError).toBeUndefined();
-    expect(readFileSync(path.join(checkout, "notes.md"), "utf8")).toBe("Audio guide draft");
+    expect(readFileSync(path.join(checkout, "notes.md"), "utf8")).toBe(
+      "Audio guide draft",
+    );
     expect(() => readFileSync(path.join(workspace, "notes.md"))).toThrow();
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -83,45 +185,92 @@ test("parallel chats branch from the same commit, retain their own edits, and st
 test("a numbered project's agent works in the project's own repository and follows it when it changes (7 Dec)", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "apetown-project-repo-"));
   const workspace = path.join(root, "museum");
-  const git = (dir: string, ...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "pipe" }).toString().trim();
+  const git = (dir: string, ...args: string[]) =>
+    execFileSync("git", args, { cwd: dir, stdio: "pipe" }).toString().trim();
   const repo = (dir: string, file: string) => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, file), file);
-    git(dir, "init", "-q"); git(dir, "config", "user.name", "T"); git(dir, "config", "user.email", "t@localhost");
-    git(dir, "add", "."); git(dir, "commit", "-qm", "start");
+    git(dir, "init", "-q");
+    git(dir, "config", "user.name", "T");
+    git(dir, "config", "user.email", "t@localhost");
+    git(dir, "add", ".");
+    git(dir, "commit", "-qm", "start");
   };
   try {
     mkdirSync(path.join(workspace, ".board"), { recursive: true });
-    writeFileSync(path.join(workspace, ".board", "harness.json"), JSON.stringify({ provider: "codex", auth: "oauth" }));
+    writeFileSync(
+      path.join(workspace, ".board", "harness.json"),
+      JSON.stringify({ provider: "codex", auth: "oauth" }),
+    );
     repo(workspace, "GOALS.md");
-    const site = path.join(root, "site"), other = path.join(root, "other");
-    repo(site, "site.html"); repo(other, "other.html");
+    const site = path.join(root, "site"),
+      other = path.join(root, "other");
+    repo(site, "site.html");
+    repo(other, "other.html");
     // An existing chat for project 5 whose checkout was made from the workspace repository (the 7 Dec bug).
     const made = await createProjectChat(root, "museum", { title: "Site" });
-    const file = path.join(root, "museum", ".board", "harness", "chats", made.id, "chat.json");
+    const file = path.join(
+      root,
+      "museum",
+      ".board",
+      "harness",
+      "chats",
+      made.id,
+      "chat.json",
+    );
     const chat = { ...made, projectId: "5" };
     writeFileSync(file, JSON.stringify(chat));
     const checkout = checkoutPath(root, "museum", made.id);
     const kept = path.join(root, "kept");
-    mkdirSync(kept); writeFileSync(path.join(kept, "x"), "x");
+    mkdirSync(kept);
+    writeFileSync(path.join(kept, "x"), "x");
     symlinkSync(kept, path.join(checkout, "node_modules"), "junction");
     writeFileSync(path.join(checkout, "draft.md"), "unsaved");
-    writeFileSync(path.join(workspace, ".board", "project-repos.json"), JSON.stringify({ "5": site }));
+    writeFileSync(
+      path.join(workspace, ".board", "project-repos.json"),
+      JSON.stringify({ "5": site }),
+    );
 
     expect(await prepareProjectCheckout(root, "museum", chat)).toBe(checkout);
     expect(checkoutOfRepository(checkout, site)).toBe(true);
     expect(existsSync(path.join(checkout, "site.html"))).toBe(true);
     expect(git(checkout, "branch", "--show-current")).toBe(chat.branch);
-    const aside = readdirSync(path.dirname(checkout)).find(name => name.startsWith("checkout-old-"))!;
-    expect(readFileSync(path.join(path.dirname(checkout), aside, "draft.md"), "utf8")).toBe("unsaved");
-    expect(checkoutOfRepository(path.join(path.dirname(checkout), aside), workspace)).toBe(true);
+    const aside = readdirSync(path.dirname(checkout)).find((name) =>
+      name.startsWith("checkout-old-"),
+    )!;
+    expect(
+      readFileSync(
+        path.join(path.dirname(checkout), aside, "draft.md"),
+        "utf8",
+      ),
+    ).toBe("unsaved");
+    expect(
+      checkoutOfRepository(path.join(path.dirname(checkout), aside), workspace),
+    ).toBe(true);
     expect(readFileSync(path.join(kept, "x"), "utf8")).toBe("x");
-    const setup = chatSetup("museum", getProjectChat(root, "museum", made.id), checkout, { repository: projectAgentRepository(root, "museum", "5") });
-    expect(setup).toContain("Repository: " + projectAgentRepository(root, "museum", "5") + " · Branch: " + chat.branch + " · Checkout: " + checkout);
-    expect(getProjectChat(root, "museum", made.id).base).toBe(git(site, "rev-parse", "HEAD"));
+    const setup = chatSetup(
+      "museum",
+      getProjectChat(root, "museum", made.id),
+      checkout,
+      { repository: projectAgentRepository(root, "museum", "5") },
+    );
+    expect(setup).toContain(
+      "Repository: " +
+        projectAgentRepository(root, "museum", "5") +
+        " · Branch: " +
+        chat.branch +
+        " · Checkout: " +
+        checkout,
+    );
+    expect(getProjectChat(root, "museum", made.id).base).toBe(
+      git(site, "rev-parse", "HEAD"),
+    );
 
     // The project's repository changes: the next turn's checkout comes from the new one, no restart.
-    writeFileSync(path.join(workspace, ".board", "project-repos.json"), JSON.stringify({ "5": other }));
+    writeFileSync(
+      path.join(workspace, ".board", "project-repos.json"),
+      JSON.stringify({ "5": other }),
+    );
     await prepareProjectCheckout(root, "museum", chat);
     expect(checkoutOfRepository(checkout, other)).toBe(true);
     expect(preparingProjects(root, "museum")).toEqual({});
@@ -136,42 +285,103 @@ test("a numbered project's agent works in the project's own repository and follo
 });
 
 test("git's raw output never reaches the page: one plain line (owner 7 Dec)", () => {
-  const raw = "Preparing worktree (new branch 'x')\nUpdating files:  28% (1057/3658)\rUpdating files:  70% (2561/3658)\nfatal: could not create directory 'C:/x'\n";
-  expect(plainGitError(raw, "Could not prepare the working copy")).toBe("Could not prepare the working copy: could not create directory 'C:/x'");
-  expect(plainGitError("Updating files:  28% (1057/3658)")).toBe("Git command failed.");
+  const raw =
+    "Preparing worktree (new branch 'x')\nUpdating files:  28% (1057/3658)\rUpdating files:  70% (2561/3658)\nfatal: could not create directory 'C:/x'\n";
+  expect(plainGitError(raw, "Could not prepare the working copy")).toBe(
+    "Could not prepare the working copy: could not create directory 'C:/x'",
+  );
+  expect(plainGitError("Updating files:  28% (1057/3658)")).toBe(
+    "Git command failed.",
+  );
 });
 
 import { deleteChatTurn, readChatContext } from "./project-chats.ts";
 test("deleting a message removes it from the chat and from the agent's context", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "apetown-delete-turn-"));
   const workspace = path.join(root, "museum");
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: workspace, stdio: "pipe" });
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: workspace, stdio: "pipe" });
   try {
     mkdirSync(path.join(workspace, ".board"), { recursive: true });
-    writeFileSync(path.join(workspace, ".board", "harness.json"), JSON.stringify({ provider: "codex", auth: "oauth" }));
+    writeFileSync(
+      path.join(workspace, ".board", "harness.json"),
+      JSON.stringify({ provider: "codex", auth: "oauth" }),
+    );
     writeFileSync(path.join(workspace, "GOALS.md"), "# Museum\n");
-    git("init", "-q"); git("config", "user.name", "T"); git("config", "user.email", "t@localhost"); git("add", "."); git("commit", "-qm", "start");
+    git("init", "-q");
+    git("config", "user.name", "T");
+    git("config", "user.email", "t@localhost");
+    git("add", ".");
+    git("commit", "-qm", "start");
     const chat = await createProjectChat(root, "museum", { title: "Hours" });
     const dir = path.join(workspace, ".board", "harness", "chats", chat.id);
-    const kept = "11111111-1111-4111-8111-111111111111", failed = "22222222-2222-4222-8222-222222222222";
+    const kept = "11111111-1111-4111-8111-111111111111",
+      failed = "22222222-2222-4222-8222-222222222222";
     mkdirSync(path.join(dir, "turns"), { recursive: true });
-    writeFileSync(path.join(dir, "turns", kept + ".json"), JSON.stringify({ id: kept, at: "2026-12-10T12:00:00.000Z", endedAt: "2026-12-10T12:01:00.000Z", text: "Write the opening hours", answer: "Hours written." }));
-    writeFileSync(path.join(dir, "turns", failed + ".json"), JSON.stringify({ id: failed, at: "2026-12-10T12:59:00.000Z", endedAt: "2026-12-10T12:59:02.000Z", text: "Continue", error: "Claude Code could not reply." }));
-    writeFileSync(path.join(dir, "turns", failed + ".trace.json"), JSON.stringify({ provider: "claude", auth: "oauth", model: "m", steps: [] }));
+    writeFileSync(
+      path.join(dir, "turns", kept + ".json"),
+      JSON.stringify({
+        id: kept,
+        at: "2026-12-10T12:00:00.000Z",
+        endedAt: "2026-12-10T12:01:00.000Z",
+        text: "Write the opening hours",
+        answer: "Hours written.",
+      }),
+    );
+    writeFileSync(
+      path.join(dir, "turns", failed + ".json"),
+      JSON.stringify({
+        id: failed,
+        at: "2026-12-10T12:59:00.000Z",
+        endedAt: "2026-12-10T12:59:02.000Z",
+        text: "Continue",
+        error: "Claude Code could not reply.",
+      }),
+    );
+    writeFileSync(
+      path.join(dir, "turns", failed + ".trace.json"),
+      JSON.stringify({
+        provider: "claude",
+        auth: "oauth",
+        model: "m",
+        steps: [],
+      }),
+    );
     rmSync(path.join(dir, "context.md"), { force: true });
-    const texts = async () => (await projectChatView(root, "museum", chat.id)).turns.map(turn => turn.text);
+    const texts = async () =>
+      (await projectChatView(root, "museum", chat.id)).turns.map(
+        (turn) => turn.text,
+      );
     expect(readChatContext(root, "museum", chat.id)).toContain("> Continue");
     expect(await texts()).toEqual(["Write the opening hours", "Continue"]);
-    expect(deleteChatTurn(root, "museum", chat.id, failed)).toEqual({ deleted: failed });
+    expect(deleteChatTurn(root, "museum", chat.id, failed)).toEqual({
+      deleted: failed,
+    });
     expect(await texts()).toEqual(["Write the opening hours"]);
     const context = readChatContext(root, "museum", chat.id);
     expect(context).not.toContain("> Continue");
     expect(context).toContain("Write the opening hours");
-    expect(readdirSync(path.join(dir, "deleted")).sort()).toEqual([failed + ".facts.json", failed + ".json", failed + ".trace.json"]);
+    expect(readdirSync(path.join(dir, "deleted")).sort()).toEqual([
+      failed + ".facts.json",
+      failed + ".json",
+      failed + ".trace.json",
+    ]);
     // The page's own request: POST { delete:true } on the message.
-    const res = await handleProjectChats(new Request("http://x/api/rays/museum/chats/" + chat.id + "/turns/" + kept, { method: "POST", body: JSON.stringify({ delete: true }) }), root, ["museum"], true);
+    const res = await handleProjectChats(
+      new Request(
+        "http://x/api/rays/museum/chats/" + chat.id + "/turns/" + kept,
+        { method: "POST", body: JSON.stringify({ delete: true }) },
+      ),
+      root,
+      ["museum"],
+      true,
+    );
     expect(res.status).toBe(200);
     expect(await texts()).toEqual([]);
-    expect(readChatContext(root, "museum", chat.id)).not.toContain("Write the opening hours");
-  } finally { rmSync(root, { recursive: true, force: true }); }
+    expect(readChatContext(root, "museum", chat.id)).not.toContain(
+      "Write the opening hours",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

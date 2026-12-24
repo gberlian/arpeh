@@ -408,8 +408,9 @@ The chat picker groups Claude and GPT and offers the newest revision of each fam
 ![[../../board/src/current-models.ts#currentModels]]
 ![[../../board/src/client/model-menu.ts#fillModelMenu]]
 
-Below the models the menu names the subscriptions that answer Claude and GPT here, with their state. Choosing one opens the subscription settings.
+The menu lists models only. Manage subscriptions in Settings. Existing documents linked under replies open in Read; History selects the turn’s changes. Deleted documents open directly in History.
 
+![[../../board/src/harness/document-reply.ts#DOCUMENT_REPLY]]
 ![[../../board/src/harness/answering.ts#answeringSubscriptions]]
 ![[../../board/src/harness/project-chats.ts#startQueuedTurn]]
 

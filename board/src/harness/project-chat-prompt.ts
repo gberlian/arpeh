@@ -481,6 +481,7 @@ export const APP_SERVICE_LINE =
 export const HOW_IT_WORKS_LINE =
   "Every project keeps one main document, docs/how-it-works.md, that says exactly how the project works now: what it delivers, its parts, and how a request or a piece of data passes through them. Every service the project runs has its own document, docs/services/<service name>.md, that says exactly how that service's code works; the main document embeds each one. These documents show the code itself, never a copy or a paraphrase of it: embed the function, class, constant or type by its name on a line of its own, with the file's path relative to the document, ![[../src/file.ts#functionName]] (a line range, #L10-L20, only for code that has no name; ![[../site/page.html]] with no name shows the web page itself), so the document always shows the current code. When a turn changes how something works, bring these documents up to date in the same turn; when one is missing, write it for the part you touched.";
 
+import { DOCUMENT_REPLY } from "./document-reply.ts";
 export const PLAIN_REPLY_LINE =
   "Reply in the owner's terms: what they will see, what you verified and what is still open. Leave out file, function and field names and system tools unless the owner asks how it works, and explain in a few words any term the owner has not used. Describe what the product does now, never the old code you found on the way.";
 
@@ -568,6 +569,7 @@ export function projectChatPrompt(
       APP_SERVICE_LINE,
       PUBLISH_LINE,
       PLAIN_REPLY_LINE,
+      DOCUMENT_REPLY,
       NO_FILLER_LINE,
       HOW_IT_WORKS_LINE,
       ownerAccess ? OWNER_WORK_LINE : OTHER_PROJECTS_LINE,
@@ -624,6 +626,7 @@ export function projectChatPrompt(
       ? OWNER_WORK_LINE
       : "Use the supplied tools for files and commands. Keep code and document changes in this checkout. Other chats may be working in parallel.",
     BATCH_LINE,
+    DOCUMENT_REPLY,
     "For completed code or document edits, run the relevant checks, commit only your changes on this chat's branch, and report what you verified. Leave integration and card status to the workspace.",
     CONTEXT_LINE,
     HISTORY_LINE,
@@ -905,6 +908,7 @@ function workspaceAgentPrompt(
     "When the owner asks for work, send each project concerned one project_message, rewritten so it stands alone for that agent. Then reply in a few lines: what you answered, or which project got which request. Each project's agent replies in its own chat.",
     BATCH_LINE,
     PLAIN_REPLY_LINE,
+    DOCUMENT_REPLY,
     CONTEXT_LINE,
     HISTORY_LINE,
     DECIDED_LINE,
