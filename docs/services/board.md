@@ -413,6 +413,12 @@ A project's preview address serves committed pptx, docx, xlsx, odp, odt, ods, zi
 
 ![[../../board/src/delivery-projects.ts#downloadTypes]]
 
+## Workspace header
+
+The workspace page shows Vision and Purpose only when they have text; a click edits them there. Settings > General edits both, empty or not. They are saved in the workspace's GOALS.md.
+
+![[../../board/src/client/workspace-legacy.js#workspaceBriefInputs]]
+
 ## Public address
 
 A project's public address and the commit live there come only from the records the cloudflare-host skill's publish command writes, one `<host>.json` per address, in the folders below (the Mac board's setting `publishedDirs`; by default the install's `published` folder and the server's `/var/lib/arpeh/published`).

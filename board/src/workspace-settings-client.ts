@@ -19,6 +19,8 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 <section id="settings-general" role="tabpanel" aria-labelledby="settings-general-tab">
   <div class="settings-fields">
   <label class="settings-field"><span>Workspace name</span><input id="workspace-name-input" maxlength="80" autocomplete="off" data-no-translate></label>
+  <label class="settings-field"><span>Vision</span><textarea id="workspace-vision-input" rows="3" maxlength="4000" data-no-translate></textarea></label>
+  <label class="settings-field"><span>Purpose</span><textarea id="workspace-purpose-input" rows="3" maxlength="4000" data-no-translate></textarea></label>
   <label class="settings-field"><span>Agents reply in<small>The language of replies, decisions and summaries.</small></span><select id="workspace-reply-language" data-no-translate><option value="">Not set</option>${REPLY_OPTIONS}</select></label>
 
   <!-- DICTATION -->
@@ -164,8 +166,9 @@ ${SUBSCRIPTIONS_CSS}.workspace-subscription-list { display:grid; gap:8px; margin
 .settings-manage span { flex:1; min-width:180px; font-size:calc(12px * var(--font-scale)); }
 #workspace-settings-dialog :is(.settings-field,#chat-dictation-language-label) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,220px); align-items:center; gap:12px; margin:0; padding:11px 0; border-bottom:1px solid var(--rule); color:var(--text); font-size:calc(13px * var(--font-scale)); }
 #workspace-settings-dialog .settings-field small { display:block; color:var(--mute); margin-top:2px; }
-#workspace-settings-dialog :is(.settings-field,#chat-dictation-language-label) :is(input,select) { width:100%; box-sizing:border-box; min-height:32px; padding:5px 8px; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:6px; font:inherit; }
-#workspace-settings-dialog .settings-field input { cursor:text; }
+#workspace-settings-dialog :is(.settings-field,#chat-dictation-language-label) :is(input,select,textarea) { width:100%; box-sizing:border-box; min-height:32px; padding:5px 8px; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:6px; font:inherit; }
+#workspace-settings-dialog .settings-field :is(input,textarea) { cursor:text; }
+#workspace-settings-dialog .settings-field textarea { resize:vertical; }
 #workspace-chat-settings h3:first-child { margin-top:4px; }
 #workspace-chat-settings label { grid-template-columns:minmax(0,1fr) 128px; align-items:center; margin:0; padding:10px 0; border-top:0; border-bottom:1px solid var(--rule); color:var(--text); }
 #workspace-chat-settings label small { display:block; color:var(--mute); margin-top:2px; }

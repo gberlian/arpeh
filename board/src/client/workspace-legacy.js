@@ -4532,7 +4532,8 @@ function bashEditor(textarea) {
 }
 
 function renderProjectNav(projects, project) {
-  const info = P ? [briefFieldNode("Vision", "vision", P.vision), briefFieldNode("Purpose", "purpose", P.purpose)].filter(Boolean) : [];
+  // Owner 23 Dec: an empty field stays out of the header; Settings > General is where it is filled in.
+  const info = P ? [P.vision && briefFieldNode("Vision", "vision", P.vision), P.purpose && briefFieldNode("Purpose", "purpose", P.purpose)].filter(Boolean) : [];
   const infoKey = JSON.stringify([!!P, P?.vision, P?.purpose, P?.editEnabled]);
   if (!workspaceBrief.querySelector(".inline-input") && workspaceBrief.rendered !== infoKey) {
     workspaceBrief.replaceChildren(...tradNodes(...info));
@@ -5874,6 +5875,22 @@ workspaceNameInput.onchange = async () => {
     workspaceGeneralNote("Saved");
   } catch (error) { workspaceGeneralNote(error.message, true); }
 };
+const workspaceBriefInputs = ["vision", "purpose"].map(field => {
+  const input = document.getElementById("workspace-" + field + "-input");
+  input.onkeydown = e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); input.blur(); } };
+  input.onchange = async () => {
+    const value = input.value.trim();
+    workspaceGeneralNote("Saving…");
+    try {
+      await post(API + "/edit", { op:"workspace-brief", [field]:value });
+      if (P) P[field] = value;
+      deliverySignature = "";
+      renderDeliveryBoard();
+      workspaceGeneralNote("Saved");
+    } catch (error) { workspaceGeneralNote(error.message, true); }
+  };
+  return { field, input };
+});
 workspaceReplyLanguage.onchange = async () => {
   workspaceGeneralNote("Saving…");
   try {
@@ -6063,6 +6080,7 @@ function openWorkspaceSettings(outcome) {
   if (workspaceSettingsDialog.open) return;
   workspaceNameInput.value = document.getElementById("pick-name").textContent || RAY;
   workspaceNameInput.disabled = workspaceReplyLanguage.disabled = !teamSettings && (TASK_BOARD || P?.editEnabled === false);
+  for (const { field, input } of workspaceBriefInputs) { input.value = P?.[field] || ""; input.disabled = !P || workspaceNameInput.disabled; }
   
   workspaceGeneralNote("");
   workspaceConnection = null;
