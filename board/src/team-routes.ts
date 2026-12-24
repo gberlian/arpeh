@@ -61,17 +61,24 @@ export async function teamAccess(options: { path: string; method?: string; enabl
     if (safe && (path === "/board" || path.startsWith("/board/p/"))) return answer(redirect(active ? CHANGE_PASSWORD : SIGN_IN));
     return denied();
   }
-  if (path === "/api/board/me" && safe) return answer(Response.json({ guest: true, name: active.name, username: active.username, workspace: active.workspace, workspaces: [active.workspace], projectId: active.projectId }));
+  if (path === "/api/board/me" && safe) return answer(Response.json({ guest: true, name: active.name, username: active.username, workspace: active.workspace, workspaces: [active.workspace], fullAccess:active.fullAccess, projectId: active.projectId }));
   return { member: active };
 }
 
-export async function handleTeamPeople(req: Request, accounts: TeamAccounts, workspace: string, signIn: string | null, trusted: boolean, projects: () => { id: string; title: string }[], requireProject = false): Promise<Response> {
+export async function handleTeamPeople(req: Request, accounts: TeamAccounts, workspace: string, signIn: string | null, trusted: boolean, projects: () => { id: string; title: string }[], requireProject = false, manager?:string): Promise<Response> {
   const json = (body: object, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
-  const list = () => json({ people: accounts.list(workspace), signIn, projects: projects(), requireProject });
+  const list = () => json({ people: accounts.list(workspace).filter(a=>!manager || a.workspace===workspace && !a.also?.length), signIn, projects: projects(), requireProject, manager });
   if (req.method === "GET") return list();
   if (req.method !== "POST" || !trusted) return json({ error: "Forbidden" }, 403);
   try {
-    const body = await req.json().catch(() => null) as { action?: unknown; name?: unknown; username?: unknown; password?: unknown; id?: unknown; projectId?: unknown } | null;
+    const body = await req.json().catch(() => null) as { action?: unknown; name?: unknown; username?: unknown; password?: unknown; id?: unknown; fullAccess?: boolean; projectId?: unknown } | null;
+    if (manager) {
+      const users=accounts.list(workspace);
+      const target=users.find(a=>a.id===body?.id);
+      if (!users.some(a=>a.id===manager && a.fullAccess && a.workspace===workspace) || body?.fullAccess ||
+          body?.action!=="add" && (!target || target.workspace!==workspace || target.also?.length || target.fullAccess || target.id===manager))
+        return json({error:"Only the owner can manage Full access."},403);
+    }
     if (body?.action === "revoke") accounts.revoke(workspace, body.id);
     else if (!signIn) throw new AccountError("Teammate logins are switched off on this board.", 403);
     else if (body?.action === "add") {
@@ -79,7 +86,7 @@ export async function handleTeamPeople(req: Request, accounts: TeamAccounts, wor
       if (projectId != null && (typeof projectId !== "string" || !projects().some(project => project.id === projectId)))
         throw new AccountError("Choose a project in this workspace.");
       if (requireProject && projectId == null) throw new AccountError("Choose a project in this workspace.");
-      await accounts.add(workspace, { ...body, projectId: projectId ?? undefined });
+      await accounts.add(workspace, { ...body, projectId: projectId ?? undefined },manager);
     }
     else if (body?.action === "share") throw new AccountError("Each login belongs to one workspace: add a teammate here instead.", 409);
     else if (body?.action === "access") {
@@ -87,9 +94,9 @@ export async function handleTeamPeople(req: Request, accounts: TeamAccounts, wor
       if (projectId != null && (typeof projectId !== "string" || !projects().some(project => project.id === projectId)))
         throw new AccountError("Choose a project in this workspace.");
       if (requireProject && projectId == null) throw new AccountError("Choose a project in this workspace.");
-      accounts.access(workspace, body.id, projectId ?? undefined);
+      accounts.access(workspace, body.id, projectId ?? undefined, body.fullAccess === true);
     }
-    else if (body?.action === "reset") await accounts.reset(workspace, body.id, body.password);
+    else if (body?.action === "reset") await accounts.reset(workspace, body.id, body.password,manager);
     else throw new AccountError("Unknown action.");
     return list();
   } catch (error) {

@@ -13,9 +13,9 @@ const validLogin = (value: string) => /^[a-z0-9][a-z0-9._-]{2,39}$/.test(value);
 const usedPassword = (value: unknown, minimum = 8) => { if (!validPassword(value, minimum)) throw new AccountError(`Use a password of ${minimum}–128 characters.`); return value; };
 
 type Session = { digest: string; expires: number };
-type Account = { id: string; name: string; username: string; workspace: string; projectId?: string; also?: string[]; passwordHash: string; mustChange: boolean; sessions: Session[] };
-export type TeamMember = { id: string; name: string; username: string; workspace: string; projectId?: string; /** Further workspaces this login opens, as a whole-workspace teammate. */ also?: string[]; mustChange: boolean };
-const profile = ({ id, name, username, workspace, projectId, also, mustChange }: Account): TeamMember => ({ id, name, username, workspace, projectId, also, mustChange });
+type Account = { id: string; name: string; username: string; workspace: string; fullAccess?: boolean; projectId?: string; also?: string[]; passwordHash: string; mustChange: boolean; sessions: Session[] };
+export type TeamMember = { id: string; name: string; username: string; workspace: string; fullAccess?: boolean; projectId?: string; /** Further workspaces this login opens, as a whole-workspace teammate. */ also?: string[]; mustChange: boolean };
+const profile = ({ id, name, username, workspace, projectId, fullAccess, also, mustChange }: Account): TeamMember => ({ id, name, username, workspace, projectId, fullAccess, also, mustChange });
 export class AccountError extends Error { constructor(message: string, readonly status = 400) { super(message); } }
 export const sessionCookie = (token = "") => `${TEAM_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${token ? SESSION_AGE : 0}`;
 export function sessionToken(cookie: string | undefined): string {
@@ -71,7 +71,11 @@ export class TeamAccounts {
     const account = this.bySession(this.read(), token);
     return account ? profile(account) : null;
   }
-  async add(workspace: string, input: { name?: unknown; username?: unknown; password?: unknown; projectId?: string }) {
+  private checkManager(accounts: Account[], workspace:string, manager?:string) {
+    if (manager && !accounts.some(a=>a.workspace===workspace && a.id===manager && a.fullAccess && !a.mustChange))
+      throw new AccountError("Access changed.",403);
+  }
+  async add(workspace: string, input: { name?: unknown; username?: unknown; password?: unknown; fullAccess?: boolean; projectId?: string },manager?:string) {
     const name = typeof input.name === "string" ? input.name.replace(/[\u0000-\u001f\u007f]/g, " ").trim() : "";
     if (!name || name.length > 60) throw new AccountError("Enter a display name of up to 60 characters.");
     const username = loginName(input.username);
@@ -83,33 +87,36 @@ export class TeamAccounts {
     };
     check(this.read());
     const passwordHash = await this.expensive(() => Bun.password.hash(password, HASH_OPTIONS));
-    const accounts = this.read(); check(accounts);
-    accounts.push({ id: randomBytes(16).toString("hex"), name, username, workspace, projectId: input.projectId, passwordHash, mustChange: true, sessions: [] });
+    const accounts = this.read(); check(accounts); this.checkManager(accounts,workspace,manager);
+    accounts.push({ id: randomBytes(16).toString("hex"), name, username, workspace, ...(input.fullAccess === true && !input.projectId ? {fullAccess:true} : {}), projectId: input.projectId, passwordHash, mustChange: true, sessions: [] });
     this.save(accounts);
   }
   /** Opens one more workspace to a login that already exists on this board. */
   share(workspace: string, value: unknown) {
     const username = loginName(value), accounts = this.read(), account = accounts.find(a => a.username === username);
     if (!account) throw new AccountError("No teammate with that login on this board.", 404);
-    if (account.projectId) throw new AccountError("That login is limited to one project. Give it the whole workspace first.", 409);
+    if (account.projectId || account.fullAccess) throw new AccountError("That login is limited to one project. Give it the whole workspace first.", 409);
     if (account.workspace === workspace || account.also?.includes(workspace)) throw new AccountError("That teammate already has this workspace.", 409);
     account.also = [...(account.also ?? []), workspace];
     this.save(accounts);
   }
   /** Changes a login between one project and the whole workspace; its password and sessions stay. */
-  access(workspace: string, id: unknown, projectId: string | undefined) {
+  access(workspace: string, id: unknown, projectId: string | undefined, fullAccess = false) {
     const accounts = this.read(), account = accounts.find(a => a.workspace === workspace && a.id === id);
     if (!account) throw new AccountError("Teammate not found in this workspace.", 404);
-    if (projectId && account.also?.length) throw new AccountError("That login also opens other workspaces. Revoke it there first.", 409);
+    if ((fullAccess || projectId) && account.also?.length) throw new AccountError("That login also opens other workspaces. Revoke it there first.", 409);
+    if (fullAccess && !projectId) account.fullAccess = true; else delete account.fullAccess;
     if (projectId) account.projectId = projectId; else delete account.projectId;
     this.save(accounts);
   }
-  async reset(workspace: string, id: unknown, value: unknown) {
+  async reset(workspace: string, id: unknown, value: unknown,manager?:string) {
     const password = usedPassword(value, 6);
     if (!this.list(workspace).some(a => a.id === id)) throw new AccountError("Teammate not found in this workspace.", 404);
     const passwordHash = await this.expensive(() => Bun.password.hash(password, HASH_OPTIONS));
     const accounts = this.read(), account = accounts.find(a => a.workspace === workspace && a.id === id);
     if (!account) throw new AccountError("Teammate not found in this workspace.", 404);
+    this.checkManager(accounts,workspace,manager);
+    if (manager && (account.fullAccess || account.also?.length || account.id===manager)) throw new AccountError("Only the owner can reset this login.",403);
     account.passwordHash = passwordHash; account.mustChange = true; account.sessions = [];
     this.save(accounts);
   }

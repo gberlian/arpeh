@@ -47,6 +47,7 @@ import { subscriptionHome, subscriptionKnown } from './harness/subscriptions.ts'
 import { isCustomId } from './harness/custom-urls.ts';
 import { forgetCustomLimits } from './harness/turn-routing.ts';
 import { connectCustomUrl, saveCustomUrl } from './custom-url-routes.ts';
+import { teamSubscriptions } from "./team-subscriptions.ts";
 import { cancelSubscriptionSignIn, listSubscriptions, removeSubscription, startSubscriptionSignIn, submitSubscriptionCode, subscriptionInUse, subscriptionSignInState, useSubscription } from './harness/subscriptions.ts';
 import { probeClaudeCodeQuota, probeClaudeCodeQuotaOf } from './harness/claude-code.ts';
 import { handleWorkspaceChat, WORKSPACE_CHAT_ROUTE } from './workspace-chat.ts';
@@ -180,7 +181,12 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     const signed=access?.member??null, also=boundWorkspace?[]:signed?.also??[], mine=signed?[signed.workspace,...also]:[];
     const asked=also.length?[/^\/(?:board\/[pw]|api\/rays|api\/board\/project)\/([a-z0-9][a-z0-9-]{0,63})(?:\/|$)/.exec(p)?.[1],u.searchParams.get('workspace'),u.searchParams.get('ray'),u.searchParams.get('project')].find(w=>!!w&&also.includes(w)&&projectNames(s.root).includes(w)):undefined;
     // A login opened to further workspaces acts there as a whole-workspace teammate.
-    const member=signed&&asked?{...signed,workspace:asked}:signed;
+    const member=signed&&asked?{...signed,workspace:asked,fullAccess:false}:signed;
+    const fullAccess=member?.fullAccess===true&&!member.projectId&&!member.also?.length;
+    const stillFull=()=>{
+      const current=teamAccounts.member(teamToken);
+      return !!current && current.id===member?.id && current.workspace===member.workspace && current.fullAccess===true && !current.projectId && !current.mustChange && !current.also?.length;
+    };
     if(member?.projectId!==undefined){
       await send(res,await scopedProject.handle({member,url:u,method:req.method||'GET',sameOrigin,request:()=>request(req,'https'),
         account:req.headers['x-expected-account']?.toString(),
@@ -190,7 +196,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
       }}));return;
     }
     if(member){
-      if(!memberMay(member.workspace,req.method||'GET',p,u.searchParams)||(!['GET','HEAD'].includes(req.method||'')&&!sameOrigin)){
+      if(!memberMay(member.workspace,req.method||'GET',p,u.searchParams,fullAccess)||(!['GET','HEAD'].includes(req.method||'')&&!sameOrigin)){
         if(req.method==='GET'&&(p==='/board'||p.startsWith('/board/')))res.writeHead(302,{location:'/board/p/'+member.workspace,'cache-control':'no-store'}).end();
         else await send(res,Response.json({error:'Forbidden'},{status:403}));
         return;
@@ -263,7 +269,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     } else if(PEOPLE_ROUTE.test(p)) {
       // The owner's list of people a workspace is shared with; never answered to one of those people.
       const ws=PEOPLE_ROUTE.exec(p)![1]!;
-      r=member||!projectNames(s.root).includes(ws)?Response.json({error:'Not found.'},{status:404}):await handleTeamPeople(await request(req),teamAccounts,ws,teamSignIn(),sameOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')),()=>listDeliveryProjects(s.root,ws).map(({id,title})=>({id,title})),publicBoard?.projectAccountsOnly===true);
+      r=member&&!fullAccess||!projectNames(s.root).includes(ws)?Response.json({error:'Not found.'},{status:404}):await handleTeamPeople(await request(req),teamAccounts,ws,teamSignIn(),sameOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')),()=>listDeliveryProjects(s.root,ws).map(({id,title})=>({id,title})),publicBoard?.projectAccountsOnly===true,member?.id);
     } else if(p==='/api/board/me'&&req.method==='GET') {
       r=Response.json({guest:false,name:(()=>{try{return osUserInfo().username;}catch{return 'Owner';}})(),workspace:null},{headers:{'cache-control':'no-store'}});
     } else if(p==='/api/board/team-address'&&(req.method==='GET'||req.method==='POST')) {
@@ -299,6 +305,8 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
       else if(req.method!=='POST'||req.headers.origin!==selfOrigin||!decisions.hasToken(String(req.headers['x-decision-token']||''))) r=Response.json({error:'Forbidden'},{status:403});
       else try { const b=await (await request(req)).json() as Record<string,unknown>; if(b?.refresh!==true) m.saveModelDefaults(b); r=Response.json(await m.modelDefaultsView(b?.refresh===true)); }
       catch(e) { r=Response.json({error:e instanceof Error?e.message:String(e)},{status:400}); }
+    } else if(p==='/api/board/subscriptions' && member) {
+      r=await teamSubscriptions(await request(req,'https'),s.root,{workspace:member.workspace,actor:member.id,valid:stillFull},sameOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')));
     } else if(p==='/api/board/subscriptions') {
       // Owner 10 Dec: sign in to Claude or ChatGPT subscriptions from the board, keep several and choose the one agents use.
       // With a workspace: that workspace's own choice; without: the board default.
@@ -332,9 +340,9 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
       const [,ws,kind]=WORKSPACE_CHAT_ROUTE.exec(p)!;
       r=projectNames(s.root).includes(ws!)?await handleWorkspaceChat(u,s.root,ws!,kind!):Response.json({error:'Not found.'},{status:404});
     } else if(DELIVERY_ROUTE.test(p)) {
-      r=await handleDeliveryProjects(await request(req),s.root,projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')), !team && !member);
+      r=await handleDeliveryProjects(await request(req),s.root,projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')), !team && !member,fullAccess);
     } else if(PROJECT_CHAT_ROUTE.test(p)) {
-      r=await handleProjectChats(await request(req),s.root,projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')), !team && !member);
+      r=await handleProjectChats(await request(req),s.root,projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')), !team && !member,fullAccess);
     } else if((/^\/api\/(?:rays|board\/project)\/[^/]+\/(?:wake|model|requests|harness-context)$/.test(p)||(/^\/api\/(?:rays|board\/project)\/[a-z0-9-]+\/chat$/.test(p)&&!u.searchParams.has('legacy')&&isHarnessProject(s.root,p.split('/').at(-2)!)))&&(harness=await handleHarnessRoutes(await request(req),s.root,projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')),decisions))) {
       r=harness;
     } else if(/^\/api\/rays\/[^/]+\/tasks\/[^/]+\/validate$/.test(p)) {
@@ -401,7 +409,7 @@ const ownerName=()=>{try{return osUserInfo().username;}catch{return 'Owner';}};a
     // A person sees their own workspace in the workspace list, nothing else.
     if(member&&p==='/api/board/projects'&&req.method==='GET'&&r.status===200){try{const d=await r.json() as {projects?:{ray?:string}[]};r=Response.json({...d,projects:(d.projects||[]).filter(x=>mine.includes(x.ray||'')),editEnabled:false});}catch{r=Response.json({projects:[],editEnabled:false});}}
     // Every board page carries the board's theme (colours, fonts, size, the Apetown layout) and the English/Russian switch.
-    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');const themeRay=boundWorkspace||member?.workspace||/^\/board\/[pw]\/([a-z0-9-]+)/.exec(p)?.[1]||undefined;r=new Response(injectSidebar(injectLocale(injectTheme(await r.text(),themeFor(config.dataDir,s.root,themeRay),true,p==='/board/diff'&&u.searchParams.get('embed')==='1',themeRay),config.features?.settingsLanguage),member?{guest:true,author:String(req.headers[AUTHOR_HEADER]),name:member.name,username:member.username,workspace:member.workspace,workspaces:mine}:{guest:false,shared:!!publicBoard?.teamAccounts,name:ownerName(),workspace:null}),{status:r.status,headers});}
+    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');const themeRay=boundWorkspace||member?.workspace||/^\/board\/[pw]\/([a-z0-9-]+)/.exec(p)?.[1]||undefined;r=new Response(injectSidebar(injectLocale(injectTheme(await r.text(),themeFor(config.dataDir,s.root,themeRay),true,p==='/board/diff'&&u.searchParams.get('embed')==='1',themeRay),config.features?.settingsLanguage),member?{guest:true,fullAccess,author:String(req.headers[AUTHOR_HEADER]),name:member.name,username:member.username,workspace:member.workspace,workspaces:mine}:{guest:false,shared:!!publicBoard?.teamAccounts,name:ownerName(),workspace:null}),{status:r.status,headers});}
     res.writeHead(r.status,{...Object.fromEntries(r.headers),'cache-control':'no-store','x-content-type-options':'nosniff'});const out=Buffer.from(await r.arrayBuffer());sent=out.length;res.end(out);
   } catch(e){console.error(e);const big=(e as {status?:number})?.status===413;if(!res.headersSent)res.writeHead(big?413:500,big?{'content-type':'application/json; charset=utf-8'}:{});res.end(big?JSON.stringify({error:'These files are too large to send. Attachments can total up to 32 MB.'}):'board error');}
 }

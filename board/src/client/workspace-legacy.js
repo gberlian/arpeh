@@ -5810,6 +5810,7 @@ if (access) {
   document.addEventListener("visibilitychange", refresh);
   return;
 }
+const teamSettings = !!window.__arpehMe?.fullAccess;
 const workspaceSettingsButton = document.getElementById("open-workspace-settings");
 const workspaceSettingsDialog = document.getElementById("workspace-settings-dialog");
 const workspaceProvider = document.getElementById("workspace-provider");
@@ -5910,9 +5911,9 @@ async function loadWorkspaceUsage(refresh) {
 function drawWorkspaceSubscriptions() {
   const d = workspaceSubscriptionData, c = workspaceConnection;
   if (!d || !c) { tradRender(loadingSubscriptions(), workspaceSubscriptions); return; }
-  const locked = typeof P !== "undefined" && P?.editEnabled === false;
+  const locked = !teamSettings && typeof P !== "undefined" && P?.editEnabled === false;
   const signingIn = subscriptionManager.signingIn();
-  tradRender(WorkspaceSubscriptionList({ accounts:d.accounts || [], connection:c, usage:workspaceUsage, locked, off:!!(locked || workspaceSubscriptionBusy || signingIn),
+  tradRender(WorkspaceSubscriptionList({ team:teamSettings, accounts:d.accounts || [], connection:c, usage:workspaceUsage, locked, off:!!(locked || workspaceSubscriptionBusy || signingIn),
     adding:workspaceAddOpen && !signingIn, refreshing:workspaceUsageBusy, signIn:signingIn ? subscriptionManager.signInView(signingIn.provider) : null,
     customUrls:d.customUrls || [], customForm:subscriptionManager.customView(RAY), onCustomKey:row => subscriptionManager.openCustom(row),
     onRefresh:() => void loadWorkspaceUsage(true), onMove:() => void pickWorkspaceSubscription("chatgpt"), onRemove:a => void removeWorkspaceSubscription(a) }), workspaceSubscriptions);
@@ -5925,6 +5926,7 @@ async function loadWorkspaceSubscriptions() {
     const r = await fetch("/api/board/subscriptions?workspace=" + encodeURIComponent(RAY), { cache:"no-store" });
     if (!r.ok) throw Error("Could not load the subscriptions.");
     workspaceSubscriptionData = await r.json();
+    if (teamSettings) workspaceConnection = {provider:workspaceSubscriptionData.provider};
     drawWorkspaceSubscriptions();
   } catch (error) { tradRender(null, workspaceSubscriptions); workspaceSubscriptionsNote("Could not load the subscriptions.", true); }
 }
@@ -5945,7 +5947,12 @@ async function pickWorkspaceSubscription(value) {
   const at = value.indexOf(":"), kind = at < 0 ? value : value.slice(0, at), id = at < 0 ? "" : value.slice(at + 1);
   workspaceSubscriptionBusy = true; drawWorkspaceSubscriptions(); workspaceStatus(""); workspaceSubscriptionsNote("Saving…");
   try {
-    if (kind === "custom") {
+    if (teamSettings || kind === "codex") {
+      workspaceSubscriptionData = await subscriptionManager.post({ action:"use", provider:kind, account:id, workspace:RAY });
+      if (teamSettings) workspaceConnection = {provider:workspaceSubscriptionData.provider};
+      else await reloadWorkspaceConnection();
+      workspaceSubscriptionsNote("Subscription selected.");
+    } else if (kind === "custom") {
       workspaceSubscriptionData = await subscriptionManager.post({ action:"use", account:id, workspace:RAY });
       await reloadWorkspaceConnection();
       workspaceSubscriptionsNote((workspaceSubscriptionData.customUrls.find(row => row.id === id)?.label || "The custom URL") + " answers the next message.");
@@ -5968,7 +5975,7 @@ async function pickWorkspaceSubscription(value) {
 async function removeWorkspaceSubscription(a) {
   if (!confirm("Remove " + a.label + " from this board? " + (a.url ? "Its address and key are" : "Its sign-in is") + " deleted for every workspace.")) return;
   workspaceSubscriptionBusy = true; drawWorkspaceSubscriptions(); workspaceSubscriptionsNote("Removing…");
-  try { workspaceSubscriptionData = await subscriptionManager.post({ action:"remove", provider:"claude", account:a.id, workspace:RAY }); workspaceSubscriptionsNote("Removed " + a.label + "."); if (a.url) refreshWorkspaceConnectionControls(); }
+  try { workspaceSubscriptionData = await subscriptionManager.post({ action:"remove", provider:a.provider || "claude", account:a.id, workspace:RAY }); workspaceSubscriptionsNote("Removed " + a.label + "."); if (a.url) refreshWorkspaceConnectionControls(); }
   catch (error) { workspaceSubscriptionsNote(error.message, true); }
   finally { workspaceSubscriptionBusy = false; drawWorkspaceSubscriptions(); }
 }
@@ -5984,6 +5991,7 @@ workspaceSubscriptions.addEventListener("click", e => {
   else if (button.dataset.addProvider === "custom") { workspaceAddOpen = false; subscriptionManager.openCustom(); }
   else if (button.dataset.addProvider === "claude") { workspaceAddOpen = false; void subscriptionManager.signIn("claude", ""); }
   else if (button.dataset.addProvider === "chatgpt") {
+    if (teamSettings) { workspaceAddOpen = false; void subscriptionManager.signIn("codex", ""); return; }
     workspaceAddOpen = false; workspaceSubscriptionsNote("Opening ChatGPT…");
     workspaceConnectionPost("connect").then(() => drawWorkspaceSubscriptions(), error => { workspaceSubscriptionsNote(error.message, true); drawWorkspaceSubscriptions(); });
   }
@@ -5997,7 +6005,7 @@ function afterSubscriptionsDraw(now) {
 function mirrorSubscriptionsNote(text, error) {
   if (workspaceSettingsDialog.open && !document.getElementById("subscriptions-dialog").open) workspaceSubscriptionsNote(text, error);
 }
-const settingsTabs = [...workspaceSettingsDialog.querySelectorAll("[data-settings-tab]")];
+const settingsTabs = [...workspaceSettingsDialog.querySelectorAll("[data-settings-tab]")].filter(tab => !teamSettings || tab.dataset.settingsTab !== "sharing");
 function openSettingsTab(name, focus = false) {
   for (const tab of settingsTabs) {
     const on = tab.dataset.settingsTab === name;
@@ -6036,7 +6044,7 @@ async function loadTeamAddress() {
 function openWorkspaceSettings(outcome) {
   if (workspaceSettingsDialog.open) return;
   workspaceNameInput.value = document.getElementById("pick-name").textContent || RAY;
-  workspaceNameInput.disabled = workspaceReplyLanguage.disabled = TASK_BOARD || P?.editEnabled === false;
+  workspaceNameInput.disabled = workspaceReplyLanguage.disabled = !teamSettings && (TASK_BOARD || P?.editEnabled === false);
   
   workspaceGeneralNote("");
   workspaceConnection = null;
@@ -6049,10 +6057,10 @@ function openWorkspaceSettings(outcome) {
   feedback.classList.remove("bad");
   workspaceSettingsDialog.showModal();
   openSettingsTab(outcome ? "subscriptions" : "general");
-  void loadTeamAddress();
+  if (!teamSettings) void loadTeamAddress();
   subscriptionManager.closeCustom();
   workspaceSubscriptionData = null; drawWorkspaceSubscriptions(); workspaceSubscriptionsNote(""); void loadWorkspaceSubscriptions();
-  fetch(workspaceApi + "/chatgpt-plan", { cache:"no-store" }).then(async r => {
+  if (!teamSettings) fetch(workspaceApi + "/chatgpt-plan", { cache:"no-store" }).then(async r => {
     if (!r.ok) throw Error(r.status === 403 ? "Open the board on the computer running Apetown to change the model connection." : "Could not load the model connection.");
     if (!workspaceSettingsDialog.open) return;
     drawWorkspaceConnection(await r.json());
@@ -6065,7 +6073,7 @@ function openWorkspaceSettings(outcome) {
   fetch(workspaceApi + "/settings", { cache:"no-store" }).then(async r => {
     const data = await r.json();
     if (!r.ok) throw Error(data.error || "Could not load the chat limits.");
-    for (const input of controls) { input.value = data[input.name]; input.disabled = P?.editEnabled === false; }
+    for (const input of controls) { input.value = data[input.name]; input.disabled = !teamSettings && P?.editEnabled === false; }
     workspaceReplyLanguage.value = data.replyLanguage || "";
   }).catch(error => { feedback.textContent = error.message; feedback.classList.add("bad"); });
 }
@@ -6080,6 +6088,7 @@ function restoreWorkspaceSettings() {
 }
 
 const subscriptionManager = mountSubscriptions({
+  workspace:teamSettings ? RAY : undefined,
   withPageToken, onCustom:() => { if (!workspaceSettingsDialog.open) return; void loadWorkspaceSubscriptions(); void reloadWorkspaceConnection().catch(() => {}); refreshWorkspaceConnectionControls(); }, onDraw:afterSubscriptionsDraw, onNote:mirrorSubscriptionsNote, onChange:refreshSubscriptionQuota,
 });
 

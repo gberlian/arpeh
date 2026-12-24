@@ -44,7 +44,7 @@ export function projectListSignature(root: string, ray: string) {
 
 export const DELIVERY_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|artifacts|tasks|preview|code|skills|decisions|summary|status)(?:\/(.+))?)?$/;
 
-export async function handleDeliveryProjects(req: Request, root: string, names: string[], trusted: boolean, privateOwner = false) {
+export async function handleDeliveryProjects(req: Request, root: string, names: string[], trusted: boolean, privateOwner = false, fullAccess = false) {
   const [, ray, id, action, artifact] = DELIVERY_ROUTE.exec(new URL(req.url).pathname)!;
   if (!names.includes(ray!)) return Response.json({ error: "Workspace not found." }, { status: 404 });
   if (req.method !== "GET" && req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
@@ -210,6 +210,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
           getBoardProject(root, ray!, id);
           return Response.json({ started: writeMissingBoardChecks(root, ray!, id) }, { status: 202 });
         }
+        if (fullAccess && body.script != null) return Response.json({error:"Only the owner sets shell commands."},{status:403});
         const task = addBoardTask(root, ray!, id, body);
         if (readConfig(root, ray!)) {
           void enableDeliveryAgent(root, ray!, getBoardProject(root, ray!, id)).catch(error => console.error("Project agent:", error));
@@ -225,6 +226,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       if (typeof input?.archive === "boolean") return Response.json(await archiveBoardTask(root, ray!, id, artifact, input.archive));
       // Edit: the owner's own script replaces the check and runs at once. Regenerate: the drafter writes a new one from
       // the card's text and runs it (owner 6 Dec). The agent's check_save and board_card share both (card-actions.ts).
+      if (fullAccess && input?.script != null) return Response.json({error:"Only the owner sets shell commands."},{status:403});
       if (typeof input?.script === "string") return Response.json(await saveTaskCheck(root, ray!, id, artifact, input.script));
       // The owner's answer to the check writer's question: kept with the task, and the check is written again.
       if (input && Object.hasOwn(input, "detail")) {

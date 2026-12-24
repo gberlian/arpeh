@@ -2,7 +2,7 @@
 /** Owner 11 Dec: a personal sidebar on every board page, hidden until its arrow is clicked: who is signed in, Log out
  * (a teammate), settings of this device (theme, interface language, document line spacing) and personal links.
  * For a teammate it also hides the controls only the owner may use. */
-export type Me = { author?:string; shared?:boolean; guest: boolean; name: string; workspace: string | null; username?: string; workspaces?: string[]; /** Set for a login limited to one project. */ projectId?: string };
+export type Me = { fullAccess?:boolean; author?:string; shared?:boolean; guest: boolean; name: string; workspace: string | null; username?: string; workspaces?: string[]; /** Set for a login limited to one project. */ projectId?: string };
 const CSS = [
   '#personal-sidebar-toggle{position:fixed;left:0;bottom:18px;z-index:60;width:18px;height:46px;padding:0;border:1px solid var(--rule);border-left:0;border-radius:0 8px 8px 0;background:var(--row);color:var(--mute);font:inherit;line-height:1;cursor:pointer;opacity:.8}',
   '#personal-sidebar-toggle:hover,#personal-sidebar-toggle[aria-expanded=true]{opacity:1;color:var(--text)}',
@@ -16,11 +16,12 @@ const CSS = [
   '#personal-sidebar nav{display:grid;margin-top:6px;border-top:1px solid var(--rule);padding-top:8px}#personal-sidebar nav a{color:var(--text);text-decoration:none;padding:6px 0}#personal-sidebar nav a:hover{text-decoration:underline}',
   '#personal-sidebar .ps-out{margin-top:auto;align-self:flex-start}',
   '@media print{#personal-sidebar,#personal-sidebar-toggle{display:none}}',
-  'html[data-arpeh-guest] :is(#open-workspace-settings,#workspace-location,[data-delete-turn],#reset-project-chat,#stop-turn,#project-connect){display:none!important}',
+  'html[data-arpeh-guest] :is(#workspace-location,#reset-project-chat,#project-connect),html[data-arpeh-guest]:not([data-full-access]) :is(#open-workspace-settings,[data-delete-turn],#stop-turn),html[data-full-access] :is(#settings-sharing-tab,.settings-danger,.people-permissions,#workspace-settings-location){display:none!important}',
 ].join('');
 function client() {
   if (window.top !== window || (window.__boardTheme && window.__boardTheme.embedded) || document.getElementById('personal-sidebar')) return;
   var me = window.__arpehMe || {}, root = document.documentElement;
+  if (me.fullAccess) root.setAttribute('data-full-access','1');
   if (me.guest) root.setAttribute('data-arpeh-guest', '1');
   var LINE = 'arpeh-doc-line-height', THEME = 'arpeh-my-theme', LANG = 'ray-board-language';
   var FONT = 'arpeh-doc-font', SIZE = 'arpeh-doc-size', WIDTH = 'arpeh-doc-width';

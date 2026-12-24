@@ -11,7 +11,7 @@ import { home, installDir } from "../config.ts";
 import { customProviders, customUrl, isCustomId, readCustomUrls, saveCustomUrls } from "./custom-urls.ts";
 
 export type SubscriptionProvider = "claude" | "codex";
-type Saved = { id: string; provider: SubscriptionProvider; addedAt: string };
+type Saved = { workspace?: string; id: string; provider: SubscriptionProvider; addedAt: string };
 type Choice = Partial<Record<SubscriptionProvider, string>>;
 /** active is the board default; workspaces holds each workspace's own choice (owner 10 Dec: each workspace picks its own). */
 type State = { accounts: Saved[]; active: Choice; workspaces?: Record<string, Choice> };
@@ -39,7 +39,11 @@ function saveState(state: State) {
   writeFileSync(tmp, JSON.stringify(state, null, 2) + "\n", { mode: 0o600 });
   renameSync(tmp, stateFile());
 }
-const known = (state: State, provider: SubscriptionProvider, id: string) => id === OWN || isCustomId(id) && !!customUrl(id) || state.accounts.some(a => a.id === id && a.provider === provider);
+// Relay contract: absence (not a falsey value) is the only board-owned marker.
+const visible = (a: Saved, workspace?: string) => !Object.hasOwn(a, "workspace") || !!workspace && a.workspace === workspace;
+export const workspaceAccount = (workspace: string, provider: unknown, id: unknown) =>
+  readState().accounts.some(a => a.workspace === workspace && a.provider === provider && a.id === id);
+const known = (state: State, provider: SubscriptionProvider, id: string, workspace?: string) => id === OWN || isCustomId(id) && !!customUrl(id) || state.accounts.some(a => a.id === id && a.provider === provider && visible(a, workspace));
 /** The board default. */
 function activeId(state: State, provider: SubscriptionProvider) {
   const id = state.active[provider];
@@ -48,7 +52,7 @@ function activeId(state: State, provider: SubscriptionProvider) {
 /** The workspace's own choice, or null when it follows the board default. */
 function chosenId(state: State, provider: SubscriptionProvider, workspace?: string) {
   const id = workspace ? state.workspaces?.[workspace]?.[provider] : undefined;
-  return id && known(state, provider, id) ? id : null;
+  return id && known(state, provider, id, workspace) ? id : null;
 }
 const usedId = (state: State, provider: SubscriptionProvider, workspace?: string) => chosenId(state, provider, workspace) ?? activeId(state, provider);
 /** The subscription a workspace's agents use: its own choice, else the board default. */
@@ -142,10 +146,10 @@ async function statusOf(provider: SubscriptionProvider, id: string): Promise<Sta
 
 export async function listSubscriptions(workspace?: string) {
   const state = readState();
-  const rows = [...PROVIDERS.map(provider => ({ id: OWN, provider })), ...state.accounts];
+  const rows = [...PROVIDERS.map(provider => ({ id: OWN, provider })), ...state.accounts.filter(a => visible(a, workspace))];
   const accounts = await Promise.all(rows.map(async row => {
     const own = row.id === OWN, status = await statusOf(row.provider, row.id);
-    return { id: row.id, provider: row.provider, own, ...status, active: activeId(state, row.provider) === row.id, inUse: usedId(state, row.provider, workspace) === row.id,
+    return { id: row.id, provider: row.provider, ...("workspace" in row ? {workspace:row.workspace} : {}), own, ...status, active: activeId(state, row.provider) === row.id, inUse: usedId(state, row.provider, workspace) === row.id,
       label: status.email || (own ? "This computer's sign-in" : "New subscription") };
   }));
   // The key never leaves this machine: the page gets the name, the address and what it serves.
@@ -174,11 +178,12 @@ export function useSubscription(provider: unknown, id: unknown, workspace?: stri
     saveState(state);
     return;
   }
-  if (!isProvider(provider) || typeof id !== "string" || id !== OWN && !state.accounts.some(a => a.id === id && a.provider === provider)) throw Error("Subscription not found.");
+  if (!isProvider(provider) || typeof id !== "string" || !known(state, provider, id, workspace)) throw Error("Subscription not found.");
   if (workspace) ((state.workspaces ??= {})[workspace] ??= {})[provider] = id; else state.active[provider] = id;
   saveState(state);
 }
-export function removeSubscription(provider: unknown, id: unknown) {
+export function removeSubscription(provider: unknown, id: unknown, workspace?: string) {
+  if (workspace && !workspaceAccount(workspace, provider, id)) throw Error("Subscription not found.");
   const state = readState();
   if (isCustomId(id)) {
     if (!customUrl(id)) throw Error("Subscription not found.");
@@ -191,15 +196,20 @@ export function removeSubscription(provider: unknown, id: unknown) {
   if (!account) throw Error(id === OWN ? "This computer's own sign-in stays; sign out of it in its own app." : "Subscription not found.");
   for (const attempt of attempts.values()) if (!attempt.done && attempt.account === account.id) stopAttempt(attempt, "Removed.");
   state.accounts = state.accounts.filter(a => a !== account);
-  if (state.active[account.provider] === account.id) delete state.active[account.provider];
+  for (const choice of [state.active, ...Object.values(state.workspaces ?? {})]) if (choice[account.provider] === account.id) delete choice[account.provider];
   saveState(state);
   if (inside(accountDir(account))) rmSync(accountDir(account), { recursive: true, force: true });
   statusCache.delete([root(),home(),account.provider,account.id].join(":"));
 }
 
-type Attempt = { id: string; provider: SubscriptionProvider; account: string; fresh: boolean; url?: string; output: string;
+export type SignInScope = { workspace: string; actor: string; valid: () => boolean };
+type Attempt = { scope?: SignInScope; id: string; provider: SubscriptionProvider; account: string; fresh: boolean; url?: string; output: string;
   done?: { ok: boolean; detail: string }; child: ReturnType<typeof Bun.spawn>; timer: ReturnType<typeof setTimeout> };
 const attempts = new Map<string, Attempt>();
+function findAttempt(id: unknown, scope?: SignInScope) {
+  const current = typeof id === "string" ? attempts.get(id) : undefined;
+  return current?.scope?.actor === scope?.actor && current?.scope?.workspace === scope?.workspace ? current : undefined;
+}
 function stopAttempt(attempt: Attempt, detail: string) {
   attempt.done ??= { ok: false, detail };
   try { attempt.child.kill(); } catch {}
@@ -208,31 +218,43 @@ function stopAttempt(attempt: Attempt, detail: string) {
 /** Starts the provider's sign-in for a new subscription (no account) or an existing one, and returns its page address.
  * `local` says the board page is open on the computer that runs the board, where the provider's command opens the
  * browser itself and the page returns to it; elsewhere the owner opens the address and pastes the code it shows. */
-export async function startSubscriptionSignIn(provider: unknown, account: unknown, local: boolean) {
+export async function startSubscriptionSignIn(provider: unknown, account: unknown, local: boolean, scope?: SignInScope) {
   if (!isProvider(provider)) throw Error("Choose Claude or ChatGPT.");
-  if (provider === "codex" && !local) throw Error("Open the board on the computer that runs it to sign in to ChatGPT: its sign-in page returns to that computer.");
+  const device = provider === "codex" && !!scope;
+  if (scope && (!scope.workspace || !scope.valid() || account && !workspaceAccount(scope.workspace, provider, account))) throw Error("Subscription not found.");
+  if (provider === "codex" && !local && !device) throw Error("Open the board on the computer that runs it to sign in to ChatGPT: its sign-in page returns to that computer.");
   const state = readState();
   let id: string, fresh = false;
   if (account === undefined || account === null || account === "") {
-    id = randomUUID().slice(0, 8); fresh = true;
-    state.accounts.push({ id, provider, addedAt: new Date().toISOString() });
+    id = randomUUID(); fresh = true;
+    state.accounts.push({ id, provider, ...(scope ? { workspace:scope.workspace } : {}), addedAt: new Date().toISOString() });
     saveState(state);
   } else if (account === OWN || state.accounts.some(a => a.id === account && a.provider === provider)) id = String(account);
   else throw Error("Subscription not found.");
-  for (const other of attempts.values()) if (!other.done && other.provider === provider) stopAttempt(other, "Replaced by a newer sign-in.");
+  for (const other of attempts.values()) if (!other.done && other.provider === provider && other.scope?.workspace === scope?.workspace && other.scope?.actor === scope?.actor) stopAttempt(other, "Replaced by a newer sign-in.");
   const dir = id === OWN ? undefined : accountDir({ id, provider });
   if (dir) mkdirSync(dir, { recursive: true, mode: 0o700 });
   const env = envFor(provider, dir);
   if (!local && process.platform !== "win32") env.BROWSER = Bun.which("true") ?? "true";
-  const child = Bun.spawn([...subscriptionCli(provider), ...(provider === "claude" ? ["auth", "login"] : ["login"])],
-    { env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
-  const attempt: Attempt = { id: randomUUID(), provider, account: id, fresh, output: "", child,
+  if (scope) {
+    // Never inherit host API keys, tokens or a previous CLI profile into a teammate's login.
+    for (const key of Object.keys(env)) if (/^(ANTHROPIC_|CLAUDE_CODE_|OPENAI_|CODEX_|JSX_AI_|HARNESS_|APETOWN_)/.test(key)) delete env[key];
+    setProfile(env, provider, dir);
+  }
+  const args = device ? ["login", "--device-auth", "-c", 'cli_auth_credentials_store="file"'] : provider === "claude" ? ["auth", "login"] : ["login"];
+  const launch = () => Bun.spawn([...subscriptionCli(provider), ...args], { env, stdin:"pipe", stdout:"pipe", stderr:"pipe" });
+  let child: ReturnType<typeof launch>;
+  try { child = launch(); } catch {
+    if (fresh) removeSubscription(provider, id, scope?.workspace);
+    throw Error("Could not open the provider's sign-in page.");
+  }
+  const attempt: Attempt = { scope, id: randomUUID(), provider, account: id, fresh, output: "", child,
     timer: setTimeout(() => stopAttempt(attempt, "The sign-in was not finished within 10 minutes."), 600_000) };
   attempts.set(attempt.id, attempt);
   const pump = async (stream: ReadableStream<Uint8Array>) => {
     const decoder = new TextDecoder();
     for await (const chunk of stream) {
-      attempt.output = (attempt.output + decoder.decode(chunk, { stream: true })).slice(-8000);
+      attempt.output = (attempt.output + decoder.decode(chunk, { stream: true })).replace(/\x1b\[[0-9;]*m/g, "").slice(-8000);
       attempt.url ??= /https:\/\/[^\s"'<>]+(?=\s)/.exec(attempt.output)?.[0];
     }
   };
@@ -242,37 +264,38 @@ export async function startSubscriptionSignIn(provider: unknown, account: unknow
     clearTimeout(attempt.timer);
     statusCache.delete([root(),home(),provider,id].join(":"));
     const status = attempt.done ? { signedIn: false } : await statusOf(provider, id);
-    if (!attempt.done && code === 0 && status.signedIn) {
+    if (!attempt.done && code === 0 && status.signedIn && (!scope || scope.valid() && workspaceAccount(scope.workspace,provider,id))) {
       attempt.done = { ok: true, detail: "Signed in" + (status.email ? " as " + status.email : "") + ". Agents use this subscription from their next reply." };
-      try { useSubscription(provider, id); } catch {}
-    } else attempt.done ??= { ok: false, detail: "The sign-in did not finish. " + (attempt.output.trim().split("\n").at(-1) ?? "").slice(0, 200) };
-    if (!attempt.done.ok && fresh) try { removeSubscription(provider, id); } catch {}
+      try { useSubscription(provider, id, scope?.workspace); } catch { attempt.done = {ok:false,detail:"The subscription is no longer available."}; }
+    } else attempt.done ??= { ok: false, detail: "The sign-in did not finish. Start it again." };
+    if (!attempt.done.ok && fresh) try { removeSubscription(provider, id, scope?.workspace); } catch {}
     setTimeout(() => attempts.delete(attempt.id), 600_000);
   });
   // The command prints the address within a second; fetching it first (not installed) takes longer.
-  for (let waited = 0; !attempt.url && !attempt.done && waited < 90_000; waited += 150) await Bun.sleep(150);
-  if (!attempt.url) {
+  const deviceCode = () => attempt.output.match(/\b[A-Z0-9]{4}-[A-Z0-9]{4,5}\b/)?.[0];
+  for (let waited = 0; (!attempt.url || device && !deviceCode()) && !attempt.done && waited < 90_000; waited += 150) await Bun.sleep(150);
+  if (!attempt.url || device && !deviceCode() || scope && !scope.valid()) {
     stopAttempt(attempt, "The sign-in page did not open.");
-    throw Error("Could not start the " + (provider === "claude" ? "Claude" : "ChatGPT") + " sign-in. " + attempt.output.trim().split("\n").at(-1)?.slice(0, 200));
+    throw Error("Could not start the " + (provider === "claude" ? "Claude" : "ChatGPT") + " sign-in. Try again.");
   }
-  return { attempt: attempt.id, account: id, provider, url: attempt.url, opensHere: local, takesCode: provider === "claude" };
+  return { attempt: attempt.id, account: id, provider, url: attempt.url, opensHere: local, ...(device ? {deviceCode:deviceCode()} : {}), takesCode: provider === "claude" };
 }
-export function subscriptionSignInState(id: unknown) {
-  const attempt = typeof id === "string" ? attempts.get(id) : undefined;
+export function subscriptionSignInState(id: unknown, scope?: SignInScope) {
+  const attempt = findAttempt(id, scope);
   if (!attempt) return { done: true, ok: false, detail: "This sign-in is no longer open." };
   return { done: !!attempt.done, ok: !!attempt.done?.ok, detail: attempt.done?.detail ?? "", url: attempt.url, provider: attempt.provider };
 }
 /** The code the provider's page shows when it cannot return to this computer by itself. */
-export function submitSubscriptionCode(id: unknown, code: unknown) {
-  const attempt = typeof id === "string" ? attempts.get(id) : undefined;
-  if (!attempt || attempt.done) throw Error("This sign-in is no longer open. Start it again.");
+export function submitSubscriptionCode(id: unknown, code: unknown, scope?: SignInScope) {
+  const attempt = findAttempt(id, scope);
+  if (!attempt || attempt.done || attempt.provider !== "claude") throw Error("This sign-in is no longer open. Start it again.");
   if (typeof code !== "string" || !code.trim() || code.length > 4000) throw Error("Paste the code the sign-in page shows.");
   const stdin = attempt.child.stdin as { write(text: string): unknown; flush?(): unknown };
   stdin.write(code.trim() + "\n");
   stdin.flush?.();
 }
-export function cancelSubscriptionSignIn(id: unknown) {
-  const attempt = typeof id === "string" ? attempts.get(id) : undefined;
+export function cancelSubscriptionSignIn(id: unknown, scope?: SignInScope) {
+  const attempt = findAttempt(id, scope);
   if (attempt && !attempt.done) stopAttempt(attempt, "Cancelled.");
 }
 

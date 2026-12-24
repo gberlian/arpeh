@@ -9,8 +9,13 @@ export const PEOPLE_ROUTE = /^\/api\/rays\/([a-z0-9][a-z0-9-]{0,63})\/people$/;
 
 /** What a person may ask for: their own workspace's pages and data, a message to its agents, an answer to its decisions.
  * Everything else (other workspaces, settings, subscriptions, the people list itself) stays the owner's. */
-export function memberMay(workspace: string, method: string, p: string, query: URLSearchParams): boolean {
+export function memberMay(workspace: string, method: string, p: string, query: URLSearchParams, fullAccess = false): boolean {
   const rays = `/api/rays/${workspace}/`, board = `/api/board/project/${workspace}`;
+  if (fullAccess && (method === "GET" || method === "POST")) {
+    if (p === "/api/board/subscriptions") return query.get("workspace") === workspace;
+    if (p === rays + "settings" || p === rays + "people") return true;
+    if (p.startsWith(rays) && /^(?:chats\/[a-z0-9-]+\/stop|projects\/[a-z0-9-]+\/(?:decisions|tasks(?:\/[a-z0-9-]+)?))$/.test(p.slice(rays.length))) return true;
+  }
   if (method === "GET" || method === "HEAD") {
     if (p === `/board/p/${workspace}` || p === `/board/w/${workspace}`) return true;
     if (p === board || (p.startsWith(board + "/") && /^(?:chat|usage|artifact|doc|doc-asset|decision|decision-image|card)$/.test(p.slice(board.length + 1)))) return true;

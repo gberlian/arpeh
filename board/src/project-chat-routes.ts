@@ -9,7 +9,7 @@ import { ChatImageError, parseChatImages } from "./harness/chat-images.ts";
 
 export const PROJECT_CHAT_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/chats(?:\/([a-z0-9-]+)(?:\/(context|model|turns|reset|stop)(?:\/([a-z0-9-]+))?)?)?$/;
 
-export async function handleProjectChats(req: Request, root: string, names: string[], trusted: boolean, privateOwner = false) {
+export async function handleProjectChats(req: Request, root: string, names: string[], trusted: boolean, privateOwner = false, fullAccess = false) {
   const [, ray, id, section, turnId] = PROJECT_CHAT_ROUTE.exec(new URL(req.url).pathname)!;
   if (!ray || !validName(ray) || !names.includes(ray)) return Response.json({ error: "Workspace not found." }, { status: 404 });
   if (req.method !== "GET" && req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
@@ -44,7 +44,7 @@ export async function handleProjectChats(req: Request, root: string, names: stri
       // POST {} reads the turn's details; POST { delete:true } deletes the finished message (owner 10 Dec).
       const asked = await req.json().catch(() => null);
       if (asked && typeof asked === "object" && asked.delete === true) {
-        if (memberName(req)) throw new ChatError("Only the owner deletes messages.", 403);
+        if (memberName(req) && !fullAccess) throw new ChatError("Only the owner deletes messages.", 403);
         return Response.json(deleteChatTurn(root, ray, id, turnId));
       }
       return Response.json(projectChatTurnDetails(root, ray, id, turnId));

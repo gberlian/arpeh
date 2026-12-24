@@ -4,9 +4,10 @@ import { CustomUrlForm, customAbout, providerNames, usageLines } from "./subscri
 // Tells the New workspace form, on this page or in another tab, to look for an AI account again.
 function announce() { const channel = new BroadcastChannel("board-subscriptions"); channel.postMessage("changed"); channel.close(); }
 
-export function mountSubscriptions({ withPageToken, onDraw, onNote, onChange, onCustom }) {
+export function mountSubscriptions({ workspace, withPageToken, onDraw, onNote, onChange, onCustom }) {
   // Owner 10 Dec: sign in to Claude or ChatGPT subscriptions from the board (no terminal), keep several side by side,
   // and choose the one the agents use. Drawn with the TradJS renderer.
+  const endpoint = "/api/board/subscriptions" + (workspace ? "?workspace=" + encodeURIComponent(workspace) : "");
   const subscriptionsBox = document.getElementById("board-subscriptions");
   const subscriptionsStatus = document.getElementById("board-subscriptions-status");
   const subscriptionNames = { claude:"Claude", codex:"ChatGPT" };
@@ -45,14 +46,14 @@ export function mountSubscriptions({ withPageToken, onDraw, onNote, onChange, on
     subscriptionsStatus.classList.toggle("bad", error);
   }
   async function subscriptionPost(body) {
-    const r = await withPageToken("/api/board/subscriptions", JSON.stringify(body), AbortSignal.timeout(120000));
+    const r = await withPageToken(endpoint, JSON.stringify(workspace ? {...body,workspace} : body), AbortSignal.timeout(120000));
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw Error(data.error || "Could not update the subscriptions.");
     return data;
   }
   function subscriptionSignInNode(signIn, name) {
     return h("div", { key:"signin", class:"subscription-signin" },
-          h("p", { key:"how" }, signIn.opensHere ? "The " + name + " sign-in page opened in the browser on this computer. Finish there; this window follows along." :
+          h("p", { key:"how" }, signIn.deviceCode ? "Open ChatGPT and enter this code: " + signIn.deviceCode : signIn.opensHere ? "The " + name + " sign-in page opened in the browser on this computer. Finish there; this window follows along." :
             "Open the " + name + " sign-in page, approve, then paste the code it shows."),
           h("a", { key:"link", href:signIn.url, target:"_blank", rel:"noopener" }, "Open the sign-in page"),
           signIn.takesCode ? h("form", { key:"code", onSubmit:e => { e.preventDefault(); sendSubscriptionCode(e.target.closest("form").querySelector("input")); } },
@@ -151,13 +152,13 @@ export function mountSubscriptions({ withPageToken, onDraw, onNote, onChange, on
       const current = subscriptionSignIn;
       if (!current) { clearInterval(subscriptionPoll); return; }
       try {
-        const state = await (await fetch("/api/board/subscriptions?attempt=" + encodeURIComponent(current.attempt), { cache:"no-store" })).json();
+        const state = await (await fetch(endpoint + (workspace ? "&attempt=" : "?attempt=") + encodeURIComponent(current.attempt), { cache:"no-store" })).json();
         if (!state.done || subscriptionSignIn !== current) return;
         clearInterval(subscriptionPoll);
         subscriptionSignIn = null;
         subscriptionsNote(state.detail || (state.ok ? "Signed in." : "The sign-in did not finish."), !state.ok);
         announce();
-        await loadSubscriptions();
+        if (workspace) drawSubscriptions(); else await loadSubscriptions();
       } catch (error) {}
     }, 2000);
   }

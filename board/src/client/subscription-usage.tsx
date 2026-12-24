@@ -4,7 +4,7 @@ import type { JSX } from "tradjs/client/jsx-runtime";
 /** Owner 18-19 Dec: each subscription's own 5-hour and weekly use and when each resets, in workspace Settings and in the Subscriptions window. */
 export type UsageWindow = { percent: number; resetsAt: number | null };
 export type UsageReading = { loading?: boolean; error?: string; fiveHour?: UsageWindow | null; weekly?: UsageWindow | null; windows?: unknown[] };
-export type SubAccount = { id: string; provider: string; own?: boolean; signedIn?: boolean; label: string; plan?: string; inUse?: boolean };
+export type SubAccount = { workspace?:string; id: string; provider: string; own?: boolean; signedIn?: boolean; label: string; plan?: string; inUse?: boolean };
 export type Connection = { provider?: string; active?: boolean; connected?: boolean; local?: boolean; email?: string };
 
 export function resetText(ms: number | null | undefined, now = Date.now()) {
@@ -40,7 +40,7 @@ export async function readUsage(provider: string, account: string | null, refres
 export const loadingSubscriptions = () => <p class="mute">Loading subscriptions…</p>;
 
 /** The Subscriptions tab of workspace Settings: pick the one this workspace uses, see each one's usage, add or remove one. */
-export function WorkspaceSubscriptionList(p: { accounts: SubAccount[]; connection: Connection; usage: Map<string, UsageReading>; locked: boolean; off: boolean;
+export function WorkspaceSubscriptionList(p: { team?:boolean; accounts: SubAccount[]; connection: Connection; usage: Map<string, UsageReading>; locked: boolean; off: boolean;
   adding: boolean; refreshing: boolean; signIn: JSX.Element | null; customUrls: CustomUrlRow[]; customForm: JSX.Element | null; onCustomKey: (a: CustomUrlRow) => void; onRefresh: () => void; onMove: () => void; onRemove: (a: SubAccount | CustomUrlRow) => void }) {
   const c = p.connection, disabled = p.off ? true : undefined;
   const pick = (value: string, label: string, kind: string, note: string, on: boolean, extra: JSX.Element | null) =>
@@ -50,19 +50,21 @@ export function WorkspaceSubscriptionList(p: { accounts: SubAccount[]; connectio
       {on ? <span key="use" class="subscription-in-use">In use</span> : null}
       {extra}
     </label>;
-  const rows = p.accounts.filter(a => a.provider === "claude").map(a => {
-    if (!a.signedIn) return <div key={"claude:" + a.id} class="subscription-row signed-out"><span key="label" class="subscription-label" data-no-translate=""><strong key="name">{a.label}</strong><small key="kind">Claude · signed out</small></span></div>;
+  const rows = p.accounts.filter(a => a.provider === "claude" || a.workspace).map(a => {
+    const kind = a.provider === "codex" ? "ChatGPT" : "Claude";
+    if (!a.signedIn) return <div key={a.provider + ":" + a.id} class="subscription-row signed-out"><span key="label" class="subscription-label" data-no-translate=""><strong key="name">{a.label}</strong><small key="kind">{kind} · signed out</small></span></div>;
     const remove = a.own || p.locked ? null : <button key="remove" type="button" class="quiet" disabled={disabled} onClick={(e: Event) => { e.preventDefault(); p.onRemove(a); }}>Remove</button>;
-    return pick("claude:" + a.id, a.label, "Claude", a.plan ?? "", c.provider === "claude" && !!a.inUse, remove);
+    return pick(a.provider + ":" + a.id, a.label, kind, a.workspace ? "This workspace only" : a.plan ?? "", c.provider === a.provider && !!a.inUse, remove);
   });
   const urlInUse = p.customUrls.some(u => u.usedFor.includes(c.provider ?? ""));
   const legacy = c.provider === "codex" && !c.active && !urlInUse;
-  if (c.connected || c.local || legacy) rows.push(pick("chatgpt", c.email || "ChatGPT", "ChatGPT", legacy ? "through the Codex program" : c.connected ? "" : "Sign in", c.provider === "codex" && !urlInUse,
+  if (!p.team && (c.connected || c.local || legacy) && !p.accounts.some(a=>a.workspace && a.provider==="codex" && a.inUse)) rows.push(pick("chatgpt", c.email || "ChatGPT", "ChatGPT", legacy ? "through the Codex program" : c.connected ? "" : "Sign in", c.provider === "codex" && !urlInUse,
     legacy && c.local ? <button key="move" type="button" class="quiet" disabled={disabled} onClick={(e: Event) => { e.preventDefault(); p.onMove(); }}>Move to the board's own connection</button> : null));
   for (const u of p.customUrls) rows.push(pick("custom:" + u.id, u.label, u.url, customAbout(u), u.usedFor.includes(c.provider ?? ""), p.locked ? null : <span key="tools" class="subscription-tools">
     <button key="key" type="button" class="quiet" disabled={disabled} onClick={(e: Event) => { e.preventDefault(); p.onCustomKey(u); }}>Change key</button>
     <button key="remove" type="button" class="quiet" disabled={disabled} onClick={(e: Event) => { e.preventDefault(); p.onRemove(u); }}>Remove</button></span>));
   return <div class="workspace-subscription-list">
+    {p.team ? <p class="mute">Only subscriptions added here are shown. Other workspaces cannot use them.</p> : null}
     {rows.length ? rows : <p key="none" class="mute">No subscription is connected yet.</p>}
     {p.signIn}
     {p.customForm}
@@ -70,10 +72,10 @@ export function WorkspaceSubscriptionList(p: { accounts: SubAccount[]; connectio
       {p.customForm ? null : p.adding ? [
         <button key="claude" type="button" data-add-provider="claude" disabled={disabled}>Claude</button>,
         <button key="chatgpt" type="button" data-add-provider="chatgpt" disabled={disabled}>ChatGPT</button>,
-        <button key="custom" type="button" data-add-provider="custom" disabled={disabled}>Custom URL</button>,
+        p.team ? null : <button key="custom" type="button" data-add-provider="custom" disabled={disabled}>Custom URL</button>,
         <button key="cancel" type="button" class="quiet" data-add-cancel="1">Cancel</button>,
       ] : <button key="add" type="button" id="workspace-add-subscription" disabled={disabled}>+ Add subscription</button>}
-      <button key="refresh" type="button" class="quiet" disabled={p.refreshing ? true : undefined} onClick={p.onRefresh}>{p.refreshing ? "Reading usage…" : "Refresh usage"}</button>
+      {p.team ? null : <button key="refresh" type="button" class="quiet" disabled={p.refreshing ? true : undefined} onClick={p.onRefresh}>{p.refreshing ? "Reading usage…" : "Refresh usage"}</button>}
     </div>}
   </div>;
 }

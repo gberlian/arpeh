@@ -112,8 +112,12 @@ function renameInInstall(from: string, to: string) {
     renameSync(temp, accountsFile);
   }
   const stateFile = path.join(installDir(), "subscriptions", "state.json");
-  const state = readJson<{ workspaces?: Record<string, unknown> }>(stateFile);
-  if (state?.workspaces?.[from]) { state.workspaces[to] = state.workspaces[from]; delete state.workspaces[from]; writeJson(stateFile, state, 0o600); }
+  const state = readJson<{ accounts?: { workspace?:string }[]; workspaces?: Record<string, unknown> }>(stateFile);
+  if (state && (state.workspaces?.[from] || state.accounts?.some(a => a.workspace === from))) {
+    for (const account of state.accounts ?? []) if (account.workspace === from) account.workspace = to;
+    if (state.workspaces?.[from]) { state.workspaces[to] = state.workspaces[from]; delete state.workspaces[from]; }
+    writeJson(stateFile, state, 0o600);
+  }
 }
 
 function projectChats(root: string, ray: string, id: string) {
