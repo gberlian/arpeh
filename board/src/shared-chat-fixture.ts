@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 async function freePorts() {
-  const servers = [createServer(), createServer()];
+  const servers = [createServer(), createServer(), createServer()];
   try {
     return await Promise.all(servers.map(server => new Promise<number>((resolve, reject) =>
       server.once("error", reject).listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port)))));
@@ -19,13 +19,13 @@ async function freePorts() {
 // Only the AI subscriptions are fixtures. Use real HTTPS sessions, worker processes, Git and chat persistence.
 type Session = {cookie:string; ask:(route:string,body?:object)=>Promise<Response>};
 export async function withTeam(run:(fixture:{ann:Session;bob:Session;agent:{id:string};owner:string;browser:import('puppeteer-core').Browser;origin:string;board:string;dir:string;project:string;gpt:string;claude:string;post:(route:string,body:object)=>Promise<Response>;loginAs:(session:Session)=>void})=>Promise<void>) {
- const [port,teamPort]=await freePorts(), dir=mkdtempSync(path.join(tmpdir(),'team-chat-'));
+ const [port,teamPort,sharePort]=await freePorts(), dir=mkdtempSync(path.join(tmpdir(),'team-chat-'));
  const root=path.join(dir,'workspaces'),data=path.join(dir,'data'),home=path.join(dir,'home'),bin=path.join(dir,'bin'),code=path.join(dir,'code');
  const board=path.join(root,'team','.board'),host='board.example.test',origin='https://'+host,owner='http://127.0.0.1:'+port,ws='/api/rays/team';
  const write=(f:string,v:unknown)=>writeFileSync(f,JSON.stringify(v));
  for(const folder of [board,home,bin,code,path.join(data,'chatgpt-plan'),path.join(data,'subscriptions','claude-backup')]) mkdirSync(folder,{recursive:true});
  writeFileSync(path.join(root,'team','GOALS.md'),'# Team');
- write(path.join(data,'settings.json'),{root,codeRoot:code,port,publicBoard:{port:teamPort,host,teamAccounts:true},token:randomUUID(),runtime:process.execPath,runtimeArgs:[],ownsRoot:true,agent:'claude-code',scheduledChecks:false});
+ write(path.join(data,'settings.json'),{root,codeRoot:code,port,sharePort,publicBoard:{port:teamPort,host,teamAccounts:true},token:randomUUID(),runtime:process.execPath,runtimeArgs:[],ownsRoot:true,agent:'claude-code',scheduledChecks:false});
  write(path.join(data,'subscriptions','state.json'),{accounts:[{provider:'claude',id:'backup'}],active:{}});
  for(const profile of [path.join(home,'.claude'),path.join(data,'subscriptions','claude-backup')]) {
    mkdirSync(profile,{recursive:true});

@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 /** Ray Stop-hook pickup policy. Kept byte-identical in rays/pickup.ts and board src/pickup.ts
  * so the hook works without a board checkout and the board predicts exactly the same selection. */
+import { DECISION_ANSWER_MAX } from './decision-limits.ts';
 import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync, openSync, closeSync, statSync } from "node:fs";
 import { join, resolve, relative, isAbsolute } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -111,7 +112,7 @@ function questionnaireAnswered(d: any, a: any): boolean {
     if (!Object.hasOwn(a.answers, q.key)) { if (q.required) return false; continue; }
     const v = a.answers[q.key];
     if (!object(v) || (v.key !== undefined && !options.has(v.key)) ||
-        (v.note !== undefined && (!q.text || typeof v.note !== "string" || v.note.length > 12000 || v.note.includes("\0")))) return false;
+        (v.note !== undefined && (!q.text || typeof v.note !== "string" || v.note.length > DECISION_ANSWER_MAX || v.note.includes("\0")))) return false;
     if (q.required && v.key === undefined && !v.note?.trim()) return false;
   }
   return Object.keys(a.answers).every(k => seen.has(k));
@@ -128,7 +129,7 @@ export function decisionAnswered(dir: string, id: string): boolean {
       const d = readJson(file), a = readJson(join(base, `${id}.answer.json`));
       if (d?.id === id && d.questions !== undefined) return questionnaireAnswered(d, a);
       return d?.id === id && Array.isArray(d.options) && typeof a?.key === "string" &&
-        typeof a.note === "string" && a.note.length <= 500 && typeof a.at === "string" &&
+        typeof a.note === "string" && a.note.length <= DECISION_ANSWER_MAX && typeof a.at === "string" &&
         Number.isFinite(Date.parse(a.at)) && (d.allowNote === true || !a.note.trim()) &&
         (a.key ? d.options.some((o: any) => o?.key === a.key) : d.allowNote === true && !!a.note.trim());
     } catch { return false; }

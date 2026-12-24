@@ -515,6 +515,22 @@ The chat box and every answer field in the decision window use one microphone, s
 
 ![[../../board/src/client/dictation.ts#createDictation]]
 
+## Answering and changing a decision
+
+One limit covers the text of a whole answer, on the board, on a shared link and on the server. Text over it stays in the field and holds the button.
+
+![[../../board/src/decision-limits.ts#overAnswerLimit]]
+
+**Change answer** opens the same form with the current answer in it. The replaced answers stay in the answer's own file under `earlier`.
+
+![[../../board/src/decisions.ts#record]]
+
+The chat that asked gets one message with the new and the old answer:
+
+![[../../board/src/chat-decisions.ts#answerMessage]]
+
+A shared link collects answers until the decision is answered; a guest cannot change theirs.
+
 ## Restarting the board
 
 | Step | Command, from the main checkout |

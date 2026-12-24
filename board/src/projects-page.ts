@@ -585,7 +585,7 @@ aside.panel h2 { font-size:calc(18px * var(--font-scale)); font-weight:500; marg
 .docs-sidebar a:hover, .docs-sidebar a[aria-current] { color:var(--done); }
 .pdoc .board-document { overflow-wrap:anywhere; padding:12px 4px 40px; } .pcard .board-document h1 { font-size:1.78em; margin:0 0 .45em; } .pcard .board-document h2 { font-size:1.33em; margin:1.7em 0 .45em; } .pcard .board-document h3 { font-size:1.12em; font-weight:600; color:var(--text); margin:1.4em 0 .35em; } .pcard .board-document h4 { font-size:1em; font-weight:600; color:var(--text); margin:1.2em 0 .3em; } .pcard .board-document :is(h1,h2,h3,h4):first-child { margin-top:0; } .msgdoc .board-document { font-size:calc(15px * var(--font-scale)); line-height:1.55; }
 .card .decision-answer, .card-decision .decision-answer { color:var(--done); overflow-wrap:anywhere; }
-.decision-chosen { margin:8px 0 0; } .decision-chosen dt { color:var(--mute); font-size:calc(13px * var(--font-scale)); margin-top:10px; overflow-wrap:anywhere; } .decision-chosen dd { margin:2px 0 0; color:var(--text); overflow-wrap:anywhere; }
+.decision-chosen { margin:8px 0 0; } .decision-chosen dt { color:var(--mute); font-size:calc(13px * var(--font-scale)); margin-top:10px; overflow-wrap:anywhere; } .decision-change { margin-top:14px; } .decision-chosen dd { margin:2px 0 0; white-space:pre-wrap; color:var(--text); overflow-wrap:anywhere; }
 /* Owner 1 Dec "looks terrible": the decision reads like a short form; no nested boxes, one question after another. */
 .card-decision { margin:4px 0 0; overflow-wrap:anywhere; color:var(--text); }
 .card-decision h3 { font-size:calc(19px * var(--font-scale)); font-weight:600; color:var(--text); margin:0 40px 6px 0; line-height:1.3; }
@@ -598,8 +598,10 @@ aside.panel h2 { font-size:calc(18px * var(--font-scale)); font-weight:500; marg
 .card-decision .question-option input { accent-color:var(--done); margin:3px 0 0; flex:none; }
 .card-decision .question-option small { display:block; color:var(--mute); margin-top:2px; } .question-option > span { min-width:0; } .question-option small { white-space:pre-wrap; } .question-option pre.decision-code { margin:6px 0 2px; padding:8px 10px; border:1px solid var(--rule); border-radius:6px; font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre; overflow-x:auto; color:var(--text); }
 .card-decision fieldset[disabled] .question-option { cursor:default; }
-.card-decision textarea { display:block; width:100%; min-height:0; resize:vertical; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:8px; padding:8px 12px; font:inherit; margin:6px 0 0; }
+.card-decision textarea { display:block; width:100%; min-height:62px; max-height:min(45vh, 420px); field-sizing:content; resize:vertical; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:8px; padding:8px 12px; font:inherit; margin:6px 0 0; }
 .card-decision img { width:min(100%,240px); display:block; margin:6px 0; }
+/* The line being typed stays above the button bar. */
+aside.panel:has(.dec-bar) { scroll-padding-bottom:90px; }
 .card-decision .dec-bar { display:flex; align-items:center; gap:12px; margin-top:20px; position:sticky; bottom:-16px; padding:10px 0; background:var(--row); }
 .card-decision .dec-bar output { flex:1; color:var(--hot); }
 .card-decision .dec-bar button[type=submit] { border:0; border-radius:6px; padding:7px 18px; background:var(--done); color:var(--ink); font-weight:600; }

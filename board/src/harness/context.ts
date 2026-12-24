@@ -21,6 +21,11 @@ function newest(dir: string, re: RegExp): string | null {
   try { const f = readdirSync(dir).filter((n) => re.test(n)).sort().at(-1); return f ? path.join(dir, f) : null; } catch { return null; }
 }
 
+/** The current answer only; a long one says that it is shortened and how to read it. */
+function shortAnswer(id: string, saved: Record<string, unknown>): string {
+  const { earlier: _earlier, at: _at, ...current } = saved, text = JSON.stringify(current.answers ?? current.answer ?? current);
+  return text.length > 200 ? `${text.slice(0, 200)}… (shortened; decision_answer_read ${id} gives it in full)` : text;
+}
 function pendingDecisions(root: string): string {
   const dir = path.join(root, "decisions", "pending");
   if (!existsSync(dir)) return "none";
@@ -33,7 +38,7 @@ function pendingDecisions(root: string): string {
     let line = `- ${id}`;
     try {
       const d = JSON.parse(readFileSync(path.join(dir, f), "utf8")); line = `- ${d.id ?? id}: ${d.title ?? ""}`;
-      if (has) { const a = JSON.parse(readFileSync(path.join(dir, `${id}.answer.json`), "utf8")); line += ` -> answered ${String(a.at ?? "").slice(0, 10)}: ${JSON.stringify(a.answers ?? a.answer ?? a).slice(0, 200)}`; }
+      if (has) { const a = JSON.parse(readFileSync(path.join(dir, `${id}.answer.json`), "utf8")); line += ` -> answered ${String(a.at ?? "").slice(0, 10)}: ${shortAnswer(id, a)}`; }
     } catch {}
     (has ? answered : rows).push(line);
   }

@@ -44,13 +44,14 @@ test('a decision answer or note can be dictated into its own field, and the chat
     const recording = await page.$eval(mic, e => getComputedStyle(e).color);
     expect(await page.$eval(mic, e => { const b = e.getBoundingClientRect(), i = e.firstElementChild!.getBoundingClientRect(); return Math.abs(b.left + b.width / 2 - i.left - i.width / 2); })).toBeLessThan(1);
     await page.screenshot({ path: path.join(shots, 'desktop.png') });
-    await say('word '.repeat(200));
-    expect((await value(box)).length).toBeLessThanOrEqual(500);
-    expect(await page.$eval('.dictation-status', e => e.textContent)).toContain('500 character limit');
-    expect(await live()).toBe(0);
+    // Dictated past the limit: every word stays in the field, and the window says how much is over.
+    const spoken = 'word '.repeat(21_000).trim();
+    await say(spoken);
+    expect(await value(box)).toBe('Neither, ' + spoken);
+    expect(await page.$eval('#card-decision-form .dec-bar output', e => e.textContent)).toContain('characters over the 100,000 limit');
+    expect(await page.$eval('#card-decision-form button[type=submit]', e => (e as HTMLButtonElement).disabled)).toBe(true);
     expect(answer('own')).toBeUndefined();
-
-    await page.click(mic); expect(await live()).toBe(1);
+    expect(await live()).toBe(1);
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('#card-decision-form'));
     expect(await live()).toBe(0);

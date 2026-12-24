@@ -4,7 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 import { parseGoals } from "./goals.ts";
 import { parseRpm, setResultField, EditError } from "./rpm.ts";
-import { DecisionService, DecisionError, safeImage, isOnboardingId } from "./decisions.ts";
+import { MAX_ANSWER_BYTES, DecisionService, DecisionError, safeImage, isOnboardingId } from "./decisions.ts";
 type LedgerJob = {ray: string; name: string; state: string; startedAt?: string; finishedAt?: string; appliedCommit?: string};
 const ledgerRay = (j: LedgerJob) => j.ray;
 import { validName } from "./projects.ts";
@@ -80,7 +80,7 @@ function artifactName(value: string) {
   // Only explicitly reviewed presentation files, never dotfiles, private/internal folders, executable or raw credential formats.
   return /^(?:docs|decisions\/images)\//.test(value) && value.length <= 500 && value.split("/").every(p => /^[\w][\w .-]*$/.test(p) && !/^(?:internal|private|secrets?|credentials?|node_modules|comments)$/i.test(p)) && /\.(?:md|txt|patch|diff|png|jpe?g|gif|webp|avif|pdf)$/i.test(value) && !/(?:^|[\/._-])(?:secrets?|credentials?|passwords?|tokens?|api[-_]?keys?)(?:[\/._-]|$)/i.test(value);
 }
-async function body(req: Request): Promise<any> {
+async function body(req: Request, limit = 64 * 1024): Promise<any> {
   const site = req.headers.get("sec-fetch-site");
   const origin = req.headers.get("origin");
   const u = new URL(req.url);
@@ -89,7 +89,7 @@ async function body(req: Request): Promise<any> {
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers.get("content-type") ?? "")) fail("json_required", 415);
   const reader = req.body?.getReader(); if (!reader) fail("invalid JSON");
   let bytes = 0; const chunks: Uint8Array[] = [];
-  while (true) { const next = await reader!.read(); if (next.done) break; bytes += next.value.length; if (bytes > 64 * 1024) { await reader!.cancel(); fail("body too large", 413); } chunks.push(next.value); }
+  while (true) { const next = await reader!.read(); if (next.done) break; bytes += next.value.length; if (bytes > limit) { await reader!.cancel(); fail("body too large", 413); } chunks.push(next.value); }
   try { const b = JSON.parse(Buffer.concat(chunks).toString()); if (!b || typeof b !== "object" || Array.isArray(b)) fail("invalid JSON"); return b; } catch { return fail("invalid JSON"); }
 }
 /** The owner's Tailscale login: APETOWN_OWNER_LOGIN, else owner-login in the board's data folder; empty = no tailnet owner. */
@@ -248,7 +248,7 @@ export class Companies {
       }
       if (req.method !== "POST" || !action || action === "artifact") return missing();
       if (member.role !== "editor" || !this.options.actions) return json({error: "read_only"}, 403);
-      const b = await body(req);
+      const b = await body(req, action === "answer" ? MAX_ANSWER_BYTES : undefined);
       const jobs = action === "comment" ? await (this.options.jobs?.() ?? Promise.resolve([])) : [];
       member = this.identify(req, ray, listener, peer); if (!member) return missing();
       if (member.role !== "editor") return json({error: "read_only"}, 403);

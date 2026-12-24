@@ -7,10 +7,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseRpm, linkStepDecision } from "./rpm.ts";
 import { boardProjects } from "./delivery-projects.ts";
+import { overAnswerLimit } from './decision-limits.ts';
 import { projectNames, validName } from "./projects.ts";
 
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 export const MAX_JSON_BYTES = 128 * 1024;
+/** One answer as sent: a character can take several bytes. */
+export const MAX_ANSWER_BYTES = 1024 * 1024;
+/** An answer file also keeps the answers it replaced. */
+const MAX_ANSWER_FILE = 16 * 1024 * 1024;
 export const INITIAL_ID = "project-onboarding-v1";
 export const RESEARCH_ID = "domain-discovery-v1";
 export const isOnboardingId = (id: string) => id === INITIAL_ID || id === RESEARCH_ID;
@@ -28,7 +33,8 @@ export type QuestionAnswer = { key?: string; note?: string };
 export type Decision = { id: string; title: string; question: string; options: DecisionOption[];
   allowNote: boolean; questions?: DecisionQuestion[]; deadline?: string; createdAt: string; project?: string;
   /** The project chat that asked it: the owner's answer starts a turn there (owner 7 Dec). */ chat?: string };
-export type DecisionAnswer = { key: string; note: string; at: string; answers?: never } | { answers: Record<string, QuestionAnswer>; at: string; key?: never; note?: never };
+/** earlier: the answers this one replaced, oldest first. */
+export type DecisionAnswer = ({ key: string; note: string; at: string; answers?: never } | { answers: Record<string, QuestionAnswer>; at: string; key?: never; note?: never }) & { earlier?: DecisionAnswer[] };
 export type InboxItem = { ray: string; id: string; state: "pending" | "answered" | "error";
   decision?: Decision; answer?: DecisionAnswer; applicationPending?: boolean; error?: string; card?: { result: string; index: number; text: string }; folder: "pending" | "answered" };
 
@@ -108,7 +114,9 @@ export function validateDecision(raw: unknown, filenameId?: string): Decision {
   return { id: raw.id as string, title, question, options, allowNote: raw.allowNote === true, ...(questions ? { questions } : {}),
     createdAt, ...(deadline === undefined ? {} : { deadline }), ...(typeof project === "string" ? { project } : {}), ...(typeof chat === "string" ? { chat } : {}) };
 }
-export function validateAnswer(raw: unknown, decision: Decision): DecisionAnswer {
+export function validateAnswer(raw: unknown, decision: Decision, saved = false): DecisionAnswer {
+  // The limit is for new answers; one saved before it still opens.
+  const fits = (length: number) => { const over = overAnswerLimit(length); if (over && !saved) issue(over); };
   if (decision.questions) {
     if (!object(raw) || !object(raw.answers) || raw.key !== undefined || raw.note !== undefined) issue("answer must contain an answers object");
     const answers: Record<string, QuestionAnswer> = Object.create(null);
@@ -116,17 +124,19 @@ export function validateAnswer(raw: unknown, decision: Decision): DecisionAnswer
       const q = decision.questions.find(q => q.key === key);
       if (!q || !object(value)) issue(`invalid answer for question: ${key}`);
       if (value.key !== undefined && (typeof value.key !== "string" || !q.options?.some(o => o.key === value.key))) issue(`invalid option for question: ${key}`);
-      if (value.note !== undefined && (typeof value.note !== "string" || value.note.length > 12000 || value.note.includes("\0") || value.key !== undefined && !q.text)) issue(`invalid text for question: ${key}`);
+      if (value.note !== undefined && (typeof value.note !== "string" || value.note.includes("\0") || value.key !== undefined && !q.text)) issue(`invalid text for question: ${key}`);
       const note = typeof value.note === "string" && value.note.trim() ? value.note : undefined;
       if (value.key !== undefined || note !== undefined) answers[key] = {...(value.key === undefined ? {} : {key:value.key as string}), ...(note === undefined ? {} : {note})};
     }
     for (const q of decision.questions) if (q.required && !Object.hasOwn(answers, q.key)) issue(`answer required for question: ${q.key}`);
+    fits(Object.values(answers).reduce((sum, a) => sum + (a.note?.length ?? 0), 0));
     return {answers: Object.fromEntries(Object.entries(answers)), at: timestamp(raw.at, "answer.at")};
   }
   if (!object(raw) || raw.answers !== undefined || typeof raw.key !== "string" || typeof raw.note !== "string")
     issue("answer must contain string key and note");
   const key = raw.key, note = raw.note;
-  if (note.length > 500 || note.includes("\0")) issue("answer note must be at most 500 characters");
+  fits(note.length);
+  if (note.includes("\0")) issue("answer note contains an invalid character");
   if (key && !decision.allowNote && note.trim()) issue("notes are disabled for this decision");
   // Owner 27 Nov: "some decisions I have nothing to say to": "dismissed" is always allowed and means drop the question.
   if (key === "dismissed") return { key, note: note.trim() && decision.allowNote ? note : "", at: timestamp(raw.at, "answer.at") };
@@ -138,7 +148,11 @@ export function validateAnswer(raw: unknown, decision: Decision): DecisionAnswer
  * as broken ("answer must contain an answers object"); such an answer is read as a note on the first question
  * that takes text (the first question otherwise). New answers are still checked strictly. */
 export function storedAnswer(raw: unknown, decision: Decision): DecisionAnswer {
-  try { return validateAnswer(raw, decision); }
+  const earlier = object(raw) && Array.isArray(raw.earlier) ? raw.earlier.flatMap(old => { try { return [oneStored(old, decision)]; } catch { return []; } }) : [];
+  return { ...oneStored(raw, decision), ...(earlier.length ? { earlier } : {}) };
+}
+function oneStored(raw: unknown, decision: Decision): DecisionAnswer {
+  try { return validateAnswer(raw, decision, true); }
   catch (e) {
     if (!decision.questions?.length || !object(raw) || raw.answers !== undefined || (typeof raw.key !== "string" && typeof raw.note !== "string")) throw e;
     const q = decision.questions.find((x) => x.text) ?? decision.questions[0]!;
@@ -199,9 +213,9 @@ export function applicationComplete(folder: string, id: string): boolean {
 function legacyRecord(file: string, folder: string, value: unknown): unknown {
   return path.dirname(file) === path.join(folder,"decisions") && object(value) ? {allowNote:false,createdAt:statSync(file).mtime.toISOString(),...value} : value;
 }
-function readJson(file: string): unknown {
+function readJson(file: string, limit = MAX_JSON_BYTES): unknown {
   regularFile(file);
-  if (statSync(file).size > MAX_JSON_BYTES) issue("JSON file exceeds 128 KiB");
+  if (statSync(file).size > limit) issue("JSON file is too large");
   try { return JSON.parse(readFileSync(file, "utf8")); }
   catch (e) { issue(`invalid JSON: ${e instanceof Error ? e.message : String(e)}`); }
 }
@@ -322,7 +336,7 @@ export class DecisionService {
             if (parsed.error || !parsed.value) issue(parsed.error ?? "invalid decision");
             item.decision = parsed.value;
             const ans = answerFile(dir, id);
-            if (existsSync(ans)) item.answer = storedAnswer(readJson(ans), parsed.value);
+            if (existsSync(ans)) item.answer = storedAnswer(readJson(ans, MAX_ANSWER_FILE), parsed.value);
             item.state = item.answer || area === "answered" ? "answered" : "pending";
             if (item.answer?.answers && isOnboardingId(id)) item.applicationPending = !applicationComplete(folder, id);
             if (area === "answered" && !item.answer) issue("archived decision is missing its answer.json");
@@ -352,42 +366,48 @@ export class DecisionService {
       oldestAgeMs: oldest === null ? null : Math.max(0, this.clock() - oldest) };
   }
   answer(ray: string, id: string, key: string | Record<string, QuestionAnswer>, note: string, change = false, allowUnlisted = false): DecisionAnswer {
-    if (!ID.test(id)) issue("invalid decision id");
+    return this.record(ray, id, key, note, change, allowUnlisted).answer;
+  }
+  /** Saves an answer. Only change replaces one, and the replaced answer stays in the same file, so both are written at
+   * once. saved is false when the same answer was already there. */
+  record(ray: string, id: string, key: string | Record<string, QuestionAnswer>, note: string, change = false, allowUnlisted = false): { answer: DecisionAnswer; previous?: DecisionAnswer; saved: boolean } {
+    if (!ID.test(id)) issue('invalid decision id');
     this.full = undefined;
-    const folder = rayFolder(this.root, ray, allowUnlisted);
-    const legacy = path.join(folder,"decisions");
-    const archived = !existsSync(path.join(legacy, "pending", `${id}.json`)) && isOnboardingId(id) && existsSync(path.join(legacy, "answered", `${id}.json`));
+    const folder = rayFolder(this.root, ray, allowUnlisted), legacy = path.join(folder, 'decisions');
+    const inArea = (area: string) => existsSync(path.join(legacy, area, `${id}.json`));
+    const archived = !inArea('pending') && inArea('answered');
     let dir: string;
-    if (archived) dir = decisionDir(folder, "answered");
-    else if (existsSync(path.join(legacy, "pending", `${id}.json`))) dir = decisionDir(folder, "pending");
-    else if (existsSync(path.join(legacy, `${id}.json`)) && samePath(real(legacy), legacy)) dir = legacy;
-    else throw new DecisionError(404, "pending decision not found");
+    if (inArea('pending')) dir = decisionDir(folder, 'pending');
+    else if (archived) dir = decisionDir(folder, 'answered');
+    else if (inArea('') && samePath(real(legacy), legacy)) dir = legacy;
+    else throw new DecisionError(404, 'pending decision not found');
     const file = path.join(dir, `${id}.json`);
-    if (!existsSync(file)) throw new DecisionError(404, "pending decision not found");
-    const decision = parseItem(folder, "pending", id, legacyRecord(file, folder, readJson(file)));
-    const answer = validateAnswer({ ...(typeof key === "string" ? {key, note} : {answers:key}), at: new Date(this.clock()).toISOString() }, decision);
+    const decision = parseItem(folder, 'pending', id, legacyRecord(file, folder, readJson(file)));
+    const answer = validateAnswer({ ...(typeof key === 'string' ? {key, note} : {answers:key}), at: new Date(this.clock()).toISOString() }, decision);
     const dest = answerFile(dir, id);
-    if (Buffer.byteLength(JSON.stringify(answer, null, 2) + "\n") > MAX_JSON_BYTES) issue("answer JSON exceeds 128 KiB");
-    if (decision.questions && existsSync(dest)) {
-      const previous = validateAnswer(readJson(dest), decision);
-      const canonical = (a: DecisionAnswer) => JSON.stringify(Object.entries(a.answers ?? {}).sort(([a],[b]) => a.localeCompare(b)));
-      if (!change && canonical(previous) === canonical(answer)) return previous;
-      throw new DecisionError(409, "questionnaire already answered");
-    }
-    if (archived) throw new DecisionError(409, "archived questionnaire cannot receive new answers");
-    if (!change && existsSync(dest)) throw new DecisionError(409, "already answered; click change answer first");
-    if (change && !existsSync(dest)) throw new DecisionError(409, "no answer to change");
-    const tmp = path.join(dir, `.${id}.${randomBytes(12).toString("hex")}.tmp`);
+    const previous = existsSync(dest) ? storedAnswer(readJson(dest, MAX_ANSWER_FILE), decision) : undefined;
+    if (previous && (change || decision.questions) && sameAnswer(previous, answer)) return { answer: previous, previous, saved: false };
+    if (previous && !change) throw new DecisionError(409, decision.questions ? 'questionnaire already answered' : 'already answered; click change answer first');
+    if (!previous && change) throw new DecisionError(409, 'no answer to change');
+    if (!previous && archived) throw new DecisionError(409, 'archived questionnaire cannot receive new answers');
+    const next: DecisionAnswer = previous ? { ...answer, earlier: [...(previous.earlier ?? []), { ...previous, earlier: undefined }] } : answer;
+    const body = JSON.stringify(next, null, 2) + '\n';
+    if (Buffer.byteLength(body) > MAX_ANSWER_FILE) issue('This decision has too many long earlier answers to keep another.');
+    const tmp = path.join(dir, `.${id}.${randomBytes(12).toString('hex')}.tmp`);
     try {
-      writeFileSync(tmp, JSON.stringify(answer, null, 2) + "\n", { flag: "wx", encoding: "utf8" });
-      if (change) renameSync(tmp, dest);
+      writeFileSync(tmp, body, { flag: 'wx', encoding: 'utf8' });
+      if (previous) renameSync(tmp, dest);
       else linkSync(tmp, dest); // exclusive atomic publication, unlike an overwrite-prone rename
     } catch (e) {
-      if (object(e) && e.code === "EEXIST") throw new DecisionError(409, "already answered; click change answer first");
+      if (object(e) && e.code === 'EEXIST') throw new DecisionError(409, 'already answered; click change answer first');
       throw e;
     } finally { try { unlinkSync(tmp); } catch {} }
-    return answer;
+    return { answer: next, previous, saved: true };
   }
+}
+function sameAnswer(a: DecisionAnswer, b: DecisionAnswer) {
+  const plain = (x: DecisionAnswer) => JSON.stringify(x.answers ? Object.entries(x.answers).map(([key, v]) => [key, v.key ?? '', v.note ?? '']).sort((p, q) => p[0]!.localeCompare(q[0]!)) : [x.key, x.note]);
+  return plain(a) === plain(b);
 }
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -419,12 +439,12 @@ export function authorizeDecisionPost(req: Request, url: URL, service: DecisionS
 /** Owner 7 Dec ("when i answered decision it didnt trigger a message"): the answer to a decision asked from a project
  * chat is the owner's next message in that chat, at once or after the running turn. */
 export async function wakeAskingChat(root: string, ray: string, id: string, answer: DecisionAnswer,
-  start?: Parameters<typeof import("./harness/project-chats.ts").sendToChat>[4]): Promise<"started" | "queued" | null> {
+  start?: Parameters<typeof import("./harness/project-chats.ts").sendToChat>[4], previous?: DecisionAnswer): Promise<"started" | "queued" | null> {
   try {
     const decision = readDecision(rayFolder(root, ray), id);
     if (!decision.chat) return null;
     const [{ answerMessage }, { sendToChat }] = await Promise.all([import("./chat-decisions.ts"), import("./harness/project-chats.ts")]);
-    return sendToChat(root, ray, decision.chat, answerMessage(decision, answer), start);
+    return sendToChat(root, ray, decision.chat, answerMessage(decision, answer, previous), start);
   } catch (e) { console.error(`Decision ${id}: could not tell the chat that asked it:`, e instanceof Error ? e.message : e); return null; }
 }
 export async function handleDecisionsApi(req: Request, url: URL, service: DecisionService,
@@ -448,7 +468,7 @@ export async function handleDecisionsApi(req: Request, url: URL, service: Decisi
     if ((remoteAddress !== undefined && ! [[127,0,0,1].join("."), "::1", ("::ffff:" + [127,0,0,1].join("."))].includes(remoteAddress)) || !authorizeDecisionPost(req, url, service, host)) return json({ error: "invalid_origin_host_or_page_token" }, 403);
     if (!(req.headers.get("content-type") ?? "").startsWith("application/json")) return json({ error: "JSON_required" }, 415);
     const bodyText = await req.text();
-    if (Buffer.byteLength(bodyText) > MAX_JSON_BYTES) return json({ error: "request too large" }, 413);
+    if (Buffer.byteLength(bodyText) > MAX_ANSWER_BYTES) return json({ error: "request too large" }, 413);
     let body: unknown;
     try { body = JSON.parse(bodyText); } catch { return json({ error: "invalid JSON" }, 400); }
     if (!object(body) || typeof body.ray !== "string" || typeof body.id !== "string" ||
@@ -456,17 +476,17 @@ export async function handleDecisionsApi(req: Request, url: URL, service: Decisi
       (body.change !== undefined && typeof body.change !== "boolean"))
       return json({ error: "ray, id, and either key/note or answers required" }, 400);
     try {
-      const answer = service.answer(body.ray, body.id, (body.answers ?? body.key) as string | Record<string, QuestionAnswer>, typeof body.note === "string" ? body.note : "", body.change === true);
+      const { answer, previous, saved } = service.record(body.ray, body.id, (body.answers ?? body.key) as string | Record<string, QuestionAnswer>, typeof body.note === "string" ? body.note : "", body.change === true);
       // A harness project hears of the answer at once (its own check runs every 10 s), so the chat shows it waiting for the next turn.
       if (existsSync(path.join(service.root, body.ray, ".board", "harness.json")))
         void import("./harness/runner.tsx").then((m) => m.collectEvents(service.root, body.ray as string)).catch(() => {});
-      await wakeAskingChat(service.root, body.ray, body.id, answer);
+      if (saved) await wakeAskingChat(service.root, body.ray, body.id, answer, undefined, previous);
       let next: string | null = null;
-      if (answer.answers && isOnboardingId(body.id)) {
+      if (!body.change && answer.answers && isOnboardingId(body.id)) {
         try { next = (await import("./onboard.ts")).applyQuestionnaire(rayFolder(service.root, body.ray), body.id); }
         catch (e) { return json({ error: `Answer saved; retry to finish onboarding: ${e instanceof Error ? e.message : String(e)}`, saved: true }, 500); }
       }
-      return json({ answer, next });
+      return json({ answer, next, saved });
     }
     catch (e) { return json({ error: e instanceof Error ? e.message : "answer failed" }, e instanceof DecisionError ? e.status : 500); }
   }
@@ -522,7 +542,7 @@ export function readDecision(rayDir: string, id: string): Decision {
 export function wait(rayDir: string, id: string): DecisionAnswer | null {
   const { dir, decision } = locateDecision(rayDir, id);
   const file = answerFile(dir, id);
-  return existsSync(file) ? validateAnswer(readJson(file), decision) : null;
+  return existsSync(file) ? storedAnswer(readJson(file, MAX_ANSWER_FILE), decision) : null;
 }
 export function runDecisionsCli(argv: string[]): number {
   const [action, rayDir, ...args] = argv;

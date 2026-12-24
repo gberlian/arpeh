@@ -22,7 +22,7 @@ test("a turn cut off by a restart is continued once, with what had run; live and
     const now = Date.now(), at = new Date(now - 60_000).toISOString();
     const dead = randomUUID();
     mkdirSync(turns(cut.id), { recursive: true });
-    writeFileSync(path.join(turns(cut.id), dead + ".json"), JSON.stringify({ id: dead, at, text: "Fix the sign", pid: 999_999_99 }));
+    writeFileSync(path.join(turns(cut.id), dead + ".json"), JSON.stringify({ id: dead, at, text: "Fix the sign " + "long ".repeat(4000) + "last words", pid: 999_999_99 }));
     writeFileSync(path.join(turns(cut.id), dead + ".jsonl"), JSON.stringify({ kind: "start", id: "a", name: "run", title: "Run the tests", input: {} }) + "\n");
     const running = randomUUID();
     mkdirSync(turns(live.id), { recursive: true });
@@ -38,6 +38,7 @@ test("a turn cut off by a restart is continued once, with what had run; live and
     expect(queued[0]!.text).toContain("The board restarted");
     expect(queued[0]!.text).toContain("- Run the tests");
     expect(queued[0]!.text).toContain("Fix the sign");
+    expect(queued[0]!.text).toEndWith("last words");
     const marked = JSON.parse(readFileSync(path.join(turns(cut.id), dead + ".json"), "utf8"));
     expect(marked.error).toContain("board restart");
     // Once only.

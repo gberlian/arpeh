@@ -1,3 +1,5 @@
+import { DECISION_ANSWER_MAX, overAnswerLimit } from "./decision-limits.ts";
+
 export const SHARED_DECISION_PAGE = `<!doctype html>
 <html lang="en">
 <head>
@@ -23,9 +25,11 @@ small { display:block; opacity:.75; }
 img { max-width:100%; display:block; margin-top:6px; border-radius:4px; }
 textarea,input,button { font:inherit; }
 textarea,input[name="name"] { box-sizing:border-box; width:100%; border:1px solid color-mix(in srgb,CanvasText 25%,transparent); border-radius:8px; padding:8px 10px; }
-textarea { resize:vertical; }
+textarea { resize:vertical; field-sizing:content; min-height:62px; max-height:45vh; }
 fieldset label:last-child:not(.option) { margin-top:10px; }
-button { justify-self:start; border:1px solid CanvasText; border-radius:8px; background:CanvasText; color:Canvas; padding:8px 15px; cursor:pointer; }
+.bar { position:sticky; bottom:0; display:flex; align-items:center; gap:12px; padding:10px 0; background:Canvas; }
+html { scroll-padding-bottom:90px; }
+button { flex:none; justify-self:start; border:1px solid CanvasText; border-radius:8px; background:CanvasText; color:Canvas; padding:8px 15px; cursor:pointer; }
 button:disabled { opacity:.6; }
 </style>
 </head>
@@ -34,7 +38,7 @@ button:disabled { opacity:.6; }
 <form id="form" hidden>
   <label>Your name<input name="name" autocomplete="name" maxlength="120" required></label>
   <div id="questions"></div>
-  <button type="submit">Submit answer</button>
+  <div class="bar"><button type="submit">Submit answer</button><output id="problem" role="status"></output></div>
 </form>
 <output id="status" role="status">Loading…</output>
 </main>
@@ -44,8 +48,10 @@ const headers = shortLink ? {} : { authorization:"Bearer " + location.hash.slice
 const endpoint = shortLink ? location.pathname : "/shared/decision";
 const title = document.getElementById("title"), question = document.getElementById("question");
 const form = document.getElementById("form"), questions = document.getElementById("questions");
-const status = document.getElementById("status");
+const status = document.getElementById("status"), problem = document.getElementById("problem");
 const responseId = crypto.randomUUID();
+const DECISION_ANSWER_MAX = ${DECISION_ANSWER_MAX};
+${overAnswerLimit}
 const add = (parent, tag, text) => {
   const node = document.createElement(tag);
   if (text) node.textContent = text;
@@ -53,9 +59,9 @@ const add = (parent, tag, text) => {
   return node;
 };
 async function request(url, init) {
-  const response = await fetch(url, init);
-  const data = await response.json();
-  if (!response.ok) throw Error(data.error || "Could not open this decision.");
+  const response = await fetch(url, init).catch(() => { throw Error("The board did not answer. Try again."); });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw Error(data.error || (init.method ? "The answer was not saved (" + response.status + "). Your text is still here; try again." : "Could not open this decision."));
   return data;
 }
 async function preview(parent, path, label) {
@@ -69,7 +75,7 @@ async function preview(parent, path, label) {
     img.src = url;
   } catch {}
 }
-function field({ key, question, options, text, required }, single) {
+function field({ key, question, options, text, required }) {
   const group = add(questions, "fieldset");
   if (question) add(group, "legend", question);
   const choices = text && options?.length ? [...options, { key:"", label:"Write my own answer" }] : options || [];
@@ -88,7 +94,6 @@ function field({ key, question, options, text, required }, single) {
   const note = add(add(group, "label", caption), "textarea");
   note.name = "note-" + key;
   note.rows = 2;
-  note.maxLength = single ? 500 : 12000;
   note.required = !!required && !options?.length;
   if (!text) {
     note.oninput = () => {
@@ -106,16 +111,29 @@ async function load() {
     question.hidden = !decision.question;
     if (decision.closed) { status.textContent = "This decision is closed."; return; }
     const fields = decision.questions || [{ key:"answer", options:decision.options, text:decision.allowNote, required:true }];
-    for (const spec of fields) field(spec, !decision.questions);
+    for (const spec of fields) field(spec);
     form.hidden = false;
     status.textContent = "";
+    const button = form.querySelector("button");
+    const over = () => overAnswerLimit([...form.querySelectorAll("textarea")].reduce((sum, note) => sum + note.value.length, 0));
+    let sending = false, wasOver = false;
+    const check = () => {
+      const text = over();
+      if (text || wasOver) { problem.textContent = text; button.disabled = !!text || sending; }
+      wasOver = !!text;
+    };
+    form.addEventListener("input", check);
+    form.addEventListener("change", check);
     form.onsubmit = async event => {
       event.preventDefault();
-      const data = new FormData(form), button = form.querySelector("button");
+      if (sending || over()) return;
+      const data = new FormData(form);
+      sending = true;
+      problem.textContent = "";
       button.disabled = true;
       try {
         const entries = fields.flatMap(spec => {
-          const key = data.get("choice-" + spec.key), note = data.get("note-" + spec.key).trim();
+          const key = data.get("choice-" + spec.key), text = data.get("note-" + spec.key), note = text.trim() ? text : "";
           if (spec.required && !key && !note) throw Error("Answer required" + (spec.question ? " · " + spec.question : "."));
           return key || note ? [[spec.key, { ...(key && {key}), ...(note && {note}) }]] : [];
         });
@@ -128,8 +146,8 @@ async function load() {
         });
         form.hidden = true;
         status.textContent = "Your answer was sent.";
-      } catch (error) { status.textContent = error.message; }
-      finally { button.disabled = false; }
+      } catch (error) { problem.textContent = error.message; }
+      finally { sending = false; button.disabled = !!over(); }
     };
   } catch (error) { status.textContent = error.message; }
 }

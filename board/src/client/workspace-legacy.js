@@ -17,6 +17,7 @@ import { WorkspaceSubscriptionList, readUsage, loadingSubscriptions } from "./su
 import { openFileExplorer } from "./file-explorer";
 import { openNewWorkspace } from './new-workspace';
 import { createDictation, showDictation } from './dictation';
+import { overAnswerLimit } from '../decision-limits.ts';
 export async function mountWorkspaceLegacy({ ray: RAY, token, view, taskBoard, access }) {
 const TASK_BOARD = !access && (taskBoard || location.hash.startsWith("#card"));
 let VIEW = view, DECISION_TOKEN = token;
@@ -109,47 +110,88 @@ function questionnaireNodes(d, answer, disabled, imageBase) {
       h('span', null, String(o.label), decisionDetail(o.detail), decisionOptionImages(o, img => imageBase + encodeURIComponent(img)))));
     const custom = q.options?.length ? customDecisionChoiceNode('key-' + q.key, !a.key && !!a.note, disabled) : null;
     const hint = q.options?.length ? (q.text ? 'Note or your own answer' : 'Write your own answer') : 'Your answer';
-    const note = dictationFieldNode(q.question, h('textarea', { name:'note-' + q.key, maxlength:'12000', rows:'2', 'aria-label':hint, placeholder:hint, required:!q.options?.length && q.required ? true : undefined,
+    const note = dictationFieldNode(q.question, h('textarea', { name:'note-' + q.key, rows:'2', 'aria-label':hint, placeholder:hint, required:!q.options?.length && q.required ? true : undefined,
       'data-custom-answer':!q.text && q.options?.length ? '1' : undefined, disabled:disabled ? true : undefined, value:String(a.note || '') }), disabled);
     return h('fieldset', { class:'questionnaire-question', 'data-question':q.key, disabled:disabled ? true : undefined }, h('legend', null, String(q.question)), opts, custom, note);
   });
 }
-function decisionNode(c) {
+function savedAnswerText(decision, answer) {
+  return answer.key === 'dismissed' ? ['Dismissed', answer.note].filter(Boolean).join(' · ') : answerText({ decision, answer });
+}
+// changing: the owner pressed Change answer, so the form opens again with the current answer in it.
+function decisionNode(c, changing = false) {
   if (!c.decision) return null;
   const x = c.decisionItem, d = x?.decision;
   if (!d || x.state === 'error') return h('div', { class:'card-decision' }, 'Decision unavailable: ' + (x?.error || c.decision));
   const ray = c.decisionRay || RAY, locked = typeof P !== 'undefined' && P?.decisionEnabled === false;
   const title = h('h3', null, String(d.title)), question = d.question ? h('p', null, String(d.question)) : null;
+  const current = changing && !locked ? x.answer : null;
   // Owner 2 Dec: an answered decision is read-only text, each question with the answer chosen, never a form that looks unanswered.
-  if (x.answer) {
-    const when = x.answer.at ? ' · ' + new Date(x.answer.at).toLocaleString([], { month: 'short', day: 'numeric' }) : '';
+  if (x.answer && !current) {
+    const when = at => at ? new Date(at).toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '';
     const rows = d.questions ? d.questions.flatMap(q => { const v = x.answer.answers?.[q.key]; return [h('dt', null, String(q.question)), h('dd', null, v ? [q.options?.find(o => o.key === v.key)?.label || v.key, v.note].filter(Boolean).join(' · ') : 'No answer')]; })
-      : [h('dd', null, x.answer.key === 'dismissed' ? 'Dismissed' : String(answerText(x)))];
+      : [h('dd', null, savedAnswerText(d, x.answer))];
     const list = options => h('ul', null, options.map(o => h('li', null, o.label + (o.detail ? ' · ' + o.detail : ''))));
     const options = d.questions ? d.questions.filter(q => q.options?.length > 1).flatMap(q => [h('h4', null, String(q.question)), list(q.options)]) : d.options.length > 1 ? [list(d.options)] : [];
-    return h('section', { class:'card-decision answered' }, title, question, h('p', { class:'decision-answer' }, 'Answered' + when), h('dl', { class:'decision-chosen' }, rows),
+    const earlier = [...(x.answer.earlier || [])].reverse();
+    return h('section', { class:'card-decision answered' }, title, question, h('p', { class:'decision-answer' }, [earlier.length ? 'Answer changed' : 'Answered', when(x.answer.at)].filter(Boolean).join(' · ')), h('dl', { class:'decision-chosen' }, rows),
+      locked ? null : h('div', { class:'decision-change' }, h('button', { type:'button', 'data-change-answer':'1' }, 'Change answer')),
+      earlier.length ? h('section', { class:'decision-options content-group' }, h('h3', null, 'Earlier answers'), h('div', { class:'scroll-pane', tabindex:'0', 'aria-label':'Earlier answers' },
+        h('dl', { class:'decision-chosen' }, earlier.flatMap(old => [h('dt', null, when(old.at)), h('dd', null, savedAnswerText(d, old))])))) : null,
       options.length ? h('section', { class:'decision-options content-group' }, h('h3', null, 'Options considered'), h('div', { class:'scroll-pane', tabindex:'0', 'aria-label':'Options considered' }, options)) : null);
   }
+  const change = current ? '1' : undefined;
+  const cancel = () => current ? h('button', { type:'button', 'data-cancel-change':'1' }, 'Cancel') : null;
   if (d.questions) {
-    const body = questionnaireNodes(d, { answers:readQuestionnaireDraft(ray, c.decision) }, locked, '/api/board/project/' + encodeURIComponent(ray) + '/decision-image?path=');
+    const body = questionnaireNodes(d, current || { answers:readQuestionnaireDraft(ray, c.decision) }, locked, '/api/board/project/' + encodeURIComponent(ray) + '/decision-image?path=');
     const retry = x.applicationPending && !readOnly ? h('form', { id:'card-decision-form', 'data-questionnaire':'1', 'data-retry':'1' }, h('button', { type:'submit' }, 'Retry saved answers'), h('output', { 'aria-live':'polite' })) : null;
     return h('section', { class:'card-decision' }, title, question, ...(locked ? [...body, retry] :
-      [h('form', { id:'card-decision-form', 'data-questionnaire':'1' }, body, h('div', { class:'dec-bar' }, h('output', { 'aria-live':'polite' }), h('button', { type:'submit' }, 'Submit')))]));
+      [h('form', { id:'card-decision-form', 'data-questionnaire':'1', 'data-change':change }, body, h('div', { class:'dec-bar' }, h('output', { 'aria-live':'polite' }), cancel(), h('button', { type:'submit' }, current ? 'Save answer' : 'Submit')))]));
   }
   if (locked) return h('section', { class:'card-decision' }, title, question, d.options.map(o => h('p', null, o.label + (o.detail ? ' · ' + o.detail : ''),
     decisionOptionImages(o, img => '/api/board/project/' + encodeURIComponent(ray) + '/decision-image?path=' + encodeURIComponent(img)))));
-  const bar = () => h('div', { class:'dec-bar' }, h('button', { type:'button', class:'dismiss', 'data-dismiss':'1' }, 'Dismiss'), h('output', { 'aria-live':'polite' }), h('button', { type:'submit' }, 'Answer'));
-  const hint = d.allowNote ? 'Note or your own answer' : 'Write your own answer';
+  const bar = () => h('div', { class:'dec-bar' }, current?.key === 'dismissed' ? null : h('button', { type:'button', class:'dismiss', 'data-dismiss':'1' }, 'Dismiss'), h('output', { 'aria-live':'polite' }), cancel(), h('button', { type:'submit' }, current ? 'Save answer' : 'Answer'));
+  const hint = d.allowNote ? 'Note or your own answer' : 'Write your own answer', note = String(current?.note || '');
   // One "write it in the note" option is not a choice: show only a text field (owner 26 Nov).
   const noteOnly = d.options.length === 1 && d.allowNote && /note|reply/i.test(d.options[0].key + ' ' + d.options[0].label);
   return h('section', { class:'card-decision' }, title, question, noteOnly ?
-    h('form', { id:'card-decision-form' }, h('input', { type:'hidden', name:'key', value:d.options[0].key }),
-      dictationFieldNode('', h('textarea', { name:'note', maxlength:'500', rows:'3', required:true, 'aria-label':'Your answer', placeholder:'Your answer' })), bar()) :
-    h('form', { id:'card-decision-form' }, h('fieldset', { class:'questionnaire-question' },
-      d.options.map(o => h('label', { class:'question-option' }, h('input', { type:'radio', name:'key', value:o.key }),
+    h('form', { id:'card-decision-form', 'data-change':change }, h('input', { type:'hidden', name:'key', value:d.options[0].key }),
+      dictationFieldNode('', h('textarea', { name:'note', rows:'3', required:true, 'aria-label':'Your answer', placeholder:'Your answer', value:note })), bar()) :
+    h('form', { id:'card-decision-form', 'data-change':change }, h('fieldset', { class:'questionnaire-question' },
+      d.options.map(o => h('label', { class:'question-option' }, h('input', { type:'radio', name:'key', value:o.key, checked:current?.key === o.key ? true : undefined }),
         h('span', null, String(o.label), decisionDetail(o.detail), decisionOptionImages(o, img => '/api/decisions/image?ray=' + encodeURIComponent(ray) + '&path=' + encodeURIComponent(img))))),
-      customDecisionChoiceNode('key'),
-      dictationFieldNode('', h('textarea', { name:'note', maxlength:'500', rows:'2', 'aria-label':hint, placeholder:hint, 'data-custom-answer':d.allowNote ? undefined : '1' }))), bar()));
+      customDecisionChoiceNode('key', !!current && !current.key && !!note),
+      dictationFieldNode('', h('textarea', { name:'note', rows:'2', 'aria-label':hint, placeholder:hint, 'data-custom-answer':d.allowNote ? undefined : '1', value:note }))), bar()));
+}
+// Owner 23 Dec: text over the limit stays in the field; the window says how much is over and holds the button.
+function checkAnswerLength(form) {
+  const button = form.querySelector('.dec-bar button[type=submit]'), output = form.querySelector('.dec-bar output');
+  if (!button || !output) return '';
+  const over = overAnswerLimit([...form.querySelectorAll('textarea')].reduce((sum, field) => sum + field.value.length, 0));
+  if (over || form.dataset.over) {
+    form.dataset.over = over ? '1' : '';
+    button.disabled = !!over || !!form.dataset.sending;
+    output.textContent = over;
+  }
+  return over;
+}
+// The field grows with its text by CSS; browsers without field-sizing get the height set here.
+function growAnswerField(field) {
+  if (field.tagName !== 'TEXTAREA' || CSS.supports('field-sizing', 'content')) return;
+  field.style.height = 'auto';
+  field.style.height = field.scrollHeight + 2 + 'px';
+}
+function prepareAnswerForm() {
+  const form = pbody.querySelector('#card-decision-form');
+  if (!form) return;
+  form.querySelectorAll('textarea').forEach(growAnswerField);
+  checkAnswerLength(form);
+}
+function drawDecisionSection(section, c, changing = false) {
+  cancelAnswerDictation();
+  section.replaceWith(...tradNodes(decisionNode(c, changing)));
+  prepareAnswerForm();
+  pbody.querySelector(changing ? '#card-decision-form input:checked, #card-decision-form textarea' : '[data-change-answer]')?.focus();
 }
 function taskRecency(a, b) {
   return String(b.createdAt || "").localeCompare(String(a.createdAt || "")) || String(b.id).localeCompare(String(a.id));
@@ -855,15 +897,25 @@ function saveCardQuestionnaire(e) {
   const form = e.target.closest?.("form[data-questionnaire]");
   if (!form) return;
   const r = P?.results.find(r => r.id === panelCard?.id), c = panelCard?.c || r?.cards.find(c => c.index === panelCard?.i);
-  if (c?.decisionItem?.decision) saveQuestionnaireDraft(c.decisionRay || RAY, c.decision, c.decisionItem.decision, form);
+  if (!form.dataset.change && c?.decisionItem?.decision) saveQuestionnaireDraft(c.decisionRay || RAY, c.decision, c.decisionItem.decision, form);
 }
 pbody.addEventListener('click', e => {
   const button = e.target.closest?.('[data-dictate-answer]'); if (!button) return;
   const box = button.closest('.dictation-field'), field = box.querySelector('textarea');
-  dictation.toggle({ field, button, status:box.querySelector('.dictation-status'), idle:'Dictate answer', full:'The answer reached its ' + field.maxLength + ' character limit. The rest was not added.' });
+  dictation.toggle({ field, button, status:box.querySelector('.dictation-status'), idle:'Dictate answer', full:'' });
 });
 pbody.addEventListener("input", saveCardQuestionnaire);
 pbody.addEventListener("change", saveCardQuestionnaire);
+for (const type of ['input', 'change']) pbody.addEventListener(type, e => {
+  const form = e.target.closest?.('#card-decision-form');
+  if (form) { growAnswerField(e.target); checkAnswerLength(form); }
+});
+pbody.addEventListener('click', e => {
+  const button = e.target.closest?.('[data-change-answer], [data-cancel-change]');
+  if (!button) return;
+  const r = P?.results.find(r => r.id === panelCard?.id), c = panelCard?.c || r?.cards.find(c => c.index === panelCard?.i);
+  if (c?.decisionItem) drawDecisionSection(button.closest('.card-decision'), c, button.hasAttribute('data-change-answer'));
+});
 // A chosen option clears when clicked again, where a note alone is also an answer.
 pbody.addEventListener("pointerdown", e => { const i = e.target.closest?.(".question-option")?.querySelector("input[type=radio]"); if (i) i.dataset.was = i.checked ? "1" : ""; });
 pbody.addEventListener("click", e => {
@@ -875,18 +927,23 @@ pbody.addEventListener("submit", async e => {
   if (e.target.id !== "card-decision-form") return;
   e.preventDefault();
   const form = e.target, button = form.querySelector("button[type=submit]") || form.querySelector("button"), output = form.querySelector('output:not(.dictation-status)');
+  const dismissed = !!form.dataset.dismiss, change = !!form.dataset.change;
+  delete form.dataset.dismiss; form.noValidate = false; // a dismissal that failed must not turn the next answer into one
   const r = P?.results.find(r => r.id === panelCard?.id), c = panelCard?.c || r?.cards.find(c => c.index === panelCard?.i);
-  if (P?.decisionEnabled === false || !c?.decisionItem || button.disabled) return;
+  if (P?.decisionEnabled === false || !c?.decisionItem || form.dataset.sending) return;
+  if (!dismissed && checkAnswerLength(form)) return;
   cancelAnswerDictation();
-  const data = new FormData(form);
-  button.disabled = true;
+  const data = new FormData(form), ray = c.decisionRay || RAY;
+  form.dataset.sending = "1"; button.disabled = true; output.textContent = "";
   try {
-    const payload = JSON.stringify({ray:c.decisionRay || RAY,id:c.decision,...(form.dataset.questionnaire ? {answers:form.dataset.retry ? c.decisionItem.answer.answers : questionnaireAnswers(c.decisionItem.decision, form)} : {key:form.dataset.dismiss ? "dismissed" : (data.get("key") || ""),note:form.dataset.dismiss ? "" : (data.get("note") || "")})});
-    const response = await withPageToken("/api/decisions/answer", payload);
-    const result = await response.json();
-    if (!response.ok) throw Error(result.error || "Answer failed");
-    if (form.dataset.questionnaire) {
-      const ray = c.decisionRay || RAY;
+    const payload = JSON.stringify({ ray, id:c.decision, ...(change ? { change:true } : {}),
+      ...(form.dataset.questionnaire ? { answers:form.dataset.retry ? c.decisionItem.answer.answers : questionnaireAnswers(c.decisionItem.decision, form) }
+        : { key:dismissed ? "dismissed" : (data.get("key") || ""), note:dismissed ? "" : (data.get("note") || "") }) });
+    const response = await withPageToken("/api/decisions/answer", payload).catch(() => { throw Error("The board did not answer. Your text is still here; try again."); });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.answer) throw Error(result.error || "The answer was not saved (" + response.status + "). Your text is still here; try again.");
+    if (form.dataset.questionnaire) clearQuestionnaireDraft(ray, c.decision);
+    if (form.dataset.questionnaire && !change) {
       const decision = encodeURIComponent(result.next || c.decision);
       location.href = VIEW === "decisions" && ray === RAY
         ? placeHref("decisions") + "&decision=" + decision
@@ -897,20 +954,16 @@ pbody.addEventListener("submit", async e => {
     const inboxItem = P?.decisionInbox?.find(x => x.id === c.decision);
     if (inboxItem) Object.assign(inboxItem, c.decisionItem);
     drawDecisionCount();
-    const section = form.closest(".card-decision");
-    const saved = document.createElement("p"); saved.className = "decision-answer"; saved.textContent = "Answered: " + answerText(c.decisionItem);
-    if (form.dataset.questionnaire) {
-      clearQuestionnaireDraft(c.decisionRay || RAY, c.decision);
-      if (section) section.replaceWith(...tradNodes(decisionNode(c)));
-    } else form.replaceWith(saved);
+    if (change && form.isConnected) drawDecisionSection(form.closest(".card-decision"), c);
     refreshBoardActivity();
     document.dispatchEvent(new Event("decision-answered"));
     // Owner 1 Dec "pressed submit and now what, modal didn't even close": the window closes and the chat shows the
-    // answer waiting for the session's next turn.
-    if (panelCard?.c === c || (r && panelCard?.id === r.id)) closePanel();
-    if (typeof chatStatus !== "undefined" && chatStatus) chatStatus.textContent = form.dataset.dismiss ? "Dismissed" : "Answer saved";
+    // answer waiting for the session's next turn. A changed answer stays open, showing the new one and the earlier ones.
+    if (!change && (panelCard?.c === c || (r && panelCard?.id === r.id))) closePanel();
+    if (typeof chatStatus !== "undefined" && chatStatus) chatStatus.textContent = dismissed ? "Dismissed" : !change ? "Answer saved" : result.saved ? "Answer changed" : "Answer not changed";
     if (typeof loadChat === "function") { loadChat(); setTimeout(() => loadChat(), 1500); }
-  } catch(err) { output.textContent=err.message; } finally { button.disabled=false; }
+  } catch(err) { output.textContent = err.message; }
+  finally { delete form.dataset.sending; button.disabled = !!form.dataset.over; }
 });
 // Conversation links open in the Chrome profile signed in to ChatGPT when this machine sets one; else a normal tab.
 pbody.addEventListener("click", async e => {
@@ -940,7 +993,7 @@ function beginPanel(card) {
   if (typeof history !== "undefined" && cardHash()) history.replaceState({...history.state}, "", location.pathname + location.search);
   if (typeof history !== "undefined" && !history.state?.boardModal) history.pushState({ ...history.state, boardModal: true }, "");
 }
-function showPanel() { panel.hidden = false; pveil.hidden = false; panel.scrollTop = 0; }
+function showPanel() { panel.hidden = false; pveil.hidden = false; panel.scrollTop = 0; prepareAnswerForm(); }
 // A part of a window drawn by the renderer; what was there before is dropped on its first draw.
 function tradInto(el, vnode) {
   if (!el) return;
@@ -1102,12 +1155,12 @@ document.addEventListener("click", e => {
 /** A decision with no card on this project (or another project's): same modal, decision only. */
 // Owner 1 Dec "clicking on decision still doesn't work": the click did nothing while the project data was still
 // loading (or the decision was not in it). The window now opens at once and the one decision is fetched by itself.
-async function openDecision(ray, id, shareNow = false) {
+async function openDecision(ray, id, shareNow = false, changing = false) {
   const local = ray === RAY && P ? (P.decisionInbox || []).find(x => x.id === id) || P.results.flatMap(r => r.cards).find(c => c.decision === id)?.decisionItem : null;
   const show = (x) => {
     const c = { text: x.decision.title, decision: id, decisionItem: x, decisionRay: ray, jobs: [] };
     if (panelCard?.decisionLoading === id) panelCard = { c }; else beginPanel({ c });
-    panelRender(h('div', { class:'pcard' }, decisionSharingNode(c), decisionNode(c), h('div', { class:'dec-links' }, ray === RAY ? null : h('span', { key:'ray' }, ray + ' · '), decisionLinksNode(ray, id))));
+    panelRender(h('div', { class:'pcard' }, decisionSharingNode(c), decisionNode(c, changing), h('div', { class:'dec-links' }, ray === RAY ? null : h('span', { key:'ray' }, ray + ' · '), decisionLinksNode(ray, id))));
     loadDecisionSharing(c, shareNow);
     showPanel();
   };
@@ -5156,7 +5209,8 @@ function projectDecisionsNodes(project) {
     h('div', { class:'decision-entry' }, h('button', { type:'button', class:'decision-row', 'data-project-decision':item.id },
         h('span', { class:'decision-title' }, String(item.decision?.title || 'Unavailable decision')),
         h('span', { class:'decision-choice', 'data-pending':decisionOpen(item) ? '1' : undefined }, String(choice(item)))),
-      P?.editEnabled && decisionOpen(item) && !item.answer ? h('button', { type:'button', class:'quiet', 'data-project-share':item.id, 'aria-label':'Share ' + item.decision.title }, 'Share') : null));
+      P?.editEnabled && decisionOpen(item) && !item.answer ? h('button', { type:'button', class:'quiet', 'data-project-share':item.id, 'aria-label':'Share ' + item.decision.title }, 'Share') : null,
+      P?.decisionEnabled !== false && item.decision && item.answer && !decisionOpen(item) ? h('button', { type:'button', class:'quiet', 'data-project-change':item.id, 'aria-label':'Change answer: ' + item.decision.title }, 'Change answer') : null));
   return [projectDetailActionNode('decision', 'New decision'), rows.length ? h('div', { class:'project-records' }, rows) : P?.editEnabled ? null : h('p', { class:'mute' }, 'No decisions yet.')];
 }
 function projectDocuments(project) {
@@ -5631,10 +5685,11 @@ projectDetails.onclick = e => {
     try { renderLibrary(); } catch {}
     return;
   }
-  const { projectDecision, projectShare, projectCreate, projectDocument, openArtifact, projectSkill } = target.dataset;
+  const { projectDecision, projectShare, projectChange, projectCreate, projectDocument, openArtifact, projectSkill } = target.dataset;
   if (target.dataset.skillArchive || target.dataset.skillDelete) { void skillAction(project, target); return; }
   if (target.hasAttribute("data-more-commits")) { void loadMoreCommits(project); return; }
   if (projectShare) void openDecision(RAY, projectShare, true);
+  else if (projectChange) void openDecision(RAY, projectChange, false, true);
   else if (projectDecision) void openDecision(RAY, projectDecision);
   else if (projectCreate === "note") openNoteForm(project.id);
   else if (projectCreate) openProjectRecordForm(project.id, projectCreate);

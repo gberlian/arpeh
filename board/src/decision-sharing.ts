@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { DecisionError, MAX_JSON_BYTES, rayFolder, safeImage, validateAnswer, type Decision, type DecisionAnswer, type DecisionService } from "./decisions.ts";
+import { DecisionError, MAX_ANSWER_BYTES, rayFolder, safeImage, validateAnswer, type Decision, type DecisionAnswer, type DecisionService } from "./decisions.ts";
 import { atomicWrite } from "./harness/tasks.ts";
 import { SHARED_DECISION_PAGE } from "./shared-decision-page.ts";
 
@@ -29,7 +29,7 @@ async function bodyObject(req: Request): Promise<Record<string, unknown>> {
   if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
     throw new DecisionError(415, "Expected a JSON request.");
   const text = await req.text();
-  if (Buffer.byteLength(text) > MAX_JSON_BYTES) throw new DecisionError(413, "Answer is too large.");
+  if (Buffer.byteLength(text) > MAX_ANSWER_BYTES) throw new DecisionError(413, "Answer is too large.");
   const value = JSON.parse(text);
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new DecisionError(400, "Invalid request.");
   return value;

@@ -23,4 +23,4 @@ When you answer, the project's agent gets a turn of its own (reactions are on by
 
 ## Changing your mind
 
-An answer is kept as it was given. To change course, tell the agent in chat or add a new decision; the old answer stays in the history.
+Press **Change answer** in the decision window or beside the decision in the **Decisions** tab. The form opens with your current answer. The agent that asked gets one message with the new and the old answer, and the earlier answers stay readable in the window with their times.

@@ -18,7 +18,7 @@ import { StatsCache } from './stats.ts';
 import { sendNote } from './ray-note.ts';
 import { sessionUsage } from './session-usage.ts';
 import { chatFor, chatRevision } from './chat-export.ts';
-import { DecisionService, authorizeDecisionPost, handleDecisionsApi, MAX_JSON_BYTES } from './decisions.ts';
+import { DecisionService, authorizeDecisionPost, handleDecisionsApi, MAX_ANSWER_BYTES } from './decisions.ts';
 import { DecisionSharing } from './decision-sharing.ts';
 import { CheckService, handleChecksApi } from './checks.ts';
 import { handleProjects } from './projects-api.ts';
@@ -116,7 +116,7 @@ async function request(req:import('node:http').IncomingMessage,scheme:'http'|'ht
   for(const [key,value] of Object.entries(req.headers))if(value!==undefined)headers.set(key,Array.isArray(value)?value.join(', '):value);
   let body:Buffer|undefined;if(method!=='GET'&&method!=='HEAD'){
     const route=req.url?.split('?',1)[0]??'';
-    const limit=route==='/api/decisions/answer'||route==='/shared/decision/item'||/^\/decisions\/[\w-]+\/item$/.test(route)?MAX_JSON_BYTES:CHAT_IMAGE_SEND_ROUTE.test(route)?MAX_CHAT_IMAGE_JSON:
+    const limit=route==='/api/decisions/answer'||route==='/shared/decision/item'||/^\/decisions\/[\w-]+\/item$/.test(route)||/^\/c\/[^/]+\/api\/answer$/.test(route)?MAX_ANSWER_BYTES:CHAT_IMAGE_SEND_ROUTE.test(route)?MAX_CHAT_IMAGE_JSON:
       /^\/api\/rays\/[\w.-]+\/source$/.test(route)?4_100_000:65536;
     const chunks:Buffer[]=[];let size=0;for await(const c of req){size+=c.length;if(size>limit)throw Object.assign(Error('Request too large'),{status:413});chunks.push(c);}body=Buffer.concat(chunks);
   }

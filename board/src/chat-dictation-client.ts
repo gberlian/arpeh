@@ -24,7 +24,7 @@ export const CHAT_DICTATION_CSS = `
 #chat-dictation-status:not([hidden]) { display:block; padding:0 9px 8px; font-size:calc(12px * var(--font-scale)); color:var(--mute); }
 @media (pointer:coarse) { #chat-dictate { width:36px; min-height:36px; } }
 .dictation-field { position:relative; margin:6px 0 0; }
-.card-decision .dictation-field textarea { margin:0; padding-inline-end:48px; }
+.card-decision .dictation-field textarea { margin:0; padding-inline-end:52px !important; }
 #pbody .dictate { position:absolute; inset-block-start:5px; inset-inline-end:6px; display:grid; place-items:center; width:32px; min-height:32px; padding:0 !important; }
 #pbody .dictate[aria-pressed=true] { color:var(--hot) !important; border-color:currentColor !important; }
 .dictation-status:not([hidden]) { display:block; padding:6px 2px 0; font-size:calc(12px * var(--font-scale)); color:var(--mute); }

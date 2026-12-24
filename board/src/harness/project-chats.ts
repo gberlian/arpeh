@@ -837,7 +837,7 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
   const cfg = chatConfig(root, ray, input.model ? { ...chat, model:input.model, effort:input.effort } : chat);
   if (typeof input.id !== "string" || !CHAT_ID.test(input.id)) throw new ChatError("Invalid message ID.");
   const text = resume ? "Continue" : typeof input.text === "string" ? input.text.trim() : "";
-  if ((!text && !requestedImages.length) || text.length > (input.merged ? 64_000 : 16_000) || text.includes("\0")) throw new ChatError("Enter a message of up to 16,000 characters or attach a file.");
+  if ((!text && !requestedImages.length) || text.length > (input.merged ? MAX_QUEUED_TEXT : 16_000) || text.includes("\0")) throw new ChatError("Enter a message of up to 16,000 characters or attach a file.");
   const dir = directory(root, ray, id);
   const existing = read<Turn>(turnFile(dir, input.id));
   if (existing?.text === text && existing.continuedFrom === resume && (resume || (existing.images?.length ?? 0) === requestedImages.length &&
@@ -962,6 +962,9 @@ function waitingMessages(dir: string) {
   });
 }
 
+/** One queued message may be a long decision answer with its questions. Short ones start together only up to 64,000
+ * characters: a request over the limit was refused and stayed first in the queue, so the chat never went on. */
+const MAX_QUEUED_TEXT = 400_000, MAX_JOINED_TEXT = 64_000, MAX_RESUMED_TEXT = 300_000;
 /** Starts the waiting messages as one turn when the chat is idle: their texts in the order sent (each marked with its
  * writer when people differ), all their files, and the first message's ID; false when a turn still runs or nothing waits. */
 export function startQueuedTurn(root: string, ray: string, id: string, start = queueProjectChat): boolean {
@@ -977,6 +980,9 @@ export function startQueuedTurn(root: string, ray: string, id: string, start = q
     item.by !== first.by || item.ownerAccess !== first.ownerAccess || item.via !== first.via ||
     (first.model && item.model !== first.model || first.effort !== item.effort && first.model)));
   if (split > 0) { items.splice(split); files.splice(split); }
+  let joined = 0;
+  const full = items.findIndex((item,i) => (joined += String(item.text ?? "").length + 2) > MAX_JOINED_TEXT && i > 0);
+  if (full > 0) { items.splice(full); files.splice(full); }
   const text = items.map(item => String(item.text ?? "").trim()).filter(Boolean).join("\n\n");
   const images = items.flatMap(item => item.images ?? []);
   const input = { id:first.id && CHAT_ID.test(first.id) ? first.id : randomUUID(), text, merged:items.length > 1 || text.length > 16_000,
@@ -1265,11 +1271,11 @@ export function resumeInterruptedTurns(root: string, ray: string, { maxAgeMs = 6
       .map(event => "- " + String((event as { title?: string }).title || (event as { name?: string }).name)).slice(-40);
     const text = ["The board restarted while your previous turn was running, so that turn stopped before it replied.",
       ran.length ? "What had already run in it (" + ran.length + " steps):\n" + ran.join("\n") : "Nothing had run in it yet.",
-      "Check what is already done, finish the work, and reply to the message it was answering:", raw.text.slice(0, 4000)].join("\n\n");
+      "Check what is already done, finish the work, and reply to the message it was answering:", raw.text.length > MAX_RESUMED_TEXT ? raw.text.slice(0, MAX_RESUMED_TEXT) + "… (shortened; turn_read " + raw.id + " gives it in full)" : raw.text].join("\n\n");
     const next = randomUUID();
     save(turnFile(dir, raw.id), { ...raw, error: "Interrupted by a board restart; it continues in the next turn.", resumedBy: next });
     try {
-      queue(root, ray, id, { id: next, text, source:"restart", model:raw.model, effort:raw.effort, author:raw.author, by:raw.by, ownerAccess:raw.ownerAccess === true && !raw.by,  ...(raw.images?.length ? { retainedImages:raw.images } : {}) });
+      queue(root, ray, id, { id: next, text, merged:true, source:"restart", model:raw.model, effort:raw.effort, author:raw.author, by:raw.by, ownerAccess:raw.ownerAccess === true && !raw.by,  ...(raw.images?.length ? { retainedImages:raw.images } : {}) });
       resumed.push(id);
     } catch (error) {
       console.error("Resuming " + ray + "/" + id + ":", (error as Error).message);
