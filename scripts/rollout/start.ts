@@ -5,6 +5,7 @@
  *
  * Run it from the chat's checkout after merging. It pushes master, then goes on in the background: chats stay open, running
  * ones finish, the board restarts, the check runs, and the result arrives in the chat as a message.
+ * --mac-only restarts this computer's board without sending anything to GitHub or the server, for when GitHub refuses the push.
  * The check gets the board's address and a screenshot folder; it exits 0 and prints LIVE CHECK PASSED last when all is well. */
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -32,6 +33,7 @@ type Plan = {
   base: string;
   port: number;
   shots: string;
+  macOnly?: boolean;
 };
 const stop = (text: string): never => {
   console.error(text);
@@ -98,8 +100,11 @@ function start() {
     console.log("A rollout of " + commit + " is already waiting.");
     return;
   }
-  const push = git(here, "push", "origin", commit + ":refs/heads/master");
-  if (!push.ok) stop("Not pushed to GitHub: " + push.error);
+  const macOnly = process.argv.includes("--mac-only");
+  if (!macOnly) {
+    const push = git(here, "push", "origin", commit + ":refs/heads/master");
+    if (!push.ok) stop("Not pushed to GitHub: " + push.error);
+  }
   const stage = mkdtempSync("/tmp/arpeh-rollout-" + short + "-");
   copyFileSync(check, path.join(stage, "live-check.ts"));
   const plan: Plan = {
@@ -113,6 +118,7 @@ function start() {
     port,
     base: "http://127.0.0.1:" + port,
     shots: ".board/scratch/shots/rollout-" + short,
+    ...(macOnly ? { macOnly } : {}),
   };
   writeFileSync(path.join(stage, "plan.json"), JSON.stringify(plan, null, 2));
   // The report starts a turn from this process, so it must not carry this turn's own subscription and folders.
@@ -147,7 +153,7 @@ function start() {
     },
   ).unref();
   console.log(
-    "GitHub master: " +
+    (macOnly ? "Mac only, not sent to GitHub: " : "GitHub master: ") +
       commit +
       "\nRollout queued on " +
       plan.base +
@@ -215,6 +221,7 @@ async function run(p: Plan) {
     repo: p.main,
     commit: p.commit,
     what: p.what,
+    macOnly: p.macOnly,
     async hold() {
       reused = alreadyLive();
       if (reused) return;

@@ -655,6 +655,7 @@ From the chat's checkout, after merging:
 | Failed, skipped or not finished | Stays where it was |
 | Passed, but the board folder held another commit or uncommitted changes | Stays where it was |
 | Passed, but the push failed | Stays where it was; the report in the chat gives the error |
+| Passed, started with `--mac-only` | Stays where it was; nothing is sent to GitHub, for when GitHub refuses the push |
 
 The server installs from `server-ready`, never from `master`.
 
