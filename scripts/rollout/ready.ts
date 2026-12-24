@@ -13,6 +13,16 @@ export function git(repo: string, ...args: string[]) {
   return { ok: r.status === 0, out: (r.stdout ?? '').trim(), error: (r.stderr ?? '').trim() || (r.error ? String(r.error) : '') };
 }
 
+/** The repository folder the board listening on this port was started from. One repository can have several folders
+ * (git worktrees), so the shared git folder does not tell which one the board runs. */
+export function boardFolder(port: number): string {
+  const lsof = (...args: string[]) => spawnSync('lsof', args, { encoding: 'utf8' }).stdout ?? '';
+  const pid = lsof('-nP', '-tiTCP:' + port, '-sTCP:LISTEN').trim().split('\n')[0];
+  if (!pid) return '';
+  const cwd = lsof('-a', '-p', pid, '-d', 'cwd', '-Fn').split('\n').find(line => line.startsWith('n'))?.slice(1);
+  return cwd ? git(cwd, 'rev-parse', '--show-toplevel').out : '';
+}
+
 /** Passes only when the check exits 0 and its last line is LIVE CHECK PASSED, so an empty or cut-off check never counts. */
 export async function liveCheck(file: string, args: string[], cwd: string, limitMs = 600_000): Promise<Check> {
   if (!existsSync(file)) return 'SKIPPED';

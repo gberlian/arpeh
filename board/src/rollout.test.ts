@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { git, liveCheck, rollout } from '../../scripts/rollout/ready.ts';
+import { boardFolder, git, liveCheck, rollout } from '../../scripts/rollout/ready.ts';
 
 /** A temporary GitHub and board folder; the holds and restarts are fake, the git pushes and check processes are real. */
 function place() {
@@ -67,3 +67,14 @@ test('server-ready gets only the commit the board ran, never goes back, is never
   const gone = await t.roll(three, t.pass);
   expect(gone.marked).toBe(false); expect(gone.text).toContain('the push of server-ready failed');
 }, 40_000);
+
+test('the rollout uses the folder the board runs from, not another folder of the same repository', async () => {
+  const t = place(); t.commit('one');
+  const linked = path.join(t.dir, 'linked');
+  expect(git(t.repo, 'worktree', 'add', '-q', '-b', 'live', linked).ok).toBe(true);
+  const server = Bun.spawn([process.execPath, t.file('serve', "const s = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('ok') }); console.log(s.port);")], { cwd: linked, stdout: 'pipe' });
+  try {
+    const { value } = await server.stdout.getReader().read();
+    expect(boardFolder(Number(new TextDecoder().decode(value)))).toBe(realpathSync(linked));
+  } finally { server.kill(); await server.exited; }
+}, 20_000);

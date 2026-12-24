@@ -583,6 +583,8 @@ The server installs from `server-ready`, never from `master`.
 
 ![[../../scripts/rollout/start.ts#start]]
 
+![[../../scripts/rollout/ready.ts#boardFolder]]
+
 ![[../../scripts/rollout/start.ts#run]]
 
 ## Restarting the board

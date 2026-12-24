@@ -11,7 +11,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSyn
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { installDir, settings } from '../../board/src/config.ts';
-import { git, liveCheck, rollout } from './ready.ts';
+import { boardFolder, git, liveCheck, rollout } from './ready.ts';
 
 type Plan = { stage: string; root: string; ray: string; chat: string; main: string; commit: string; what: string; base: string; port: number; shots: string };
 const stop = (text: string): never => { console.error(text); process.exit(1); };
@@ -25,9 +25,11 @@ function start() {
   const here = path.resolve(import.meta.dir, '../..');
   const place = /^(.+)\/([^/]+)\/\.board\/harness\/chats\/([^/]+)\/checkout$/.exec(here) ?? stop('Run this from a chat checkout.');
   const [, root, ray, chat] = place as unknown as [string, string, string, string];
-  const main = path.dirname(git(here, 'rev-parse', '--path-format=absolute', '--git-common-dir').out);
+  const port = settings().port, main = boardFolder(port), shared = (dir: string) => git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir').out;
+  if (!main) stop('No board from a repository folder answers on port ' + port + '.');
+  if (shared(main) !== shared(here)) stop('The board on port ' + port + ' runs from another repository: ' + main);
   const commit = git(here, 'rev-parse', 'HEAD').out;
-  for (const [name, dir] of [['This checkout', here], ['The board folder', main]] as const) {
+  for (const [name, dir] of [['This checkout', here], ['The board folder ' + main, main]] as const) {
     const status = git(dir, 'status', '--porcelain');
     if (!status.ok || status.out) stop(name + ' has uncommitted changes:\n' + (status.out || status.error));
   }
@@ -37,7 +39,7 @@ function start() {
   if (spawnSync('pgrep', ['-f', 'start[.]ts --run .*arpeh-rollout-' + short]).status === 0) { console.log('A rollout of ' + commit + ' is already waiting.'); return; }
   const push = git(here, 'push', 'origin', commit + ':refs/heads/master');
   if (!push.ok) stop('Not pushed to GitHub: ' + push.error);
-  const stage = mkdtempSync('/tmp/arpeh-rollout-' + short + '-'), port = settings().port;
+  const stage = mkdtempSync('/tmp/arpeh-rollout-' + short + '-');
   copyFileSync(check, path.join(stage, 'live-check.ts'));
   const plan: Plan = { stage, root, ray, chat, main, commit, what, port, base: 'http://127.0.0.1:' + port, shots: '.board/scratch/shots/rollout-' + short };
   writeFileSync(path.join(stage, 'plan.json'), JSON.stringify(plan, null, 2));
