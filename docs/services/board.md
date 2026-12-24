@@ -560,7 +560,34 @@ The chat that asked gets one message with the new and the old answer:
 
 A shared link collects answers until the decision is answered; a guest cannot change theirs.
 
+## Putting a new version live
+
+From the chat's checkout, after merging:
+
+`bun scripts/rollout/start.ts --what "<what changed>" --check <live check file>`
+
+| Live check on the Mac board | Branch `server-ready` on GitHub |
+|---|---|
+| Passed | Moves forward to exactly that commit |
+| Failed, skipped or not finished | Stays where it was |
+| Passed, but the board folder held another commit or uncommitted changes | Stays where it was |
+| Passed, but the push failed | Stays where it was; the report in the chat gives the error |
+
+The server installs from `server-ready`, never from `master`.
+
+![[../../scripts/rollout/ready.ts#rollout]]
+
+![[../../scripts/rollout/ready.ts#liveCheck]]
+
+![[../../scripts/rollout/ready.ts#markReady]]
+
+![[../../scripts/rollout/start.ts#start]]
+
+![[../../scripts/rollout/start.ts#run]]
+
 ## Restarting the board
+
+The rollout does these steps itself.
 
 | Step | Command, from the main checkout |
 |---|---|

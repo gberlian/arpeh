@@ -1,0 +1,101 @@
+#!/usr/bin/env bun
+/** Puts a chat's merged commit live on this computer's board and, when its live check passes, marks it ready for the server.
+ *
+ *   bun scripts/rollout/start.ts --what "pictures showing in replies" --check /tmp/check.ts
+ *
+ * Run it from the chat's checkout after merging. It pushes master, then goes on in the background: new turns wait, running
+ * ones finish, the board restarts, the check runs, and the result arrives in the chat as a message.
+ * The check gets the board's address and a screenshot folder; it exits 0 and prints LIVE CHECK PASSED last when all is well. */
+import { spawn, spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import { installDir, settings } from '../../board/src/config.ts';
+import { git, liveCheck, rollout } from './ready.ts';
+
+type Plan = { stage: string; root: string; ray: string; chat: string; main: string; commit: string; what: string; base: string; port: number; shots: string };
+const stop = (text: string): never => { console.error(text); process.exit(1); };
+if (process.argv[2] === '--run') await run(JSON.parse(readFileSync(process.argv[3]!, 'utf8')) as Plan);
+else start();
+
+function start() {
+  const arg = (name: string) => { const i = process.argv.indexOf('--' + name); return i > 0 ? process.argv[i + 1] ?? '' : ''; };
+  const what = arg('what'), check = arg('check');
+  if (!what || !existsSync(check)) stop('Use: bun scripts/rollout/start.ts --what "<what changed>" --check <live check file>');
+  const here = path.resolve(import.meta.dir, '../..');
+  const place = /^(.+)\/([^/]+)\/\.board\/harness\/chats\/([^/]+)\/checkout$/.exec(here) ?? stop('Run this from a chat checkout.');
+  const [, root, ray, chat] = place as unknown as [string, string, string, string];
+  const main = path.dirname(git(here, 'rev-parse', '--path-format=absolute', '--git-common-dir').out);
+  const commit = git(here, 'rev-parse', 'HEAD').out;
+  for (const [name, dir] of [['This checkout', here], ['The board folder', main]] as const) {
+    const status = git(dir, 'status', '--porcelain');
+    if (!status.ok || status.out) stop(name + ' has uncommitted changes:\n' + (status.out || status.error));
+  }
+  const live = git(main, 'rev-parse', 'HEAD').out;
+  if (live !== commit) stop('Merge first: the board folder is on ' + live + ', this checkout on ' + commit + '.');
+  const short = commit.slice(0, 12);
+  if (spawnSync('pgrep', ['-f', 'start[.]ts --run .*arpeh-rollout-' + short]).status === 0) { console.log('A rollout of ' + commit + ' is already waiting.'); return; }
+  const push = git(here, 'push', 'origin', commit + ':refs/heads/master');
+  if (!push.ok) stop('Not pushed to GitHub: ' + push.error);
+  const stage = mkdtempSync('/tmp/arpeh-rollout-' + short + '-'), port = settings().port;
+  copyFileSync(check, path.join(stage, 'live-check.ts'));
+  const plan: Plan = { stage, root, ray, chat, main, commit, what, port, base: 'http://127.0.0.1:' + port, shots: '.board/scratch/shots/rollout-' + short };
+  writeFileSync(path.join(stage, 'plan.json'), JSON.stringify(plan, null, 2));
+  // The report starts a turn from this process, so it must not carry this turn's own subscription and folders.
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) if (!/^(APETOWN_|BGR|JSX_AI_|CLAUDE)/.test(key)) env[key] = value;
+  env.APETOWN_TEST_DIR = installDir();
+  env.PATH = ['/opt/homebrew/bin', path.join(homedir(), '.local/bin'), path.join(homedir(), '.bun/bin'), '/opt/homebrew/sbin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':');
+  const log = openSync(path.join(stage, 'rollout.log'), 'a');
+  spawn(process.execPath, [path.join(here, 'scripts/rollout/start.ts'), '--run', path.join(stage, 'plan.json')], { detached: true, stdio: ['ignore', log, log], cwd: path.join(main, 'board'), env }).unref();
+  console.log('GitHub master: ' + commit + '\nRollout queued on ' + plan.base + '; it restarts the board when no turn is running.\nLog: ' + stage + '/rollout.log\nScreenshots: ' + plan.shots);
+}
+
+async function run(p: Plan) {
+  const checkout = path.join(p.root, p.ray, '.board/harness/chats', p.chat, 'checkout'), shots = path.join(checkout, p.shots);
+  const board = path.join(p.main, 'board');
+  const bun = (args: string[]) => Bun.spawn([process.execPath, ...args], { cwd: p.main, stdin: 'ignore', stdout: 'inherit', stderr: 'inherit' }).exited;
+  const get = (url: string) => fetch(p.base + url, { signal: AbortSignal.timeout(20_000) });
+  const pid = () => {
+    try { return String((JSON.parse(spawnSync('bgrun', ['--json'], { encoding: 'utf8', cwd: p.main }).stdout) as { name: string; pid?: number }[]).find(s => s.name === 'arpeh-board')?.pid ?? ''); } catch { return ''; }
+  };
+  await rollout({
+    repo: p.main, commit: p.commit, what: p.what,
+    async hold() {
+      for (const end = Date.now() + 7_200_000; Date.now() < end; await Bun.sleep(8000)) {
+        if (await bun(['board/src/wait-idle.ts', '--port', String(p.port), '--timeout', '7200', '--hold', '--root', p.root])) throw Error('turns were still running after two hours.');
+        await Bun.sleep(2000);
+        if (await get('/api/board/running-turns').then(r => r.json() as Promise<{ turns: unknown[] }>).then(d => d.turns.length === 0, () => false)) return;
+      }
+      throw Error('the board never confirmed that no turn was running.');
+    },
+    async restart() {
+      const before = pid();
+      if (!before) throw Error('arpeh-board was not found.');
+      spawnSync('/bin/sh', [path.join(installDir(), 'board-bgrun-start.sh')], { stdio: 'inherit' });
+      for (let i = 0; i < 60; i++) {
+        await Bun.sleep(2000);
+        const after = pid();
+        if (after && after !== before && await Promise.all([get('/health'), get('/api/rays/' + p.ray + '/chats/' + p.chat)]).then(all => all.every(r => r.ok), () => false)) { console.log('Board PID ' + before + ' -> ' + after); return after; }
+      }
+      throw Error('the board did not come up with the new version.');
+    },
+    check() { mkdirSync(shots, { recursive: true }); return liveCheck(path.join(p.stage, 'live-check.ts'), [p.base, shots], board); },
+    async details() {
+      await Bun.sleep(45_000);
+      await bun(['scripts/rollout/measure.ts', p.base, p.ray, p.chat]);
+      return 'Log and page times: ' + p.stage + '/rollout.log, screenshots: ' + p.shots + '. Look at the screenshots and tell the owner the result.';
+    },
+    async release() { await bun(['board/src/wait-idle.ts', '--release', '--root', p.root]); },
+    async report(text) {
+      const { queueProjectChat } = await import(path.join(board, 'src/harness/project-chats.ts')) as typeof import('../../board/src/harness/project-chats.ts');
+      const id = crypto.randomUUID();
+      for (let i = 0; i < 360; i++) {
+        try { queueProjectChat(p.root, p.ray, p.chat, { id, text, source: 'event' }); console.log('Reported to the chat: ' + id); return; }
+        catch (error) { if ((error as { status?: number }).status !== 409) throw error; await Bun.sleep(20_000); }
+      }
+      console.log('The chat stayed busy; not reported.');
+    },
+  });
+  process.exit(0);
+}
