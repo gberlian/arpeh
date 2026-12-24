@@ -16,10 +16,25 @@ import { WorkspaceGrid, workspaceGroups, feedChat, WorkspaceRepo, serviceGroups 
 import { WorkspaceSubscriptionList, readUsage, loadingSubscriptions } from "./subscription-usage";
 import { openFileExplorer } from "./file-explorer";
 import { openNewWorkspace } from './new-workspace';
+import { createDictation, showDictation } from './dictation';
 export async function mountWorkspaceLegacy({ ray: RAY, token, view, taskBoard, access }) {
 const TASK_BOARD = !access && (taskBoard || location.hash.startsWith("#card"));
 let VIEW = view, DECISION_TOKEN = token;
 setDocumentLinkOpener(openSourceInPanel);
+const dictationLanguage = document.getElementById('chat-dictation-language') || document.createElement('select');
+const dictationLanguageKey = 'apetown-dictation-language:' + RAY;
+try {
+  const saved = localStorage.getItem(dictationLanguageKey);
+  if (saved !== null && [...dictationLanguage.options].some(option => option.value === saved)) dictationLanguage.value = saved;
+} catch {}
+const dictation = createDictation(() => {
+  const locale = dictationLanguage.value || navigator.language || 'en-US';
+  return { locale, name:dictationLanguage.value ? dictationLanguage.selectedOptions[0].textContent : locale };
+});
+dictationLanguage.onchange = () => {
+  try { localStorage.setItem(dictationLanguageKey, dictationLanguage.value); } catch {}
+  dictation.languageChanged();
+};
 
 
 let P = null, panelCard = null;
@@ -74,6 +89,16 @@ function decisionDetail(detail) {
 function customDecisionChoiceNode(name, checked = false, disabled = false) {
   return h('label', { class:'question-option' }, h('input', { type:'radio', name, value:'', 'data-custom-choice':'1', checked:checked ? true : undefined, disabled:disabled ? true : undefined }), h('span', null, 'Write my own answer'));
 }
+// The same microphone as in the chat box; the words go only into the field it sits in.
+function dictationFieldNode(label, field, disabled = false) {
+  return h('div', { class:'dictation-field' }, field,
+    disabled ? null : h('button', { type:'button', class:'dictate', 'data-dictate-answer':'1', 'aria-label':label ? 'Dictate answer: ' + label : 'Dictate answer', title:'Dictate answer', 'aria-pressed':'false' },
+      h('span', { class:'chat-mic-icon', 'aria-hidden':'true' })),
+    h('output', { class:'dictation-status', 'aria-live':'polite', hidden:true }));
+}
+function cancelAnswerDictation() {
+  if (dictation.target()?.button.hasAttribute('data-dictate-answer')) dictation.cancel();
+}
 function questionnaireNodes(d, answer, disabled, imageBase) {
   return d.questions.map(q => {
     const a = answer?.answers?.[q.key] || {};
@@ -84,8 +109,8 @@ function questionnaireNodes(d, answer, disabled, imageBase) {
       h('span', null, String(o.label), decisionDetail(o.detail), decisionOptionImages(o, img => imageBase + encodeURIComponent(img)))));
     const custom = q.options?.length ? customDecisionChoiceNode('key-' + q.key, !a.key && !!a.note, disabled) : null;
     const hint = q.options?.length ? (q.text ? 'Note or your own answer' : 'Write your own answer') : 'Your answer';
-    const note = h('textarea', { name:'note-' + q.key, maxlength:'12000', rows:'2', 'aria-label':hint, placeholder:hint, required:!q.options?.length && q.required ? true : undefined,
-      'data-custom-answer':!q.text && q.options?.length ? '1' : undefined, disabled:disabled ? true : undefined, value:String(a.note || '') });
+    const note = dictationFieldNode(q.question, h('textarea', { name:'note-' + q.key, maxlength:'12000', rows:'2', 'aria-label':hint, placeholder:hint, required:!q.options?.length && q.required ? true : undefined,
+      'data-custom-answer':!q.text && q.options?.length ? '1' : undefined, disabled:disabled ? true : undefined, value:String(a.note || '') }), disabled);
     return h('fieldset', { class:'questionnaire-question', 'data-question':q.key, disabled:disabled ? true : undefined }, h('legend', null, String(q.question)), opts, custom, note);
   });
 }
@@ -119,12 +144,12 @@ function decisionNode(c) {
   const noteOnly = d.options.length === 1 && d.allowNote && /note|reply/i.test(d.options[0].key + ' ' + d.options[0].label);
   return h('section', { class:'card-decision' }, title, question, noteOnly ?
     h('form', { id:'card-decision-form' }, h('input', { type:'hidden', name:'key', value:d.options[0].key }),
-      h('textarea', { name:'note', maxlength:'500', rows:'3', required:true, 'aria-label':'Your answer', placeholder:'Your answer' }), bar()) :
+      dictationFieldNode('', h('textarea', { name:'note', maxlength:'500', rows:'3', required:true, 'aria-label':'Your answer', placeholder:'Your answer' })), bar()) :
     h('form', { id:'card-decision-form' }, h('fieldset', { class:'questionnaire-question' },
       d.options.map(o => h('label', { class:'question-option' }, h('input', { type:'radio', name:'key', value:o.key }),
         h('span', null, String(o.label), decisionDetail(o.detail), decisionOptionImages(o, img => '/api/decisions/image?ray=' + encodeURIComponent(ray) + '&path=' + encodeURIComponent(img))))),
       customDecisionChoiceNode('key'),
-      h('textarea', { name:'note', maxlength:'500', rows:'2', 'aria-label':hint, placeholder:hint, 'data-custom-answer':d.allowNote ? undefined : '1' })), bar()));
+      dictationFieldNode('', h('textarea', { name:'note', maxlength:'500', rows:'2', 'aria-label':hint, placeholder:hint, 'data-custom-answer':d.allowNote ? undefined : '1' }))), bar()));
 }
 function taskRecency(a, b) {
   return String(b.createdAt || "").localeCompare(String(a.createdAt || "")) || String(b.id).localeCompare(String(a.id));
@@ -832,6 +857,11 @@ function saveCardQuestionnaire(e) {
   const r = P?.results.find(r => r.id === panelCard?.id), c = panelCard?.c || r?.cards.find(c => c.index === panelCard?.i);
   if (c?.decisionItem?.decision) saveQuestionnaireDraft(c.decisionRay || RAY, c.decision, c.decisionItem.decision, form);
 }
+pbody.addEventListener('click', e => {
+  const button = e.target.closest?.('[data-dictate-answer]'); if (!button) return;
+  const box = button.closest('.dictation-field'), field = box.querySelector('textarea');
+  dictation.toggle({ field, button, status:box.querySelector('.dictation-status'), idle:'Dictate answer', full:'The answer reached its ' + field.maxLength + ' character limit. The rest was not added.' });
+});
 pbody.addEventListener("input", saveCardQuestionnaire);
 pbody.addEventListener("change", saveCardQuestionnaire);
 // A chosen option clears when clicked again, where a note alone is also an answer.
@@ -844,9 +874,10 @@ pbody.addEventListener("click", e => {
 pbody.addEventListener("submit", async e => {
   if (e.target.id !== "card-decision-form") return;
   e.preventDefault();
-  const form = e.target, button = form.querySelector("button[type=submit]") || form.querySelector("button"), output = form.querySelector("output");
+  const form = e.target, button = form.querySelector("button[type=submit]") || form.querySelector("button"), output = form.querySelector('output:not(.dictation-status)');
   const r = P?.results.find(r => r.id === panelCard?.id), c = panelCard?.c || r?.cards.find(c => c.index === panelCard?.i);
   if (P?.decisionEnabled === false || !c?.decisionItem || button.disabled) return;
+  cancelAnswerDictation();
   const data = new FormData(form);
   button.disabled = true;
   try {
@@ -918,6 +949,7 @@ function tradInto(el, vnode) {
 }
 // Owner 10 Dec: a window's content is drawn with the TradJS renderer and then placed in the window as it is.
 function panelRender(vnode) {
+  cancelAnswerDictation();
   const host = document.createElement("div");
   tradRender(vnode, host);
   pbody.replaceChildren(...host.childNodes);
@@ -1035,6 +1067,7 @@ document.addEventListener("board-layer-replaced", () => {
   } else ++docRequest;
 });
 function hidePanel() {
+  cancelAnswerDictation();
   ++docRequest; panel.classList.toggle("wide", false); panel.classList.toggle("card-modal", false); panel.hidden = true; pveil.hidden = true; panelCard = null;
   pbody.replaceChildren(); load(true);
 }
@@ -2607,140 +2640,23 @@ document.addEventListener("click", event => {
 });
 
 
-const dictateButton = document.getElementById("chat-dictate");
-const dictationStatus = document.getElementById("chat-dictation-status");
-const dictationLanguage = document.getElementById("chat-dictation-language") || document.createElement("select");
-const dictationLanguageKey = "apetown-dictation-language:" + RAY;
-const DictationRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-let onDeviceSpeechLocale;
-let chatDictation;
-
-try {
-  const saved = localStorage.getItem(dictationLanguageKey);
-  if (saved !== null && [...dictationLanguage.options].some(option => option.value === saved)) dictationLanguage.value = saved;
-} catch {}
-const speechLocale = () => dictationLanguage.value || navigator.language || "en-US";
-function paintDictationLanguage() {
-  const locale = speechLocale();
-  if (typeof DictationRecognition?.available === "function") {
-    DictationRecognition.available({ langs:[locale], processLocally:true, quality:"dictation" }).then(status => {
-      if (speechLocale() === locale) onDeviceSpeechLocale = status === "available" ? locale : undefined;
-    }).catch(() => {});
-  }
+const dictateButton = document.getElementById('chat-dictate');
+const dictationStatus = document.getElementById('chat-dictation-status');
+const chatDictating = () => dictation.target()?.button === dictateButton;
+function cancelChatDictation(message = '') {
+  if (chatDictating()) dictation.cancel(message);
+  else showDictation(dictationStatus, message);
 }
-dictationLanguage.onchange = () => {
-  cancelChatDictation();
-  try { localStorage.setItem(dictationLanguageKey, dictationLanguage.value); } catch {}
-  paintDictationLanguage();
-};
-paintDictationLanguage();
-
-function showDictationStatus(text) {
-  dictationStatus.textContent = text;
-  dictationStatus.hidden = !text;
-}
-
-function endChatDictation(session, message = "") {
-  if (!session || chatDictation !== session) return;
-  clearTimeout(session.timer);
-  chatDictation = undefined;
-  dictateButton.setAttribute("aria-pressed", "false");
-  dictateButton.title = "Dictate message";
-  showDictationStatus(message);
-}
-
-function cancelChatDictation(message = "") {
-  const session = chatDictation;
-  if (!session) { showDictationStatus(message); return; }
-  endChatDictation(session, message);
-  try { session.recognition.abort(); } catch {}
-}
-
 function paintChatDictation(state) {
   dictateButton.disabled = state.sending || !!state.resetting;
-  if (chatDictation && (chatDictation.owner !== state || compose.hidden || dictateButton.disabled)) cancelChatDictation();
+  if (chatDictating() && (dictation.target().owner !== state || compose.hidden || dictateButton.disabled)) cancelChatDictation();
 }
-
 dictateButton.onclick = () => {
-  if (chatDictation) {
-    if (chatDictation.stopping) return;
-    chatDictation.stopping = true;
-    showDictationStatus("Finishing dictation…");
-    clearTimeout(chatDictation.timer);
-    chatDictation.timer = setTimeout(cancelChatDictation, 3000);
-    try { chatDictation.recognition.stop(); } catch { cancelChatDictation(); }
-    return;
-  }
-  if (!DictationRecognition || !window.isSecureContext) {
-    chatText.focus();
-    showDictationStatus("Use your keyboard’s dictation in this browser.");
-    return;
-  }
-  const recognition = new DictationRecognition();
-  recognition.lang = speechLocale();
-  if ("processLocally" in recognition && onDeviceSpeechLocale === recognition.lang) recognition.processLocally = true;
-  recognition.continuous = true;
-  recognition.interimResults = true;
-  const session = {
-    recognition, owner:composerState(), rendered:chatText.value,
-    before:chatText.value.slice(0,chatText.selectionStart), after:chatText.value.slice(chatText.selectionEnd),
-  };
-  chatDictation = session;
-  dictateButton.setAttribute("aria-pressed", "true");
-  dictateButton.title = "Stop dictation";
-  showDictationStatus("Starting microphone…");
-  session.timer = setTimeout(() => cancelChatDictation("The browser didn’t return any text. Try your keyboard’s dictation."), 18_000);
-  recognition.onaudiostart = () => {
-    if (chatDictation === session && !session.stopping) {
-      const language = dictationLanguage.value ? dictationLanguage.selectedOptions[0].textContent : speechLocale();
-      showDictationStatus("Listening · " + language);
-    }
-  };
-  recognition.onresult = event => {
-    if (chatDictation !== session) return;
-    if (composerState() !== session.owner || chatText.value !== session.rendered) { cancelChatDictation(); return; }
-    const transcript = Array.from(event.results, result => result[0]?.transcript.trim() || "").filter(Boolean).join(" ");
-    if (!transcript) return;
-    const prefix = session.before && !/\s$/.test(session.before) ? " " : "";
-    const suffix = session.after && !/^[\s,.!?;:]/.test(session.after) ? " " : "";
-    const available = chatText.maxLength - session.before.length - session.after.length - prefix.length - suffix.length;
-    const spoken = transcript.slice(0, Math.max(0, available)).trimEnd();
-    if (spoken) {
-      const left = session.before + prefix + spoken;
-      session.rendered = left + suffix + session.after;
-      chatText.value = session.rendered;
-      chatText.setSelectionRange(left.length, left.length);
-      session.owner.text = session.rendered;
-      session.transcribed = true;
-      if (!session.stopping) clearTimeout(session.timer);
-      session.owner.retry = null;
-      chatText.dispatchEvent(new Event("input", { bubbles:true }));
-    }
-    if (transcript.length > available) {
-      endChatDictation(session, "The draft reached its character limit.");
-      recognition.abort();
-    }
-  };
-  recognition.onerror = event => endChatDictation(session, ({
-    "not-allowed":"Allow microphone access in your browser and try again.",
-    "service-not-allowed":"Speech recognition is unavailable. Try your keyboard’s dictation.",
-    "audio-capture":"The browser could not access a microphone.",
-    "no-speech":"No speech detected. Check your microphone and try again.",
-    "language-not-supported":"This browser can’t dictate in the selected language. Try another language or your keyboard’s dictation.",
-    "network":"Dictation lost its connection. Try again.",
-    "aborted":"",
-  })[event.error] ?? "Dictation stopped. Try again.");
-  recognition.onend = () => endChatDictation(session, session.transcribed || session.stopping ? "" : "No speech was transcribed. Check your microphone and try again.");
-  try { recognition.start(); }
-  catch { endChatDictation(session, "Could not start dictation. Try your keyboard’s dictation."); }
+  const owner = composerState();
+  dictation.toggle({ field:chatText, button:dictateButton, status:dictationStatus, idle:'Dictate message', full:'The draft reached its character limit.',
+    owner, current:() => composerState() === owner, written:() => { owner.text = chatText.value; owner.retry = null; } });
 };
-
-chatText.addEventListener("input", () => {
-  if (chatDictation && chatText.value !== chatDictation.rendered) cancelChatDictation();
-});
 compose.addEventListener("submit", () => cancelChatDictation(), true);
-document.addEventListener("visibilitychange", () => { if (document.hidden) cancelChatDictation(); });
-window.addEventListener("pagehide", () => cancelChatDictation());
 
 
 // 6 Dec idle CPU: a poll sends back the ETag of the answer it holds; 304 means unchanged (no body to send or parse),

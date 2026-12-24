@@ -479,6 +479,12 @@ Every test run gets its own temporary folder and a watcher. When the run ends, i
 
 ![[../../board/test-reaper.ts#L7-L27]]
 
+## Dictating a message or a decision answer
+
+The chat box and every answer field in the decision window use one microphone, so starting a recording in one field ends the one in another.
+
+![[../../board/src/client/dictation.ts#createDictation]]
+
 ## Restarting the board
 
 | Step | Command, from the main checkout |
