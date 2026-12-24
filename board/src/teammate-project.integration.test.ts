@@ -274,7 +274,9 @@ globalThis.fetch=async (url, options)=>{
           expect(await tab.$eval('#parallel-log',el=>el.textContent)).toContain('Verified release');
           // One conversation per project: the other account reads the turn sent from the browser.
           expect((await team(api,{headers}).then(r=>r.json())).turns).toHaveLength(1);
-          await tab.setViewport({width:390,height:844}); await tab.click('[data-mobile-pane=agents]'); await tab.waitForSelector('#chat-text',{visible:true});
+          await tab.setViewport({width:390,height:844}); 
+          expect(await tab.$$eval('#project-detail-tabs button',els=>els.filter(e=>e.getClientRects().length).map(e=>e.firstChild!.textContent))).toEqual(['Board','Chat','Documents']);
+          await tab.click('[data-project-board]'); await tab.waitForSelector('.main-pane',{visible:true}); await tab.click('[data-project-detail=chat]'); await tab.waitForSelector('#chat-text',{visible:true});
           expect(await tab.$('#chat-audience')).toBeNull();
           expect(await tab.$eval('[data-ps=audience]',e=>(e as HTMLSelectElement).value)).toBe('');
           expect(await tab.$$eval(ownerActions,nodes=>nodes.filter(el=>el.getClientRects().length).map(el=>el.outerHTML))).toEqual([]);

@@ -77,7 +77,7 @@ test('phone header and shared filter stay single across workspace, project and d
     await tab.setViewport({width:320,height:668});
     await tab.goto(origin+'/board/p/team'+(kind==='project'?'?project='+project:''),{waitUntil:'domcontentloaded'});
     await tab.waitForSelector('#parallel-log .turn-by');
-    await tab.click('[data-mobile-pane=agents]');
+    await tab.click('[data-project-detail=chat]');
     await tab.waitForSelector('#parallel-model:not(:disabled)');
     await tab.evaluate(()=>{
       document.getElementById('pick-name')!.textContent='Velenie International Development Workspace';
@@ -88,15 +88,17 @@ test('phone header and shared filter stay single across workspace, project and d
       await tab.setViewport({width,height:width===320?668:812});
       await tab.waitForSelector(summary,{visible:true});
       const layout=await tab.evaluate(()=>{
-        const boxes=['#pick-name','[data-mobile-pane=board]','[data-mobile-pane=agents]'].map(s=>document.querySelector(s)!.getBoundingClientRect());
-        return {fits:boxes.every((r,i)=>r.width>12 && r.left>=0 && r.right<=innerWidth && (!i || boxes[i-1].right<=r.left)),
-          row:boxes.every(r=>Math.abs(r.top+r.height/2-boxes[0].top-boxes[0].height/2)<4), count:document.querySelectorAll('.project-top #mobile-panes button').length,
+        const row=document.getElementById('project-detail-tabs')!, top=document.querySelector('.project-top')!.getBoundingClientRect();
+        const shown=[...row.querySelectorAll('button')].filter(b=>b.getClientRects().length), name=document.getElementById('pick-name')!.getBoundingClientRect();
+        return {fits:name.width>12 && name.left>=0 && name.right<=innerWidth, under:Math.abs(row.getBoundingClientRect().top-top.bottom)<2,
+          first:shown.slice(0,3).map(b=>b.firstChild!.textContent), selected:shown.filter(b=>b.getAttribute('aria-pressed')==='true').map(b=>b.firstChild!.textContent),
+          switches:document.querySelectorAll('.project-top [aria-pressed]').length,
           overflow:document.documentElement.scrollWidth>innerWidth,filters:document.querySelectorAll('#chat-audience').length, inMenu:!!document.querySelector('#agent-menu #chat-audience'),
           metadata:document.getElementById('parallel-meta')!.offsetHeight};
       });
       expect(await tab.$eval('#parallel-model',e=>e.getBoundingClientRect().height)).toBeLessThan(45);
       await capture(tab,kind+'-'+width);
-      expect(layout).toEqual({fits:true,row:true,count:2,overflow:false,filters:0,inMenu:false,metadata:0});
+      expect(layout).toEqual({fits:true,under:true,first:['Board','Chat','Decisions'],selected:['Chat'],switches:0,overflow:false,filters:0,inMenu:false,metadata:0});
       await tab.click(summary);await tab.waitForSelector('#agent-menu-trigger[open]');
       await capture(tab,kind+'-menu-'+width);
       await tab.click(summary);await tab.waitForSelector('#agent-menu-trigger:not([open])');await showMessages(tab,'all');
@@ -105,15 +107,39 @@ test('phone header and shared filter stay single across workspace, project and d
       await showMessages(tab,'');
       expect(await labels()).toEqual(['Ann']);
     }
-    expect(await tab.$eval('[data-project-detail=chat]',e=>e.getBoundingClientRect().height)).toBe(0);
-    await tab.click('[data-project-detail=documents]');await tab.waitForSelector('#project-details',{visible:true});
-    await tab.click('[data-mobile-pane=agents]');await tab.waitForSelector('#parallel-log',{visible:true});
-    await tab.click('[data-mobile-pane=board]');await tab.waitForSelector('.main-pane',{visible:true});
-    await tab.click('[data-mobile-pane=agents]');await tab.waitForSelector('#parallel-log',{visible:true});
-    await tab.setViewport({width:1350,height:830});
+    const board='[data-project-board]', detail=(name:string)=>`[data-project-detail=${name}]`;
+    for(const [width,height] of [[390,844],[320,568]] as const) {
+      await tab.setViewport({width,height});
+      await tab.click(detail('chat'));await tab.waitForSelector('#chat-text',{visible:true});
+      await tab.$eval('#chat-text',e=>{(e as HTMLTextAreaElement).value='';});await tab.type('#chat-text','Unsent draft');
+      const tops=new Set<number>();
+      for(const [tabName,content] of [[board,'.main-pane'],[detail('chat'),'#parallel-log'],[detail('decisions'),'#project-details'],[detail('documents'),'#project-details'],[board,'.main-pane']] as const) {
+        await tab.click(tabName);await tab.waitForSelector(content,{visible:true});
+        const now=await tab.evaluate(([name,box])=>{
+          document.querySelector(box)!.scrollTop=400;window.scrollTo(0,400);
+          const row=document.getElementById('project-detail-tabs')!.getBoundingClientRect(), on=document.querySelector(name)!, r=on.getBoundingClientRect();
+          return {top:Math.round(row.top),only:document.querySelectorAll('#project-detail-tabs [aria-pressed=true]').length===1 && on.getAttribute('aria-pressed')==='true',
+            inRow:r.left>=row.left-1 && r.right<=row.right+1,overflow:document.documentElement.scrollWidth>innerWidth,
+            panes:['.main-pane','.chat'].filter(s=>(document.querySelector(s) as HTMLElement).getClientRects().length)};
+        },[tabName,content] as const);
+        tops.add(now.top);
+        expect(now).toEqual({top:now.top,only:true,inRow:true,overflow:false,panes:[tabName===board?'.main-pane':'.chat']});
+        await capture(tab,kind+'-'+width+'-'+(tabName===board?'board':tabName.slice(21,-1)));
+      }
+      expect(tops.size).toBe(1);
+      expect(await tab.$eval('#chat-text',e=>(e as HTMLTextAreaElement).value)).toBe('Unsent draft');
+    }
+    // The last tab side chosen comes back after a reload.
+    await tab.reload({waitUntil:'domcontentloaded'});await tab.waitForSelector(board+'[aria-pressed=true]',{visible:true});
+    await tab.click(detail('chat'));await tab.waitForSelector('#parallel-log',{visible:true});
+    await tab.reload({waitUntil:'domcontentloaded'});await tab.waitForSelector(detail('chat')+'[aria-pressed=true]',{visible:true});
+    await tab.waitForSelector('#parallel-log .turn-by');
+    await tab.setViewport({width:1280,height:720});
     await tab.waitForSelector('[data-project-detail=chat]',{visible:true});
     expect(await tab.$eval('#parallel-meta',e=>(e as HTMLElement).offsetHeight)).toBe(0);
-    expect(await tab.$eval('#mobile-panes',e=>e.getBoundingClientRect().height)).toBe(0);
+    expect(await tab.$eval('[data-project-board]',e=>e.getClientRects().length)).toBe(0);
+    await tab.waitForFunction(()=>document.getElementById('project-detail-tabs')!.previousElementSibling?.id==='project-sidebar-heading');
+    expect(await tab.evaluate(()=>['.main-pane','.chat'].every(s=>document.querySelector(s)!.getClientRects().length))).toBe(true);
     await showMessages(tab,'all');expect(await labels()).toEqual(['Ann','Bob']);
     await capture(tab,kind+'-desktop');await showMessages(tab,'');
   }

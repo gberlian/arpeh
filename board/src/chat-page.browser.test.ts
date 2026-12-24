@@ -477,7 +477,7 @@ test("the Repo and Services tabs are in the sidebar and Settings opens only on t
     await withPage(false, async (page) => {
       expect(await page.evaluate('document.getElementById("workspace-location").tagName')).toBe("BUTTON");
       expect(await page.evaluate('getComputedStyle(document.getElementById("open-workspace-settings")).display')).toBe("none");
-      expect(await page.evaluate('Array.from(document.querySelectorAll("#project-detail-tabs button"), e => e.dataset.projectDetail)')).toEqual(["chat", "decisions", "documents", "code", "services", "skills"]);
+      expect(await page.evaluate('Array.from(document.querySelectorAll("#project-detail-tabs button")).filter(e => e.getClientRects().length).map(e => e.dataset.projectDetail)')).toEqual(["chat", "decisions", "documents", "code", "services", "skills"]);
       await page.evaluate('document.querySelector("[data-project-detail=code]").click()');
       await page.waitForFunction('!!document.querySelector("#project-details .repo-facts")', { timeout:15000 });
       await page.evaluate('document.querySelector("[data-project-detail=services]").click()');

@@ -2706,7 +2706,6 @@ const chatListUrl = "/api/rays/" + encodeURIComponent(RAY) + "/chats";
 const chatPicker = document.getElementById("workspace-chats");
 const agentTabs = document.getElementById("agent-tabs");
 const workspaceLayout = document.getElementById("project-layout");
-const mobilePanes = document.getElementById("mobile-panes");
 const phoneLayout = matchMedia("(max-width:900px)");
 const newChatButton = document.getElementById("new-chat");
 const newChatDialog = document.getElementById("new-chat-dialog");
@@ -2873,22 +2872,17 @@ else {
   agentBar.append(stateEl, stopTurnButton, quotaButton, contextButton);
   compose.before(agentBar);
 }
-// Phone width: Project or Chat fills the screen; the last one chosen comes back on the next visit.
+// Phone width: the board or the chat side fills the screen; the last one chosen comes back on the next visit.
 const MOBILE_PANE_KEY = "apetown-pane:" + RAY;
 function setMobilePane(pane) {
   if (TASK_BOARD) return;
   if (pane !== "agents") cancelChatDictation();
   workspaceLayout.classList.toggle("agents-view", pane === "agents");
-  for (const button of mobilePanes.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.mobilePane === pane));
+  paintProjectTabs();
   try { localStorage.setItem(MOBILE_PANE_KEY, pane); } catch {}
 }
-mobilePanes.onclick = e => {
-  const pane = e.target.closest("[data-mobile-pane]")?.dataset.mobilePane;
-  if (pane === "agents" && projectDetail !== "chat") showProjectDetails("chat");
-  else if (pane) setMobilePane(pane);
-  if (pane === "agents" && matchMedia("(max-width:900px)").matches) requestAnimationFrame(followLatest);
-};
-try { if (localStorage.getItem(MOBILE_PANE_KEY) === "agents") setMobilePane("agents"); } catch {}
+// The tabs below are not set up yet here; they are painted with the first draw of the project.
+try { if (!TASK_BOARD && localStorage.getItem(MOBILE_PANE_KEY) === "agents") workspaceLayout.classList.add("agents-view"); } catch {}
 function renderAgentTabs() {
   if (TASK_BOARD) return;
   const scroll = agentTabs.scrollLeft, focused = agentTabs.contains(document.activeElement) ? document.activeElement.dataset.agentChat : "";
@@ -3460,7 +3454,7 @@ function drawParallelChat(data) {
   const linked = location.hash.startsWith("#turn-") && document.getElementById(location.hash.slice(1));
   if (linked && linkedTurnShown !== location.hash) {
     linkedTurnShown = location.hash;
-    if (!TASK_BOARD && matchMedia("(max-width:900px)").matches) setMobilePane("agents");
+    if (!TASK_BOARD && phoneLayout.matches) { if (projectDetail !== "chat") showProjectDetails("chat"); else setMobilePane("agents"); }
     const reply = linked.querySelector(".turn.session .msg");
     if (reply) { reply.classList.add("open"); openMessages.add(reply.dataset.scrollKey); }
     // The chat stays at the linked turn when it is drawn again, instead of following its end.
@@ -5502,17 +5496,17 @@ function projectSkillsNodes(skills) {
 function renderProjectDetails() {
   if (TASK_BOARD) return;
   const project = deliveryData?.projects.find(item => item.id === selectedProject);
-  detailTabs.hidden = !project;
+  detailTabs.hidden = !project && !(workspaceView && phoneLayout.matches);
   sidebarProjectHeading.hidden = !project && !workspaceView;
   document.getElementById("sidebar-project-title").textContent = workspaceView ? "All projects" : project?.title || "";
-  const skillsTab = detailTabs.querySelector('[data-project-detail="skills"]');
-  if (skillsTab) skillsTab.hidden = workspaceView;
+  // A workspace without a project has only its Board and Chat.
+  for (const button of detailTabs.querySelectorAll('[data-project-detail]:not([data-project-detail="chat"])')) button.hidden = !project || (workspaceView && button.dataset.projectDetail === "skills");
   if (project) detailTabs.setAttribute("aria-label", project.title + " sidebar");
   const count = document.getElementById("project-decision-count");
   const pending = workspaceView ? (P?.decisionInbox || []).filter(decisionOpen).length : project ? projectDecisions(project).filter(decisionOpen).length : 0;
   count.textContent = pending || "";
   count.hidden = !pending;
-  for (const button of detailTabs.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.projectDetail === projectDetail));
+  paintProjectTabs();
   const show = !!project && projectDetail !== "chat";
   projectDetails.hidden = !show;
   projectDetails.closest(".chat").classList.toggle("has-project-details", show);
@@ -5569,9 +5563,38 @@ function showProjectDetails(kind) {
   setMobilePane("agents");
   void loadProjectDetail(true);
 }
+// Owner 23 Dec: a phone has one row of tabs under the header, Board first, and it stays there on every tab. On a wider
+// screen the same row heads the chat side and has no Board, because the board is always beside it.
+function paintProjectTabs() {
+  if (TASK_BOARD) return;
+  const phone = phoneLayout.matches, onBoard = phone && !workspaceLayout.classList.contains("agents-view");
+  const above = phone ? document.querySelector(".project-top") : sidebarProjectHeading;
+  if (detailTabs.previousElementSibling !== above) above.after(detailTabs);
+  let selected;
+  for (const button of detailTabs.querySelectorAll("button")) {
+    const on = button.hasAttribute("data-project-board") ? onBoard : !onBoard && button.dataset.projectDetail === projectDetail;
+    button.setAttribute("aria-pressed", String(on));
+    if (on) selected = button;
+  }
+  // Only a new choice moves the row, so a redraw never undoes the reader's own sideways scroll.
+  const key = phone + ":" + (onBoard ? "board" : projectDetail);
+  if (!selected || !detailTabs.clientWidth || detailTabs.dataset.shown === key) return;
+  detailTabs.dataset.shown = key;
+  const row = detailTabs.getBoundingClientRect(), tab = selected.getBoundingClientRect();
+  if (tab.left < row.left) detailTabs.scrollLeft += tab.left - row.left - 12;
+  else if (tab.right > row.right) detailTabs.scrollLeft += tab.right - row.right + 12;
+}
+phoneLayout.addEventListener("change", renderProjectDetails);
 detailTabs.onclick = e => {
+  if (e.target.closest("[data-project-board]")) {
+    if (VIEW !== "project") showView("project", true);
+    setMobilePane("board");
+    return;
+  }
   const kind = e.target.closest("[data-project-detail]")?.dataset.projectDetail;
-  if (kind) showProjectDetails(kind);
+  if (!kind) return;
+  showProjectDetails(kind);
+  if (kind === "chat" && phoneLayout.matches) requestAnimationFrame(followLatest);
 };
 async function openProjectText(title, url, read) {
   const session = { projectText:url };

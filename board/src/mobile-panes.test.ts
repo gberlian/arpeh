@@ -3,13 +3,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { projectPage } from "./projects-page.ts";
 
-// Owner 7 Dec: at phone width the project page showed the project but no way to the chat. The page carries a Project /
-// Chat switch at the top, both always visible, the one shown underlined like the project's own tabs.
-test("a project page at phone width offers Projects and Chat side by side", () => {
+// Owner 23 Dec: a phone has one row of tabs, Board, Chat, Decisions first, and no separate switch in the header.
+test("a project page has one row of tabs that starts with Board, Chat, Decisions", () => {
   const html = projectPage("ws");
-  const panes = /<div class="mobile-panes"[^>]*>(.*?)<\/div>/.exec(html)?.[1] ?? "";
-  assert.deepEqual([...panes.matchAll(/data-mobile-pane="(\w+)"[^>]*>([^<]+)</g)].map(m => [m[1], m[2]]), [["board", "Projects"], ["agents", "Chat"]]);
-  assert.doesNotMatch(html, /\.mobile-panes button\[aria-pressed=true\] \{ display:none/, "the pressed pane stays visible");
+  const row = /<nav class="project-detail-tabs"[^>]*>(.*?)<\/nav>/s.exec(html)?.[1] ?? "";
+  assert.deepEqual([...row.matchAll(/<button[^>]*>([^<]+)</g)].map(m => m[1]), ["Board", "Chat", "Decisions", "Documents", "Repo", "Services", "Skills"]);
+  assert.doesNotMatch(html, /mobile-pane/, "no second switch");
   assert.match(readFileSync(new URL("./client/workspace-legacy.js", import.meta.url), "utf8"), /localStorage\.getItem\(MOBILE_PANE_KEY\) === "agents"/, "the last pane chosen comes back");
 });
 
