@@ -456,7 +456,10 @@ export async function handleDecisionsApi(req: Request, url: URL, service: Decisi
   if (url.pathname === "/api/decisions/image" && req.method === "GET") {
     try {
       const ray = url.searchParams.get("ray") ?? "", file = url.searchParams.get("path") ?? "";
-      const image = safeImage(rayFolder(service.root, ray), file);
+      const chat = url.searchParams.get("chat"), workspace = rayFolder(service.root, ray);
+      if (chat !== null && !ID.test(chat)) issue("invalid chat");
+      // An agent saves its screenshots in its chat's own checkout, which neither the repository nor the workspace folder holds.
+      const image = safeImage(chat === null ? workspace : (await import("./harness/project-chats.ts")).checkoutPath(service.root, ray, chat), file);
       return new Response(readFileSync(image.file), { headers: {
         "content-type": image.mime, "content-length": String(image.size), "cache-control": "private, max-age=30",
         "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox",

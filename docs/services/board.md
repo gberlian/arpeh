@@ -133,7 +133,7 @@ workspace_directory answers with the current workspace's folder, projects, repos
 
 ## Pictures in chat replies
 
-A Markdown picture in a reply is drawn from the first of its sources that loads: the project's repository or Result, then the workspace's files. When none loads, its alt text stays as plain text, never a stray "!" or a link.
+A Markdown picture in a reply is drawn from the first of its sources that loads: the chat's own checkout, where its agent saves screenshots, then the project's repository or Result, then the workspace's files. When none loads, its alt text stays as plain text, never a stray "!" or a link.
 
 ![[../../board/src/session-chat-render.ts#createChatMarkdown]]
 

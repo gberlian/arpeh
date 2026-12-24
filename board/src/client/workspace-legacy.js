@@ -1288,14 +1288,15 @@ compose.onsubmit = async (e) => {
 
 const markdownItModule = await import("/board/vendor/markdown-it.js").catch(() => null);
 const chatMd = markdownItModule ? createChatMarkdown(markdownItModule.default, { imageSources:chatImageSources }) : text => "<p>" + esc(text) + "</p>";
-// Owner 20 Dec: a picture in a reply shows when its file is in the project (repository or Result) or in the workspace,
-// tried in that order; when none loads its alt text stays as plain text.
+// Owner 20 Dec: a picture in a reply shows when its file is in the chat's checkout (where its agent saves screenshots),
+// the project (repository or Result) or the workspace, tried in that order; when none loads its alt text stays as plain text.
 function chatImageSources(src, env) {
   if (/^(https?:|data:image\/)/i.test(src) || /^\/(board|api)\//.test(src)) return [src];
   let file; try { file = decodeURI(src).split(/[?#]/, 1)[0].replace(/^\.\//, ""); } catch { return []; }
   if (!file || file.startsWith("/") || /^[a-z][\w+.-]*:/i.test(file) || file.split("/").includes("..")) return [];
-  const project = env?.project || selectedProject;
-  return [project ? "/api/rays/" + encodeURIComponent(RAY) + "/projects/" + encodeURIComponent(project) + "/preview/" + file.split("/").map(encodeURIComponent).join("/") : "",
+  const project = env?.project || selectedProject, chat = env?.chat || activeChat;
+  return [chat ? "/api/decisions/image?" + new URLSearchParams({ ray:RAY, chat, path:file }) : "",
+    project ? "/api/rays/" + encodeURIComponent(RAY) + "/projects/" + encodeURIComponent(project) + "/preview/" + file.split("/").map(encodeURIComponent).join("/") : "",
     "/api/decisions/image?" + new URLSearchParams({ ray:RAY, path:file })].filter(Boolean);
 }
 document.addEventListener("error", event => {
@@ -3430,7 +3431,7 @@ function chatTurnNode(data, turn, current) {
   const sender = data.feed && turn.title ? turn.title + (turn.by ? " · " + turn.by : "") : turn.by;
   const incoming = () => cachedChatHtml("owner:" + turn.id, (turn.source || "") + "|" + turn.text + "|" + (turn.images?.length || 0),
     () => (turn.source ? agentEventHtml(turn) : chatMd(turn.text)) + chatImagesHtml(turn.images));
-  const reply = () => cachedChatHtml("reply:" + turn.id, turn.answer + "|" + (turn.events?.length || 0), () => linkAskedDecisions(chatMd(turn.answer, { project:data.projectId }), turn));
+  const reply = () => cachedChatHtml("reply:" + turn.id, turn.answer + "|" + (turn.events?.length || 0), () => linkAskedDecisions(chatMd(turn.answer, { project:data.projectId, chat:turn.chat || data.id }), turn));
   const start = data.projectId && turn.id === data.projectId;
   return h("div", { key:turn.id, class:"ex", id:"turn-" + turn.id, "data-agent-turn":turn.id },
     start ? null : h("div", { key:"asked", class:"turn " + (turn.source ? "board-event" : "owner") }, (sender || data.shared) ? h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, sender || "Owner") : null, message("owner", incoming())),
