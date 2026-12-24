@@ -70,7 +70,7 @@ echo '{"type":"result","is_error":false,"result":"answered","structured_output":
   const proxy=Bun.serve({hostname:'127.0.0.1',port:0,tls:{key:Bun.file(key),cert:Bun.file(cert)},async fetch(request){
    const u=new URL(request.url); if(u.host!==host)return new Response(null,{status:404});
    const headers=new Headers(request.headers);headers.delete('accept-encoding');headers.delete('content-length');headers.set('cookie',cookie);
-   return req(u.pathname+u.search,{headers:Object.fromEntries(headers),method:request.method,body:request.method==='POST'?await request.arrayBuffer():undefined});
+   return req(u.pathname+u.search,{headers:Object.fromEntries(headers),method:request.method,body:request.method==='POST'?await request.arrayBuffer():undefined}).catch(()=>new Response(null,{status:502}));
   }});
   const browser=await (await import('puppeteer-core')).default.launch({executablePath:process.env.HARNESS_CHROME||(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'/usr/bin/chromium'),args:['--no-sandbox','--ignore-certificate-errors','--no-proxy-server',`--host-resolver-rules=MAP ${host} 127.0.0.1:${proxy.port}, EXCLUDE 127.0.0.1, MAP * ~NOTFOUND`]});
   try {
