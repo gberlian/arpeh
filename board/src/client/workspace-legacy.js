@@ -1747,8 +1747,10 @@ function wireTraceChapters() {
   const items = [...nav.querySelectorAll("li[data-chapter]")];
   let pinned = null;
   const mark = current => {
+    // The list follows the reader only when the current step changes, so it never moves away under the cursor while steps load.
+    const moved = !!current && !current.hasAttribute("aria-current");
     for (const li of items) li.toggleAttribute("aria-current", li === current);
-    if (current && (current.offsetTop < nav.scrollTop || current.offsetTop > nav.scrollTop + nav.clientHeight - 40)) nav.scrollTop = current.offsetTop - 20;
+    if (moved && (current.offsetTop < nav.scrollTop || current.offsetTop > nav.scrollTop + nav.clientHeight - 40)) nav.scrollTop = current.offsetTop - 20;
   };
   // Owner 20 Dec: a click jumps at once and marks exactly the step clicked, even the last one, which cannot scroll up to the top.
   for (const button of nav.querySelectorAll("[data-trace-jump]")) button.onclick = () => {

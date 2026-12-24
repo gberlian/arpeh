@@ -57,6 +57,17 @@ test('turn details copies its reference at once, loads steps in parts and offers
     expect(await tab.$$eval('#pbody .trace-chapters button', rows => rows.filter(row => row.scrollHeight > row.clientHeight + 1).length)).toBe(0);
     expect(await text()).not.toContain('output-22-end');
     if (shots) await tab.screenshot({ path: shots + '/desktop.png' });
+    // Steps that load scroll the window a little; the step list stays where the reader scrolled it.
+    const list = await tab.evaluate(async () => {
+      const nav = document.querySelector('#pbody .trace-chapters')!, panel = document.getElementById('panel')!;
+      nav.scrollTop = nav.scrollHeight;
+      const before = nav.scrollTop;
+      panel.dispatchEvent(new Event('scroll'));
+      await new Promise(done => setTimeout(done, 100));
+      return { before, after: nav.scrollTop };
+    });
+    expect(list.before).toBeGreaterThan(0);
+    expect(list.after).toBe(list.before);
     await tab.click('[data-trace-jump=trace-step-22]');
     await shows('output-22-end');
     await Bun.sleep(500);
