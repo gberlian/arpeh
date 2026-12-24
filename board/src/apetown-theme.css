@@ -208,9 +208,9 @@ aside.panel .pcard { background: transparent !important; border: 0 !important; p
 #panel-body { padding: 6px 16px 18px; }
 .panel-field { border-bottom: 1px solid var(--rule) !important; padding: 10px 0 !important; }
 .panel-field pre, .panel-text { color: var(--text) !important; font-size: 14px !important; }
-.panel-actions button, #goal-panel button:not(#panel-close), aside.panel button:not(.close):not([role=tab]) { height: 30px; padding: 0 12px; border: 1px solid var(--edge) !important;
+.panel-actions button, #goal-panel button:not(#panel-close), aside.panel button:not(.close):not([role=tab]):where(:not([data-trace-jump])) { height: 30px; padding: 0 12px; border: 1px solid var(--edge) !important;
         background: transparent !important; color: var(--text) !important; font-size: 13.5px; }
-.panel-actions button:hover, aside.panel button:not(.close):not([role=tab]):hover { background: var(--hover) !important; }
+.panel-actions button:hover, aside.panel button:not(.close):not([role=tab]):where(:not([data-trace-jump])):hover { background: var(--hover) !important; }
 #decision-inbox { background: var(--row) !important; border-bottom: 1px solid var(--busy) !important; font-size: 14.5px !important; }
 .handoff-view { background: var(--card) !important; border-radius: var(--r-sm) !important; }
 dialog { background: #212121 !important; color: var(--text) !important; border: 1px solid var(--edge) !important; border-radius: var(--r-lg) !important; box-shadow: 0 20px 56px rgba(0,0,0,.6) !important; }

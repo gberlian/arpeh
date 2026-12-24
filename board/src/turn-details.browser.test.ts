@@ -53,6 +53,8 @@ test('turn details copies its reference at once, loads steps in parts and offers
     await tab.waitForFunction(() => document.querySelectorAll('#pbody .trace-step').length === 23, { timeout: 10_000 });
     await shows('output-0-end');
     expect(await text()).toContain('Tool title 22');
+    // Every row of the step list is as tall as its text, so no comment is covered by the row below.
+    expect(await tab.$$eval('#pbody .trace-chapters button', rows => rows.filter(row => row.scrollHeight > row.clientHeight + 1).length)).toBe(0);
     expect(await text()).not.toContain('output-22-end');
     if (shots) await tab.screenshot({ path: shots + '/desktop.png' });
     await tab.click('[data-trace-jump=trace-step-22]');
