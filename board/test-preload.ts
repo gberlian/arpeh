@@ -14,6 +14,12 @@ process.env.APETOWN_TEST_DIR = data;
 // test-reaper.ts can tell the run's processes from others.
 process.env.TMPDIR = path.join(data, "t");
 mkdirSync(process.env.TMPDIR);
+// A turn asks ChatGPT how much quota is left with this computer's own Codex sign-in. With that quota used up, test turns
+// waited for its reset (24 Dec), so tests never reach the usage address; a test of the reading passes its own fetch.
+const realFetch = globalThis.fetch;
+globalThis.fetch = Object.assign((input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+  String(input instanceof Request ? input.url : input).startsWith("https://chatgpt.com/backend-api/wham/usage")
+    ? Promise.reject(Error("Tests do not read live quota.")) : realFetch(input, init), realFetch) as typeof fetch;
 if (process.platform !== "win32")
   spawn(process.execPath, [path.join(import.meta.dir, "test-reaper.ts"), String(process.pid), data], { detached: true, stdio: "ignore", cwd: "/" }).unref();
 process.on("exit", () => { try { rmSync(data, { recursive: true, force: true }); } catch {} });
