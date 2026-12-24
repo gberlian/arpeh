@@ -359,6 +359,14 @@ Chat turns choose it like any other subscription (see Waiting for quota). Its li
 ![[../../board/src/harness/model-call.ts#modelCall]]
 ![[../../board/src/harness/custom-url-call.ts#callCustomUrl]]
 
+A workspace can use a signed-in Claude subscription together with a custom URL that serves only GPT, or the other way round. Such a URL is chosen for its own provider; the other choice and the workspace's model stay. One that serves both is chosen for both:
+
+![[../../board/src/harness/subscriptions.ts#useSubscription]]
+
+When the board's own ChatGPT connection has no quota left, a GPT turn goes on through a custom URL that has the model, unless the workspace is pinned to another subscription or not granted this one:
+
+![[../../board/src/harness/chat-models.ts#turnProfiles]]
+
 Choosing one in a workspace keeps the current model when the address offers it:
 
 ![[../../board/src/custom-url-routes.ts#connectCustomUrl]]
@@ -399,6 +407,10 @@ The chat picker groups Claude and GPT and offers the newest revision of each fam
 ![[../../board/src/harness/model-catalog.ts#subscriptionLists]]
 ![[../../board/src/current-models.ts#currentModels]]
 ![[../../board/src/client/model-menu.ts#fillModelMenu]]
+
+Below the models the menu names the subscriptions that answer Claude and GPT here, with their state. Choosing one opens the subscription settings.
+
+![[../../board/src/harness/answering.ts#answeringSubscriptions]]
 ![[../../board/src/harness/project-chats.ts#startQueuedTurn]]
 
 ## Who sent a message

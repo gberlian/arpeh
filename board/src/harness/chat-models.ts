@@ -10,7 +10,7 @@ import { refreshCustomModels } from './custom-url-call.ts';
 import { listSubscriptions, subscriptionInUse, workspaceAccount, type SubscriptionProvider } from './subscriptions.ts';
 import { readModelDefaults } from './model-defaults.ts';
 import { currentModels, newestModel } from '../current-models.ts';
-import { CLAUDE_CODE_EFFORTS, RELAY, responsesEfforts, type HarnessConfig } from './provider.ts';
+import { CLAUDE_CODE_EFFORTS, RELAY, responsesEfforts, usesChatGPTPlan, type HarnessConfig } from './provider.ts';
 
 /** A workspace connection is the default, not a request to reinterpret a different chat model. */
 export function chatConnection(cfg: HarnessConfig, model?: string, ray?:string): HarnessConfig {
@@ -45,7 +45,8 @@ export async function profiles(ray:string, cfg:HarnessConfig, configured:boolean
   const allowed = (id:string) => (!pin || pin === id) && (!grant || grant.includes(id) || workspaceAccount(ray,provider,id));
   if (auth === 'chatgpt-plan') {
     const plan = chatGPTPlanProfile();
-    return allowed('own') && (configured || plan?.connected) ? [{id:'plan',provider,auth,email:plan?.email}] : [];
+    // Owner 25 Dec: a custom URL that serves GPT takes over when the board's own ChatGPT connection has no quota left.
+    return [...(allowed('own') && (configured || plan?.connected) ? [{id:'plan',provider,auth,email:plan?.email}] : []),...customProfiles(ray,provider,allowed)];
   }
   const rows:Profile[] = accounts.filter(a => a.provider === provider && a.signedIn && allowed(a.id)).map(({id,email}) => ({id,provider,auth,email}));
   // While a custom URL is in use, the board's own ChatGPT connection can take over from it like any signed-in account.
@@ -58,6 +59,15 @@ export async function profiles(ray:string, cfg:HarnessConfig, configured:boolean
     return [{id:used,provider,auth}];
   }
   return rows;
+}
+/** Every subscription a chat turn may ask for this model, in the order it asks them: the board's own ChatGPT connection, other
+ * signed-in ChatGPT accounts when they can send the exact thinking level, then custom URLs. */
+export async function turnProfiles(ray:string, cfg:HarnessConfig, configured:boolean):Promise<Profile[]> {
+  const primary = await profiles(ray,cfg,configured);
+  if (!usesChatGPTPlan(cfg) || cfg.effort && !responsesEfforts(cfg.model).includes(cfg.effort)) return primary;
+  const other = await profiles(ray,{...cfg,auth:'oauth'},false);
+  return [...primary,...other.filter(p => p.id !== 'own' && !primary.some(a => a.id === p.id || a.email && a.email === p.email))]
+    .sort((a,b) => Number(isCustomId(a.id))-Number(isCustomId(b.id)));
 }
 /** Owner 23 Dec: custom URLs that serve this provider, under the same grants and pins as every other subscription. */
 const customProfiles = (ray:string, provider:SubscriptionProvider, allowed:(id:string)=>boolean):Profile[] =>

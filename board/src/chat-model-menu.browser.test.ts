@@ -18,7 +18,7 @@ test('chat model menu lists the Claude models of every signed-in subscription', 
   const page = await browser.newPage(); page.setDefaultTimeout(12_000);
   await page.goto(owner + '/board/p/team', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#parallel-model optgroup');
-  const groups = await page.$$eval('#parallel-model optgroup', els => els.map(g => [(g as HTMLOptGroupElement).label, [...g.children].map(o => o.textContent)]));
+  const groups = await page.$$eval('#parallel-model optgroup:not([data-subscriptions])', els => els.map(g => [(g as HTMLOptGroupElement).label, [...g.children].map(o => o.textContent)]));
   expect(groups).toEqual([['Claude', ['Opus 5.6', 'Sonnet 5.6', 'Haiku 5.5']], ['GPT', ['gpt-6.3-astra']]]);
   expect(await fetch(owner + '/api/rays/team/model').then(r => r.json())).toMatchObject({ provider: 'codex', saved: 'gpt-6.3-astra' });
 }, { prepare: dir => {

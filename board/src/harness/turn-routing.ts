@@ -71,6 +71,13 @@ async function known(p:Profile,model:string,since=0):Promise<Reading> {
   const until=exhaustedUntil(q,model);
   return until || !q ? {until} : {until,leftAt:q.at};
 }
+/** A newer reading with quota left ends a kept limit early, such as after a reset the owner asked for. */
+const usedUpUntil = (read:Reading,mark:{until:number;at:number}) => Math.max((read.leftAt??0)>mark.at ? 0 : mark.until,read.until);
+/** Until when this subscription has no quota for the model, as far as the board knows; 0 when nothing says so. */
+export async function quotaUntil(p:Profile,model:string) {
+  const until = usedUpUntil(await known(p,model),cachedLimit(limitOf(p,model)));
+  return until>Date.now() ? until : 0;
+}
 function failure(error:unknown) {
   for(let e:any=error, n=0; e && n<6; e=e.cause,n++) {
     if (e.status===429 || /^(?:rate_limit(?:_error)?|usage_limit_reached)$/i.test(e.code) || /rate.limit(?:ed|_error| exceeded)|(?:reached|hit) (?:your|its|the) usage limit|usage.limit.reached|quota exceeded|too many requests|insufficient_quota/i.test(e.message))
@@ -103,8 +110,7 @@ export function turnRouter(ray:string,cfg:HarnessConfig,configured:boolean,previ
       const key=keyOf(p);
       if (refused.has(key)) continue;
       const read=await reading(p,want.model), mark=cachedLimit(limitOf(p,want.model));
-      // A newer reading with quota left ends a kept limit early, such as after a reset the owner asked for.
-      const until=Math.max((read.leftAt??0)>mark.at ? 0 : mark.until,read.until);
+      const until=usedUpUntil(read,mark);
       if (until>Date.now()) { limit=soonest(limit,{until,guessed:false}); continue; }
       signal?.throwIfAborted();
       let change:RouteUpdate={};

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fakeRelay } from '../custom-url-fixture.ts';
 import { connectCustomUrl, saveCustomUrl } from '../custom-url-routes.ts';
 import { modelRoute } from '../workspace-chat.ts';
-import { chatConnection, chatModels, profiles } from './chat-models.ts';
+import { chatConnection, chatModels, profiles, turnProfiles } from './chat-models.ts';
 import { callClaudeCode } from './claude-code.ts';
 import { callCustomUrl, testCustomUrl } from './custom-url-call.ts';
 import { customAddress, readCustomUrls } from './custom-urls.ts';
@@ -98,15 +98,48 @@ test('every other model call uses the custom URL and never the local Claude comm
   } finally { relay.stop(); }
 }, 20_000);
 
-test('choosing a custom URL gives the workspace a model it offers', async () => {
-  const gpt = fakeRelay('key-gpt', ['gpt-6.3-astra']);
+test('a custom URL that serves one provider is chosen for that provider only', async () => {
+  const gpt = fakeRelay('key-gpt', ['gpt-6.3-astra']), both = fakeRelay('key-both');
   try {
-    const id = await add(gpt, 'gpt');
+    const id = await add(gpt, 'gpt'), all = await add(both, 'both'), before = readConfig(root, 'team');
+    useSubscription('claude', 'own', 'team');
     useSubscription('', id, 'team');connectCustomUrl(root, 'team', id);
+    expect(readConfig(root, 'team')).toEqual(before);
+    expect((await listSubscriptions('team')).choice).toEqual({ claude: 'own', codex: id });
+    // Another Claude choice leaves the GPT one alone.
+    useSubscription('claude', '', 'team');useSubscription('claude', 'own', 'team');
+    expect((await listSubscriptions('team')).choice).toEqual({ claude: 'own', codex: id });
+    // One that serves both is chosen for both, and ends for both.
+    useSubscription('', all, 'team');expect((await listSubscriptions('team')).choice).toEqual({ claude: all, codex: all });
+    useSubscription('claude', 'own', 'team');expect((await listSubscriptions('team')).choice).toEqual({ claude: 'own', codex: null });
+    // As the only subscription there is, it gives the workspace a model it offers.
+    connectCustomUrl(root, 'team', id, true);
     expect(readConfig(root, 'team')).toMatchObject({ provider: 'codex', model: 'gpt-6.3-astra' });
-    expect(subscriptionInUse('codex', 'team')).toBe(id);expect(subscriptionInUse('claude', 'team')).toBe('own');
-    useSubscription('claude', 'own', 'team');expect(subscriptionInUse('codex', 'team')).toBe(id);
-  } finally { gpt.stop(); }
+  } finally { gpt.stop(); both.stop(); }
+}, 20_000);
+
+test('the board ChatGPT connection out of quota hands a GPT call to a custom URL, unless the workspace is pinned or not granted it', async () => {
+  const relay = fakeRelay('key-relay', ['gpt-6.3-astra']), home = process.env.APETOWN_HOME!, resets = Date.now() + 3 * 86_400_000;
+  try {
+    const id = await add(relay, 'relay');useSubscription('codex', 'own');
+    mkdirSync(path.join(home, 'chatgpt-plan'), { recursive: true });
+    writeFileSync(path.join(home, 'chatgpt-plan', 'profile.json'), JSON.stringify({ scope: 'chatgpt.tokens.use.direct', expiry: Date.now() + 3_600_000, access: 'fixture' }));
+    const cfg = chatConnection(readConfig(root, 'team')!, 'gpt-6.3-astra', 'team');
+    expect(cfg.auth).toBe('chatgpt-plan');
+    // profiles() is what a single-project teammate chat uses, turnProfiles() every other chat.
+    for (const pool of [profiles, turnProfiles]) {
+      expect((await pool('team', cfg, false)).map(p => p.id)).toEqual(['plan', id]);
+      const used: string[] = [];
+      const ask = turnRouter('team', cfg, false, undefined, () => {}, { pool: () => pool('team', cfg, false), usage: async p => p.id === 'plan' ? resets : 0 });
+      expect((await ask(p => { used.push(p.id); return callCustomUrl(p.id, prompt, { model: cfg.model }); })).text).toBe('OK');
+      expect(used).toEqual([id]);
+    }
+    useSubscription('codex', 'own', 'team');
+    for (const pool of [profiles, turnProfiles]) expect((await pool('team', cfg, false)).map(p => p.id)).toEqual(['plan']);
+    useSubscription('codex', '', 'team');
+    writeFileSync(path.join(home, 'subscriptions', 'routing.json'), JSON.stringify({ team: { codex: ['own'] } }));
+    for (const pool of [profiles, turnProfiles]) expect((await pool('team', cfg, false)).map(p => p.id)).toEqual(['plan']);
+  } finally { relay.stop(); }
 }, 20_000);
 
 test('a custom URL a teammate adds stays in their workspace through a rename and a deletion', async () => {

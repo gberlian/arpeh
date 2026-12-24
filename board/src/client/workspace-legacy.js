@@ -1,4 +1,4 @@
-import { currentModels, fillModelMenu } from "./model-menu";
+import { currentModels, fillModelMenu, SUBSCRIPTION_ROW } from "./model-menu";
 import { mountTeamPeople } from "./team-people";
 import { mountSubscriptions } from "./subscriptions.js";
 // The old controller still shares state across chat, cards and settings. Keep new UI in imported components.
@@ -3018,16 +3018,35 @@ function clearPendingChoice(state, project) {
   state.model = state.effort = undefined;
   try { sessionStorage.removeItem("apetown-model:" + RAY + ":" + project); sessionStorage.removeItem("apetown-model:" + RAY + ":" + project + ":effort"); } catch {}
 }
+// Owner 25 Dec: the chat's model menu names the subscriptions that answer; choosing one opens their settings.
+function fillChatModels(select, models, id) {
+  const me = window.__arpehMe, locked = !!me?.guest && !me.fullAccess;
+  const rows = select === parallelModel ? workspaceCatalog?.subscriptions || [] : [];
+  fillModelMenu(select, models, id, rows.map(row => ({ disabled:locked, text:(row.provider === "claude" ? "Claude: " : "GPT: ") + row.label + " · " +
+    (row.state === "in-use" ? "in use" : row.state === "used-up" ? "quota used up until " + quotaTime(row.until) : row.state === "next" ? "next if quota runs out" : "not used in this workspace") })));
+}
+async function refreshSubscriptionRows() {
+  if (access || !workspaceCatalog) return;
+  try {
+    const r = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/model", { cache:"no-store", signal:AbortSignal.timeout(7000) });
+    if (!r.ok) return;
+    const next = await r.json();
+    if (!workspaceCatalog) return;
+    workspaceCatalog.subscriptions = next.subscriptions;
+    // An open menu is left alone.
+    if (document.activeElement !== parallelModel && parallelModel.dataset.chat && !parallelModel.disabled) fillChatModels(parallelModel, workspaceCatalog.models, parallelModel.value);
+  } catch { /* The menu keeps what it showed. */ }
+}
 async function populateChatModels(select, model, isCurrent = () => true) {
   const catalog = await loadWorkspaceModels();
   if (!isCurrent()) return;
   workspaceCatalog = catalog;
   inheritedModel = catalog.saved && catalog.saved !== "default" ? catalog.saved : catalog.defaultModel || "";
-  fillModelMenu(select, catalog.models || [], chatModelValue(model));
+  fillChatModels(select, catalog.models || [], chatModelValue(model));
 }
 function syncChatModel(model, effort, rebuild = false) {
   const id = chatModelValue(model);
-  if (workspaceCatalog && (rebuild || parallelModel.value !== id)) fillModelMenu(parallelModel, workspaceCatalog.models, id);
+  if (workspaceCatalog && (rebuild || parallelModel.value !== id)) fillChatModels(parallelModel, workspaceCatalog.models, id);
   modelEfforts(parallelEffort, model, effort);
 }
 async function changeChatModel() {
@@ -3036,7 +3055,7 @@ async function changeChatModel() {
   const effort = parallelEffort.value;
   if (!id && !TASK_BOARD) {
     state.model = model; state.effort = effort;
-    fillModelMenu(parallelModel, workspaceCatalog.models, model);
+    fillChatModels(parallelModel, workspaceCatalog.models, model);
     try { sessionStorage.setItem(pendingModelKey(), model); sessionStorage.setItem(pendingModelKey() + ":effort", effort); } catch {}
     return;
   }
@@ -3064,7 +3083,13 @@ async function changeChatModel() {
     }
   }
 }
-parallelModel.onchange = () => changeChatModel();
+parallelModel.onchange = () => {
+  if (!parallelModel.value.startsWith(SUBSCRIPTION_ROW)) return void changeChatModel();
+  const pick = activeChat ? activeChatData : composerState();
+  syncChatModel(pick?.model, pick?.effort);
+  openWorkspaceSettings();
+  openSettingsTab("subscriptions");
+};
 parallelEffort.onchange = () => changeChatModel(true);
 
 // Owner 10 Dec: an unsent message stays with its chat in this browser, so it is still there after switching workspace
@@ -3203,7 +3228,7 @@ async function loadParallelChat() {
       if (was === "codex" || quotaProvider === "codex") { quotaData = null; drawQuotaButton(); void loadQuota(); } else drawQuotaButton();
     }
     // A reply just ended: its quota reading is new.
-    if (completed) void loadQuota();
+    if (completed) { void loadQuota(); void refreshSubscriptionRows(); }
     if (workspaceCatalog && !workspaceCatalog.grouped && (workspaceCatalog.provider !== data.provider || workspaceCatalog.auth !== data.auth)) {
       workspaceModels = workspaceCatalog = undefined;
       parallelModel.removeAttribute("data-chat");
@@ -6121,7 +6146,7 @@ function drawWorkspaceSubscriptions() {
   const signingIn = subscriptionManager.signingIn();
   tradRender(WorkspaceSubscriptionList({ team:teamSettings, accounts:d.accounts || [], connection:c, usage:workspaceUsage, locked, off:!!(locked || workspaceSubscriptionBusy || signingIn),
     adding:workspaceAddOpen && !signingIn, refreshing:workspaceUsageBusy, signIn:signingIn ? subscriptionManager.signInView(signingIn.provider) : null,
-    customUrls:d.customUrls || [], customForm:subscriptionManager.customView(RAY), onCustomKey:row => subscriptionManager.openCustom(row),
+    customUrls:d.customUrls || [], customForm:subscriptionManager.customView(RAY), onCustomKey:row => subscriptionManager.openCustom(row), onUse:(row, on) => void useCustomFor(row, on),
     onRefresh:() => void loadWorkspaceUsage(true), onMove:() => void pickWorkspaceSubscription("chatgpt"), onRemove:a => void removeWorkspaceSubscription(a) }), workspaceSubscriptions);
   for (const input of workspaceSubscriptions.querySelectorAll("input[type=radio]")) input.checked = input.dataset.on === "1";
   void loadWorkspaceUsage(false);
@@ -6174,6 +6199,17 @@ async function pickWorkspaceSubscription(value) {
       if (workspaceSubscriptionData?.customUrls?.length) await loadWorkspaceSubscriptions();
       workspaceSubscriptionsNote("ChatGPT answers the next message.");
     }
+    refreshWorkspaceConnectionControls();
+  } catch (error) { workspaceSubscriptionsNote(error.message, true); }
+  finally { workspaceSubscriptionBusy = false; drawWorkspaceSubscriptions(); }
+}
+/** A custom URL that serves only the provider this workspace does not start on is switched on and off for that provider alone. */
+async function useCustomFor(row, on) {
+  const provider = row.providers[0], name = provider === "claude" ? "Claude" : "GPT";
+  workspaceSubscriptionBusy = true; drawWorkspaceSubscriptions(); workspaceSubscriptionsNote("Saving…");
+  try {
+    workspaceSubscriptionData = await subscriptionManager.post(on ? { action:"use", account:row.id, workspace:RAY } : { action:"use", provider, account:"", workspace:RAY });
+    workspaceSubscriptionsNote(on ? row.label + " answers " + name + " models in this workspace." : name + " models use the board default again.");
     refreshWorkspaceConnectionControls();
   } catch (error) { workspaceSubscriptionsNote(error.message, true); }
   finally { workspaceSubscriptionBusy = false; drawWorkspaceSubscriptions(); }

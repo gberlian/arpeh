@@ -11,12 +11,14 @@ import { atomicWrite } from './harness/tasks.ts';
 import { forgetCustomLimits } from './harness/turn-routing.ts';
 import { harnessFile } from './harness-routes.ts';
 
-/** Gives the workspace a provider and model this address serves; what already fits stays as it is. */
-export function connectCustomUrl(root: string, ray: string, id: unknown) {
+/** Gives the workspace a model this address serves; what already fits stays as it is. An address that serves only the other
+ * provider leaves the workspace's own model alone, unless it is all the workspace has (`start`). */
+export function connectCustomUrl(root: string, ray: string, id: unknown, start = false) {
   const row = customUrl(id);
   if (!row) throw Error('Subscription not found.');
   const cfg = readConfig(root, ray), file = harnessFile(root, ray), served = customProviders(row);
   if (!cfg && existsSync(file)) throw Error('The workspace AI settings could not be read. Repair them before reconnecting.');
+  if (cfg && served.length && !served.includes(cfg.provider) && !start) return;
   const provider = cfg && served.includes(cfg.provider) ? cfg.provider : served[0];
   if (!provider) throw Error(row.name + ' offers no Claude or GPT models.');
   const same = cfg?.provider === provider ? cfg : undefined;
@@ -48,6 +50,6 @@ export async function saveCustomUrl(root: string, body: Record<string, unknown>,
   if (only) useSubscription('', id);
   const empty = !!workspace && !readConfig(root, workspace);
   if (empty && !only) useSubscription('', id, workspace);
-  if (workspace && (only || empty)) connectCustomUrl(root, workspace, id);
+  if (workspace && (only || empty)) connectCustomUrl(root, workspace, id, true);
   return { ...await listSubscriptions(workspace), note: name + (only || empty ? ' is connected and in use.' : workspace ? ' is connected. Select it to use it in this workspace.' : ' is connected. Make it the default to use it in every workspace.') };
 }

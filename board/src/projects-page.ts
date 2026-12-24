@@ -380,6 +380,8 @@ h1 { font-size:calc(26px * var(--font-scale)); font-weight:600; margin:0 0 4px; 
 @supports (appearance:base-select) {
   .chip-select select, .chip-select select::picker(select), #new-chat-dialog select, #new-chat-dialog select::picker(select) { appearance:base-select; }
   .chip-select select::picker(select), #new-chat-dialog select::picker(select) { color:var(--text); background:var(--ink); border:1px solid var(--rule); border-radius:8px; padding:4px; margin-block:4px; box-shadow:0 8px 24px #0005; }
+  .chip-select select::picker(select) { box-sizing:border-box; max-width:calc(100vw - 40px); }
+  .chip-select option { white-space:normal; overflow-wrap:anywhere; }
   .chip-select option, #new-chat-dialog option { border-radius:4px; padding:6px 9px; }
   .chip-select option:is(:hover,:checked), #new-chat-dialog option:is(:hover,:checked) { background:var(--row); }
 }

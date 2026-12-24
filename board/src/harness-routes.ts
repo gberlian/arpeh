@@ -1,4 +1,5 @@
 import { refreshSubscriptionModels } from "./harness/chat-models.ts";
+import { answeringSubscriptions } from "./harness/answering.ts";
 import { memberName } from "./people.ts";
 import { RELAY } from "./harness/provider.ts";
 import { customNotes } from "./harness/custom-url-call.ts";
@@ -96,8 +97,8 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
       try { writeFileSync(harnessFile(root, ray), JSON.stringify(cfg, null, 2) + "\n"); } catch { return json({ error: "could not save" }, 500); }
     }
     const last = turns(root, ray).reverse().find(t => typeof t.model === "string" && t.model && providerOfModel(t.model) === cfg.provider)?.model ?? null;
-    const saved = workspaceModel(cfg);
-    return json({ live:last, defaultModel, saved, effort:cfg.model === saved ? cfg.effort : undefined, models:list, grouped:true, harness:true, provider:cfg.provider, auth:cfg.auth, ...(lists ? { lists } : {}), ...(notes.length ? { notes } : {}) });
+    const saved = workspaceModel(cfg), subscriptions = await answeringSubscriptions(ray, cfg, !!memberName(req)).catch(() => []);
+    return json({ subscriptions, live:last, defaultModel, saved, effort:cfg.model === saved ? cfg.effort : undefined, models:list, grouped:true, harness:true, provider:cfg.provider, auth:cfg.auth, ...(lists ? { lists } : {}), ...(notes.length ? { notes } : {}) });
   }
   if (route === "harness-context") {
     // Exactly what the project's model reads on its next turn, section by section.

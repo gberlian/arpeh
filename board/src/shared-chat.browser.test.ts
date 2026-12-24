@@ -38,7 +38,7 @@ test('Mine and Everyone in workspace and project chats with Claude and GPT', asy
      await showMessages(tab,'all');expect(await tab.$$eval('#parallel-log .ex',els=>els.length)).toBe(2);
      expect(await tab.$$eval('#parallel-log .turn-by',els=>els.map(e=>e.textContent))).toEqual(['Ann','Bob']);
      await tab.waitForSelector('#parallel-model:not(:disabled)');
-     expect(await tab.$$eval('#parallel-model optgroup',els=>els.map(e=>e.label))).toEqual(['Claude','GPT']);
+     expect(await tab.$$eval('#parallel-model optgroup:not([data-subscriptions])',els=>els.map(e=>e.label))).toEqual(['Claude','GPT']);
      if(kind==='project') {
       const target=name==='Ann'?claude:gpt;
       const saved=tab.waitForResponse(r=>r.url().endsWith('/chats/'+chat+'/model'));
@@ -166,7 +166,7 @@ test('compact model menu keeps the saved revision and manual effort across refre
   });
   await tab.goto(owner+'/board/p/team',{waitUntil:'domcontentloaded'});
   await tab.waitForSelector('#parallel-model:not(:disabled) optgroup');
-  const choices=()=>tab.$$eval('#parallel-model optgroup option',els=>els.map(el=>(el as HTMLOptionElement).value));
+  const choices=()=>tab.$$eval('#parallel-model optgroup:not([data-subscriptions]) option',els=>els.map(el=>(el as HTMLOptionElement).value));
   const value=()=>tab.$eval('#parallel-model',e=>(e as HTMLSelectElement).value);
   const effort=()=>tab.$eval('#parallel-effort',e=>(e as HTMLSelectElement).value);
   const expected=[claude,'claude-sonnet-5-6','claude-haiku-5-5','claude-fable-5-2','gpt-6.4-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna'];

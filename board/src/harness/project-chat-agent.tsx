@@ -10,8 +10,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { parseRepositoryChoice, provisionRepository } from "../project-repository.ts";
 import { readFileSync } from "node:fs";
 import { activeDeadline, turnRouter } from "./turn-routing.ts";
-import { comparableModels, profiles } from "./chat-models.ts";
-import { responsesEfforts } from "./provider.ts";
+import { comparableModels, turnProfiles } from "./chat-models.ts";
 import { isCustomId } from "./custom-urls.ts";
 import { callCustomUrl } from "./custom-url-call.ts";
 import { subscriptionEnv } from "./subscriptions.ts";
@@ -378,14 +377,7 @@ if (import.meta.main) {
     const clock = activeDeadline(duration), deadline = clock.signal;
     const signal = AbortSignal.any([deadline, stop]);
     const isSaved=(want:HarnessConfig)=>want.provider===saved.provider && want.auth===saved.auth;
-    // Direct ChatGPT is one connection. Additional signed-in Codex profiles are eligible for the
-    // same GPT model only when the runtime can send the exact requested thinking level.
-    const poolOf=(want:HarnessConfig)=>async()=>{
-      const primary=await profiles(ray,want,isSaved(want));
-      if (!usesChatGPTPlan(want) || (want.effort && !responsesEfforts(want.model).includes(want.effort))) return primary;
-      const other=await profiles(ray,{...want,auth:"oauth"},false);
-      return [...primary,...other.filter(p=>p.id!=="own" && !primary.some(a=>a.email && a.email===p.email))];
-    };
+    const poolOf=(want:HarnessConfig)=>()=>turnProfiles(ray,want,isSaved(want));
     const routed = turnRouter(ray,cfg,isSaved(cfg),previous,route,{
       pause:clock.pause, pool:poolOf(cfg),
       // Owner 24 Dec: out of quota on every subscription of this model, the turn goes on with another one that has quota.

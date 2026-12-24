@@ -177,9 +177,9 @@ export function useSubscription(provider: unknown, id: unknown, workspace?: stri
     saveState(state);
     return;
   }
-  // One pick at a time: choosing another subscription also ends this workspace's custom URL for the other provider.
+  // A custom URL chosen for both providers ends for both; one chosen for the other provider alone stays (owner 25 Dec).
   const pinned = workspace ? state.workspaces?.[workspace] : undefined;
-  if (pinned) for (const other of PROVIDERS) if (other !== provider && isCustomId(pinned[other])) delete pinned[other];
+  if (pinned && isProvider(provider)) for (const other of PROVIDERS) if (other !== provider && isCustomId(pinned[other]) && pinned[other] === pinned[provider]) delete pinned[other];
   if (workspace && isProvider(provider) && (id === "" || id == null)) {
     const own = state.workspaces?.[workspace];
     if (own) { delete own[provider]; if (!Object.keys(own).length) delete state.workspaces![workspace]; if (!Object.keys(state.workspaces!).length) delete state.workspaces; }

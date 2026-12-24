@@ -50,6 +50,13 @@ export async function teamSubscriptions(req:Request, root:string, scope:SignInSc
         return view();
       case 'use': {
         const provider = b.provider;
+        // Ends this workspace's own custom URL for one provider; the board's subscription answers again.
+        if (b.account === '' && (provider === 'claude' || provider === 'codex')) {
+          const now = subscriptionInUse(provider,workspace);
+          if (!isCustomId(now) || !workspaceAccount(workspace,provider,now)) return denied();
+          useSubscription(provider,'',workspace);
+          return view();
+        }
         if (!workspaceAccount(workspace,provider,b.account)) return denied();
         if (isCustomId(b.account)) {
           useSubscription('',b.account,workspace);

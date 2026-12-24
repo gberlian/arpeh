@@ -42,7 +42,7 @@ export const loadingSubscriptions = () => <p class="mute">Loading subscriptions�
 
 /** The Subscriptions tab of workspace Settings: pick the one this workspace uses, see each one's usage, add or remove one. */
 export function WorkspaceSubscriptionList(p: { team?:boolean; accounts: SubAccount[]; connection: Connection; usage: Map<string, UsageReading>; locked: boolean; off: boolean;
-  adding: boolean; refreshing: boolean; signIn: JSX.Element | null; customUrls: CustomUrlRow[]; customForm: JSX.Element | null; onCustomKey: (a: CustomUrlRow) => void; onRefresh: () => void; onMove: () => void; onRemove: (a: SubAccount | CustomUrlRow) => void }) {
+  adding: boolean; refreshing: boolean; signIn: JSX.Element | null; customUrls: CustomUrlRow[]; customForm: JSX.Element | null; onCustomKey: (a: CustomUrlRow) => void; onUse: (a: CustomUrlRow, on: boolean) => void; onRefresh: () => void; onMove: () => void; onRemove: (a: SubAccount | CustomUrlRow) => void }) {
   const c = p.connection, disabled = p.off ? true : undefined;
   const pick = (value: string, label: string, kind: string, note: string, on: boolean, extra: JSX.Element | null) =>
     <label key={value} class={"subscription-row subscription-pick" + (on ? " active" : "")}>
@@ -61,9 +61,22 @@ export function WorkspaceSubscriptionList(p: { team?:boolean; accounts: SubAccou
   const legacy = c.provider === "codex" && !c.active && !urlInUse;
   if (!p.team && (c.connected || c.local || legacy) && !p.accounts.some(a=>a.workspace && a.provider==="codex" && a.inUse)) rows.push(pick("chatgpt", c.email || "ChatGPT", "ChatGPT", legacy ? "through the Codex program" : c.connected ? "" : "Sign in", c.provider === "codex" && !urlInUse,
     legacy && c.local ? <button key="move" type="button" class="quiet" disabled={disabled} onClick={(e: Event) => { e.preventDefault(); p.onMove(); }}>Move to the board's own connection</button> : null));
-  for (const u of p.customUrls) rows.push(pick("custom:" + u.id, u.label, u.url, (u.workspace ? "This workspace only · " : "") + customAbout(u), u.usedFor.includes(c.provider ?? ""), p.locked ? null : <span key="tools" class="subscription-tools">
+  const tools = (u: CustomUrlRow, use: JSX.Element | null = null) => p.locked ? null : <span key="tools" class="subscription-tools">
+    {use}
     <button key="key" type="button" class="quiet" disabled={disabled} onClick={(e: Event) => { e.preventDefault(); p.onCustomKey(u); }}>Change key</button>
-    <button key="remove" type="button" class="quiet" disabled={disabled} onClick={(e: Event) => { e.preventDefault(); p.onRemove(u); }}>Remove</button></span>));
+    <button key="remove" type="button" class="quiet" disabled={disabled} onClick={(e: Event) => { e.preventDefault(); p.onRemove(u); }}>Remove</button></span>;
+  for (const u of p.customUrls) {
+    const about = (u.workspace ? "This workspace only · " : "") + customAbout(u);
+    // One that serves only the other provider works next to the subscription picked above.
+    const other = c.provider && u.providers.length === 1 && u.providers[0] !== c.provider ? u.providers[0]! : "";
+    if (!other) { rows.push(pick("custom:" + u.id, u.label, u.url, about, u.usedFor.includes(c.provider ?? ""), tools(u))); continue; }
+    const on = u.usedFor.includes(other), name = providerNames([other]);
+    rows.push(<div key={"custom:" + u.id} data-custom={u.id} class={"subscription-row" + (on ? " active" : "")}>
+      <span key="label" class="subscription-label" data-no-translate=""><strong key="name">{u.label}</strong><small key="kind">{u.url + " · " + about}</small></span>
+      {on ? <span key="use" class="subscription-in-use">{"In use for " + name}</span> : null}
+      {tools(u, on && u.activeFor.includes(other) ? null : <button key="other" type="button" class="quiet" data-use-for={other} disabled={disabled} onClick={() => p.onUse(u, !on)}>{on ? "Stop using" : "Use for " + name}</button>)}
+    </div>);
+  }
   return <div class="workspace-subscription-list">
     {p.team ? <p class="mute">Only subscriptions added here are shown. Other workspaces cannot use them.</p> : null}
     {rows.length ? rows : <p key="none" class="mute">No subscription is connected yet.</p>}

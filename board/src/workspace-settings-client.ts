@@ -78,6 +78,7 @@ export const SUBSCRIPTIONS_CSS = `.custom-url-form { box-sizing:border-box; just
 .custom-url-actions, .subscription-tools { display:flex; flex-wrap:wrap; gap:8px; }
 .custom-url-actions button { padding:6px 12px; border-radius:6px; }
 @media (max-width:560px) { .subscription-row.custom, .subscription-row:has(.subscription-tools) { flex-wrap:wrap; } .subscription-row.custom .subscription-label { flex-basis:100%; } .subscription-row .subscription-tools { flex-basis:100%; } .custom-url-actions button { flex:1; min-height:44px; } }
+@media (min-width:561px) { .subscription-row[data-custom] { flex-wrap:wrap; } .subscription-row[data-custom] .subscription-label { flex:1 1 260px; } }
 .subscription-group { display:grid; gap:5px; margin:0 0 12px; }
 .subscription-group > button { justify-self:start; }
 .subscription-row { display:flex; gap:12px; align-items:center; border:1px solid var(--rule); border-radius:8px; padding:10px 12px; background:var(--ink); color:var(--text); }
