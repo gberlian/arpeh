@@ -1662,11 +1662,12 @@ function tracePayloadNode(key, label, text, fallback) {
 }
 const quotaTime = ms => new Date(ms).toLocaleString([], { weekday:"short", month:"short", day:"numeric", hour:"2-digit", minute:"2-digit" });
 /** Owner 24 Dec: one plain line in the chat says which model a turn went on with, and why. */
-const switchedLine = s => s.guessed ? "Switched to " + s.toName + " because " + s.fromName + " is out of quota."
+const switchedLine = s => s.guessed ? "Switched to " + s.toName + ": the provider reported that the quota for " + s.fromName + " is used up."
   : "Switched to " + s.toName + ": " + s.fromName + " is out of quota until " + quotaTime(s.until) + ".";
 /** Owner 23 Dec: "Subscription changed" under a reply said too little; turn details says in plain words what happened. */
 function switchExplained(reason, switched) {
   if (switched) return switchedLine(switched);
+  if (/asked to wait|short wait/.test(reason)) return "The provider asked to slow down, so the turn waited a moment and stayed on the same model.";
   if (/previous unavailable/.test(reason)) return "The subscription this chat used before was no longer available, so another one answered.";
   if (/model or sign-in unavailable/.test(reason)) return "One subscription could not run this model or needs a new sign-in, so another one answered.";
   if (/quota reached/.test(reason)) return "One subscription was out of quota, so another one answered.";
@@ -3422,7 +3423,7 @@ function chatTurnNode(data, turn, current) {
   // Owner 11 Dec: the row shows the price (an API list-price estimate on a subscription); the tool count only when no price is known.
   // Owner 11 Dec: the row links to the commit this message merged; it opens in the commit window.
   const mergedTo = data.projectId && !data.feed ? [...turn.events].reverse().map(e => e.kind === "end" && typeof e.output === "string" ? /^Merged .*[.]{2}([0-9a-f]{7,40})[)]/.exec(e.output) : null).find(Boolean)?.[1] : "";
-  const facts = [live ? (turn.waitUntil ? "Waiting for quota · resumes " + new Date(turn.waitUntil).toLocaleString() : "Working…") : usd || toolLabel,
+  const facts = [live ? (turn.waitUntil ? (/asked to wait/.test(turn.switchReason || "") ? "The provider asked to wait · tries again " : "Waiting for quota · resumes ") + new Date(turn.waitUntil).toLocaleString() : "Working…") : usd || toolLabel,
     !live && spanMs(turn.ms), turn.model, turn.effort].filter(Boolean);
   const message = (who, html) => {
     const key = "message:" + who + ":" + turn.id;
@@ -3499,7 +3500,7 @@ function quotaWaitNode(data) {
     fillModelMenu(el, models, (models.find(m => !held.has(m.id) && !m.unlisted) || models[0]).id);
   };
   return h("section", { key:"quota-wait", class:"quota-wait", role:"status", "data-quota-wait":"" },
-    h("p", { key:"why" }, h("strong", null, wait.reason ? "The subscription could not be used: " + wait.reason : "No connected subscription has quota left."), " ",
+    h("p", { key:"why" }, h("strong", null, wait.reason ? "The subscription could not be used: " + wait.reason : wait.slow ? "The provider is not taking requests for this model right now." : "No connected subscription has quota left."), " ",
       (wait.count === 1 ? "1 message waits" : wait.count + " messages wait") + (wait.guessed ? ". The next try is " + quotaTime(wait.resetsAt) + "." : " until " + quotaTime(wait.resetsAt) + ".")),
     choose ? h("div", { key:"actions", class:"quota-wait-actions" },
       h("select", { key:"model", "aria-label":"Model for the waiting messages", "data-quota-model":"", ref:fill }),
@@ -3536,7 +3537,7 @@ function drawParallelChat(data) {
     "Checkout ", h("code", null, data.checkout));
   const scope = chatAudience(data), current = data.turns.at(-1), working = data.feed ? data.turns.find(t => t.busy) : current;
   if (scope) data = { ...data, shared:true, turns:data.turns.filter(scope.show), waiting:data.waiting?.filter(scope.show) };
-  const hiddenWork = scope && data.busy && working && !scope.show(working) ? h("span",{role:"status"}, working.waitUntil ? "Waiting for quota" : "Agent working for " + (working.by || "Owner") + "…") : null;
+  const hiddenWork = scope && data.busy && working && !scope.show(working) ? h("span",{role:"status"}, working.waitUntil ? (/asked to wait/.test(working.switchReason || "") ? "Waiting for the provider" : "Waiting for quota") : "Agent working for " + (working.by || "Owner") + "…") : null;
   tradRender(h(Fragment, null, hiddenWork, brief, where), parallelMeta);
   parallelMeta.hidden = !(hiddenWork || brief || where);
   const keptTop = parallelLog.scrollTop, keptFollow = followLog;

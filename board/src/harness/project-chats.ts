@@ -893,7 +893,7 @@ const queueName = (id: string) => new Date().toISOString().replace(/[:.]/g, "-")
 /** Owner 21 Dec: a request that meets a used-up subscription is never lost. Owner 24 Dec: it never holds the chat either.
  * A turn that finds no quota anywhere goes back to its place in the queue with this mark. Messages on the same model wait
  * with it and the others start. It is tried again at the reset, or at once when a subscription changes. */
-type QuotaMark = { until: number; guessed?: true; model: string; accounts: string; reason?: string };
+type QuotaMark = { until: number; guessed?: true; /** Only asked to slow down: the quota is not used up. */ slow?: true; model: string; accounts: string; reason?: string };
 export const QUOTA_ERROR = /reached its usage limit|rate limited|local sign-in|local login|declined this model or authorization/i;
 const RESUME_NOTE = "(This request stopped when the subscription ran out of quota; what it already did is in your context. Continue it.)\n\n";
 type QueueRow = { file: string; item: Waiting; mark?: QuotaMark };
@@ -916,8 +916,8 @@ function queueState(root: string, ray: string, id: string, now = Date.now()): Qu
 function quotaWaitOf(rows: QueueRow[]) {
   const held = rows.flatMap(row => row.mark ?? []);
   if (!held.length) return undefined;
-  const { until, guessed, reason } = held.reduce((a, b) => b.until < a.until ? b : a);
-  return { resetsAt:until, guessed, reason, count:held.length };
+  const { until, guessed, slow, reason } = held.reduce((a, b) => b.until < a.until ? b : a);
+  return { resetsAt:until, guessed, slow, reason, count:held.length };
 }
 /** "-0-" sorts it before a message sent in the same millisecond. */
 const queuedAs = (turn: Turn) => turn.place ?? turn.at.replace(/[:.]/g, "-") + "-0-" + turn.id + ".json";
@@ -927,7 +927,7 @@ function parkForQuota(root: string, ray: string, id: string, turn: Turn, error: 
   const dir = directory(root, ray, id), out = quotaOutOf(error), said = (error as Error).message;
   const { model, effort } = turn.switched?.from ?? turn;
   const quota: QuotaMark = { model:model ?? chatConfig(root, ray, getProjectChat(root, ray, id)).model, accounts:subscriptionsKey(), until:out?.until ?? Date.now() + RECHECK,
-    ...(out && !out.guessed ? {} : { guessed:true as const }), ...(/sign-in|login|authorization/i.test(said) ? { reason:said } : {}) };
+    ...(out && !out.guessed ? {} : { guessed:true as const }), ...(out?.slow ? { slow:true as const } : {}), ...(/sign-in|login|authorization/i.test(said) ? { reason:said } : {}) };
   const kept = { at:turn.at, quota, ...(turn.source ? { source:turn.source } : {}), ...(model ? { model, effort, override:true } : {}),
     ...(turn.by ? { by:turn.by, author:turn.author } : turn.ownerAccess ? { ownerAccess:true as const } : {}),
     ...(turn.via ? { via:turn.via } : {}), ...(turn.images?.length ? { images:turn.images } : {}) };
@@ -942,7 +942,7 @@ function parkForQuota(root: string, ray: string, id: string, turn: Turn, error: 
   const origin = turn.originTurn ?? turn.id, text = read<Turn>(turnFile(dir, origin))?.text ?? turn.text;
   save(path.join(queuedDir(dir), queuedAs(turn)), { ...kept, id:randomUUID(), text:text.startsWith(RESUME_NOTE) ? text : RESUME_NOTE + text,
     continuedFrom:turn.id, originTurn:origin } satisfies Waiting);
-  return { ...turn, endedAt:new Date().toISOString(), error:(quota.reason ? "The subscription could not be used (" + quota.reason.replace(/[.]$/, "") + ")" : "No connected subscription has quota left") +
+  return { ...turn, endedAt:new Date().toISOString(), error:(quota.reason ? "The subscription could not be used (" + quota.reason.replace(/[.]$/, "") + ")" : quota.slow ? "The provider is not taking requests for this model right now" : "No connected subscription has quota left") +
     ", so this turn paused after " + steps + (steps === 1 ? " step" : " steps") + ". It goes on from there by itself." };
 }
 /** Starts the waiting messages of every chat whose quota wait has ended (the board checks each minute and on a switch). */

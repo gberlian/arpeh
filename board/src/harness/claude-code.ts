@@ -80,10 +80,10 @@ export function parseClaudeCodeModels(output: string) {
 }
 
 /** The initialize response contains the signed-in CLI's catalog without a model request. */
-export async function claudeCodeModels() {
+export async function claudeCodeModels(account?: string) {
   try {
     const input = JSON.stringify({ type:"control_request", request_id:"apetown-models", request:{ subtype:"initialize" } }) + "\n";
-    const { output, status } = await runClaudeCode(input, [], AbortSignal.timeout(5000));
+    const { output, status } = await runClaudeCode(input, [], AbortSignal.timeout(5000), undefined, undefined, undefined, undefined, account);
     return status === 0 ? parseClaudeCodeModels(output) : [];
   } catch { return []; }
 }

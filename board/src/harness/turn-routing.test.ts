@@ -4,7 +4,8 @@ import { jsx } from 'jsx-ai/jsx-runtime';
 import { mkdtempSync,rmSync,mkdirSync,writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { QuotaOut, turnRouter,exhaustedUntil,type RouteState } from './turn-routing.ts';
+import { createHash } from 'node:crypto';
+import { QuotaOut, turnRouter,exhaustedUntil,type Reading,type RouteState } from './turn-routing.ts';
 import { comparableModels, chatConnection, profiles, type Profile } from './chat-models.ts';
 import { parseQuota } from './subscription-usage.ts';
 import { createChatGPTPlanCall } from './chatgpt-responses.ts';
@@ -30,7 +31,7 @@ test('quota exhaustion after a tool retries only the unanswered step, then stick
   expect(result.steps.at(-1)?.response.text).toBe('saved');expect(writes).toBe(1);expect(prompts).toEqual([1,3]);
   expect(used).toEqual(['one','one','two']);expect(state.switchReason).toContain('quota');
   const next=turnRouter('team',cfg,true,state,()=>{},{pool,usage:async()=>0});
-  rmSync(path.join(process.env.APETOWN_HOME!,'subscriptions','limits'),{recursive:true});
+  rmSync(path.join(process.env.APETOWN_HOME!,'subscriptions','limits'),{recursive:true,force:true});
   expect(await next(async p=>p.id)).toBe('two');
 }));
 test('quota known before starting, visible wait and real ChatGPT HTTP 429 reset resume without changing model',()=>sandbox(async()=>{
@@ -104,4 +105,48 @@ test('a model out of quota goes on with the next model that has some, returns to
   const sub=path.join(dir,'subscriptions'); mkdirSync(sub,{recursive:true});
   writeFileSync(path.join(sub,'routing.json'),JSON.stringify({team:{claude:[],codex:[]}}));
   expect(await comparableModels(dir,'team',cfg,cfg)).toEqual([]);
+}));
+
+const astra={provider:'codex',auth:'chatgpt-plan',model:'gpt-6.3-astra'} as const;
+const toOpus=async()=>[{cfg,fromName:'Astra',toName:'Opus',pool:async()=>[{...cfg,id:'own'}]}];
+const plan=async()=>[{...astra,id:'plan'}];
+// Owner 25 Dec: a chat was moved to another model on a saved guess.
+test('a turn changes model only when the provider reported the quota used up, and the next message asks the chosen model again',()=>sandbox(async()=>{
+  const sse=(code:string)=>'data: '+JSON.stringify({type:'error',error:{code}})+'\n\n';
+  // ChatGPT's own refusals, as it sends them.
+  const refuse=(code:string)=>createChatGPTPlanCall({credential:async()=>'',waits:[],fetcher:(async()=>new Response(sse(code)))as unknown as typeof fetch})(jsx('message',{role:'user',children:'test'}),{model:astra.model});
+  const run=async(code:string,usage:(since?:number)=>Reading,times=Infinity)=>{
+    const states:any[]=[],asked:string[]=[]; let n=0;
+    const route=turnRouter('team',astra,true,undefined,s=>states.push(s),{pool:plan,usage:async(_p,_m,since)=>usage(since),slowdown:[1,1,1],other:toOpus});
+    const answer=await route(async(_p,want)=>{ asked.push(want.model); if(want.model===astra.model && n++<times) await refuse(code); return want.model; }).catch(e=>e);
+    return {answer,asked,switched:states.at(-1)?.switched};
+  };
+  const A=astra.model,O=cfg.model,used='subscription_sharing_usage_limit_exceeded',none=()=>({until:0}),left=()=>({until:0,leftAt:Date.now()});
+  // Reported: it moves, and nothing is saved from a refusal without a reset time, so the next message asks again.
+  for (let i=0;i<2;i++) expect(await run(used,none)).toMatchObject({answer:O,asked:[A,O],switched:{toName:'Opus',guessed:true}});
+  expect((await run(used,none,0)).asked).toEqual([A]);
+  // Reported, and the reading names the reset time.
+  const reset=Date.now()+86_400_000;
+  expect(await run(used,since=>({until:since?reset:0}))).toMatchObject({answer:O,switched:{until:reset}});
+  // Quota left, or only asked to slow down: the same model is asked again, then the message waits. The model never changes.
+  for (const [code,usage] of [[used,left],['rate_limit_exceeded',none],['rate_limit_exceeded',left]] as const) {
+    expect(await run(code,usage,2)).toMatchObject({answer:A,asked:[A,A,A],switched:undefined});
+    const {answer,asked}=await run(code,usage);
+    expect(asked).toEqual([A,A,A,A]); expect(answer).toBeInstanceOf(QuotaOut); expect(answer.slow).toBe(true);
+  }
+  // A guess an earlier version saved does not count.
+  const limits=path.join(process.env.APETOWN_HOME!,'subscriptions','limits'); mkdirSync(limits,{recursive:true});
+  writeFileSync(path.join(limits,'codex-'+createHash('sha256').update('plan').digest('hex').slice(0,24)+'.json'),JSON.stringify({until:reset,guessed:true}));
+  expect((await run(used,none,0)).asked).toEqual([A]);
+}));
+test('a turn out of quota goes on with the newest model of the nearest size, not the older one the workspace saved',()=>sandbox(async dir=>{
+  const at=Date.now(),saved={provider:'claude',auth:'oauth',model:'claude-sonnet-5-5'} as const;
+  const list=(...ids:string[])=>({at,models:ids.map(id=>({id,name:id,efforts:['low','high']}))});
+  const names=async(ray:string,...claude:string[])=>{
+    const board=path.join(dir,ray,'.board'); mkdirSync(board,{recursive:true});
+    writeFileSync(path.join(board,'model-catalog.json'),JSON.stringify({'claude-code':list(...claude),codex:list(astra.model,'gpt-6.2-sol'),'chatgpt-plan':list(astra.model,'gpt-6.2-sol')}));
+    return (await comparableModels(dir,ray,saved,astra)).map(next=>next.cfg.model).filter(id=>id.startsWith('claude'));
+  };
+  expect(await names('plain','claude-sonnet-5-5','claude-sonnet-5-6','claude-haiku-5-5')).toEqual(['claude-sonnet-5-6','claude-haiku-5-5']);
+  expect(await names('full','claude-opus-5-5','claude-sonnet-5-5','claude-opus-5-6','claude-sonnet-5-6')).toEqual(['claude-opus-5-6','claude-sonnet-5-6']);
 }));

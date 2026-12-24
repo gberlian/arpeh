@@ -77,6 +77,11 @@ class TruncatedStream extends Interrupted {
   constructor() { super("The ChatGPT response ended before completion."); }
 }
 
+const LIMITED = /rate_limit|usage_limit|insufficient_quota/;
+/** A used-up plan (its codes name the usage limit) is told apart from a request to slow down: only the first may change the model. */
+const limited = (code: unknown, resetAt?: unknown) => Object.assign(Error(/usage_limit|insufficient_quota/.test(String(code))
+  ? "Your ChatGPT plan reached its usage limit." : "ChatGPT is rate limited right now."), { resetAt });
+
 async function completedResponse(response: Response, progress: () => void): Promise<Completed> {
   if (!response.body) throw new TruncatedStream();
   const reader = response.body.getReader(), decoder = new TextDecoder();
@@ -89,7 +94,7 @@ async function completedResponse(response: Response, progress: () => void): Prom
     if (payload.type === "response.cancelled" || payload.type === "response.canceled") throw Error("ChatGPT cancelled this response.");
     if (payload.type === "response.failed" || payload.type === "response.incomplete" || payload.type === "error" || payload.type === "response.completed") {
       const code = (payload as any).response?.error?.code ?? (payload as any).error?.code ?? (payload as any).code;
-      if (/rate_limit|usage_limit|insufficient_quota/.test(code)) throw Error("Your ChatGPT plan reached its usage limit.");
+      if (LIMITED.test(String(code))) throw limited(code);
       const why = String(code ?? (payload as any).response?.incomplete_details?.reason ?? "");
       const said = "ChatGPT ended this response before it was complete" + (why ? " (" + why + ")" : "") + ".";
       throw FINAL.test(why) ? Error(said) : new Interrupted(said);
@@ -162,7 +167,7 @@ export function createChatGPTPlanCall({ fetcher = fetch, credential = chatGPTAcc
               const body = await response.json().catch(() => null);
               const retry = response.headers.get("retry-after");
               const reset = Number(body?.error?.resets_at)*1000 || (retry && (Number(retry) ? Date.now()+Number(retry)*1000 : Date.parse(retry)));
-              throw Object.assign(Error("Your ChatGPT plan reached its usage limit."), {resetAt:reset});
+              throw limited(`${body?.error?.code} ${body?.error?.type}`, reset);
             }
             await response.body?.cancel();
             if (response.status >= 500) throw new Interrupted("ChatGPT Responses returned HTTP " + response.status + ".");

@@ -32,7 +32,7 @@ function relayUrl(): string {
   return "";
 }
 export const RELAY = relayUrl();
-export const CLAUDE_DEFAULT = "claude-sonnet-5-5";
+export const CLAUDE_DEFAULT = "claude-sonnet-5-6";
 export const legacyGPT = (model: unknown) => typeof model === "string" && /^gpt-5\.6(?:[-.]|$)/i.test(model);
 export const CODEX_DEFAULT = process.env.HARNESS_CODEX_MODEL && !legacyGPT(process.env.HARNESS_CODEX_MODEL)
   ? process.env.HARNESS_CODEX_MODEL : "gpt-6.2-sol";

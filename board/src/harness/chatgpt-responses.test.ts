@@ -150,7 +150,7 @@ test('truncated stream recovery stops after three retries and skips cancellation
       if(kind==='reset') return new Response(new ReadableStream({start(c){c.error(new TypeError('socket closed'));}}));
       return new Response(kind==='failed'||kind==='incomplete'||kind==='cancelled'?frame({type:'response.'+kind}):'');
     }) as unknown as typeof fetch});
-    await expect(call(request(),{model:'gpt-plan-test',signal:controller.signal})).rejects.toThrow(kind==='stop'?'explicit stop':kind==='cancelled'?'cancelled':kind==='quota'||kind==='429'?'usage limit':kind==='503'?'HTTP 503':'before');
+    await expect(call(request(),{model:'gpt-plan-test',signal:controller.signal})).rejects.toThrow(kind==='stop'?'explicit stop':kind==='cancelled'?'cancelled':kind==='quota'||kind==='429'?'rate limited':kind==='503'?'HTTP 503':'before');
     expect(count).toBe(['eof','reset','failed','incomplete','503'].includes(kind)?4:1);
   }
 });

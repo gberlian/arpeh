@@ -302,7 +302,7 @@ async function askReviewRole(system: string, user: string, image?: { path: strin
   const { readRoles } = await import("./harness/roles.ts");
   const harness = readConfig(path.dirname(dir), path.basename(dir));
   let review: any; try { review = readRoles(dir).review; } catch {}
-  const model = review?.provider === "claude" && review.model ? review.model : "claude-sonnet-5-5";
+  const model = review?.provider === "claude" && review.model ? review.model : "claude-sonnet-5-6";
   // A workspace whose custom URL offers only GPT models is reviewed by its own model, not by a Claude login on this computer.
   const workspace = path.basename(dir), gptOnly = harness?.provider === "codex" && customInUse("codex", workspace) && !customInUse("claude", workspace);
   const cfg = gptOnly ? harness : { provider:"claude", auth:harness?.provider === "claude" ? harness.auth : "relay", model } as const;

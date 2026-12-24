@@ -166,7 +166,7 @@ export class ScopedProject {
       turn.reply = answer.slice(0, 24_000);
     } catch (error) {
       const out = quotaOutOf(error);
-      if (out && !turn.reply && !turn.error) turn.error = "No connected subscription has quota left. Try again after " + new Date(out.until).toISOString().slice(0,16).replace("T"," ") + " UTC.";
+      if (out && !turn.reply && !turn.error) turn.error = (out.slow ? "The provider is not taking requests for this model right now" : "No connected subscription has quota left") + ". Try again after " + new Date(out.until).toISOString().slice(0,16).replace("T"," ") + " UTC.";
       if (!turn.reply && !turn.error) turn.error = "The agent did not complete a reply. Try again or ask the owner to check the ChatGPT connection.";
     } finally {
       if (turn.error && !writeStarted && !turn.release) turn.retryable = true;

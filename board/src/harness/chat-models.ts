@@ -8,6 +8,7 @@ import { customModels, customProviders, customUrl, isCustomId, readCustomUrls, v
 import { refreshCustomModels } from './custom-url-call.ts';
 import { listSubscriptions, subscriptionInUse, workspaceAccount, type SubscriptionProvider } from './subscriptions.ts';
 import { readModelDefaults } from './model-defaults.ts';
+import { currentModels, newestModel } from '../current-models.ts';
 import { CLAUDE_CODE_EFFORTS, RELAY, responsesEfforts, type HarnessConfig } from './provider.ts';
 
 /** A workspace connection is the default, not a request to reinterpret a different chat model. */
@@ -70,7 +71,7 @@ export async function chatModels(root:string, ray:string, cfg:HarnessConfig, ref
     if (!rows.length && !custom.length) return [];
     const stale = custom.map(p => p.id).filter(id => refresh || Date.now()-(customUrl(id)?.checkedAt ?? 0) > 3_600_000);
     if (refresh) await refreshCustomModels(stale); else if (stale.length) void refreshCustomModels(stale).catch(() => {});
-    const models = !rows.some(p => !isCustomId(p.id)) ? [] : await modelCatalog(target,configured ? cfg.model : undefined,undefined,{file:catalogFile(root,ray),refresh});
+    const models = !rows.some(p => !isCustomId(p.id)) ? [] : await modelCatalog(target,configured ? cfg.model : undefined,undefined,{file:catalogFile(root,ray),refresh,accounts:rows.filter(p => !isCustomId(p.id)).map(p => p.id)});
     const listed = models.map(m => m.provider === 'claude' && !m.efforts && target.auth === 'oauth' && Bun.which('claude')
       ? {...m,efforts:[...CLAUDE_CODE_EFFORTS]} : m);
     for (const {id} of custom) for (const m of customModels(customUrl(id) ?? {models:[]},target.provider)) {
@@ -86,8 +87,8 @@ export async function chatModels(root:string, ray:string, cfg:HarnessConfig, ref
 /** Main models, then the mid-size and the small ones: a turn out of quota goes to the nearest size first. */
 const sizeOf = (model:string) => /haiku|-luna\b/i.test(model) ? 3 : /sonnet|-sol\b|-terra\b/i.test(model) ? 2 : 1;
 /** Owner 24 Dec: the models that can continue a turn whose own model is out of quota, best first: the other provider's
- * comparable one, then every other size this workspace may use. Of one size the workspace's own model is taken, else the
- * board's default, else the newest. */
+ * comparable one, then every other size this workspace may use. Only the newest revisions count, never
+ * an older one the workspace has saved; between two families of one size the board's default is taken. */
 export async function comparableModels(root:string, ray:string, saved:HarnessConfig, cfg:HarnessConfig):Promise<{cfg:HarnessConfig;fromName:string;toName:string}[]> {
   const all = await chatModels(root,ray,saved), size = sizeOf(cfg.model), defaults = readModelDefaults();
   const groups = new Map<string,CatalogModel[]>();
@@ -96,7 +97,10 @@ export async function comparableModels(root:string, ray:string, saved:HarnessCon
     const key = m.provider+sizeOf(m.id);
     groups.set(key,[...(groups.get(key) ?? []),m]);
   }
-  const picks = [...groups.values()].map(models => models.find(m => m.id === saved.model) ?? models.find(m => m.id === defaults[m.provider].model) ?? models[0]!);
+  const picks = [...groups.values()].map(models => {
+    const current = currentModels(models);
+    return current.find(m => m.id === defaults[m.provider].model) ?? newestModel(current) ?? models[0]!;
+  });
   const far = (m:CatalogModel) => Math.abs(sizeOf(m.id)-size)*2+Number(m.provider === cfg.provider);
   return picks.sort((a,b) => far(a)-far(b)).map(pick => {
     const levels = pick.efforts?.length ? pick.efforts : pick.provider === 'claude' ? CLAUDE_CODE_EFFORTS : responsesEfforts(pick.id);

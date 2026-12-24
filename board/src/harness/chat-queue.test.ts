@@ -111,3 +111,21 @@ test("a turn that finds no quota steps aside: a message on another model starts,
     expect(after.turns.filter(t => t.stopped).map(t => t.error)).toEqual(["Stopped by the owner while it waited for quota."]);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+// Owner 25 Dec: a provider that only asks to slow down is not out of quota, and the page must not say so.
+test("a turn the provider keeps asking to slow down waits on its own model and is not called out of quota", async () => {
+  const { root } = workspace();
+  try {
+    const chat = await createProjectChat(root, "museum", { title: "Release" }), running = crypto.randomUUID(), until = Date.now() + 300_000;
+    const file = path.join(root, "museum", ".board", "harness", "chats", chat.id, "turns", running + ".json");
+    writeFileSync(file, JSON.stringify({ id: running, at: new Date().toISOString(), text: "Publish the release", pid: process.pid, provider: "codex", auth: "chatgpt-plan", model: "gpt-6.3-astra", effort: "high", ownerAccess: true }));
+    await runProjectChatTurn(root, "museum", chat.id, running, async ({ record }) => {
+      record({ kind: "start", id: "s1", name: "run", title: "Build the site", input: {} }); record({ kind: "end", id: "s1", output: "built", failed: false });
+      throw new QuotaOut({ until, guessed: true }, true);
+    });
+    expect(JSON.parse(readFileSync(file, "utf8")).error).toBe("The provider is not taking requests for this model right now, so this turn paused after 1 step. It goes on from there by itself.");
+    const view = await projectChatView(root, "museum", chat.id);
+    expect(view.quotaWait).toMatchObject({ slow: true, resetsAt: until, count: 1 });
+    expect(view.waiting).toMatchObject([{ model: "gpt-6.3-astra", effort: "high" }]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

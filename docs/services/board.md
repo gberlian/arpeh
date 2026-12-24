@@ -65,11 +65,15 @@ The workspace agent also makes the owner's board edits itself: it creates a proj
 
 ## Subscription usage
 
-The Subscriptions window reads each signed-in subscription's 5-hour and weekly use with its reset time; Refresh usage asks again (Claude: a one-word reply on that subscription, at most once a minute; ChatGPT: its usage address).
+The Subscriptions window reads each signed-in subscription's 5-hour and weekly use with its reset time; Refresh usage asks again (Claude: a one-word reply on that subscription, at most once a minute; ChatGPT: its usage address, or Codex itself when the saved Codex sign-in has expired, which also renews it).
 
 ![[../../board/src/harness/claude-code.ts#probeClaudeCodeQuotaOf]]
 
 ![[../../board/src/harness/chatgpt-usage.ts#chatGPTUsageIn]]
+
+![[../../board/src/harness/chatgpt-usage.ts#usageOfHome]]
+
+![[../../board/src/harness/codex-models.ts#askCodex]]
 
 ![[../../board/src/harness/subscription-usage.ts#subscriptionUsage]]
 
@@ -359,10 +363,11 @@ On phones one row of tabs sits under the header on every tab: **Board**, **Chat*
 
 ![[../../board/src/client/workspace-legacy.js#chatAudience]]
 
-The chat picker groups Claude and GPT and offers the newest listed revision of each family. **Refresh models** rebuilds the list. An older selection stays visible in its chat; refreshing never rewrites a chat, a thinking level or a past turn. Choosing a model changes this chat only; a model sent with an agent request applies only to that request. Queued requests with overrides or different authors stay separate.
+The chat picker groups Claude and GPT and offers the newest revision of each family that any signed-in subscription this workspace may use lists, also when its quota is used up. A sign-in check that does not answer keeps its last result. **Refresh models** rebuilds the list. An older selection stays visible in its chat; refreshing never rewrites a chat, a thinking level or a past turn. Choosing a model changes this chat only; a model sent with an agent request applies only to that request. Queued requests with overrides or different authors stay separate.
 
 ![[../../board/src/harness/chat-models.ts#chatModels]]
-![[../../board/src/client/model-menu.ts#currentModels]]
+![[../../board/src/harness/model-catalog.ts#claudeCodeLists]]
+![[../../board/src/current-models.ts#currentModels]]
 ![[../../board/src/client/model-menu.ts#fillModelMenu]]
 ![[../../board/src/harness/project-chats.ts#startQueuedTurn]]
 
@@ -384,12 +389,14 @@ In Settings, picking a specific workspace subscription pins that profile. Board 
 
 ![[../../board/src/harness/chat-models.ts#profiles]]
 
-When a provider reports its limit, only the unanswered model call is repeated, never a finished tool:
+When a provider reports that the quota is used up, only the unanswered model call is repeated, never a finished tool:
 
 1. Another subscription with the same model.
-2. Another model that has quota, the other provider's comparable one first. The chat says which model it switched to and why. The next request starts on the chat's own model again.
+2. The newest model of the nearest size that has quota, the other provider's first. The chat says which model it switched to and why. The next request starts on the chat's own model again.
 3. A limit that ends within two minutes is waited out inside the turn.
 4. Otherwise the turn leaves the chat and goes back to its place in the queue. Messages on the same model wait with it; messages on other models start.
+
+A request to slow down, or a refusal while the provider shows quota left, never changes the model: it is asked again after 5, 20 and 60 seconds, then the message waits in the queue for 5 minutes. Only a reset time the provider named is kept for other turns.
 
 The chat and the project's card show the reset time in the viewer's time zone. **Switch model** runs the waiting messages on another model. **Stop** ends them for good. They start by themselves at the reset, or as soon as a subscription changes. A provider without a reset time is tried again after 30 minutes.
 

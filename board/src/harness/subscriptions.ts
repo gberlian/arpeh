@@ -115,7 +115,8 @@ function claudeProfileStatus(dir: string | undefined): Status {
     return status;
   } catch { return { signedIn: false }; }
 }
-async function claudeStatus(dir: string | undefined): Promise<Status> {
+/** Nothing when the command did not answer: that is not the same as signed out. */
+async function claudeStatus(dir: string | undefined): Promise<Status | undefined> {
   // An installed CLI can also resolve credentials held in the macOS Keychain.
   const cli = process.platform === "linux" ? null : Bun.which("claude");
   if (!cli) return claudeProfileStatus(dir);
@@ -126,7 +127,7 @@ async function claudeStatus(dir: string | undefined): Promise<Status> {
     const info = JSON.parse(out.slice(out.indexOf("{")));
     return { signedIn: !!info.loggedIn, email: typeof info.email === "string" ? info.email : undefined,
       plan: typeof info.planTier === "string" ? info.planTier : typeof info.subscriptionType === "string" ? info.subscriptionType : undefined };
-  } catch { return { signedIn: false }; }
+  } catch { return undefined; }
 }
 function codexStatus(dir: string | undefined): Status {
   try {
@@ -143,8 +144,10 @@ async function statusOf(provider: SubscriptionProvider, id: string): Promise<Sta
   const key = [root(),home(),provider,id].join(":"), held = statusCache.get(key);
   if (held && Date.now() - held.at < 30_000) return held.status;
   const dir = id === OWN ? undefined : accountDir({ id, provider });
-  const status = provider === "claude" ? await claudeStatus(dir) : codexStatus(dir);
-  statusCache.set(key, { at: Date.now(), status });
+  const read = provider === "claude" ? await claudeStatus(dir) : codexStatus(dir);
+  // A check that timed out keeps the last answer and is repeated in 3 s, so its models do not leave the menu.
+  const status = read ?? held?.status ?? { signedIn: false };
+  statusCache.set(key, { at: read ? Date.now() : Date.now() - 27_000, status });
   return status;
 }
 

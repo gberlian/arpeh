@@ -23,6 +23,9 @@ const file = (key:string) => path.join(installDir(),'subscriptions','limits',key
 export const RECHECK = 30*60_000;
 /** A limit that ends this soon is waited out inside the turn; a longer one moves the turn or gives the chat back. */
 export const SHORT_WAIT = 2*60_000;
+/** Owner 25 Dec: a provider that only asks to slow down, or refuses while it shows quota left, is asked again on the same model
+ * after these waits. Then the message waits in the queue for a few minutes; the model is never changed for it. */
+const SLOWDOWN = [5_000,20_000,60_000], SLOW_RECHECK = 5*60_000;
 /** When the first subscription is free again. Guessed: the provider named no time, so it is only tried again then. */
 type Limit = { until:number; guessed:boolean };
 const NONE:Limit = { until:Infinity, guessed:false };
@@ -30,8 +33,8 @@ const soonest = (a:Limit,b:Limit) => b.until<a.until ? b : a;
 
 /** Nothing this turn may use has quota: it leaves the chat and waits in the queue (project-chats.ts). */
 export class QuotaOut extends Error {
-  readonly until:number; readonly guessed:boolean;
-  constructor(limit:Limit) { super('No connected subscription has quota for this model.'); this.name='QuotaOut'; this.until=limit.until; this.guessed=limit.guessed; }
+  readonly until:number; readonly guessed:boolean; readonly slow:boolean;
+  constructor(limit:Limit,slow=false) { super(slow ? 'The provider is not taking requests for this model right now.' : 'No connected subscription has quota for this model.'); this.slow=slow; this.name='QuotaOut'; this.until=limit.until; this.guessed=limit.guessed; }
 }
 export function quotaOutOf(error:unknown):QuotaOut|undefined {
   for (let e:any=error,n=0; e && n<6; e=e.cause,n++) if (e instanceof QuotaOut) return e;
@@ -43,13 +46,14 @@ export function exhaustedUntil(q:SubscriptionUsage|null, model:string, now=Date.
   return Math.max(0,...out.filter(w => !/opus|sonnet/.test(w.key) || model.includes(w.key.includes('opus')?'opus':'sonnet'))
     .map(w => w.resetsAt || q.at+RECHECK).filter(t => t>now));
 }
-function cachedLimit(key:string):Limit {
-  try { const held=JSON.parse(readFileSync(file(key),'utf8')); return {until:Number(held.until)||0,guessed:held.guessed===true}; } catch { return {until:0,guessed:false}; }
+/** Only a reset time the provider named is kept. A refusal without one counts for that turn alone: the next message asks again. */
+function cachedLimit(key:string):{until:number;at:number} {
+  try { const held=JSON.parse(readFileSync(file(key),'utf8')); return held.guessed ? {until:0,at:0} : {until:Number(held.until)||0,at:Number(held.at)||0}; } catch { return {until:0,at:0}; }
 }
-function rememberLimit(key:string,{until,guessed}:Limit) {
+function rememberLimit(key:string,until:number) {
   const target = file(key), tmp=target+'.'+randomUUID();
   mkdirSync(path.dirname(target),{recursive:true,mode:0o700});
-  writeFileSync(tmp,JSON.stringify({until,...(guessed?{guessed}:{})}),{mode:0o600}); renameSync(tmp,target);
+  writeFileSync(tmp,JSON.stringify({until,at:Date.now()}),{mode:0o600}); renameSync(tmp,target);
 }
 // A custom URL reports its limit per model, and only when it refuses a call.
 const limitOf = (p:Profile,model:string) => keyOf(p)+(isCustomId(p.id) ? '-'+model.replace(/[^a-z0-9.-]/gi,'') : '');
@@ -58,17 +62,24 @@ export function forgetCustomLimits(id:string) {
   const dir=path.dirname(file('x')), keys=(['claude','codex'] as const).map(provider => keyOf({id,provider,auth:'oauth'}));
   try { for (const name of readdirSync(dir)) if (keys.some(key => name.startsWith(key))) rmSync(path.join(dir,name),{force:true}); } catch { /* Nothing was refused yet. */ }
 }
-async function known(p:Profile,model:string) {
-  if (p.auth==='apikey'||p.id==='relay'||isCustomId(p.id)) return 0;
-  if (p.provider==='claude') return exhaustedUntil(quotaReading(p.id),model);
-  const q = p.auth==='chatgpt-plan' ? await chatGPTUsage() : await chatGPTUsageIn(subscriptionHome('codex',p.id) ?? path.join(home(),'.codex'));
-  return exhaustedUntil(q,model);
+/** What the provider's own quota reading says: used up until a time, or quota left when it was read. Neither: no reading. */
+export type Reading = { until:number; leftAt?:number };
+async function known(p:Profile,model:string,since=0):Promise<Reading> {
+  if (p.auth==='apikey'||p.id==='relay'||isCustomId(p.id)) return {until:0};
+  const q = p.provider==='claude' ? quotaReading(p.id) : p.auth==='chatgpt-plan' ? await chatGPTUsage(Date.now(),fetch,since)
+    : await chatGPTUsageIn(subscriptionHome('codex',p.id) ?? path.join(home(),'.codex'),Date.now(),fetch,false,since);
+  const until=exhaustedUntil(q,model);
+  return until || !q ? {until} : {until,leftAt:q.at};
 }
 function failure(error:unknown) {
   for(let e:any=error, n=0; e && n<6; e=e.cause,n++) {
     if (e.status===429 || /^(?:rate_limit(?:_error)?|usage_limit_reached)$/i.test(e.code) || /rate.limit(?:ed|_error| exceeded)|(?:reached|hit) (?:your|its|the) usage limit|usage.limit.reached|quota exceeded|too many requests|insufficient_quota/i.test(e.message))
-      return {quota:true, reset:Number(e.resetAt)||0};
-    if (e.unavailable || e.status===401 || e.status===403 || /declined this model|not (?:logged|signed) in|local sign-in|Claude Code could not reply|model (?:is not supported|not found)/i.test(e.message)) return {quota:false,reset:0};
+    {
+      const reset=Number(e.resetAt)||0;
+      // "Too many requests" alone is a slowdown; a used-up quota is named, or resets later than a short wait.
+      return {quota:true, reset, reported:reset-Date.now()>SHORT_WAIT || /usage.limit|quota exceeded|out of quota|insufficient_quota/i.test(e.code+' '+e.message)};
+    }
+    if (e.unavailable || e.status===401 || e.status===403 || /declined this model|not (?:logged|signed) in|local sign-in|Claude Code could not reply|model (?:is not supported|not found)/i.test(e.message)) return {quota:false,reset:0,reported:false};
   }
 }
 
@@ -76,22 +87,25 @@ function failure(error:unknown) {
  * Owner 24 Dec: with `other`, a turn whose model is out of quota goes on with the next model that has some, the other
  * provider's comparable one first, and throws QuotaOut when none has, so it never holds its chat for hours. */
 export function turnRouter(ray:string,cfg:HarnessConfig,configured:boolean,previous:RouteState|undefined,
-  report:(next:RouteUpdate)=>void, opts:{ pool?:()=>Promise<Profile[]>; usage?:typeof known; pause?:(paused:boolean)=>void; active?:()=>boolean; other?:()=>Promise<OtherRoute[]> }={}) {
-  const main:Route={cfg,pool:opts.pool ?? (()=>profiles(ray,cfg,configured))}, usage=opts.usage??known;
+  report:(next:RouteUpdate)=>void, opts:{ pool?:()=>Promise<Profile[]>; usage?:(p:Profile,model:string,since?:number)=>Promise<Reading|number>; slowdown?:number[]; pause?:(paused:boolean)=>void; active?:()=>boolean; other?:()=>Promise<OtherRoute[]> }={}) {
+  const main:Route={cfg,pool:opts.pool ?? (()=>profiles(ray,cfg,configured))}, slowdown=opts.slowdown??SLOWDOWN;
+  const reading=async(p:Profile,model:string,since?:number):Promise<Reading>=>{ const read=await (opts.usage??known)(p,model,since); return typeof read==='number' ? {until:read} : read; };
   let preferred=previous?.affinity, reason:string|undefined, others:OtherRoute[]|undefined, running:Route=main, own=NONE;
-  const refused=new Set<string>(); let said:Error|undefined;
+  const refused=new Set<string>(); let said:Error|undefined, slow=0;
   /** Asks each subscription of one provider that still has quota; answers when the first is free again if none did. */
-  async function through<T>(route:Route, invoke:(profile:Profile,cfg:HarnessConfig)=>Promise<T>, signal?:AbortSignal):Promise<{value:T}|{limit:Limit;found:boolean}> {
+  async function through<T>(route:Route, invoke:(profile:Profile,cfg:HarnessConfig)=>Promise<T>, signal?:AbortSignal):Promise<{value:T}|{limit:Limit;found:boolean;again:number}> {
     const want=route.cfg, rows=await route.pool();
     const candidates=rows.filter(p=>p.provider===want.provider && (p.auth===want.auth || want.auth==='chatgpt-plan' && p.auth==='oauth' || want.auth==='oauth' && p.auth==='chatgpt-plan') && !refused.has(keyOf(p))
         && (!isCustomId(p.id) || !!customModel(customUrl(p.id) ?? {models:[]},want.model)))
       .sort((a,b)=>Number(keyOf(b)===preferred)-Number(keyOf(a)===preferred));
-    let limit=NONE;
+    let limit=NONE, again=Infinity;
     for(const p of candidates) {
       const key=keyOf(p);
       if (refused.has(key)) continue;
-      const held=cachedLimit(limitOf(p,want.model)), until=Math.max(held.until,await usage(p,want.model));
-      if (until>Date.now()) { limit=soonest(limit,{until,guessed:held.guessed && held.until===until}); continue; }
+      const read=await reading(p,want.model), mark=cachedLimit(limitOf(p,want.model));
+      // A newer reading with quota left ends a kept limit early, such as after a reset the owner asked for.
+      const until=Math.max((read.leftAt??0)>mark.at ? 0 : mark.until,read.until);
+      if (until>Date.now()) { limit=soonest(limit,{until,guessed:false}); continue; }
       signal?.throwIfAborted();
       let change:RouteUpdate={};
       if (route!==running) {
@@ -106,34 +120,52 @@ export function turnRouter(ray:string,cfg:HarnessConfig,configured:boolean,previ
       }
       preferred=key;
       report({...change,affinity:key,switchReason:reason,waitUntil:undefined});
-      try { return {value:await invoke(p,want)}; }
+      const asked=Date.now();
+      try { const value=await invoke(p,want); slow=0; return {value}; }
       catch(error) {
         signal?.throwIfAborted();
         const issue=failure(error);
         if (!issue) throw error;
         if (!issue.quota) { refused.add(key); if (error instanceof ModelCallError) said=error; reason='Subscription changed · model or sign-in unavailable'; continue; }
-        const read=await usage(p,want.model), next=Math.max(issue.reset,read), now=Date.now();
-        const blocked:Limit=next>now ? {until:next,guessed:false} : {until:now+RECHECK,guessed:true};
-        if (read<=now) rememberLimit(limitOf(p,want.model),blocked);
+        const now=await reading(p,want.model,asked), until=Math.max(issue.reset,now.until);
+        if (now.until<=Date.now() && (!issue.reported || (now.leftAt??0)>=asked)) {
+          const wait=issue.reset>Date.now() ? Math.min(issue.reset-Date.now(),SHORT_WAIT) : slowdown[Math.min(slow,slowdown.length-1)] ?? 0;
+          again=Math.min(again,Date.now()+wait); reason='Subscription changed · asked to wait';
+          continue;
+        }
+        const blocked:Limit=until>Date.now() ? {until,guessed:false} : {until:Date.now()+RECHECK,guessed:true};
+        if (now.until<=Date.now() && !blocked.guessed) rememberLimit(limitOf(p,want.model),until);
         limit=soonest(limit,blocked);
         reason='Subscription changed · quota reached';
       }
     }
     if (route===main) own=limit;
-    return {limit,found:!!candidates.length};
+    return {limit,found:!!candidates.length,again};
+  }
+  async function hold(until:number,most:number,why:string,then:string,signal?:AbortSignal) {
+    report({waitUntil:until,switchReason:why});
+    opts.pause?.(true);
+    try { await sleep(Math.max(1,Math.min(most,until-Date.now())),undefined,{signal}); }
+    finally { opts.pause?.(false); }
+    reason=then;
+  }
+  async function slowDown(again:number,signal?:AbortSignal) {
+    if (slow++>=slowdown.length) throw new QuotaOut({until:Date.now()+SLOW_RECHECK,guessed:true},true);
+    await hold(again,SHORT_WAIT,'The provider asked to wait','Resumed after a short wait',signal);
   }
   return async function request<T>(invoke:(profile:Profile,cfg:HarnessConfig)=>Promise<T>, signal?:AbortSignal):Promise<T> {
     for (;;) {
       signal?.throwIfAborted();
       if (opts.active && !opts.active()) throw Error('Access changed.');
-      let limit=NONE, found=false;
+      let limit=NONE, found=false, again=Infinity;
       const first=running===main ? [main] : [running,main];
       for (const route of first) {
         const tried=await through(route,invoke,signal);
         if ('value' in tried) return tried.value;
-        limit=soonest(limit,tried.limit); found||=tried.found;
+        limit=soonest(limit,tried.limit); found||=tried.found; again=Math.min(again,tried.again);
       }
       if (!found) throw said ?? Error('No authorized subscription can run '+cfg.model+'. Check the workspace connection.');
+      if (again<Infinity) { await slowDown(again,signal); continue; }
       const long=()=>Number.isFinite(limit.until) && limit.until-Date.now()>SHORT_WAIT;
       if (opts.other && long()) {
         others??=await opts.other().catch(error=>{ console.error('Could not look for another model:',error); return []; });
@@ -141,16 +173,13 @@ export function turnRouter(ray:string,cfg:HarnessConfig,configured:boolean,previ
           if (first.includes(route)) continue;
           const tried=await through(route,invoke,signal);
           if ('value' in tried) return tried.value;
-          limit=soonest(limit,tried.limit);
+          limit=soonest(limit,tried.limit); again=Math.min(again,tried.again);
         }
+        if (again<Infinity) { await slowDown(again,signal); continue; }
       }
       if (!Number.isFinite(limit.until)) throw said ?? Error('No authorized subscription accepted '+cfg.model+'. Check the workspace connection.');
       if (opts.other && long()) throw new QuotaOut(limit);
-      report({waitUntil:limit.until,switchReason:'All eligible subscriptions at quota'});
-      opts.pause?.(true);
-      try { await sleep(Math.max(1,Math.min(30_000,limit.until-Date.now())),undefined,{signal}); }
-      finally { opts.pause?.(false); }
-      reason='Resumed after quota wait';
+      await hold(limit.until,30_000,'All eligible subscriptions at quota','Resumed after quota wait',signal);
     }
   };
 }

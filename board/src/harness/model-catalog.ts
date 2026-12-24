@@ -5,12 +5,14 @@ import { codexModels } from "./codex-models.ts";
 import { claudeCodeModels } from "./claude-code.ts";
 import { CLAUDE_CODE_EFFORTS, CLAUDE_DEFAULT, CODEX_DEFAULT, RELAY, legacyGPT, responsesEfforts, usesChatGPTPlan, usesClaudeCode, type HarnessConfig, type ThinkingEffort } from "./provider.ts";
 import { chatGPTPlanModels } from "./chatgpt-plan.ts";
+import { OWN } from "./subscriptions.ts";
 
 export type CatalogModel = Listed & { unlisted?: boolean; provider: "claude" | "codex" };
 const CLAUDE_BASE = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"];
 const credentials = () => process.env.JSX_AI_CLAUDE_CREDENTIALS || `${process.env.USERPROFILE || process.env.HOME}/.claude/.credentials.json`;
 type Listed = { id: string; name: string; efforts?: ThinkingEffort[]; defaultEffort?: ThinkingEffort };
-type CatalogCache = Partial<Record<"claude" | "claude-api" | "claude-code" | "codex" | "chatgpt-plan", { at: number; models: Listed[] }>>;
+type ListKind = "claude" | "claude-api" | "claude-code" | "codex" | "chatgpt-plan";
+type CatalogCache = Partial<Record<ListKind | `claude-code:${string}`, { at: number; models: Listed[] }>>;
 /** Owner 7 Dec: the providers' model lists are read once a day (Settings > Refresh models reads them now), kept on disk
  * in the workspace's .board so a restart does not read them again. An empty answer is retried after 30 s. */
 export const CATALOG_TTL = 86_400_000;
@@ -18,7 +20,7 @@ const memory = new Map<string, CatalogCache>();
 const failed = new Map<string, number>();
 const loading = new Map<string, Promise<Listed[]>>();
 const notes = new Map<string, string>();
-const LIST_NAMES: Record<keyof CatalogCache, string> = { "claude-code":"Claude Code", claude:"Claude", "claude-api":"The Claude API", codex:"Codex", "chatgpt-plan":"ChatGPT" };
+const LIST_NAMES: Record<ListKind, string> = { "claude-code":"Claude Code", claude:"Claude", "claude-api":"The Claude API", codex:"Codex", "chatgpt-plan":"ChatGPT" };
 /** What the last refresh of this catalog file could not read, in plain words. */
 export const catalogNotes = (file: string) => [...notes].filter(([key]) => key.startsWith(file + "|")).map(([, note]) => note);
 export const catalogFile = (root: string, ray: string) => path.join(root, ray, ".board", "model-catalog.json");
@@ -41,7 +43,7 @@ async function cachedList(file: string, kind: keyof CatalogCache, refresh: boole
     if (!models.length) {
       failed.set(key, Date.now() + 30_000);
       // Owner 22 Dec: a refresh that reads nothing says so instead of quietly showing the old list.
-      if (refresh) notes.set(key, LIST_NAMES[kind] + " listed no models" + (held?.models.length ? "; the list read on " + new Date(held.at).toISOString().slice(0, 10) + " is kept." : "."));
+      if (refresh) notes.set(key, LIST_NAMES[kind.split(":")[0] as ListKind] + " listed no models" + (held?.models.length ? "; the list read on " + new Date(held.at).toISOString().slice(0, 10) + " is kept." : "."));
       return held?.models ?? [];
     }
     failed.delete(key);
@@ -86,16 +88,26 @@ export async function claudeModels(fetcher: typeof fetch = fetch, apiKey?: strin
   return models;
 }
 
+/** Owner 25 Dec: subscriptions do not all offer the same models (one had no Opus), and a turn may run on any of them.
+ * Each one's list is kept by itself, so one that cannot be read keeps its last list; the longest gives the order. */
+async function claudeCodeLists(file: string, refresh: boolean, accounts: string[] = [OWN]): Promise<Listed[]> {
+  const lists = await Promise.all(accounts.map(id =>
+    cachedList(file, id === OWN ? "claude-code" : `claude-code:${id}`, refresh, () => claudeCodeModels(id))));
+  const all = new Map<string, Listed>();
+  for (const m of lists.sort((a, b) => b.length - a.length).flat()) if (!all.has(m.id)) all.set(m.id, m);
+  return [...all.values()];
+}
+
 /** Keep model order and include saved or manually configured models for the selected provider. */
 export async function modelCatalog(cfg?: Pick<HarnessConfig, "provider"> & Partial<Pick<HarnessConfig, "auth">> | null, saved?: unknown, extra = process.env.RAY_BOARD_MODELS ?? "",
-  cache: { file?: string; refresh?: boolean } = {}): Promise<CatalogModel[]> {
+  cache: { file?: string; refresh?: boolean; accounts?: string[] } = {}): Promise<CatalogModel[]> {
   const apiKey = cfg?.provider !== "claude" || cfg.auth === "apikey" ? process.env.ANTHROPIC_API_KEY?.trim() : undefined;
   const claudeOn = cfg?.provider !== "codex" && (cfg?.provider === "claude" || !!apiKey || !!RELAY || existsSync(credentials()));
   const file = cache.file ?? "", refresh = !!cache.refresh;
   const direct = cfg?.auth === "chatgpt-plan" && usesChatGPTPlan({ provider:cfg.provider, auth:cfg.auth });
   const nativeClaude = cfg?.provider === "claude" && !!cfg.auth && usesClaudeCode({ provider:cfg.provider, auth:cfg.auth });
   const [claude, codex] = await Promise.all([claudeOn
-    ? cachedList(file, nativeClaude ? "claude-code" : apiKey ? "claude-api" : "claude", refresh, nativeClaude ? claudeCodeModels : () => claudeModels(fetch, apiKey))
+    ? nativeClaude ? claudeCodeLists(file, refresh, cache.accounts) : cachedList(file, apiKey ? "claude-api" : "claude", refresh, () => claudeModels(fetch, apiKey))
     : Promise.resolve([]),
     cfg?.provider === "claude" ? Promise.resolve([]) : direct ? cachedList(file, "chatgpt-plan", refresh, () => chatGPTPlanModels().catch(error => {
       if (refresh) throw error;

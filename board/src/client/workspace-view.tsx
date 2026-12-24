@@ -3,7 +3,7 @@ import type { JSX } from "tradjs/client/jsx-runtime";
 
 /** Owner 19 Dec: the workspace view's own parts are TSX, drawn by the TradJS renderer. */
 type CardTask = { text?: string; verdict?: { exit?: number } | null };
-export type WorkspaceCard = { id: string; title: string; purpose?: string; agentWorking?: boolean; quotaWait?: { resetsAt: number; guessed?: boolean };
+export type WorkspaceCard = { id: string; title: string; purpose?: string; agentWorking?: boolean; quotaWait?: { resetsAt: number; guessed?: boolean; slow?: boolean };
   agent?: { running?: boolean; updatedAt?: string; ended?: { at?: string; line?: string } };
   tasks?: CardTask[]; previews?: { name: string }[] };
 export type FeedTurn = { author?:string; latest?:string; pending?:string; hasSteps?:boolean; waitUntil?:number; model?:string; effort?:string; chat: string; projectId: string; turn: string; at: string; endedAt?: string; text: string; by?: string; answer?: string; error?: string; busy?: boolean; source?: string; title: string };
@@ -46,7 +46,7 @@ export function WorkspaceGrid({ projects, selected, canCreate, waiting = {} }: {
         <span class="ws-card-head"><span class={"dot" + (working(item) ? " running" : "")} aria-label={working(item) ? "Agent working" : "Agent idle"} /><strong>{String(item.title)}</strong>{when ? <span class="ws-card-when">{when}</span> : null}</span>
         {item.purpose ? <span class="ws-card-purpose">{String(item.purpose)}</span> : null}
         <span class="ws-card-counts">
-          {item.quotaWait ? <span class="warn" data-card-quota="">{(item.quotaWait.guessed ? "Out of quota, next try " : "Out of quota until ") + new Date(item.quotaWait.resetsAt).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span> : null}
+          {item.quotaWait ? <span class="warn" data-card-quota="">{(item.quotaWait.slow ? "Provider busy, next try " : item.quotaWait.guessed ? "Out of quota, next try " : "Out of quota until ") + new Date(item.quotaWait.resetsAt).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span> : null}
           {facts.failing.length ? <span class="bad">{facts.failing.length + " failing"}</span> : null}
           {facts.total ? <span>{facts.passing + " passing"}</span> : <span>No requirements yet</span>}
           {facts.inbox ? <span>{facts.inbox + " in inbox"}</span> : null}

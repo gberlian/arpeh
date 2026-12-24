@@ -51,7 +51,8 @@ export async function modelDefaultsView(refresh: boolean) {
   const defaults = readModelDefaults(), file = path.join(installDir(), "model-catalog.json"), notes: string[] = [];
   const plan = !!chatGPTPlanProfile()?.connected;
   const list = (p: Promise<CatalogModel[]>) => p.catch((error: Error) => { notes.push(error.message); return [] as CatalogModel[]; });
-  const { customModels, customUrl } = await import("./custom-urls.ts"), { subscriptionInUse } = await import("./subscriptions.ts");
+  const { customModels, customUrl } = await import("./custom-urls.ts"), { listSubscriptions, subscriptionInUse } = await import("./subscriptions.ts");
+  const signedIn = (await listSubscriptions()).accounts.filter(a => a.provider === "claude" && a.signedIn).map(a => a.id);
   const own = (provider: "claude" | "codex"): CatalogModel[] | undefined => {
     const row = customUrl(subscriptionInUse(provider)), saved = defaults[provider].model;
     if (!row) return;
@@ -59,7 +60,7 @@ export async function modelDefaultsView(refresh: boolean) {
     return models.some(m => m.id === saved) ? models : [...models, { id:saved, name:saved, provider }];
   };
   const [claude, codex] = await Promise.all([
-    own("claude") ?? list(modelCatalog({ provider:"claude", auth:"oauth" }, defaults.claude.model, undefined, { file, refresh })),
+    own("claude") ?? list(modelCatalog({ provider:"claude", auth:"oauth" }, defaults.claude.model, undefined, { file, refresh, accounts:signedIn.length ? signedIn : undefined })),
     own("codex") ?? list(modelCatalog({ provider:"codex", auth:plan ? "chatgpt-plan" : "oauth" }, defaults.codex.model, undefined, { file, refresh })),
   ]);
   if (refresh) notes.push(...catalogNotes(file), ...await cliVersionNotes({ claude:!own("claude"), codex:!plan && !own("codex") }));

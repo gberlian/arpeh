@@ -9,6 +9,7 @@ import { CODEX_DEFAULT, legacyGPT } from "./provider.ts";
 export type RoleModel = { id: string; name: string; provider: "claude" | "codex" | "chatgpt" };
 const FALLBACK: RoleModel[] = [
   { id: "claude-opus-5-5", name: "Claude Opus 5.5", provider: "claude" },
+  { id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6", provider: "claude" },
   { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", provider: "claude" },
   { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", provider: "claude" },
   { id:"codex:" + CODEX_DEFAULT, name:CODEX_DEFAULT + " (Codex)", provider:"codex" },
