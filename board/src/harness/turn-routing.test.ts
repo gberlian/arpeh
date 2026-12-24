@@ -4,8 +4,8 @@ import { jsx } from 'jsx-ai/jsx-runtime';
 import { mkdtempSync,rmSync,mkdirSync,writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { turnRouter,exhaustedUntil,type RouteState } from './turn-routing.ts';
-import { chatConnection, profiles, type Profile } from './chat-models.ts';
+import { QuotaOut, turnRouter,exhaustedUntil,type RouteState } from './turn-routing.ts';
+import { comparableModels, chatConnection, profiles, type Profile } from './chat-models.ts';
 import { parseQuota } from './subscription-usage.ts';
 import { createChatGPTPlanCall } from './chatgpt-responses.ts';
 const cfg={provider:'claude',auth:'oauth',model:'claude-opus-5-6'} as const;
@@ -82,4 +82,26 @@ test('quota queue preserves two authors, one-shot model, saved choice and subseq
   for (const i of [1,2]) expect(startQueuedTurn(root,'team',chat.id,((_r:string,_w:string,_id:string,t:unknown)=>{seen.push(t);return {id:String(i)};}) as any)).toBe(true);
   expect(seen[0]).toMatchObject({id:first,author:'A',model:cfg.model,effort:'low'});
   expect(seen[1]).toMatchObject({id:second,author:'B',model:saved,effort:'high'});
+}));
+
+// Owner 24 Dec: a turn out of quota never holds its chat for hours.
+test('a model out of quota goes on with the next model that has some, returns to its own, and leaves the chat when none has any',()=>sandbox(async dir=>{
+  const far=Date.now()+3*86_400_000, out=new Set<string>([cfg.model]), states:any[]=[], asked:string[]=[];
+  const gpt={provider:'codex',auth:'chatgpt-plan',model:'gpt-6.3-astra'} as const, sonnet={...cfg,model:'claude-sonnet-5-6'};
+  const poolOf=(want:{provider:string;auth:string})=>async():Promise<Profile[]>=>[{id:want.provider==='codex'?'plan':'own',provider:want.provider,auth:want.auth} as Profile];
+  const route=turnRouter('team',cfg,true,undefined,s=>states.push(s),{pool:poolOf(cfg),usage:async(_p,model)=>out.has(model)?far:0,
+    other:async()=>[{cfg:gpt,fromName:'Opus',toName:'Astra',pool:poolOf(gpt)},{cfg:sonnet,fromName:'Opus',toName:'Sonnet',pool:poolOf(sonnet)}]});
+  const ask=()=>route(async(_p,want)=>{asked.push(want.model);return want.model;});
+  expect(await ask()).toBe(gpt.model);
+  expect(states.at(-1)).toMatchObject({model:gpt.model,switched:{from:{model:cfg.model},fromName:'Opus',toName:'Astra',until:far}});
+  out.add(gpt.model); expect(await ask()).toBe(sonnet.model); expect(states.at(-1).switched.toName).toBe('Sonnet');
+  out.add(sonnet.model);
+  const error=await ask().catch(e=>e); expect(error).toBeInstanceOf(QuotaOut); expect(error.until).toBe(far);
+  expect(states.some(s=>s.waitUntil)).toBe(false);
+  out.delete(cfg.model); expect(await ask()).toBe(cfg.model); expect(states.at(-1).switched).toBeUndefined();
+  expect(asked).toEqual([gpt.model,sonnet.model,cfg.model]);
+  // A workspace without a grant for the other provider is never moved onto it.
+  const sub=path.join(dir,'subscriptions'); mkdirSync(sub,{recursive:true});
+  writeFileSync(path.join(sub,'routing.json'),JSON.stringify({team:{claude:[],codex:[]}}));
+  expect(await comparableModels(dir,'team',cfg,cfg)).toEqual([]);
 }));

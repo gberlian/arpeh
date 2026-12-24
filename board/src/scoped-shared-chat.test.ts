@@ -72,3 +72,26 @@ test("a project-only teammate attaches a Markdown file: the agent reads its cont
     console.log("project-only teammate: plan.md reached the agent with its contents and downloads from the chat; a refused file says why");
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 35000);
+
+// Owner 24 Dec: a turn out of quota never holds a chat for hours, in a one-project teammate's chat too.
+test("a project-only teammate's turn without any quota ends at once with the time to try again, and the chat is free", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "scoped-quota-")), state = path.join(root, "state"), ray = "team", home = process.env.APETOWN_HOME;
+  process.env.APETOWN_HOME = path.join(root, "install");
+  try {
+    // This workspace may use ChatGPT only, so the test never reaches the computer's own Claude sign-in.
+    mkdirSync(path.join(root, "install", "subscriptions"), { recursive: true });
+    writeFileSync(path.join(root, "install", "subscriptions", "routing.json"), JSON.stringify({ team:{ codex:["own"], claude:[] } }));
+    mkdirSync(path.join(root, ray, ".board"), { recursive: true });
+    writeFileSync(path.join(root, ray, ".board", "harness.json"), JSON.stringify({ provider:"codex", auth:"chatgpt-plan", model:"gpt-6.2-sol", workflow:"delivery" }));
+    const project = createDeliveryProject(root, ray, { id: randomUUID(), title: "Staging" }), resetAt = Date.now() + 3 * 86_400_000;
+    const chat = new ScopedProject(root, state, undefined, (() => async () => { throw Object.assign(Error("usage limit reached"), { status:429, resetAt }); }) as never);
+    const ann = { id: randomUUID().replaceAll("-", ""), name: "Ann", username: "ann", workspace: ray, projectId: project.id, mustChange: false }, url = "https://team.test" + SCOPED_API;
+    const call = (body?: object) => chat.handle({ member: ann, url: new URL(url), method: body ? "POST" : "GET", sameOrigin: true, active: () => true,
+      request: async () => new Request(url, { method:"POST", headers:{ "content-type":"application/json" }, body: JSON.stringify(body) }) });
+    expect((await call({ text:"Is staging up?" })).status).toBe(202);
+    let view: any;
+    for (let i = 0; ; i++) { view = await (await call()).json(); if (!view.busy || i > 1500) break; await Bun.sleep(10); }
+    expect(view.busy).toBe(false);
+    expect(view.turns.at(-1).error).toBe("No connected subscription has quota left. Try again after " + new Date(resetAt).toISOString().slice(0, 16).replace("T", " ") + " UTC.");
+  } finally { if (home) process.env.APETOWN_HOME = home; else delete process.env.APETOWN_HOME; rmSync(root, { recursive: true, force: true }); }
+}, 35000);

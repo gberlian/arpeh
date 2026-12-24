@@ -513,6 +513,12 @@ aside.panel[hidden], #pveil[hidden] { display:none; }
 .chat #log .msg { font-family:system-ui, sans-serif; font-size:14px; line-height:1.58; overflow-wrap:anywhere; }
 .chat #log .turn.owner .msg p { background:var(--card); padding:7px 10px; border-radius:8px; }
 .ex.waiting .turn.owner .msg { opacity:.7; }
+.turn-switched { margin:2px 0 8px; font-size:calc(12px * var(--font-scale)); }
+.quota-wait { margin:10px 0; padding:10px 12px; border:1px solid var(--rule); border-radius:6px; }
+.quota-wait p { margin:0; }
+.quota-wait-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.quota-wait-actions select { min-width:0; max-width:100%; }
+.quota-wait output:not(:empty) { display:block; margin-top:8px; }
 .turn-waiting { margin:2px 0 10px; font-size:calc(12px * var(--font-scale)); }
 .chat #log .turn.session .msg p + p { margin-top:8px; }
 .chat #log .tool-activity { margin:0 0 6px; }

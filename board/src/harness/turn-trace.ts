@@ -26,6 +26,18 @@ export function inspectTurn(root: string, ray: string, t: TurnRecord) {
   return turnDetails(t, captures);
 }
 
+/** The price of a turn that more than one model answered: each request at its own model's rates. */
+export function mixedEstimate(steps: { provider?: string; model?: string; modelTokens?: TurnRecord["usage"] }[]): number[] | null {
+  let low = 0, high = 0;
+  for (const { provider, model, modelTokens } of steps) {
+    if (!modelTokens) continue;
+    const price = modelUsage({ provider:provider ?? "", model:model ?? "", usage:modelTokens } as Parameters<typeof modelUsage>[0]).estimate;
+    if (!price) return null;
+    low += price[0]!; high += price.at(-1)!;
+  }
+  return low === high ? [low] : [low, high];
+}
+
 export function modelUsage(t: Pick<TurnRecord, "provider" | "model"> & { usage?: TurnRecord["usage"] }) {
   const u = t.usage;
   const cached = u?.cacheReadTokens ?? 0, written = u?.cacheWriteTokens ?? 0;

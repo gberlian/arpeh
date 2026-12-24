@@ -38,7 +38,7 @@ export function projectListSignature(root: string, ray: string) {
     path.join(root, ray, "GOALS.md"), path.join(board, "tasks"),
     ...["harness.json", "settings.json", "port", "project-previews.json", "project-repos.json"].map(file => path.join(board, file)), ...publishedDirs(),
     store, ...children(store).flatMap(id => [path.join(store, id), ...children(path.join(store, id)).map(name => path.join(store, id, name))]),
-    chats, ...children(chats).flatMap(id => ["", "chat.json", "turn-checks.json", "turns"].map(name => path.join(chats, id, name))),
+    chats, ...children(chats).flatMap(id => ["", "chat.json", "turn-checks.json", "turns", "queued"].map(name => path.join(chats, id, name))),
   ]) + "#" + checksBeingWritten(ray);
 }
 
@@ -99,7 +99,8 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
         const tasks = new Map(projects.map(project => [project.id, boardTasks(root, ray!, project.id, true).map(task =>
           ({ ...task, checking: isCheckBeingWritten(ray!, task.id) || isBoardTaskChecking(root, ray!, project.id, task.id) }))]));
         return { connected: !!readConfig(root, ray!), projects: projects.map(original => {
-          const project = { ...original, agentWorking: chats.some(chat => chat.projectId === original.id && chat.running) };
+          const project = { ...original, agentWorking: chats.some(chat => chat.projectId === original.id && chat.running),
+            quotaWait: chats.find(chat => chat.projectId === original.id && chat.quotaWait)?.quotaWait };
           const repository = projectCodeRepository(root, ray!, project.id);
           const artifacts = listArtifacts(root, ray!, project.id);
           const files = repository ? repositoryPreviews(repository, artifacts.flatMap(item => item.kind === "file" ? [item.source] : []))

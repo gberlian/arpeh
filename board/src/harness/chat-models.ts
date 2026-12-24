@@ -1,12 +1,14 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { installDir } from '../config.ts';
 import { catalogFile, configForModel, modelCatalog, providerOfModel, type CatalogModel } from './model-catalog.ts';
 import { chatGPTPlanProfile } from './chatgpt-plan.ts';
-import { customModels, customProviders, customUrl, isCustomId, visibleCustomUrls } from './custom-urls.ts';
+import { customModels, customProviders, customUrl, isCustomId, readCustomUrls, visibleCustomUrls } from './custom-urls.ts';
 import { refreshCustomModels } from './custom-url-call.ts';
 import { listSubscriptions, subscriptionInUse, workspaceAccount, type SubscriptionProvider } from './subscriptions.ts';
-import { CLAUDE_CODE_EFFORTS, RELAY, type HarnessConfig } from './provider.ts';
+import { readModelDefaults } from './model-defaults.ts';
+import { CLAUDE_CODE_EFFORTS, RELAY, responsesEfforts, type HarnessConfig } from './provider.ts';
 
 /** A workspace connection is the default, not a request to reinterpret a different chat model. */
 export function chatConnection(cfg: HarnessConfig, model?: string, ray?:string): HarnessConfig {
@@ -79,4 +81,34 @@ export async function chatModels(root:string, ray:string, cfg:HarnessConfig, ref
     return listed;
   }));
   return groups.flat();
+}
+
+/** Main models, then the mid-size and the small ones: a turn out of quota goes to the nearest size first. */
+const sizeOf = (model:string) => /haiku|-luna\b/i.test(model) ? 3 : /sonnet|-sol\b|-terra\b/i.test(model) ? 2 : 1;
+/** Owner 24 Dec: the models that can continue a turn whose own model is out of quota, best first: the other provider's
+ * comparable one, then every other size this workspace may use. Of one size the workspace's own model is taken, else the
+ * board's default, else the newest. */
+export async function comparableModels(root:string, ray:string, saved:HarnessConfig, cfg:HarnessConfig):Promise<{cfg:HarnessConfig;fromName:string;toName:string}[]> {
+  const all = await chatModels(root,ray,saved), size = sizeOf(cfg.model), defaults = readModelDefaults();
+  const groups = new Map<string,CatalogModel[]>();
+  for (const m of all) {
+    if (m.unlisted && all.some(x => x.provider === m.provider && !x.unlisted) || m.provider === cfg.provider && sizeOf(m.id) === size) continue;
+    const key = m.provider+sizeOf(m.id);
+    groups.set(key,[...(groups.get(key) ?? []),m]);
+  }
+  const picks = [...groups.values()].map(models => models.find(m => m.id === saved.model) ?? models.find(m => m.id === defaults[m.provider].model) ?? models[0]!);
+  const far = (m:CatalogModel) => Math.abs(sizeOf(m.id)-size)*2+Number(m.provider === cfg.provider);
+  return picks.sort((a,b) => far(a)-far(b)).map(pick => {
+    const levels = pick.efforts?.length ? pick.efforts : pick.provider === 'claude' ? CLAUDE_CODE_EFFORTS : responsesEfforts(pick.id);
+    const effort = !cfg.effort ? defaults[pick.provider].effort : levels.includes(cfg.effort) ? cfg.effort : cfg.effort === 'ultra' ? 'max' : 'low';
+    return {cfg:{...chatConnection(saved,pick.id,ray),effort:effort && levels.includes(effort) ? effort : undefined},
+      fromName:all.find(m => m.id === cfg.model)?.name ?? cfg.model, toName:pick.name};
+  });
+}
+/** Changes when a subscription is added, removed, chosen or given a new key: what waits for quota is then tried again. */
+export function subscriptionsKey() {
+  const text = (name:string) => { try { return readFileSync(path.join(installDir(),'subscriptions',name),'utf8'); } catch { return ''; } };
+  const plan = chatGPTPlanProfile();
+  return createHash('sha256').update(JSON.stringify([text('state.json'),text('routing.json'),!!plan?.connected,plan?.email,
+    readCustomUrls().map(row => [row.id,row.url,row.key])])).digest('hex').slice(0,16);
 }

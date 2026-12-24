@@ -1,7 +1,7 @@
 import { memberName, memberAuthor } from "./people.ts";
 import { validName } from "./projects.ts";
 import { answerByRevision } from "./conditional.ts";
-import { CHAT_ID, ChatError, createProjectChat, listProjectChats, preparingProjects, projectChatContext, projectChatRevision, deleteChatTurn, projectChatTool, projectChatTurnDetails, projectChatView, queueProjectChat, resetDeliveryChat, saveChatContext, stopAllTurns, stopProjectChatTurn, updateProjectChatModel } from "./harness/project-chats.ts";
+import { CHAT_ID, ChatError, createProjectChat, listProjectChats, preparingProjects, projectChatContext, projectChatRevision, deleteChatTurn, projectChatTool, projectChatTurnDetails, projectChatView, queueProjectChat, stopWaitingForQuota, switchWaitingModel, resetDeliveryChat, saveChatContext, stopAllTurns, stopProjectChatTurn, updateProjectChatModel } from "./harness/project-chats.ts";
 import { modelChoice, onceModel, projectModelOptions, workspaceModel } from "./harness-routes.ts";
 import { readConfig } from "./harness/provider.ts";
 import { DeliveryError, hasDeliveryProjects } from "./delivery-projects.ts";
@@ -53,7 +53,11 @@ export async function handleProjectChats(req: Request, root: string, names: stri
     // Owner 7 Dec: Stop ends a running turn (model call, commands), records it as stopped by the owner and merges what
     // it changed. POST /chats/<id>/stop, or /chats/all/stop for every running turn; answers once the turns ended.
     if (id === "all" && section === "stop" && !turnId) return Response.json({ stopped: await stopAllTurns(root, ray) });
-    if (id && section === "stop" && !turnId) return Response.json(await stopProjectChatTurn(root, ray, id));
+    if (id && section === "stop" && !turnId) {
+      const by = memberName(req) || undefined;
+      if ((await req.json().catch(() => null))?.waiting === true) return Response.json(stopWaitingForQuota(root, ray, id, by));
+      return Response.json(await stopProjectChatTurn(root, ray, id));
+    }
     if (id && section === "reset" && !turnId) return Response.json(resetDeliveryChat(root, ray, id));
     const input = await req.json().catch(() => null);
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new ChatError("Invalid request.");
@@ -66,6 +70,7 @@ export async function handleProjectChats(req: Request, root: string, names: stri
     if (!cfg) throw new ChatError("Connect an AI account for this workspace first.", 409);
     const choice = modelChoice(input, workspaceModel(cfg), await projectModelOptions(cfg.provider, cfg.model, root, ray));
     if (choice.error !== undefined) throw new ChatError(choice.error, 400);
+    if (id && (input as { waiting?: unknown }).waiting === true) return Response.json(switchWaitingModel(root, ray, id, choice.model === "default" ? workspaceModel(cfg) : choice.model, choice.effort));
     if (id) return Response.json(updateProjectChatModel(root, ray, id, choice.model, choice.effort));
     if (cfg.workflow === "delivery" || hasDeliveryProjects(root, ray)) throw new ChatError("Create a project and enable its agent from the board.", 409);
     return Response.json(await createProjectChat(root, ray, { ...input, ...choice }), { status:201 });

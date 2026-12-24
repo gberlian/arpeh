@@ -358,7 +358,7 @@ A shared turn link opens the source project. **Continue** uses its saved progres
 ![[../../board/src/harness/project-chats.ts#workspaceFeed]]
 ![[../../board/src/harness/project-chats.ts#continuationMessage]]
 
-ChatGPT gets one more attempt at an interrupted response. Partial tool calls are discarded. Completed steps stay in the request; Stop, quota and explicit provider failures do not trigger this retry.
+Partial tool calls of an interrupted response are discarded and completed steps stay in the request. Stop and quota do not trigger this retry.
 
 ![[../../board/src/harness/chatgpt-responses.ts#createChatGPTPlanCall]]
 
@@ -368,7 +368,22 @@ In Settings, picking a specific workspace subscription pins that profile. Board 
 
 ![[../../board/src/harness/chat-models.ts#profiles]]
 
-A provider limit pauses the unanswered model call, not the tools. If every eligible subscription is at quota, the worker retains the turn and its history and rechecks for a switch or reset. Stop still works. A provider without a reset time is checked again after 30 minutes. Waiting does not consume the active turn budget.
+When a provider reports its limit, only the unanswered model call is repeated, never a finished tool:
+
+1. Another subscription with the same model.
+2. Another model that has quota, the other provider's comparable one first. The chat says which model it switched to and why. The next request starts on the chat's own model again.
+3. A limit that ends within two minutes is waited out inside the turn.
+4. Otherwise the turn leaves the chat and goes back to its place in the queue. Messages on the same model wait with it; messages on other models start.
+
+The chat and the project's card show the reset time in the viewer's time zone. **Switch model** runs the waiting messages on another model. **Stop** ends them for good. They start by themselves at the reset, or as soon as a subscription changes. A provider without a reset time is tried again after 30 minutes.
+
+![[../../board/src/harness/chat-models.ts#comparableModels]]
+![[../../board/src/harness/project-chats.ts#parkForQuota]]
+![[../../board/src/harness/project-chats.ts#queueState]]
+![[../../board/src/harness/project-chats.ts#resumeQuotaWaits]]
+![[../../board/src/harness/project-chats.ts#switchWaitingModel]]
+![[../../board/src/harness/project-chats.ts#stopWaitingForQuota]]
+![[../../board/src/client/workspace-legacy.js#quotaWaitNode]]
 
 ![[../../board/src/harness/turn-routing.ts#turnRouter]]
 ![[../../board/src/harness/turn-routing.ts#activeDeadline]]

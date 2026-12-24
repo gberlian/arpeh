@@ -1659,8 +1659,13 @@ function tracePayloadNode(key, label, text, fallback) {
     text != null ? h("pre", { key:"text", class:"scroll-pane", tabindex:"0", "aria-label":label }, String(text)) :
       h("p", { key:"none", class:"mute" }, fallback || "Unavailable"));
 }
+const quotaTime = ms => new Date(ms).toLocaleString([], { weekday:"short", month:"short", day:"numeric", hour:"2-digit", minute:"2-digit" });
+/** Owner 24 Dec: one plain line in the chat says which model a turn went on with, and why. */
+const switchedLine = s => s.guessed ? "Switched to " + s.toName + " because " + s.fromName + " is out of quota."
+  : "Switched to " + s.toName + ": " + s.fromName + " is out of quota until " + quotaTime(s.until) + ".";
 /** Owner 23 Dec: "Subscription changed" under a reply said too little; turn details says in plain words what happened. */
-function switchExplained(reason) {
+function switchExplained(reason, switched) {
+  if (switched) return switchedLine(switched);
   if (/previous unavailable/.test(reason)) return "The subscription this chat used before was no longer available, so another one answered.";
   if (/model or sign-in unavailable/.test(reason)) return "One subscription could not run this model or needs a new sign-in, so another one answered.";
   if (/quota reached/.test(reason)) return "One subscription was out of quota, so another one answered.";
@@ -1766,7 +1771,7 @@ function turnTraceNode(t, only) {
     h("p", { key:"meta", class:"trace-meta" }, [t.model, new Date(t.at).toLocaleTimeString(), spanMs(t.ms), t.estimate ? t.estimate.map(money).join("–") : ""].filter(Boolean).join(" · ")),
     steps.length || diagnostics ? h("label", { key:"switch", class:"sk trace-switch" }, "Raw ",
       h("input", { key:"input", type:"checkbox", role:"switch", "data-trace-switch":"1", "aria-label":"Show raw turn details" })) : null,
-    t.switchReason ? h("p", { key:"why-switched", class:"trace-meta", "data-switch-reason":"" }, switchExplained(t.switchReason)) : null,
+    t.switchReason ? h("p", { key:"why-switched", class:"trace-meta", "data-switch-reason":"" }, switchExplained(t.switchReason, t.switched)) : null,
     folds ? h("p", { key:"folds", class:"trace-meta", "data-context-folds":String(folds) }, "Earlier tool output was shortened to fit the model’s context.") : null,
     native && steps.length ? h("p", { key:"native", class:"trace-meta" }, "Codex reports aggregate usage for each turn. Its internal model request count is unavailable. Tool times measure local execution.") : null,
     stats.length ? h("dl", { key:"stats" }, stats.map(([label, value]) => h("div", { key:label }, h("dt", { key:"label" }, label), h("dd", { key:"value" }, String(value))))) : null,
@@ -3437,6 +3442,7 @@ function chatTurnNode(data, turn, current) {
         // Owner 11 Dec: Delete sits in a three-dot menu that shows when the pointer is on this row.
         !live && mayManage() && !data.feed ? h("details", { key:"menu", class:"row-menu turn-menu" }, h("summary", { key:"s", "aria-label":"Message actions" }, "⋯"),
           h("div", { key:"d" }, h("button", { type:"button", "data-delete-turn":turn.id }, "Delete message"))) : null),
+      turn.switched ? h("p", { key:"switched", class:"turn-switched mute", role:"status", "data-model-switched":"" }, switchedLine(turn.switched)) : null,
       tools,
       turn.answer ? message("reply", reply()) : null,
       turn.answer && !live && turn.produced?.length ? producedNode(turn.produced) : null,
@@ -3465,9 +3471,40 @@ function waitingTurnNode(item, data) {
   return h("div", { key:"waiting:" + item.id, class:"ex waiting", id:"turn-" + item.id, "data-waiting-turn":item.id },
     h("div", { key:"asked", class:"turn owner" }, (item.by || data.shared) ? h("small", { key:"by", class:"turn-by", "data-no-translate":"" }, item.by || "Owner") : null,
       h("div", { key:"msg", class:"msg", ref:rawHtml(html) })),
-    h("p", { key:"note", class:"turn-waiting mute" }, data?.quotaWait
-      ? "Waiting for quota · starts by itself when the subscription is switched in Settings or its quota resets" + (data.quotaWait.resetsAt ? " (" + new Date(data.quotaWait.resetsAt).toLocaleString([], { weekday:"short", hour:"2-digit", minute:"2-digit" }) + ")" : "")
+    h("p", { key:"note", class:"turn-waiting mute" }, item.quota ? "Waiting for quota"
       : data?.restartWait ? "Waiting · starts when the board has restarted" : "Waiting · answered after the current reply"));
+}
+/** Owner 24 Dec: only when nothing has quota does a message wait; the chat says until when and offers a way out right there. */
+async function endQuotaWait(button, route, body) {
+  const box = button.closest("[data-quota-wait]"), say = box.querySelector("output"), controls = box.querySelectorAll("button,select");
+  for (const el of controls) el.disabled = true;
+  say.textContent = "";
+  try {
+    const response = await withPageToken(thisChatUrl(activeChat) + route, JSON.stringify({ ...body, waiting:true }), AbortSignal.timeout(15000));
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw Error(result.error || "Could not change the waiting messages.");
+  } catch (error) { say.textContent = error.name === "TimeoutError" ? "The board did not answer. Try again." : error.message; }
+  finally { for (const el of controls) el.disabled = false; void loadParallelChat(); }
+}
+function quotaWaitNode(data) {
+  const wait = data.quotaWait;
+  if (!wait) return null;
+  const held = new Set((data.waiting || []).flatMap(item => item.quota ? [item.model || data.model] : []));
+  const choose = mayManage() || !!window.__arpehMe?.guest;
+  const fill = el => {
+    if (!el || el.options.length) return;
+    const models = workspaceCatalog?.models || [];
+    if (!models.length) { void loadWorkspaceModels().then(catalog => { workspaceCatalog ??= catalog; if (catalog.models?.length) fill(el); }).catch(() => {}); return; }
+    fillModelMenu(el, models, (models.find(m => !held.has(m.id) && !m.unlisted) || models[0]).id);
+  };
+  return h("section", { key:"quota-wait", class:"quota-wait", role:"status", "data-quota-wait":"" },
+    h("p", { key:"why" }, h("strong", null, wait.reason ? "The subscription could not be used: " + wait.reason : "No connected subscription has quota left."), " ",
+      (wait.count === 1 ? "1 message waits" : wait.count + " messages wait") + (wait.guessed ? ". The next try is " + quotaTime(wait.resetsAt) + "." : " until " + quotaTime(wait.resetsAt) + ".")),
+    choose ? h("div", { key:"actions", class:"quota-wait-actions" },
+      h("select", { key:"model", "aria-label":"Model for the waiting messages", "data-quota-model":"", ref:fill }),
+      h("button", { key:"switch", type:"button", "data-quota-switch":"", onClick:e => endQuotaWait(e.currentTarget, "/model", { model:e.currentTarget.parentElement.querySelector("select").value }) }, "Switch model"),
+      mayManage() ? h("button", { key:"stop", type:"button", class:"quiet", "data-quota-stop":"", onClick:e => endQuotaWait(e.currentTarget, "/stop", {}) }, "Stop") : null) : null,
+    h("output", { key:"say", class:"bad", "aria-live":"polite" }));
 }
 // Display only: never replace the shared chat, its busy turn, or its navigation targets.
 phoneLayout.addEventListener("change", () => {
@@ -3503,7 +3540,7 @@ function drawParallelChat(data) {
   parallelMeta.hidden = !(hiddenWork || brief || where);
   const keptTop = parallelLog.scrollTop, keptFollow = followLog;
   drawGuard = performance.now() + 250;
-  renderKeepingScroll(parallelLog, data.turns.length || data.waiting?.length ? h(Fragment, null, [...data.turns.map(turn => chatTurnNode(data, turn, current)), ...(data.waiting || []).map(item => waitingTurnNode(item, data))])
+  renderKeepingScroll(parallelLog, data.turns.length || data.waiting?.length || data.quotaWait ? h(Fragment, null, [...data.turns.map(turn => chatTurnNode(data, turn, current)), quotaWaitNode(data), ...(data.waiting || []).map(item => waitingTurnNode(item, data))])
     : h("p", { class:"mute" }, data.card ? "Tell the chat how you’d like it to work on this card." : data.feed ? "This is the workspace chat. A message sent here goes to the project it is about, and its reply shows here. Each project keeps its own chat on its page." : "Send a message to start this chat."));
   const linked = location.hash.startsWith("#turn-") && document.getElementById(location.hash.slice(1));
   if (linked && linkedTurnShown !== location.hash) {

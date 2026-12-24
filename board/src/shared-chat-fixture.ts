@@ -18,7 +18,7 @@ async function freePorts() {
 
 // Only the AI subscriptions are fixtures. Use real HTTPS sessions, worker processes, Git and chat persistence.
 type Session = {cookie:string; ask:(route:string,body?:object)=>Promise<Response>};
-export async function withTeam(run:(fixture:{ann:Session;bob:Session;agent:{id:string};owner:string;browser:import('puppeteer-core').Browser;origin:string;board:string;dir:string;project:string;gpt:string;claude:string;post:(route:string,body:object)=>Promise<Response>;loginAs:(session:Session)=>void})=>Promise<void>) {
+export async function withTeam(run:(fixture:{ann:Session;bob:Session;agent:{id:string};owner:string;browser:import('puppeteer-core').Browser;origin:string;board:string;dir:string;project:string;gpt:string;claude:string;post:(route:string,body:object)=>Promise<Response>;loginAs:(session:Session)=>void})=>Promise<void>, options:{claude?:string[];prepare?:(dir:string)=>Record<string,string>}={}) {
  const [port,teamPort,sharePort]=await freePorts(), dir=mkdtempSync(path.join(tmpdir(),'team-chat-'));
  const root=path.join(dir,'workspaces'),data=path.join(dir,'data'),home=path.join(dir,'home'),bin=path.join(dir,'bin'),code=path.join(dir,'code');
  const board=path.join(root,'team','.board'),host='board.example.test',origin='https://'+host,owner='http://127.0.0.1:'+port,ws='/api/rays/team';
@@ -34,15 +34,15 @@ export async function withTeam(run:(fixture:{ann:Session;bob:Session;agent:{id:s
  write(path.join(data,'chatgpt-plan','profile.json'),{scope:'chatgpt.tokens.use.direct',expiry:Date.now()+3600000,access:'test-not-for-browser'});
  write(path.join(board,'harness.json'),{provider:'codex',auth:'chatgpt-plan',model:'gpt-6.3-astra',workflow:'delivery'});
  const claude='claude-opus-5-6',gpt='gpt-6.3-astra';
- const entry=(id:string)=>({at:Date.now(),models:[{id,name:id}]});
- write(path.join(board,'model-catalog.json'),{claude:entry(claude),'claude-code':entry(claude),'chatgpt-plan':entry(gpt)});
+ const entry=(...ids:string[])=>({at:Date.now(),models:ids.map(id=>({id,name:id}))});
+ write(path.join(board,'model-catalog.json'),{claude:entry(claude),'claude-code':entry(claude,...options.claude ?? []),'chatgpt-plan':entry(gpt)});
  writeFileSync(path.join(bin,'claude'),`#!/bin/sh
 if [ "$1" = auth ]; then echo '{"loggedIn":true}'; exit; fi
 cat > "$HOME/fixture-prompt"
 if [ -z "$CLAUDE_CONFIG_DIR" ]; then echo '{"type":"result","is_error":true,"result":"usage limit reached"}'; exit 1; fi
 echo '{"type":"result","is_error":false,"result":"answered","structured_output":{"text":"answered by backup","calls":[]}}'
 `,{mode:0o755});
- const child=Bun.spawn([process.execPath,new URL('./server.ts',import.meta.url).pathname],{env:{NODE_ENV:'test',HOME:home,USERPROFILE:home,PATH:bin+path.delimiter+process.env.PATH,APETOWN_HOME:data,ARPEH_RELEASE_LOGS:path.join(dir,'logs'),GIT_AUTHOR_NAME:'Test',GIT_AUTHOR_EMAIL:'t@local',GIT_COMMITTER_NAME:'Test',GIT_COMMITTER_EMAIL:'t@local'},stdout:'ignore',stderr:'inherit'});
+ const child=Bun.spawn([process.execPath,new URL('./server.ts',import.meta.url).pathname],{env:{NODE_ENV:'test',HOME:home,USERPROFILE:home,PATH:bin+path.delimiter+process.env.PATH,APETOWN_HOME:data,ARPEH_RELEASE_LOGS:path.join(dir,'logs'),GIT_AUTHOR_NAME:'Test',GIT_AUTHOR_EMAIL:'t@local',GIT_COMMITTER_NAME:'Test',GIT_COMMITTER_EMAIL:'t@local',...options.prepare?.(dir)},stdout:'ignore',stderr:'inherit'});
  const req=(url:string,init?:RequestInit)=>fetch('http://127.0.0.1:'+teamPort+url,{...init,redirect:'manual',headers:{host,'x-forwarded-proto':'https',...init?.headers}});
  try {
   for(let i=0;i<80;i++){if(await fetch(owner+'/health').then(r=>r.ok,()=>false))break;await Bun.sleep(50);}

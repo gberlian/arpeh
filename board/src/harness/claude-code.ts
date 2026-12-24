@@ -118,7 +118,7 @@ export async function callClaudeCode(prompt: JsxAiNode, options: CallOptions = {
   for (const message of prepared.messages) {
     const role = message.role === "tool" ? "Tool result for " + message.toolName + (message.isError ? " (failed)" : "") :
       message.role === "assistant" ? "Previous assistant response" : "User";
-    const calls = message.role === "assistant" && message.toolCalls?.length ? "\nTool calls: " + JSON.stringify(message.toolCalls) : "";
+    const calls = message.role === "assistant" && message.toolCalls?.length ? "\nTool calls: " + JSON.stringify(message.toolCalls.map(({ id, name, args }) => ({ id, name, args }))) : "";
     content.push({ type:"text", text:role + ":\n" + message.content + calls });
     for (const image of message.attachments ?? []) {
       const file = path.resolve(cwd, image.path);

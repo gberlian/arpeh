@@ -10,21 +10,21 @@ import { createHash, randomUUID } from "node:crypto";
 import { parseRepositoryChoice, provisionRepository } from "../project-repository.ts";
 import { readFileSync } from "node:fs";
 import { activeDeadline, turnRouter } from "./turn-routing.ts";
-import { profiles } from "./chat-models.ts";
+import { comparableModels, profiles } from "./chat-models.ts";
 import { responsesEfforts } from "./provider.ts";
 import { isCustomId } from "./custom-urls.ts";
 import { callCustomUrl } from "./custom-url-call.ts";
 import { subscriptionEnv } from "./subscriptions.ts";
 import { countsOneRequest, readableTokens, shouldFold } from "./context-fold.ts";
 import { extract, callLLM, runAgent, type CanonicalToolCall, type MessageAttachment } from "jsx-ai";
-import { readConfig, usesChatGPTPlan, usesClaudeCode } from "./provider.ts";
+import { readConfig, usesChatGPTPlan, usesClaudeCode, type HarnessConfig } from "./provider.ts";
 import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
 import { callClaudeCode } from "./claude-code.ts";
 import { ChatError, queueProjectChat, sendToChat, checkoutPath, checkpointChatContext, enableDeliveryAgent, getProjectChat, mergeChatProjects, prepareProjectCheckout, runProjectChatTurn, type ChatEvent, type ChatTrace, type ProjectChat } from "./project-chats.ts";
 import { CHAT_BOARD_TOOLS, CHAT_TOOLS, DELIVERY_TOOLS, WORKSPACE_TOOLS, projectChatOptions, projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
 import { chosenModel, ranOn, withoutSenderLabels, readWorkspace, sendToWorkspace } from "./workspace-messages.ts";
 import { Confined, executeTool } from "./tool-execution.ts";
-import { capturePayload, modelUsage, type RuntimeCapture } from "./turn-trace.ts";
+import { capturePayload, mixedEstimate, modelUsage, type RuntimeCapture } from "./turn-trace.ts";
 import { projectNames } from "../projects.ts";
 import { boardProjects, projectCodeRepository, createDeliveryProject, updateDeliveryProject, deliveryProjectFolder, projectBrief, projectPreviewFile, readDeliveryPreviews } from "../delivery-projects.ts";
 import { ensurePort } from "../project-port.ts";
@@ -364,7 +364,9 @@ if (import.meta.main) {
     const options = projectChatOptions(cfg, checkout);
     // 6 Dec: a 429 with a long retry-after held a turn 20 min at 0 tokens. Claude calls go streamed with a first-byte
     // limit and one retry; jsx-ai's own retries are off so the guard is the only policy.
-    if (cfg.provider === "claude") { globalThis.fetch = guardedModelFetch(globalThis.fetch); (options as any).retries = 0; }
+    let guarded = false;
+    const guard429 = (given: object) => { if (!guarded) { guarded = true; globalThis.fetch = guardedModelFetch(globalThis.fetch); } (given as any).retries = 0; };
+    if (cfg.provider === "claude") guard429(options);
     const direct = usesChatGPTPlan(cfg);
     const nativeClaude = usesClaudeCode(cfg);
     const hostScheduled = projectAgent || direct || nativeClaude;
@@ -375,20 +377,22 @@ if (import.meta.main) {
     const duration = turnDurationMs(settings);
     const clock = activeDeadline(duration), deadline = clock.signal;
     const signal = AbortSignal.any([deadline, stop]);
-    const configured=cfg.provider===saved.provider && cfg.auth===saved.auth;
-    const routed = turnRouter(ray,cfg,configured,previous,route,{
-      pause:clock.pause,
-      // Direct ChatGPT is one connection. Additional signed-in Codex profiles are eligible for the
-      // same GPT model only when the runtime can send the exact requested thinking level.
-      pool:async()=>{
-        const primary=await profiles(ray,cfg,configured);
-        if (!direct || (cfg.effort && !responsesEfforts(cfg.model).includes(cfg.effort))) return primary;
-        const other=await profiles(ray,{...cfg,auth:"oauth"},false);
-        return [...primary,...other.filter(p=>p.id!=="own" && !primary.some(a=>a.email && a.email===p.email))];
-      },
+    const isSaved=(want:HarnessConfig)=>want.provider===saved.provider && want.auth===saved.auth;
+    // Direct ChatGPT is one connection. Additional signed-in Codex profiles are eligible for the
+    // same GPT model only when the runtime can send the exact requested thinking level.
+    const poolOf=(want:HarnessConfig)=>async()=>{
+      const primary=await profiles(ray,want,isSaved(want));
+      if (!usesChatGPTPlan(want) || (want.effort && !responsesEfforts(want.model).includes(want.effort))) return primary;
+      const other=await profiles(ray,{...want,auth:"oauth"},false);
+      return [...primary,...other.filter(p=>p.id!=="own" && !primary.some(a=>a.email && a.email===p.email))];
+    };
+    const routed = turnRouter(ray,cfg,isSaved(cfg),previous,route,{
+      pause:clock.pause, pool:poolOf(cfg),
+      // Owner 24 Dec: out of quota on every subscription of this model, the turn goes on with another one that has quota.
+      other:async()=>(await comparableModels(root,ray,saved,cfg)).map(next=>({...next,pool:poolOf(next.cfg)})),
     });
     const timeLimitMessage = "This turn reached its " + settings.maxTurnMinutes + "-minute time limit.";
-    const foldAt = midTurnFoldTokens(settings, cfg.provider, options.model || cfg.model);
+    let foldAt = midTurnFoldTokens(settings, cfg.provider, options.model || cfg.model);
     const execute = projectChatTools(root, ray, checkout, signal, chat, {ownerAccess, turnId, context: opening});
     // The opening message (context file + new message) stays fixed for the whole turn, so the provider can cache the
     // request prefix (owner 6 Dec): a checkpoint rewrites the file now and takes effect from the next turn. One
@@ -411,9 +415,8 @@ if (import.meta.main) {
         return { content:(error as Error).message, isError:true };
       }
     };
-    const overflowFold = (messages: readonly unknown[], before: number, step: number) => {
-      const estimate = promptTokens + readableTokens(messages.slice(before));
-      if (!shouldFold(estimate, foldAt, messages.slice(compactThrough, before))) return;
+    const overflowFold = (messages: readonly unknown[], before: number, step: number, estimate = promptTokens + readableTokens(messages.slice(before))) => {
+      if (!shouldFold(estimate, foldAt, messages.slice(compactThrough, before))) return false;
       // Everything before the last step's results shrinks; the results the model has not seen yet stay whole.
       compactThrough = before;
       try { context = readFileSync(contextPath(path.join(root, ray, ".board", "harness", "chats", id)), "utf8"); } catch {}
@@ -423,6 +426,7 @@ if (import.meta.main) {
         ...((trace as ChatTrace & { folds?: { step: number; tokens: number; at: string }[] }).folds ?? []), { step, tokens: estimate, at: new Date().toISOString() }];
       record({ kind: "start", id: "fold-" + step, step, at: new Date().toISOString(), name: "context_fold", title: note, input: { tokens: estimate } });
       record({ kind: "end", id: "fold-" + step, at: new Date().toISOString(), durationMs: 0, output: note, size: note.length, failed: false });
+      return true;
     };
     // Owner 7 Dec: after N steps without a file change in the checkout or a board edit, the next model call carries one line asking
     // for a reply (once per turn; Settings > Board). It stays on that tool result for the rest of the turn.
@@ -456,20 +460,36 @@ if (import.meta.main) {
       return result;
     };
     const runScheduled = scheduleTools(runTool);
+    // The model that answers now, and the step it was asked. After a switch the same step goes to the other provider,
+    // with every finished tool result, shortened first when that model's window is smaller.
+    let active: HarnessConfig = cfg, asked: { before: number; step: number; messages: readonly unknown[]; compose: () => ReturnType<typeof projectChatRequest>; refit?: ReturnType<typeof projectChatRequest> } | undefined;
+    const fitTo = (want: HarnessConfig, given: Record<string, unknown>) => {
+      if (want !== active) {
+        active = want;
+        foldAt = midTurnFoldTokens(settings, want.provider, want.model);
+        Object.assign(trace, { model:want.model, provider:want.provider, auth:want.auth });
+        if (asked && overflowFold(asked.messages, asked.before, asked.step, promptTokens)) asked.refit = asked.compose();
+      }
+      if (want === cfg) return given;
+      const next = projectChatOptions(want, checkout);
+      if (want.provider === "claude") guard429(next);
+      return { ...Object.fromEntries(Object.entries(given).filter(([key]) => !(key in options))), ...next };
+    };
     const meteredSteps = new Set<number>();
     try {
       const result = await runAgent({
         // This process serves just this turn. Reset the selected profile before each provider call,
         // including after a quota switch. Never change the shared HTTP server's environment.
-        call:(prompt,o) => routed(async profile => {
+        call:(built,given) => routed(async (profile,want) => {
+          const o = fitTo(want,(given ?? {}) as Record<string, unknown>) as NonNullable<typeof given>, prompt = asked?.refit ?? built;
           if (isCustomId(profile.id)) return callCustomUrl(profile.id,prompt,o,p=>liveOutput.note("model",{tail:p.text.slice(-6000),thinking:p.thinkingTokens,chars:p.chars}));
           if (profile.auth==="chatgpt-plan") return createChatGPTPlanCall()(prompt,o);
           if (profile.auth==="apikey" || profile.id==="relay") return callLLM(prompt,o);
-          subscriptionEnv(cfg.provider,profile.id,process.env);
-          if (direct) return callLLM(prompt,{...o,runtime:"codex"});
-          if (cfg.provider==="claude") {
+          subscriptionEnv(want.provider,profile.id,process.env);
+          if (usesChatGPTPlan(want)) return callLLM(prompt,{...o,runtime:"codex"});
+          if (want.provider==="claude") {
             process.env.APETOWN_CLAUDE_SUBSCRIPTION=profile.id;
-            if (usesClaudeCode(cfg) || (cfg.auth==="oauth" && Bun.which("claude") && cfg.effort))
+            if (usesClaudeCode(want) || (want.auth==="oauth" && Bun.which("claude") && want.effort))
               return callClaudeCode(prompt,o,p=>liveOutput.note("model",{tail:p.text.slice(-6000),thinking:p.thinkingTokens,chars:p.chars}),profile.id);
           }
           return callLLM(prompt,o);
@@ -481,6 +501,7 @@ if (import.meta.main) {
           stepBoundary = messages.length;
           overflowFold(messages, before, step);
           if (nudgeIndex < 0) nudge(messages, step);
+          const compose = () => {
           const turn = messages.slice(history.length).map((message, offset) => {
             const index = history.length + offset;
             const shown = index < compactThrough && message.role === "tool"
@@ -499,13 +520,16 @@ if (import.meta.main) {
             capturePayload(capture, "request", extracted);
           } catch { capture.requestOmitted = true; }
           return prompt;
+          };
+          asked = { messages, before, step, compose };
+          return compose();
         },
         executeTool: async (call, context) => {
           // Keep the meter in the canonical tool result so an ordinary Codex step can continue its thread.
           const includeMeter = !meteredSteps.has(context.step);
           if (includeMeter) meteredSteps.add(context.step);
           const result = await (hostScheduled ? runScheduled(call, context.step) : executeWithContext(call));
-          const output = cfg.provider === "codex" || nativeClaude ? result : { content:result.content, isError:result.isError };
+          const output = active.provider === "codex" || usesClaudeCode(active) ? result : { content:result.content, isError:result.isError };
           if (includeMeter) {
             const usage = modelUsage({ model:trace.model, provider:trace.provider, usage:context.usage });
             const cost = usage.estimate?.map(value => "$" + value.toFixed(4)).join("–") ?? "unavailable";
@@ -517,7 +541,7 @@ if (import.meta.main) {
         },
         onEvent: event => {
           const { step } = event.context;
-          if (event.type === "model_start" && direct) {
+          if (event.type === "model_start" && usesChatGPTPlan(active)) {
             const entry = trace.steps[step] ??= { index:step, capture:{} };
             entry.modelStartedMs = Date.now() - turnStarted;
           } else if (event.type === "tool_start" && !hostScheduled) {
@@ -543,15 +567,16 @@ if (import.meta.main) {
             if (response.request?.body) {
               const request: RuntimeCapture = { runtimeRequest: true };
               capturePayload(request, "request", response.request.body);
-              if (direct || request.request !== undefined) entry.capture = request;
+              if (usesChatGPTPlan(active) || request.request !== undefined) entry.capture = request;
             }
             capturePayload(entry.capture, "response", response.raw ?? response);
             entry.responseText = response.text?.slice(0, 8000);
             if (response.text?.trim() && response.toolCalls?.length)
               record({ kind:"say", id:"say:" + step, step, at:new Date().toISOString(), text:response.text.trim().slice(0, 2000) });
             if (response.usage && countsOneRequest(response.raw)) promptTokens = modelUsage({ model:trace.model, provider:trace.provider, usage:{ thinkingTokens:0, ...response.usage } }).input?.total || promptTokens;
+            Object.assign(entry, { model:active.model, provider:active.provider });
             if (response.usage) entry.modelTokens = { thinkingTokens: 0, ...response.usage };
-            if (cfg.provider === "codex" && !direct) recordCodexItems(response.raw, step, record);
+            if (active.provider === "codex" && !usesChatGPTPlan(active)) recordCodexItems(response.raw, step, record);
           }
         },
         callOptions: options,
@@ -586,6 +611,7 @@ if (import.meta.main) {
       return last.text.trim();
     } finally {
       trace.ms = Date.now() - started;
+      if (new Set(trace.steps.flatMap(step => step?.model ?? [])).size > 1) trace.estimate = mixedEstimate(trace.steps);
       try { recordTrace(trace); } catch (error) { console.error("Could not save chat trace:", error); }
     }
   });
