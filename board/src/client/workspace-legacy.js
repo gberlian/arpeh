@@ -4243,21 +4243,21 @@ function projectPreview(project) {
   return options.find(preview => preview.key === OUTCOME_KEY) || options[0];
 }
 /** Owner 22 Dec: a published project shows its public address, the version live there and a plain notice with Publish
- * when that version is older than main; the switch says whether finished changes publish by themselves. */
+ * when that version is older than main. Owner 23 Dec: no switch, finished changes always publish by themselves. */
 function publishedNode(project) {
   const sites = project.published || [];
-  if (!sites.length && !project.publishOnChange) return null;
+  if (!sites.length) return null;
   const site = item => h('span', { class:'public-site' },
     h('a', { href:String(item.url), target:'_blank', rel:'noopener noreferrer' }, String(item.host)),
     ' · ' + (item.commit ? 'live ' + String(item.commit).slice(0, 7) : 'live version not recorded'),
     item.state === 'behind' ? h('span', { class:'public-behind' }, ' · site is behind: ' + (item.behindBy || 'newer') + (item.behindBy === 1 ? ' newer commit' : ' newer commits') + ' not published') :
       item.state === 'differs' ? h('span', { class:'public-behind' }, ' · site runs a version that is not on main') : null,
-    (item.state === 'behind' || item.state === 'differs') && mayManage()
+    (item.state === 'behind' || item.state === 'differs') && !item.release && mayManage()
       ? h('button', { type:'button', class:'public-publish', 'data-publish-project':project.id, 'data-publish-url':String(item.url) }, 'Publish') : null);
   return h('div', { key:'brief:public', class:'brief-field public-field' }, h('span', { class:'brief-field-label' }, 'Public'),
-    h('span', { class:'public-sites' }, ...(sites.length ? sites.map(site) : [h('span', { class:'public-site' }, 'no public address yet')]),
-      mayManage() ? h('label', { class:'public-auto' }, h('input', { type:'checkbox', 'data-publish-auto':project.id, ...(project.publishOnChange ? { checked:'' } : {}) }), ' Publish finished changes')
-        : project.publishOnChange ? h('span', { class:'public-auto' }, 'Publishes finished changes') : null));
+    h('span', { class:'public-sites' }, ...sites.map(site), h('span', { class:'public-auto' }, 'Publishes automatically'),
+      ...sites.filter(item => item.release?.failed).map(item => h('span', { class:'public-behind', 'data-release-failed':String(item.host) },
+        h('span', null, 'Last release failed'), item.release.reason ? ' · ' + item.release.reason : ''))));
 }
 document.addEventListener('click', async event => {
   const button = event.target.closest?.('[data-publish-project]');
@@ -4269,12 +4269,6 @@ document.addEventListener('click', async event => {
     button.textContent = 'Sent to the agent';
     void loadParallelChats();
   } catch (error) { button.disabled = false; alert(error.message); }
-});
-document.addEventListener('change', async event => {
-  const box = event.target.closest?.('[data-publish-auto]');
-  if (!box) return;
-  try { await projectAction(deliveryUrl + '/' + box.dataset.publishAuto + '/edit', { publishOnChange:box.checked }); void loadDeliveryBoard(); }
-  catch (error) { box.checked = !box.checked; alert(error.message); }
 });
 function previewNode(preview, project) {
   if (!preview) return h('section', { class:'delivery-preview', 'data-preview-key':'' });

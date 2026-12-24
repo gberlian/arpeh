@@ -396,5 +396,7 @@
   "Earlier tool output was shortened to fit the model’s context.": "Более ранний вывод инструментов сокращён, чтобы уместиться в контекст модели.",
   "Chat messages": "Сообщения в чате",
   "Mine": "Мои",
-  "Everyone": "Все"
+  "Everyone": "Все",
+  "Publishes automatically": "Публикуется автоматически",
+  "Last release failed": "Последний выпуск не удался"
 }

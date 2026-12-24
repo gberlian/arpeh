@@ -32,8 +32,25 @@ test("a published project's agent context names its public address, the live ver
     console.log(line);
     expect(line).toContain("live version " + f.live.slice(0, 7));
     expect(line).toContain("behind");
-    expect(context).toContain("Publishes finished changes: off");
+    expect(context).toContain("Publishes automatically: once a finished change's tests pass");
   } finally { f.done(); }
+});
+
+// Owner 23 Dec: finished changes publish by themselves, and never twice where a release process already does it.
+test("a project publishes automatically, except where its own release process does, whose last failure is shown", async () => {
+  const f = fixture(), logs = path.join(f.root, "logs"), last = path.join(logs, "scrapjaw-release", "last.json");
+  mkdirSync(path.dirname(last), { recursive: true });
+  process.env.ARPEH_RELEASE_LOGS = logs;
+  const site = async () => (await (await handleDeliveryProjects(new Request("http://127.0.0.1/api/rays/gamedev/projects"), f.root, ["gamedev"], true))!.json()).projects.find((p: { id: string }) => p.id === f.id).published[0];
+  try {
+    expect((await site()).release).toBeUndefined();
+    writeFileSync(last, JSON.stringify({ result: "refused", reason: "Not released: tests fail", commit: "abc" }));
+    const context = projectAgentContext(f.root, "gamedev", f.id);
+    expect(context).toContain("Never publish it yourself. Its last release failed: Not released: tests fail");
+    expect(context).not.toContain("Publishes automatically: once");
+    writeFileSync(last, JSON.stringify({ result: "released", reason: "already live" }));
+    expect(projectAgentContext(f.root, "gamedev", f.id)).toContain("Its last release succeeded.");
+  } finally { delete process.env.ARPEH_RELEASE_LOGS; f.done(); }
 });
 
 test("the board's project list shows a project whose live version is older than main as behind", async () => {

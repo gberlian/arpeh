@@ -421,11 +421,15 @@ A project's public address and the commit live there come only from the records 
 
 ![[../../board/src/published-apps.ts#projectPublished]]
 
-The agent's opening context carries them, with whether finished changes publish by themselves (the project's `publishOnChange`, off unless the owner turns it on):
+An address with its own release process on this server, such as VelenieBot's, is published by that process alone. The board shows the reason when its last run failed:
+
+![[../../board/src/published-apps.ts#releaseOf]]
+
+The agent's opening context carries the addresses. The agent publishes a finished change once its tests pass, except where such a process does it:
 
 ![[../../board/src/published-apps.ts#publishedContext]]
 
-The project page shows each address beside Objective and Purpose, a "site is behind" notice with Publish when main is newer (Publish asks the project's agent to publish), and the switch:
+The project page shows each address beside Objective and Purpose, a "site is behind" notice with Publish when main is newer (Publish asks the project's agent to publish), and the last failed release of an address with its own release process:
 
 ![[../../board/src/client/workspace-legacy.js#publishedNode]]
 

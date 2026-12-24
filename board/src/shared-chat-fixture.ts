@@ -42,7 +42,7 @@ cat > "$HOME/fixture-prompt"
 if [ -z "$CLAUDE_CONFIG_DIR" ]; then echo '{"type":"result","is_error":true,"result":"usage limit reached"}'; exit 1; fi
 echo '{"type":"result","is_error":false,"result":"answered","structured_output":{"text":"answered by backup","calls":[]}}'
 `,{mode:0o755});
- const child=Bun.spawn([process.execPath,new URL('./server.ts',import.meta.url).pathname],{env:{NODE_ENV:'test',HOME:home,USERPROFILE:home,PATH:bin+path.delimiter+process.env.PATH,APETOWN_HOME:data,GIT_AUTHOR_NAME:'Test',GIT_AUTHOR_EMAIL:'t@local',GIT_COMMITTER_NAME:'Test',GIT_COMMITTER_EMAIL:'t@local'},stdout:'ignore',stderr:'inherit'});
+ const child=Bun.spawn([process.execPath,new URL('./server.ts',import.meta.url).pathname],{env:{NODE_ENV:'test',HOME:home,USERPROFILE:home,PATH:bin+path.delimiter+process.env.PATH,APETOWN_HOME:data,ARPEH_RELEASE_LOGS:path.join(dir,'logs'),GIT_AUTHOR_NAME:'Test',GIT_AUTHOR_EMAIL:'t@local',GIT_COMMITTER_NAME:'Test',GIT_COMMITTER_EMAIL:'t@local'},stdout:'ignore',stderr:'inherit'});
  const req=(url:string,init?:RequestInit)=>fetch('http://127.0.0.1:'+teamPort+url,{...init,redirect:'manual',headers:{host,'x-forwarded-proto':'https',...init?.headers}});
  try {
   for(let i=0;i<80;i++){if(await fetch(owner+'/health').then(r=>r.ok,()=>false))break;await Bun.sleep(50);}

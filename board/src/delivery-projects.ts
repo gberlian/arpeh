@@ -113,8 +113,6 @@ export type DeliveryProject = {
   expectations: string[];
   purpose?: string;
   previewSource?: string;
-  /** Owner 22 Dec: finished changes go to the public address in the same turn (off unless the owner turns it on). */
-  publishOnChange?: boolean;
   createdAt: string;
 };
 export type Artifact = {
@@ -206,9 +204,7 @@ export function updateDeliveryProject(root: string, ray: string, id: string, inp
     !!repo && repositoryPreviews(repo).some(file => "repo:" + file.name === source) ||
     listArtifacts(root, ray, id).some(artifact => artifact.kind === "file" && /\.(html|md|txt|png|jpe?g|gif|webp)$/i.test(artifact.filename) && "file:" + artifact.id === source);
   if (!available) throw new DeliveryError("Choose an available preview.");
-  if (input.publishOnChange !== undefined && typeof input.publishOnChange !== "boolean") throw new DeliveryError("Choose whether finished changes publish.");
-  const publish = input.publishOnChange === undefined ? {} : { publishOnChange: input.publishOnChange as boolean };
-  const project: DeliveryProject = { ...existing, ...brief, previewSource:source || undefined, ...publish };
+  const project: DeliveryProject = { ...existing, ...brief, previewSource:source || undefined };
   atomicWrite(path.join(deliveryProjectFolder(root, ray, id), "project.json"), JSON.stringify(project, null, 2) + "\n");
   return project;
 }

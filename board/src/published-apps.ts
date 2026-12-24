@@ -5,7 +5,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { installDir } from "./config.ts";
 
-export type PublishRecord = { host: string; url?: string; workspace?: string; project?: string; repository?: string; commit?: string; publishedAt?: string; runs?: string };
+export type PublishRecord = { host: string; url?: string; workspace?: string; project?: string; repository?: string; commit?: string; publishedAt?: string; runs?: string; release?: Release };
+/** The last run of an address’s own release process on this server. */
+export type Release = { failed: boolean; reason?: string; commit?: string; finishedAt?: string };
 export type Published = PublishRecord & { url: string; head?: string; state: "current" | "behind" | "differs" | "unknown"; behindBy?: number };
 
 /** Folders holding the publish records: ARPEH_PUBLISHED_DIRS, else the board setting publishedDirs, else the install's own
@@ -33,6 +35,17 @@ export function publishRecords(dirs = publishedDirs()): PublishRecord[] {
   return [...newest.values()];
 }
 
+/** Owner 23 Dec: an address with its own release process (VelenieBot: velenie.arpeh.xyz and /var/log/velenie-release/last.json)
+ * is published by that process alone; the board only shows its last result. */
+function releaseOf(host: string): Release | undefined {
+  const file = path.join(process.env.ARPEH_RELEASE_LOGS || "/var/log", host.split(".")[0] + "-release", "last.json");
+  try {
+    const last = JSON.parse(readFileSync(file, "utf8"));
+    const text = (value: unknown) => typeof value === "string" ? value.slice(0, 500) : undefined;
+    return { failed: last.result !== "released", reason: text(last.reason), commit: text(last.commit), finishedAt: text(last.finishedAt) };
+  } catch { return undefined; }
+}
+
 function git(repo: string, args: string[]) {
   const result = Bun.spawnSync(["git", "-C", repo, ...args], { stdout: "pipe", stderr: "ignore" });
   return result.exitCode === 0 ? result.stdout.toString().trim() : undefined;
@@ -42,6 +55,7 @@ function git(repo: string, args: string[]) {
 export function projectPublished(ray: string, projectId: string, repository: string | undefined, mainRef = "HEAD", records = publishRecords()): Published[] {
   const repo = repository && path.resolve(repository);
   return records.filter(record => record.workspace === ray && record.project === projectId || !!repo && !!record.repository && path.resolve(record.repository) === repo)
+    .map(record => ({ ...record, release: releaseOf(record.host) }))
     .map(record => {
       const url = record.url || "https://" + record.host + "/";
       const head = repo ? git(repo, ["rev-parse", "--verify", "--quiet", mainRef + "^{commit}"]) : undefined;
@@ -63,16 +77,16 @@ function standing(site: Published) {
   return "its version against main is unknown";
 }
 
-/** The agent's opening context: its public addresses, live versions and whether finished changes publish by themselves. */
-export function publishedContext(ray: string, projectId: string, repository: string | undefined, mainRef: string, publishOnChange: boolean) {
+/** The agent's opening context: its public addresses, live versions and who publishes its finished changes. */
+export function publishedContext(ray: string, projectId: string, repository: string | undefined, mainRef: string) {
   const sites = projectPublished(ray, projectId, repository, mainRef);
-  if (!sites.length && !publishOnChange) return "";
+  if (!sites.length) return "";
+  const own = sites.filter(site => !site.release), watched = sites.filter(site => site.release);
   return ["## Public address",
-    ...(sites.length ? sites.map(site => "- " + site.url + " · live version " + (site.commit ? site.commit.slice(0, 7) : "not recorded") +
-      (site.publishedAt ? ", published " + site.publishedAt.slice(0, 16).replace("T", " ") + " UTC" : "") + (site.runs ? " from the " + site.runs : "") + " · " + standing(site))
-      : ["No public address is recorded for this project; it gets one only when the owner asks."]),
-    publishOnChange
-      ? "Publishes finished changes: on. Publish each finished change in this turn with the cloudflare-host skill's publish command, confirm the address serves the new commit, and give the link in your reply."
-      : "Publishes finished changes: off. Publish only when the owner asks; when a finished change is not published, say in your reply that the public address still runs the older version.",
+    ...sites.map(site => "- " + site.url + " · live version " + (site.commit ? site.commit.slice(0, 7) : "not recorded") +
+      (site.publishedAt ? ", published " + site.publishedAt.slice(0, 16).replace("T", " ") + " UTC" : "") + (site.runs ? " from the " + site.runs : "") + " · " + standing(site)),
+    ...(own.length ? ["Publishes automatically: once a finished change's tests pass, publish it in this turn with the cloudflare-host skill's publish command" + (watched.length ? " (" + own.map(site => site.url).join(", ") + ")" : "") + ", confirm the address serves the new commit, and give the link in your reply."] : []),
+    ...watched.map(site => site.url + " is published by its own release process after its tests pass. Never publish it yourself. " +
+      (site.release!.failed ? "Its last release failed: " + (site.release!.reason ?? "no reason recorded") : "Its last release succeeded.")),
   ].join("\n");
 }
