@@ -599,6 +599,22 @@ export class ScopedProject {
           grant.projectId,
         ),
       });
+    if (safe && url.pathname === `${SCOPED_API}/uploads`)
+      return Response.json(
+        this.history(grant)
+          .flatMap((turn) =>
+            (turn.images ?? []).map(({ name, file }) => ({
+              name,
+              file,
+              turn: turn.id,
+              at: turn.at,
+              sender: turn.by || "Member",
+              project: grant.projectId,
+            })),
+          )
+          .reverse(),
+        { headers: { "cache-control": "private, no-store" } },
+      );
     if (safe && url.pathname.startsWith(`${SCOPED_API}/files/`)) {
       // Only a file sent in this project's conversation.
       const file = url.pathname.slice(`${SCOPED_API}/files/`.length);

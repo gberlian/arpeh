@@ -851,3 +851,29 @@ Only line-oriented scripts are supported, not full-screen terminal apps or exter
 ![[../../board/src/harness/interactive.ts#terminalTool]]
 
 ![[../../board/src/client/terminal.tsx#watchTerminal]]
+
+## Decision assignments
+
+Choose **Assign to** on an open decision. Only current workspace members are eligible. Assignment never changes who can answer. **Sound on** enables a chime for new assignments while the board is open, subject to notification settings and browser audio permission.
+
+![[../../board/src/assignments.ts#assignments]]
+
+![[../../board/src/client/assignments.tsx#watchAssignments]]
+
+## Files
+
+**Files** lists message attachments, not authored Documents. Search by filename, download, or jump to the original turn. A project-only login sees only its own project conversation.
+
+![[../../board/src/harness/project-chats.ts#chatUploads]]
+
+![[../../board/src/client/uploads.tsx#showUploads]]
+
+## Quote images
+
+In **Read**, select text or choose **Quote** beside a heading. Copy or download the current PNG; use the arrows for longer passages. Rendering stays in the browser.
+
+![[../../board/src/client/quote.tsx#quoteActions]]
+
+![[../../board/src/client/quote.tsx#quoteLines]]
+
+![[../../board/src/client/quote.tsx#quotePreview]]

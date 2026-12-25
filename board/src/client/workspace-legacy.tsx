@@ -1,5 +1,7 @@
 /** @jsxImportSource tradjs/client */
 // @ts-nocheck Not typed yet: parts move from here into typed modules one at a time.
+import { watchAssignments, assignPicker } from "./assignments";
+import { showUploads } from "./uploads";
 import { watchSent } from "./sent-status";
 import { watchTerminal } from "./terminal";
 import { currentModels, fillModelMenu } from "./model-menu";
@@ -848,7 +850,12 @@ export async function mountWorkspaceLegacy({
     return typeof P !== "undefined" && P?.decisionEnabled === false;
   }
   function decisionSharingNode(c) {
-    if (!c.decisionItem?.decision || decisionLocked(c)) return null;
+    if (
+      window.__arpehMe?.guest ||
+      !c.decisionItem?.decision ||
+      decisionLocked(c)
+    )
+      return null;
     return (
       <section class="decision-sharing">
         <div class="decision-share-actions">
@@ -903,6 +910,10 @@ export async function mountWorkspaceLegacy({
           "/api/decisions/share",
           JSON.stringify({ ray: c.decisionRay || RAY, id: c.decision, op }),
         );
+        if (result.status === 403) {
+          section.hidden = true;
+          return;
+        }
         const data = await result.json();
         if (!result.ok)
           throw Error(data.error || "Could not share this decision.");
@@ -2303,6 +2314,13 @@ export async function mountWorkspaceLegacy({
       ?.addEventListener("click", () =>
         showNewChat({ result: id, index: i, title: c.text }),
       );
+    if (pendingChoice && c.decision && !decisionLocked(c))
+      assignPicker(
+        pbody.querySelector(".pcard"),
+        RAY,
+        c.decision,
+        () => DECISION_TOKEN,
+      );
     loadDecisionSharing(c);
     drawCardChats();
     showPanel();
@@ -3172,10 +3190,17 @@ export async function mountWorkspaceLegacy({
           </div>
         </div>,
       );
+      if (x.state === "pending" && !decisionLocked(c))
+        assignPicker(
+          pbody.querySelector(".pcard"),
+          ray,
+          id,
+          () => DECISION_TOKEN,
+        );
       loadDecisionSharing(c, shareNow);
       showPanel();
     };
-    if (local?.decision) return show(local);
+    if (local?.decision && !fromChat) return show(local);
     if (ray === RAY && P?.decisionEnabled === false) return;
     beginPanel({ decisionLoading: id });
     const request = docRequest;
@@ -14265,7 +14290,23 @@ export async function mountWorkspaceLegacy({
       .closest(".chat")
       .classList.toggle("has-project-details", show);
     paintFolderButtons();
-    if (!show) return;
+    if (!show) {
+      if (projectDetails.firstElementChild?.hasAttribute("data-files-url"))
+        projectDetails.replaceChildren();
+      return;
+    }
+    if (projectDetail === "files") {
+      projectDetails.rendered = null;
+      showUploads(
+        projectDetails,
+        RAY,
+        workspaceView ? "" : project.id,
+        access?.api,
+      );
+      return;
+    }
+    if (projectDetails.firstElementChild?.hasAttribute("data-files-url"))
+      projectDetails.replaceChildren();
     const data = detailCache.get(project.id + ":" + projectDetail);
     const nodes = tradNodes(
       ...(projectDetail === "services"
@@ -14443,6 +14484,12 @@ export async function mountWorkspaceLegacy({
     if (commit) {
       e.preventDefault();
       openCommitDiff(commit);
+      return;
+    }
+    if (e.target.closest("[data-file-jump]")) {
+      showProjectDetails("chat");
+      linkedTurnShown = "";
+      chatSignature = "";
       return;
     }
     if (e.target.closest("[data-services-refresh]")) {
@@ -15990,6 +16037,7 @@ export async function mountWorkspaceLegacy({
     }
   };
 
+  watchAssignments(RAY, (id) => openDecision(RAY, id, false, false, true));
   // Browser notifications for turn ends and failed checks (see turn-notify-client.ts).
   const notifyBell = document.getElementById("notify-bell");
   const NOTIFY_KEY = "apetown-notify";

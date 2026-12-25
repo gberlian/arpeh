@@ -1,15 +1,26 @@
 /** The look of the document window's Read tab. Source Serif 4 ships with the board, italics and Cyrillic included,
  * so a document reads the same offline; the person's font, size, spacing and width settings override it. */
-export const READING_FONTS = ['latin-normal', 'latin-italic', 'cyrillic-normal', 'cyrillic-italic'].map(name => 'source-serif-4-' + name + '.woff2');
+export const READING_FONTS = [
+  "latin-normal",
+  "latin-italic",
+  "cyrillic-normal",
+  "cyrillic-italic",
+].map((name) => "source-serif-4-" + name + ".woff2");
 const RANGES: Record<string, string> = {
-  latin: 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD',
-  cyrillic: 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116',
+  latin:
+    "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+  cyrillic: "U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116",
 };
 const face = (file: string) => {
-  const [script, style] = file.replace('source-serif-4-', '').replace('.woff2', '').split('-') as [string, string];
+  const [script, style] = file
+    .replace("source-serif-4-", "")
+    .replace(".woff2", "")
+    .split("-") as [string, string];
   return `@font-face{font-family:'Source Serif 4';src:url(/board/vendor/fonts/${file}) format('woff2');font-style:${style};font-weight:200 900;font-display:swap;unicode-range:${RANGES[script]}}`;
 };
-export const READER_CSS = READING_FONTS.map(face).join('') + `
+export const READER_CSS =
+  READING_FONTS.map(face).join("") +
+  `
 aside.panel.wide:not([hidden]):has(.document-reader:not([hidden])) { width:min(1320px, calc(100vw - 32px)); top:4vh; height:92vh; max-height:92vh; display:flex; flex-direction:column; overflow:hidden; padding-bottom:0; }
 aside.panel.wide:has(.document-reader:not([hidden])) > .close { position:absolute; top:14px; right:16px; z-index:2; }
 aside.panel.wide:has(.document-reader:not([hidden])) #pbody { flex:1; min-height:0; display:flex; flex-direction:column; }
@@ -67,6 +78,11 @@ aside.panel .document-reader .reader-scroll:focus-visible { outline:none !import
 .reader-embed-body > iframe { display:block; width:100%; aspect-ratio:16/9; border:0; }
 .reader-text :is(.hljs-keyword,.hljs-built_in,.hljs-literal) { color:var(--syntax-keyword); } .reader-text .hljs-string { color:var(--syntax-string); } .reader-text .hljs-number { color:var(--syntax-number); }
 .reader-text :is(.hljs-variable,.hljs-type) { color:var(--syntax-type); } .reader-text :is(.hljs-attr,.hljs-title) { color:var(--syntax-title); } .reader-text .hljs-comment { color:var(--mute); font-style:italic; }
+.reader-text [data-quote-section] {vertical-align:middle;margin-left:8px;padding:2px 7px;font:normal 12px system-ui;user-select:none;color:var(--mute);border:1px solid var(--rule);border-radius:12px}
+.reader-text [data-quote-section]::after {content:'Quote'}
+.reader-scroll [data-quote-selection]:not([hidden]) {position:sticky;bottom:12px;display:block;margin:auto;z-index:3;background:var(--text);color:var(--ink);padding:8px 14px;border-radius:18px}
+#quote-preview{width:min(500px,96vw);max-height:94dvh;padding:14px;border:1px solid var(--rule);border-radius:14px;color:var(--text);background:var(--ink)}#quote-preview::backdrop{background:#12171c99}
+#quote-preview canvas{display:block;margin:12px auto;width:100%;max-height:68dvh;object-fit:contain}#quote-preview :is(header,footer){display:flex;align-items:center;gap:6px;justify-content:space-between;flex-wrap:wrap;font-size:14px}#quote-preview button,#quote-preview a{padding:7px;border:1px solid var(--rule);border-radius:8px}#quote-preview a{background:var(--text);color:var(--ink)}
 .reader-bar { grid-column:2; display:flex; align-items:center; justify-content:center; gap:12px; min-height:48px; padding:6px 16px; border-top:1px solid var(--rule); font:400 calc(13.5px * var(--font-scale, 1))/1.3 var(--font, system-ui); }
 .document-reader.single .reader-bar { grid-column:1; } .reader-bar:empty { display:none; }
 .reader-bar button { display:inline-flex; align-items:center; gap:6px; min-width:0; } .reader-bar [data-reader=prev], .reader-bar [data-reader=next] { flex:1 1 0; } .reader-bar [data-reader=next] { justify-content:flex-end; }

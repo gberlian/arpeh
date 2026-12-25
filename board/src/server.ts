@@ -35,6 +35,8 @@ import {
   handleDecisionsApi,
   MAX_ANSWER_BYTES,
 } from "./decisions.ts";
+import { chatUploads } from "./harness/project-chats";
+import { assignments } from "./assignments";
 import { DecisionSharing } from "./decision-sharing.ts";
 import { CheckService, handleChecksApi } from "./checks.ts";
 import { handleProjects } from "./projects-api.ts";
@@ -750,7 +752,47 @@ async function serveBoard(
       },
     };
     const hit = polled ? keptAnswer(asking, pollKey, polled) : null;
-    if (image && req.method === "GET") {
+    const assignment = /^\/api\/rays\/([a-z0-9-]+)\/assignments$/.exec(p)?.[1];
+    const uploads =
+      /^\/api\/rays\/([a-z0-9-]+)\/uploads(?:\/([a-z0-9.-]+))?$/.exec(p);
+    if (
+      uploads &&
+      req.method === "GET" &&
+      projectNames(s.root).includes(uploads[1]!)
+    ) {
+      const ws = uploads[1]!,
+        file = uploads[2],
+        rows = chatUploads(
+          s.root,
+          ws,
+          u.searchParams.get("project") || undefined,
+        );
+      r = !file
+        ? Response.json(rows)
+        : CHAT_IMAGE_ROUTE.test(`/api/rays/${ws}/chat-images/${file}`) &&
+            rows.some((x) => x.file === file)
+          ? serveChatImage(s.root, ws, file)
+          : new Response("File not found", { status: 404 });
+      r.headers.set("cache-control", "private, no-store");
+    } else if (assignment && projectNames(s.root).includes(assignment)) {
+      const write = req.method === "POST";
+      r =
+        req.method === "GET" ||
+        (write &&
+          sameOrigin &&
+          decisions.hasToken(String(req.headers["x-decision-token"] || "")))
+          ? assignments(
+              s.root,
+              assignment,
+              teamAccounts,
+              decisions,
+              member?.id ?? "owner",
+              write
+                ? await (await request(req)).json().catch(() => null)
+                : undefined,
+            )
+          : Response.json({ error: "Forbidden" }, { status: 403 });
+    } else if (image && req.method === "GET") {
       r = projectNames(s.root).includes(image[1]!)
         ? serveChatImage(s.root, image[1]!, image[2]!)
         : new Response("Image not found", { status: 404 });

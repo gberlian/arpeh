@@ -1141,6 +1141,30 @@ function getTurns(dir: string) {
 }
 const busy = (turn: Turn | undefined) =>
   !!turn && turn.answer === undefined && !turn.error;
+/** Files are derived only from user attachments, never tool output or directory contents. */
+export function chatUploads(root: string, ray: string, project?: string) {
+  return entries(chatRoot(root, ray))
+    .filter((id) => CHAT_ID.test(id))
+    .flatMap((id) => {
+      const dir = directory(root, ray, id),
+        chat = read<ProjectChat>(path.join(dir, "chat.json"));
+      if (!chat || (project && chat.projectId !== project)) return [];
+      return getTurns(dir).flatMap((t) =>
+        t.continuedFrom || t.source
+          ? []
+          : (t.images ?? []).map(({ name, file }) => ({
+              name,
+              file,
+              chat: id,
+              project: chat.projectId,
+              turn: t.id,
+              at: t.at,
+              sender: messageSender(t) || "Owner",
+            })),
+      );
+    })
+    .sort((a, b) => b.at.localeCompare(a.at));
+}
 export function listProjectChats(root: string, ray: string) {
   return entries(chatRoot(root, ray))
     .filter((id) => CHAT_ID.test(id))
