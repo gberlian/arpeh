@@ -51,7 +51,9 @@ On the workspace view the chat is the workspace's own agent: one fixed chat per 
 
 ![[../../board/src/harness/project-chat-prompt.ts#projectMessageTool]]
 
-Sending is instant: the message box empties and the message shows in the chat before the board answers; a failed send puts the text back. While the agent is replying the owner can still send: the message shows as waiting below the reply, never interrupts it, and when the reply ends every waiting message joins one next turn, in the order sent.
+Sending is instant: the message box empties and the message shows in the chat before the board answers; a failed send puts the text back. While the agent is replying the owner can still send: the sender line shows **queued**. Edit → Save replaces only the text before pickup, preserving order and attachments without interrupting the reply. Compatible messages can join one turn.
+
+![[../../board/src/harness/project-chats.ts#editQueuedMessage]]
 
 ![[../../board/src/harness/project-chats.ts#startQueuedTurn]]
 
@@ -362,6 +364,8 @@ Download PDF prints this page:
 ![[../../board/src/doc-book.ts#printHtml]]
 
 ## Workspace theme
+
+The sidebar separates the shared theme from personal language and reading preferences saved for this workspace in this browser. Workspace settings apply to everyone in that workspace.
 
 Append `?theme=light` to open without overrides, then choose Restore Light. Preview affects only this tab.
 

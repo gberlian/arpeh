@@ -8887,7 +8887,38 @@ export async function mountWorkspaceLegacy({
       : lastFeed;
   }
   // Owner 20 Dec: a message sent while the agent works shows below the running reply as waiting; it joins the next turn.
+  const queuedEdits = new Map();
   function waitingTurnNode(item, data) {
+    const me = window.__arpehMe,
+      edit = queuedEdits.get(item.id);
+    const canEdit =
+      item.editable &&
+      !access &&
+      (item.author ? item.author === me?.author : !me?.guest && !item.by);
+    function close() {
+      queuedEdits.delete(item.id);
+      drawParallelChat(data);
+    }
+    async function save() {
+      const chat = activeChat;
+      try {
+        const r = await withPageToken(
+          thisChatUrl(chat) + "/turns/" + encodeURIComponent(item.id),
+          JSON.stringify({
+            editQueued: true,
+            text: edit.text,
+            previous: edit.previous,
+          }),
+          AbortSignal.timeout(15000),
+        );
+        const result = await r.json();
+        if (!r.ok) throw Error(result.error || "Could not save the edit.");
+        queuedEdits.delete(item.id);
+        if (chat === activeChat) await loadParallelChat();
+      } catch (e) {
+        alert(e.message);
+      }
+    }
     const html = cachedChatHtml(
       "waiting:" + item.id,
       (item.text || "") + "|" + (item.images?.length || 0),
@@ -8905,16 +8936,57 @@ export async function mountWorkspaceLegacy({
         <div key="asked" class="turn owner">
           <small key="by" class="turn-by" data-no-translate="">
             {item.sender || item.by || "Owner"}
+            {" · queued "}
+            {canEdit && !edit ? (
+              <button
+                type="button"
+                style="margin-left:8px;font:inherit;color:inherit;padding:0;border:none;background:none;text-decoration:underline"
+                data-edit-queued=""
+                onClick={() => {
+                  queuedEdits.set(item.id, {
+                    text: item.text,
+                    previous: item.text,
+                  });
+                  drawParallelChat(data);
+                  const el = document
+                    .getElementById("turn-" + item.id)
+                    ?.querySelector("textarea");
+                  el?.focus();
+                  el?.setSelectionRange(el.value.length, el.value.length);
+                }}
+              >
+                Edit
+              </button>
+            ) : null}
           </small>
-          <div key="msg" class="msg" ref={rawHtml(html)} />
+          {edit ? (
+            <div key="edit" class="msg open" style="opacity:1">
+              <textarea
+                aria-label="Edit queued message"
+                data-queue-text=""
+                rows="4"
+                style="display:block;box-sizing:border-box;width:100%;font:inherit;color:inherit;background:transparent;border:1px solid var(--rule);padding:8px"
+                value={edit.text}
+                onInput={(e) => (edit.text = e.target.value)}
+              />
+              <button data-save-queued="" type="button" onClick={save}>
+                Save
+              </button>{" "}
+              <button type="button" onClick={close}>
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <div key="msg" class="msg" ref={rawHtml(html)} />
+          )}
         </div>
-        <p key="note" class="turn-waiting mute">
-          {item.quota
-            ? "Waiting for quota"
-            : data?.restartWait
-              ? "The board is updating. Your message is saved and will start by itself."
-              : "Waiting · answered after the current reply"}
-        </p>
+        {item.quota || data?.restartWait ? (
+          <p key="note" class="turn-waiting mute">
+            {item.quota
+              ? "Waiting for quota"
+              : "The board is updating. Your message is saved and will start by itself."}
+          </p>
+        ) : null}
       </div>
     );
   }

@@ -51,16 +51,21 @@ function client() {
     mono: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
   };
   var DOC_WIDTHS = { narrow: "58ch", wide: "96ch", full: "none" };
+  var scope = location.pathname.match(/^\/board\/[pw]\/([^/]+)/)?.[1];
+  var suffix = scope
+    ? ":" + scope + ":" + (me.author || me.name || "owner")
+    : "";
   var get = function (k) {
     try {
-      return localStorage.getItem(k) || "";
+      return localStorage.getItem(k + suffix) ?? localStorage.getItem(k) ?? "";
     } catch (e) {
       return "";
     }
   };
   var set = function (k, v) {
     try {
-      if (v) localStorage.setItem(k, v);
+      if (suffix) localStorage.setItem(k + suffix, v);
+      else if (v) localStorage.setItem(k, v);
       else localStorage.removeItem(k);
     } catch (e) {}
   };
@@ -159,9 +164,19 @@ function client() {
     theme[0].title =
       "The theme of this workspace: everyone who opens it sees the change.";
   // Owner 21 Dec: the theme is the workspace's shared one; a change applies to everyone who opens this workspace.
+  if (wsName)
+    side.appendChild(mk("h3", {}, "Shared with everyone in this workspace"));
   side.appendChild(theme[0]);
   if (wsName) window.__boardTheme?.workspaceEditor?.(side, theme[1], wsName);
-  side.appendChild(mk("h3", {}, "Your settings on this device"));
+  side.appendChild(
+    mk(
+      "h3",
+      {},
+      wsName
+        ? "Personal · this workspace on this device"
+        : "Personal · this device",
+    ),
+  );
   var lang = field(
     "Interface language",
     "language",
@@ -317,7 +332,8 @@ function client() {
   document.body.appendChild(toggle);
 }
 export function injectSidebar(html: string, me: Me): string {
-  const at = html.toLowerCase().lastIndexOf("</body>");
+  const locale = html.lastIndexOf("<script>window.__boardSettingsLanguage=");
+  const at = locale >= 0 ? locale : html.toLowerCase().lastIndexOf("</body>");
   if (at < 0) return html;
   const data = JSON.stringify(me)
     .split("<")

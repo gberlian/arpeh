@@ -2560,9 +2560,84 @@ function waitForTurnEnd(
 }
 
 /** The messages waiting in a chat, oldest first, as the chat view shows them. */
+// A worker can take the queue in another process while the board saves an edit.
+function withQueueLock<T>(dir: string, action: () => T): T {
+  const lock = path.join(dir, ".queue-lock");
+  const deadline = Date.now() + 500;
+  for (;;) {
+    try {
+      mkdirSync(lock);
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      const stat = statSync(lock, { throwIfNoEntry: false });
+      if (stat && Date.now() - stat.mtimeMs > 60000) {
+        rmSync(lock, { recursive: true, force: true });
+        continue;
+      }
+      if (Date.now() > deadline)
+        throw new ChatError("Queue busy. Try again.", 409);
+      Bun.sleepSync(5);
+    }
+  }
+  try {
+    return action();
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
+}
+function editableQueueItem(m: Waiting) {
+  return (
+    !!m.id &&
+    !m.source &&
+    !m.byOwner &&
+    !m.continuedFrom &&
+    !m.originTurn &&
+    !m.quota &&
+    !!(m.ownerAccess || m.author || messageSender(m)?.endsWith("agent"))
+  );
+}
+export function editQueuedMessage(
+  root: string,
+  ray: string,
+  id: string,
+  turn: string,
+  previous: unknown,
+  value: unknown,
+  owner: boolean,
+  author?: string,
+) {
+  getProjectChat(root, ray, id);
+  const dir = directory(root, ray, id);
+  return withQueueLock(dir, () => {
+    const row = queueState(root, ray, id, Date.now()).find(
+      (r) => r.item.id === turn,
+    );
+    if (!row) throw new ChatError("This message is no longer queued.", 409);
+    const m = row.item;
+    if (
+      !editableQueueItem(m) ||
+      !(m.author ? author === m.author : owner && !m.by)
+    )
+      throw new ChatError("You cannot edit this message.", 403);
+    if (previous !== m.text)
+      throw new ChatError(
+        "This message changed. Reopen it before saving.",
+        409,
+      );
+    const text = typeof value === "string" ? value.trim() : "";
+    if (!text || text.length > 16000)
+      throw new ChatError("Enter 1 to 16,000 characters.");
+    if (messageSender({ ...m, text }) !== messageSender(m))
+      throw new ChatError("Keep the original sender prefix.");
+    save(path.join(queuedDir(dir), row.file), { ...m, text });
+    return { text };
+  });
+}
 function waitingMessages(rows: QueueRow[]) {
   return rows.map(({ file, item, mark }) => ({
     id: item.id ?? file.slice(0, -5),
+    editable: editableQueueItem(item),
     at: item.at,
     text: String(item.text ?? ""),
     by: item.by,
@@ -2590,83 +2665,87 @@ export function startQueuedTurn(
   now = Date.now(),
 ): boolean {
   const dir = directory(root, ray, id);
-  if (getTurns(dir).some(busy)) return false;
-  const open = queueState(root, ray, id, now).filter((row) => !row.mark),
-    files = open.map((row) => row.file);
-  if (!files.length) return false;
-  if (restartHold(root)) {
-    if (!existsSync(heldFile(dir))) save(heldFile(dir), {});
-    return false;
-  }
-  const items = open.map((row) => row.item);
-  const first = items[0]!;
-  // Only ordinary, adjacent messages from one sender on the same settings may be coalesced.
-  const split = items.findIndex(
-    (item, i) =>
-      i > 0 &&
-      (first.continuedFrom ||
-        item.continuedFrom ||
-        first.source ||
-        item.source ||
-        first.override ||
-        item.override ||
-        !!first.by ||
-        !!item.by ||
-        first.author ||
-        item.author ||
-        item.by !== first.by ||
-        messageSender(item) !== messageSender(first) ||
-        item.ownerAccess !== first.ownerAccess ||
-        item.via !== first.via ||
-        (first.model && item.model !== first.model) ||
-        (first.effort !== item.effort && first.model)),
-  );
-  if (split > 0) {
-    items.splice(split);
-    files.splice(split);
-  }
-  let joined = 0;
-  const full = items.findIndex(
-    (item, i) =>
-      (joined += String(item.text ?? "").length + 2) > MAX_JOINED_TEXT && i > 0,
-  );
-  if (full > 0) {
-    items.splice(full);
-    files.splice(full);
-  }
-  const text = items
-    .map((item) => String(item.text ?? "").trim())
-    .filter(Boolean)
-    .join("\n\n");
-  const images = items.flatMap((item) => item.images ?? []);
-  const input = {
-    id: first.id && CHAT_ID.test(first.id) ? first.id : randomUUID(),
-    text,
-    merged: items.length > 1 || text.length > 16_000,
-    place: files[0],
-    ...(first.byOwner ? { byOwner: true } : {}),
-    ...(first.continuedFrom && first.originTurn
-      ? { continues: { from: first.continuedFrom, origin: first.originTurn } }
-      : {}),
-    ...(images.length ? { retainedImages: images } : {}),
-    ...(first.by ? { by: first.by, author: first.author } : {}),
-    ...(items.some((item) => item.ownerAccess) &&
-    items.every((item) => !item.by)
-      ? { ownerAccess: true }
-      : {}),
-    ...(first.via ? { via: first.via } : {}),
-    ...(first.source ? { source: first.source } : {}),
-    ...(first.model ? { model: first.model, effort: first.effort } : {}),
-  };
-  try {
-    start(root, ray, id, input);
-  } catch (error) {
-    if (error instanceof ChatError && error.status === 409) return false;
-    throw error;
-  }
-  for (const file of files)
-    rmSync(path.join(queuedDir(dir), file), { force: true });
-  return true;
+  if (!existsSync(queuedDir(dir))) return false;
+  return withQueueLock(dir, () => {
+    if (getTurns(dir).some(busy)) return false;
+    const open = queueState(root, ray, id, now).filter((row) => !row.mark),
+      files = open.map((row) => row.file);
+    if (!files.length) return false;
+    if (restartHold(root)) {
+      if (!existsSync(heldFile(dir))) save(heldFile(dir), {});
+      return false;
+    }
+    const items = open.map((row) => row.item);
+    const first = items[0]!;
+    // Only ordinary, adjacent messages from one sender on the same settings may be coalesced.
+    const split = items.findIndex(
+      (item, i) =>
+        i > 0 &&
+        (first.continuedFrom ||
+          item.continuedFrom ||
+          first.source ||
+          item.source ||
+          first.override ||
+          item.override ||
+          !!first.by ||
+          !!item.by ||
+          first.author ||
+          item.author ||
+          item.by !== first.by ||
+          messageSender(item) !== messageSender(first) ||
+          item.ownerAccess !== first.ownerAccess ||
+          item.via !== first.via ||
+          (first.model && item.model !== first.model) ||
+          (first.effort !== item.effort && first.model)),
+    );
+    if (split > 0) {
+      items.splice(split);
+      files.splice(split);
+    }
+    let joined = 0;
+    const full = items.findIndex(
+      (item, i) =>
+        (joined += String(item.text ?? "").length + 2) > MAX_JOINED_TEXT &&
+        i > 0,
+    );
+    if (full > 0) {
+      items.splice(full);
+      files.splice(full);
+    }
+    const text = items
+      .map((item) => String(item.text ?? "").trim())
+      .filter(Boolean)
+      .join("\n\n");
+    const images = items.flatMap((item) => item.images ?? []);
+    const input = {
+      id: first.id && CHAT_ID.test(first.id) ? first.id : randomUUID(),
+      text,
+      merged: items.length > 1 || text.length > 16_000,
+      place: files[0],
+      ...(first.byOwner ? { byOwner: true } : {}),
+      ...(first.continuedFrom && first.originTurn
+        ? { continues: { from: first.continuedFrom, origin: first.originTurn } }
+        : {}),
+      ...(images.length ? { retainedImages: images } : {}),
+      ...(first.by ? { by: first.by, author: first.author } : {}),
+      ...(items.some((item) => item.ownerAccess) &&
+      items.every((item) => !item.by)
+        ? { ownerAccess: true }
+        : {}),
+      ...(first.via ? { via: first.via } : {}),
+      ...(first.source ? { source: first.source } : {}),
+      ...(first.model ? { model: first.model, effort: first.effort } : {}),
+    };
+    try {
+      start(root, ray, id, input);
+    } catch (error) {
+      if (error instanceof ChatError && error.status === 409) return false;
+      throw error;
+    }
+    for (const file of files)
+      rmSync(path.join(queuedDir(dir), file), { force: true });
+    return true;
+  });
 }
 
 /** Which waiting messages a pending restart put back, by message ID, so one put back twice keeps its place. */

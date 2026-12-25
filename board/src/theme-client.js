@@ -31,7 +31,7 @@
     box.hidden = true;
     const hint = element(
       "small",
-      "Shared with everyone in this workspace on all devices. Add ?theme=light to the address for safe mode.",
+      "Add ?theme=light to the address for safe mode.",
       side,
     );
     function sync() {

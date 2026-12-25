@@ -12,6 +12,7 @@ import {
   projectChatContext,
   projectChatRevision,
   deleteChatTurn,
+  editQueuedMessage,
   projectChatTool,
   projectChatTurnDetails,
   projectChatView,
@@ -105,6 +106,19 @@ export async function handleProjectChats(
     if (id && section === "turns" && turnId) {
       // POST {} reads the turn's details; POST { delete:true } deletes the finished message (owner 10 Dec).
       const asked = await req.json().catch(() => null);
+      if (asked?.editQueued === true)
+        return Response.json(
+          editQueuedMessage(
+            root,
+            ray,
+            id,
+            turnId,
+            asked.previous,
+            asked.text,
+            privateOwner && !memberName(req),
+            memberAuthor(req),
+          ),
+        );
       if (asked?.terminal) {
         if (
           !privateOwner ||

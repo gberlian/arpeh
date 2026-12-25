@@ -1,14 +1,20 @@
 import { REPLY_LANGUAGES } from "./harness/reply-language.ts";
-import { MAX_TURN_MINUTES, MODEL_CALL_TIMEOUT_MS } from "./workspace-settings.ts";
+import {
+  MAX_TURN_MINUTES,
+  MODEL_CALL_TIMEOUT_MS,
+} from "./workspace-settings.ts";
 import { CHECK_TIMEOUT_MS } from "./board-tasks.ts";
 import { RUN_DEFAULT_S, RUN_MAX_S } from "./harness/tool-execution.ts";
 
-export const WORKSPACE_SETTINGS_BUTTON = '<button type="button" id="open-workspace-settings" aria-label="Workspace settings" title="Workspace settings" aria-haspopup="dialog"><span aria-hidden="true">⚙</span></button>';
+export const WORKSPACE_SETTINGS_BUTTON =
+  '<button type="button" id="open-workspace-settings" aria-label="Workspace settings" title="Workspace settings" aria-haspopup="dialog"><span aria-hidden="true">⚙</span></button>';
 
-const REPLY_OPTIONS = Object.entries(REPLY_LANGUAGES).map(([code, label]) => '<option value="' + code + '">' + label + "</option>").join("");
+const REPLY_OPTIONS = Object.entries(REPLY_LANGUAGES)
+  .map(([code, label]) => '<option value="' + code + '">' + label + "</option>")
+  .join("");
 
 export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog" aria-labelledby="workspace-settings-heading">
-<header class="workspace-settings-header"><div><h2 id="workspace-settings-heading">Workspace settings</h2><code id="workspace-settings-location" aria-label="Workspace folder" data-no-translate hidden></code></div><button type="button" data-close aria-label="Close workspace settings">×</button></header>
+<header class="workspace-settings-header"><div><h2 id="workspace-settings-heading">Workspace settings</h2><small>Shared with everyone in this workspace</small><code id="workspace-settings-location" aria-label="Workspace folder" data-no-translate hidden></code></div><button type="button" data-close aria-label="Close workspace settings">×</button></header>
 <div class="workspace-folder-tabs" role="tablist" aria-label="Workspace settings">
 <button id="settings-general-tab" type="button" role="tab" data-settings-tab="general" aria-controls="settings-general" aria-selected="true">General</button>
 <button id="settings-subscriptions-tab" type="button" role="tab" data-settings-tab="subscriptions" aria-controls="settings-subscriptions" aria-selected="false" tabindex="-1">Subscriptions</button>
@@ -214,7 +220,6 @@ ${SUBSCRIPTIONS_CSS}.workspace-subscription-list { display:grid; gap:8px; margin
   .workspace-location { flex:0 1 auto; }
 }
 `;
-
 
 /** The subscriptions list with sign-in: needs h, tradRender, withPageToken and the #board-subscriptions elements. */
 

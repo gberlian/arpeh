@@ -2928,7 +2928,7 @@ test("a message sent while the agent works shows as waiting and the box stays us
       )) as any;
       console.log("waiting:", JSON.stringify(seen));
       expect(seen.text).toContain("queued while working");
-      expect(seen.text).toContain("Waiting");
+      expect(seen.text).toContain("queued");
       expect(seen.box).toBe("");
       expect(seen.working).toBe(true);
       expect(posted?.text).toBe("queued while working");
