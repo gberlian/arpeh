@@ -3,17 +3,43 @@ import { clientEntry } from "./client-entry.ts";
 import { boardNav } from "./board-nav.ts";
 import type { ReplyLanguage } from "./harness/reply-language.ts";
 import { DOC_STYLE } from "./docs-page.ts";
-import { DELIVERY_BOARD_CSS, DELIVERY_DIALOG } from "./delivery-board-client.ts";
+import {
+  DELIVERY_BOARD_CSS,
+  DELIVERY_DIALOG,
+} from "./delivery-board-client.ts";
 import { ROW_MENU_CSS } from "./row-menu.ts";
-import { CHAT_IMAGE_BUTTON, CHAT_IMAGE_HTML, CHAT_IMAGE_CSS } from "./chat-image-client.ts";
-import { CHAT_DICTATION_BUTTON, CHAT_DICTATION_STATUS, CHAT_DICTATION_CSS, chatDictationLanguage } from "./chat-dictation-client.ts";
-import { WORKSPACE_SETTINGS_BUTTON, WORKSPACE_SETTINGS_DIALOG, WORKSPACE_SETTINGS_CSS, TEAM_PEOPLE_CSS, SUBSCRIPTIONS_CSS } from "./workspace-settings-client.ts";
+import {
+  CHAT_IMAGE_BUTTON,
+  CHAT_IMAGE_HTML,
+  CHAT_IMAGE_CSS,
+} from "./chat-image-client.ts";
+import {
+  CHAT_DICTATION_BUTTON,
+  CHAT_DICTATION_STATUS,
+  CHAT_DICTATION_CSS,
+  chatDictationLanguage,
+} from "./chat-dictation-client.ts";
+import {
+  WORKSPACE_SETTINGS_BUTTON,
+  WORKSPACE_SETTINGS_DIALOG,
+  WORKSPACE_SETTINGS_CSS,
+  TEAM_PEOPLE_CSS,
+  SUBSCRIPTIONS_CSS,
+} from "./workspace-settings-client.ts";
 import { NOTIFY_CSS, appHead } from "./turn-notify-client.ts";
 import { READER_CSS } from "./reader-style.ts";
 /** HTML for /board/projects and /board/p/<ray>. Same palette and type as /board: dense, few words. */
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+const esc = (s: string) =>
+  s.replace(
+    /[&<>"]/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!,
+  );
 
-export const HEAD = (title: string, extra = "", localOnly = false) => `<!doctype html><html lang="en"><head><meta charset="utf-8">${extra}
+export const HEAD = (
+  title: string,
+  extra = "",
+  localOnly = false,
+) => `<!doctype html><html lang="en"><head><meta charset="utf-8">${extra}
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>
 ${localOnly ? "" : `<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">`}
 <style>::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--scrollbar);border-radius:8px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-hover);background-clip:padding-box}*{scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}${CSS}${NOTIFY_CSS}${DOC_STYLE}${READER_CSS}${DELIVERY_BOARD_CSS}${ROW_MENU_CSS}${WORKSPACE_SETTINGS_CSS}${TEAM_PEOPLE_CSS}${CHAT_IMAGE_CSS}${CHAT_DICTATION_CSS}</style></head>`;
@@ -251,6 +277,15 @@ dialog.image-full { padding:0; border:0; background:transparent; max-width:96vw;
 .turn .trun .tout-label { margin:6px 0 2px; color:var(--mute); }
 .chat .jump-latest { align-self:center; position:relative; z-index:2; margin:-34px 0 8px; background:var(--row); } .chat.has-project-details .jump-latest { display:none; }
 .turn .tsay { margin:1px 6px 3px; color:var(--soft); white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.45; }
+.chat-terminal {border:1px solid var(--rule);border-radius:10px;padding:10px;margin:5px 0;overflow-wrap:anywhere;font:13px/1.45 system-ui;min-width:0;}
+.chat-terminal .tty-title {font-weight:650;color:inherit;font-size:14px;} .chat-terminal a {display:inline-block;margin-right:6px;font-weight:600;} .chat-terminal button[type=submit] {background:#b3ead0;color:#13261e;}
+.chat-terminal pre {box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;overscroll-behavior:contain;height:clamp(66px,13dvh,126px);padding:8px;margin:7px 0;background:#16202c;color:#edf5ff;border-radius:6px;font:13px/1.45 ui-monospace,monospace;}
+.chat-terminal form {display:flex;gap:6px;margin-top:7px;}
+.chat-terminal input {flex:1;min-width:0;width:0;font-size:16px;padding:6px;}
+.chat-terminal button {padding:7px 10px;min-height:36px;border:1px solid var(--rule);border-radius:7px;font-size:13px;}
+.chat-terminal > div,.chat-terminal > div > div {display:flex;flex-wrap:wrap;gap:6px;align-items:end;}
+.chat-terminal > div > div {display:contents;}
+.chat-terminal form,.chat-terminal > div > div > div {flex:0 0 100%;min-width:0;}
 .turn .tsteps { max-height:min(52vh, 460px); margin-top:3px; border-left:1px solid var(--rule); padding-left:5px; }
 .turn .tstep > .mute { display:block; padding:3px 6px; }
 .turn .trow { display:flex; align-items:baseline; width:100%; gap:8px; padding:4px 6px; white-space:nowrap; text-align:left; border:1px solid transparent; background:transparent; }
@@ -648,10 +683,9 @@ aside.panel:has(.dec-bar) { scroll-padding-bottom:90px; }
 }
 `;
 
-
 export function projectsPage(token = ""): string {
   return `${HEAD("Workspaces")}<body>
-${boardNav('workspaces', '<button id="new" hidden>New workspace</button>')}
+${boardNav("workspaces", '<button id="new" hidden>New workspace</button>')}
 <style>${SUBSCRIPTIONS_CSS}
 .home-section { max-width:1400px; margin:0 auto; }
 .home-section > h2 { margin:26px 18px 8px; font-size:calc(18px * var(--font-scale)); font-weight:600; }
@@ -675,17 +709,46 @@ ${boardNav('workspaces', '<button id="new" hidden>New workspace</button>')}
 ${clientEntry("home", { token })}</body></html>`;
 }
 
-
-export function projectPage(ray: string, decisionToken = "", place = "", taskBoard = false, replyLanguage?: ReplyLanguage, access?: ProjectAccess): string {
+export function projectPage(
+  ray: string,
+  decisionToken = "",
+  place = "",
+  taskBoard = false,
+  replyLanguage?: ReplyLanguage,
+  access?: ProjectAccess,
+): string {
   const q = "?p=" + encodeURIComponent(ray) + (taskBoard ? "&tasks=1" : "");
-  const places = access ? "" : ["project", "services", "docs", "decisions", "code", ...(taskBoard ? ["workers"] : []), "skills", "settings"].map(k => {
-    const href = k === "project" ? "/board/p/" + encodeURIComponent(ray) + (taskBoard ? "?tasks=1" : "") : "/board/" + k + q;
-    const label = k === "project" ? "Board" : k === "docs" ? "Documents" : k[0]!.toUpperCase() + k.slice(1);
-    return `<a href="${href}" data-place="${k}">${label}${k === "workers" ? ' <i id="workers-count"></i>' : k === "decisions" ? ' <i id="decisions-count" hidden></i>' : ""}</a>`;
-  }).join("");
+  const places = access
+    ? ""
+    : [
+        "project",
+        "services",
+        "docs",
+        "decisions",
+        "code",
+        ...(taskBoard ? ["workers"] : []),
+        "skills",
+        "settings",
+      ]
+        .map((k) => {
+          const href =
+            k === "project"
+              ? "/board/p/" +
+                encodeURIComponent(ray) +
+                (taskBoard ? "?tasks=1" : "")
+              : "/board/" + k + q;
+          const label =
+            k === "project"
+              ? "Board"
+              : k === "docs"
+                ? "Documents"
+                : k[0]!.toUpperCase() + k.slice(1);
+          return `<a href="${href}" data-place="${k}">${label}${k === "workers" ? ' <i id="workers-count"></i>' : k === "decisions" ? ' <i id="decisions-count" hidden></i>' : ""}</a>`;
+        })
+        .join("");
   return `${HEAD((place === "docs" ? "Documents" : place ? place[0]!.toUpperCase() + place.slice(1) : ray) + " · board", access ? "" : appHead(ray), !!access)}<body${access ? ' data-project-account="1"' : ""}>
 <div class="proj project-shell${taskBoard ? "" : " delivery-layout"}" id="project-layout"><div class="left-pane"><nav class="top project-top" aria-label="Workspaces"><div class="pick"><button id="pick-btn" ${access ? 'disabled aria-label="Workspace"' : 'aria-label="Switch workspace"'} aria-haspopup="true" aria-expanded="false"><span class="dot" id="pick-dot"></span><b id="pick-name"></b>${access ? "" : "<i>▾</i>"}</button><div class="pick-menu" id="pick-menu" hidden></div></div>
-${access ? '' : `<a class="workspace-home-link" href="/board/p/${encodeURIComponent(ray)}" title="Every project of this workspace" aria-label="All projects">‹<span> All projects</span></a>`}<button type="button" id="workspace-location" class="workspace-location" data-no-translate hidden></button>${access ? "" : WORKSPACE_SETTINGS_BUTTON}</nav>
+${access ? "" : `<a class="workspace-home-link" href="/board/p/${encodeURIComponent(ray)}" title="Every project of this workspace" aria-label="All projects">‹<span> All projects</span></a>`}<button type="button" id="workspace-location" class="workspace-location" data-no-translate hidden></button>${access ? "" : WORKSPACE_SETTINGS_BUTTON}</nav>
 <section class="workspace-intro" id="workspace-intro" aria-label="Workspace brief"><div id="workspace-brief"></div></section>
 <div class="delivery-project-nav-row" id="delivery-nav" hidden><div id="delivery-tabs"></div></div>
 <div class="project-nav-row"><nav class="project-nav" id="places" aria-label="Workspace pages">${places}</nav></div>
@@ -704,9 +767,8 @@ ${access ? "" : WORKSPACE_SETTINGS_DIALOG.replace("<!-- DICTATION -->", chatDict
 </div>
 <output class="bad" aria-live="polite"></output><div class="agent-dialog-actions"><button type="button" data-cancel>Cancel</button><button type="submit" name="create">${taskBoard ? "Create chat" : "Create agent"}</button></div></form></dialog>
 <div id="pveil" hidden></div><aside class="panel" id="panel" role="dialog" aria-modal="true" aria-label="Details" hidden><button class="close" id="pclose" aria-label="Close">×</button><div id="pbody"></div></aside>
-${clientEntry("workspace", { ray, token:decisionToken, view:place || "project", taskBoard, access })}</body></html>`;
+${clientEntry("workspace", { ray, token: decisionToken, view: place || "project", taskBoard, access })}</body></html>`;
 }
-
 
 /** Owner 23 Dec: where "Connect account" leads: sign in to Claude or ChatGPT, or enter a custom URL and its key. */
 export function connectPage(token: string): string {
@@ -727,20 +789,47 @@ ${clientEntry("connect", { token })}</body></html>`;
 /** The board-wide decision inbox at /board/decisions (no project): every workspace's open decisions as list rows,
  * grouped by workspace. The row opens the decision in its workspace; the ⋯ menu dismisses it in place. The rays'
  * own instructions and the decisions CLI send the owner here, so it must never fall back to the workspace list. */
-export function decisionInboxPage(items: { ray: string; id: string; title: string; question: string; createdAt: string }[], token: string): string {
+export function decisionInboxPage(
+  items: {
+    ray: string;
+    id: string;
+    title: string;
+    question: string;
+    createdAt: string;
+  }[],
+  token: string,
+): string {
   const when = (at: string) => {
-    const d = new Date(at); if (isNaN(+d)) return "";
-    const now = new Date(), hm = d.toTimeString().slice(0, 5), day = d.getDate() + " " + d.toLocaleString("en", { month: "short" });
-    return d.toDateString() === now.toDateString() ? hm : d.getFullYear() === now.getFullYear() ? day + " " + hm : day + " " + d.getFullYear();
+    const d = new Date(at);
+    if (isNaN(+d)) return "";
+    const now = new Date(),
+      hm = d.toTimeString().slice(0, 5),
+      day = d.getDate() + " " + d.toLocaleString("en", { month: "short" });
+    return d.toDateString() === now.toDateString()
+      ? hm
+      : d.getFullYear() === now.getFullYear()
+        ? day + " " + hm
+        : day + " " + d.getFullYear();
   };
   const groups = new Map<string, typeof items>();
   for (const x of items) groups.set(x.ray, [...(groups.get(x.ray) ?? []), x]);
-  const body = [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([ray, rows]) =>
-    `<section class="dgroup"><h2><a href="/board/p/${encodeURIComponent(ray)}">${esc(ray)}</a></h2>` + rows.map(x =>
-      `<div class="drow" data-ray="${esc(ray)}" data-id="${esc(x.id)}"><a class="dmain" href="/board/p/${encodeURIComponent(ray)}?decision=${encodeURIComponent(x.id)}"><b>${esc(x.title)}</b><span>${esc(x.question.replace(/\s+/g, " "))}</span></a>` +
-      `<time datetime="${esc(x.createdAt)}">${esc(when(x.createdAt))}</time><details class="row-menu"><summary aria-label="Actions for ${esc(x.title)}">⋯</summary><div><button type="button" data-dismiss>Dismiss</button><output></output></div></details></div>`).join("") + `</section>`).join("");
+  const body = [...groups]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(
+      ([ray, rows]) =>
+        `<section class="dgroup"><h2><a href="/board/p/${encodeURIComponent(ray)}">${esc(ray)}</a></h2>` +
+        rows
+          .map(
+            (x) =>
+              `<div class="drow" data-ray="${esc(ray)}" data-id="${esc(x.id)}"><a class="dmain" href="/board/p/${encodeURIComponent(ray)}?decision=${encodeURIComponent(x.id)}"><b>${esc(x.title)}</b><span>${esc(x.question.replace(/\s+/g, " "))}</span></a>` +
+              `<time datetime="${esc(x.createdAt)}">${esc(when(x.createdAt))}</time><details class="row-menu"><summary aria-label="Actions for ${esc(x.title)}">⋯</summary><div><button type="button" data-dismiss>Dismiss</button><output></output></div></details></div>`,
+          )
+          .join("") +
+        `</section>`,
+    )
+    .join("");
   return `${HEAD("Decisions")}<body>
-${boardNav('')}
+${boardNav("")}
 <style>
 .dinbox { max-width:900px; margin:0 auto; padding:8px 18px 40px; } .dinbox > h1 { font-size:calc(20px * var(--font-scale)); font-weight:600; margin:18px 0 6px; }
 .dgroup h2 { font-size:calc(14px * var(--font-scale)); font-weight:500; margin:22px 0 4px; } .dgroup h2 a { color:var(--mute); text-decoration:none; } .dgroup h2 a:hover { color:var(--text); }

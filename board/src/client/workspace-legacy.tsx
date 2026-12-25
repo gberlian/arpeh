@@ -8452,8 +8452,36 @@ export async function mountWorkspaceLegacy({
       bad = tools.filter((x) => x.ok === false).length,
       id = t.activityId || "tools:" + (t.turnId || t.at);
     const rows = steps.map((s) => {
-      const list = s.tools.map((x) => toolRowNode(x, registry));
-      return steps.length === 1 && !s.say ? (
+      const list = s.tools.flatMap((x) => {
+        const row = toolRowNode(x, registry);
+        if (!x.inlineTerminal) return [row];
+        return [
+          row,
+          <div
+            key={"tty:" + x.id}
+            ref={(el) =>
+              queueMicrotask(() => {
+                if (!el || el.firstChild) return;
+                const url =
+                  thisChatUrl(x.chat) + "/turns/" + encodeURIComponent(x.turn);
+                watchTerminal(
+                  el,
+                  () => el.isConnected,
+                  (terminal) =>
+                    withPageToken(
+                      url,
+                      JSON.stringify({ terminal }),
+                      AbortSignal.timeout(4000),
+                    ),
+                );
+              })
+            }
+          />,
+        ];
+      });
+      return steps.length === 1 &&
+        !s.say &&
+        !s.tools.some((x) => x.inlineTerminal) ? (
         list
       ) : (
         <div key={"step:" + s.index} class="tstep">
@@ -8559,8 +8587,24 @@ export async function mountWorkspaceLegacy({
         turn.events.filter((e) => e.kind === "end").map((e) => [e.id, e]),
       );
       const steps = new Map();
+      const launch =
+        live &&
+        !access &&
+        starts.findLast(
+          (e) =>
+            e.name === "interactive" &&
+            e.input?.action === "start" &&
+            !ends.get(e.id)?.failed,
+        );
       for (const e of starts) {
         const end = ends.get(e.id);
+        if (
+          launch &&
+          e.name === "interactive" &&
+          e.input?.action === "read" &&
+          !end?.failed
+        )
+          continue;
         const index = e.step ?? 0,
           list = steps.get(index) || [];
         list.push({
@@ -8568,6 +8612,7 @@ export async function mountWorkspaceLegacy({
           ...(access
             ? {}
             : { turn: turn.id, chat: turn.chat || data.id || activeChat }),
+          inlineTerminal: e === launch,
           name: e.title || e.name,
           tool: e.name,
           input: e.input,
@@ -8720,9 +8765,6 @@ export async function mountWorkspaceLegacy({
                 data-turn-chat={turn.chat}
                 title="Open what happened in this turn"
               >
-                {live && turn.events?.some((e) => e.name === "interactive")
-                  ? "Open terminal · "
-                  : ""}
                 {facts.join(" · ") + (facts.length ? " · " : "")}
                 <time datetime={at}>{stamp}</time>
               </button>
@@ -9733,7 +9775,6 @@ export async function mountWorkspaceLegacy({
       const navTop = pbody.querySelector(".trace-chapters")?.scrollTop;
       const top = panel.scrollTop;
       const raw = !!pbody.querySelector("[data-trace-switch]")?.checked;
-      const terminal = pbody.querySelector("[data-terminal-host]");
       const scroll = [...pbody.querySelectorAll(".trace-step pre")].map(
         (el) => [
           el.closest(".trace-step").id,
@@ -9765,16 +9806,6 @@ export async function mountWorkspaceLegacy({
       // Deleting works on the open chat only.
       if (sent || id !== activeChat) data.deletable = false;
       panelRender(turnTraceNode(data));
-      if (terminal && data.terminalAvailable)
-        pbody.querySelector(".trace-main h2").after(terminal);
-      else if (!sent && data.terminalAvailable)
-        watchTerminal(pbody.querySelector(".trace-main"), open, (terminal) =>
-          withPageToken(
-            url,
-            JSON.stringify({ terminal }),
-            AbortSignal.timeout(4000),
-          ),
-        );
       wireCopyReference(ref, selected);
       const toggle = pbody.querySelector("[data-trace-switch]");
       if (raw && toggle) {
@@ -9916,10 +9947,7 @@ export async function mountWorkspaceLegacy({
         const refresh = async () => {
           if (!active()) return seen.disconnect();
           try {
-            if (
-              !document.hidden &&
-              !pbody.querySelector("[data-terminal-host] :focus")
-            ) {
+            if (!document.hidden) {
               const next = await ask({ revision: data.revision });
               if (!active()) return seen.disconnect();
               pbody.querySelector("[data-refresh-error]")?.remove();

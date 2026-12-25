@@ -268,7 +268,7 @@ const interactiveTool = () =>
   jsx("tool", {
     name: "interactive",
     description:
-      "Run an interactive bash script in this checkout. One session per owner turn, ten minutes max. Read returns recognized prompt/status phrases, revision and exit. On control=true tell the owner to open Turn details for private login, then keep reading with wait_ms 20000 until done. Never put URLs, codes or secrets in arguments, use run for login, or inspect other terminals. Ending the turn stops the script.",
+      "Run an interactive bash script in this checkout. One session per owner turn, ten minutes max. Read returns recognized prompt/status phrases, revision and exit. On control=true tell the owner to use the terminal under the starting interactive call in chat for private sign-in, then keep reading with wait_ms 20000 until done. Never put URLs, codes or secrets in arguments, use run for login, or inspect other terminals. Ending the turn stops the script.",
     children: Object.entries({
       description: "Short step title",
       action: "start, read, send or interrupt",

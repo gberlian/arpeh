@@ -8,7 +8,7 @@ export function watchTerminal(
   const host = document.createElement("section");
   host.dataset.terminalHost = "1";
   render(null, host);
-  main.querySelector("h2")!.after(host);
+  main.append(host);
   let session = "",
     busy = false,
     misses = 0,
@@ -21,9 +21,14 @@ export function watchTerminal(
       const response = await send({ action, input, session });
       if (ticket !== seq || !open()) return;
       if (!response.ok) {
-        if (response.status === 403 || (++misses > 2 && session)) {
+        if (response.status === 403) {
+          clearInterval(timer);
+          host.remove();
+          return;
+        }
+        if (++misses > 3) {
           render(
-            <p>Terminal disconnected. Reopen Turn details to reconnect.</p>,
+            <p>Terminal disconnected. Refresh chat to reconnect.</p>,
             host,
           );
           clearInterval(timer);
@@ -37,22 +42,28 @@ export function watchTerminal(
       const old = host.querySelector("pre");
       const follow =
         !old || old.scrollHeight - old.scrollTop - old.clientHeight < 25;
+      if (state.result) {
+        render(
+          <div data-terminal="" aria-live="polite">
+            Terminal · {state.result}
+          </div>,
+          host,
+        );
+        clearInterval(timer);
+        return;
+      }
+      const link =
+        state.control && state.output.match(/https:\/\/[^\s<>"']+/)?.[0];
       render(
-        <div
-          key={session}
-          data-terminal=""
-          style="padding:12px;background:#16202c;color:#edf5ff;border-radius:10px;margin:8px 0"
-        >
-          <strong>
-            Terminal ·{" "}
-            {state.result ||
-              (state.privateStep
-                ? "Private sign-in"
-                : state.control
-                  ? "You have control"
-                  : "Agent has control")}
-          </strong>
-          <pre style="white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;max-height:28vh;color:inherit;background:transparent">
+        <div key={session} data-terminal="" class="chat-terminal">
+          <span class="tty-title" aria-live="polite">
+            {state.privateStep
+              ? "Action needed · Private sign-in"
+              : state.control
+                ? "You have control"
+                : "Terminal · Agent has control"}
+          </span>
+          <pre tabIndex={0}>
             {"$ " + state.command + "\n"}
             {state.output || "Waiting for output…"}
           </pre>
@@ -60,11 +71,20 @@ export function watchTerminal(
             <div>
               {state.control ? (
                 <div>
-                  <p>
-                    Verify the command and website. Sign in in your browser.
-                    Send an OTP only to a trusted script here, never in chat.
-                    The script receives your input.
-                  </p>
+                  <div>
+                    {link ? (
+                      <a
+                        href={link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        referrerpolicy="no-referrer"
+                      >
+                        Sign in privately ↗{" "}
+                      </a>
+                    ) : null}
+                    Check the site and script. Input goes to the script, not
+                    chat.
+                  </div>
                   <form
                     onSubmit={(e: Event) => {
                       e.preventDefault();
@@ -77,6 +97,7 @@ export function watchTerminal(
                       type="password"
                       autocomplete="off"
                       maxlength="512"
+                      aria-label="Private input"
                       placeholder="Private input or Enter"
                     />
                     <button type="submit">Send line</button>
@@ -100,7 +121,6 @@ export function watchTerminal(
       );
       const pre = host.querySelector("pre")!;
       if (follow) pre.scrollTop = pre.scrollHeight;
-      if (state.result) clearInterval(timer);
     } catch {
       if (ticket === seq && open() && session)
         render(<p>Reconnecting…</p>, host);
@@ -114,5 +134,5 @@ export function watchTerminal(
       host.remove();
     } else void refresh();
   }, 800);
-  void refresh();
+  queueMicrotask(() => void refresh());
 }
