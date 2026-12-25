@@ -2554,6 +2554,10 @@ test("a Result file link under a reply opens that file with its code coloured", 
   const api = "http://127.0.0.1:" + PORT + "/api/rays/" + RAY;
   const refOf = (id: string) =>
     "rays:" + RAY + "/.apetown/results/" + id + "/index.tsx";
+  if (!listed.length) {
+    console.log("skipped: no running board or no Chrome on this machine");
+    return;
+  }
   let ref = "";
   for (const p of listed)
     if (

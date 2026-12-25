@@ -29,3 +29,7 @@ jobs:
           git config --global user.email 'tests@localhost'
           google-chrome --version
           bun test
+      - name: Page tests on a throwaway board
+        if: ${{ !cancelled() }}
+        working-directory: board
+        run: bun ../scripts/page-tests.ts
