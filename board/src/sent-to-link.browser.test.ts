@@ -294,7 +294,7 @@ for (const place of ["project", "workspace"])
               { polling: 100 },
               text,
             );
-          const place = () =>
+          const position = () =>
             tab.evaluate(() => ({
               scroll: Math.round(
                 document.getElementById("parallel-log")!.scrollTop,
@@ -328,7 +328,7 @@ for (const place of ["project", "workspace"])
               expect(
                 await tab.$eval("[data-sent-preview]", (e) => e.textContent),
               ).toContain("Request");
-              const before = await place();
+              const before = await position();
               expect(before.draft).toBe("Unsent draft");
               await tab.click(link(from, n));
               await shows(text);
@@ -365,7 +365,7 @@ for (const place of ["project", "workspace"])
                 () => document.getElementById("panel")!.hidden,
               );
               await Bun.sleep(400);
-              expect(await place()).toEqual(before);
+              expect(await position()).toEqual(before);
               console.log(
                 (from === source ? "project" : "workspace") +
                   " chat, link " +
