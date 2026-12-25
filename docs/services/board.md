@@ -353,6 +353,13 @@ Download PDF prints this page:
 
 ## Workspace theme
 
+Append `?theme=light` to open without overrides, then choose Restore Light. Preview affects only this tab.
+
+![[../../board/src/themes.ts#safeCSS]]
+
+![[../../board/src/themes.ts#setWorkspaceTheme]]
+
+![[../../board/src/theme-client.js#workspaceEditor]]
 ![[../../board/src/themes.ts#themeFor]]
 
 ## Check writer

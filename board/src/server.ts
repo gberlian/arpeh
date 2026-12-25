@@ -1254,9 +1254,12 @@ async function serveBoard(
         r = Response.json({ error: "Forbidden" }, { status: 403 });
       else {
         try {
-          const b = (await (await request(req)).json()) as { active?: unknown };
+          const b = (await (await request(req)).json()) as {
+            active?: unknown;
+            draft?: Parameters<typeof setWorkspaceTheme>[4];
+          };
           r = Response.json(
-            setWorkspaceTheme(config.dataDir, s.root, ray, b?.active),
+            setWorkspaceTheme(config.dataDir, s.root, ray, b?.active, b?.draft),
           );
         } catch (e) {
           r = Response.json({ error: (e as Error).message }, { status: 400 });
