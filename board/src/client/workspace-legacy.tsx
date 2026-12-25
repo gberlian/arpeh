@@ -30,7 +30,11 @@ import {
   MAX_CHAT_IMAGE_BYTES,
   MAX_CHAT_FILE_BYTES,
 } from "../chat-image-limits.ts";
-import { createChatMarkdown } from "../session-chat-render.ts";
+import {
+  boardTurn,
+  sameBoard,
+  createChatMarkdown,
+} from "../session-chat-render.ts";
 import { bashTokens } from "../bash-highlight.ts";
 import { highlightLines } from "./file-explorer";
 import { mountDocumentTabs } from "./document-tabs";
@@ -3420,6 +3424,10 @@ export async function mountWorkspaceLegacy({
   ).catch(() => null);
   const chatMd = markdownItModule
     ? createChatMarkdown(markdownItModule.default, {
+        ownerPage:
+          window.__arpehMe?.guest || access
+            ? undefined
+            : new URL(location.href),
         imageSources: chatImageSources,
       })
     : (text) => "<p>" + esc(text) + "</p>";
@@ -9578,8 +9586,17 @@ export async function mountWorkspaceLegacy({
       }
       return;
     }
-    if (link.dataset.producedMessage) {
+    const destination = new URL(link.href);
+    const localTurn =
+      destination.origin === location.origin && boardTurn(destination);
+    if (link.dataset.producedMessage || localTurn) {
       if (access) return;
+      // Another board must resolve the project and authorize the viewer itself.
+      if (
+        !window.__arpehMe?.guest &&
+        !sameBoard(destination, new URL(location.href))
+      )
+        return;
       event.preventDefault();
       openSentTurn(link);
       return;

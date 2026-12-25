@@ -165,7 +165,11 @@ Raw shows the sanitized Responses request while the model is answering, then the
 
 ![[../../board/src/client/workspace-legacy.tsx#openTurnDetails]]
 
-A Sent to link under a reply opens the same window for the turn its request started, over the current page. A request that has not started yet says so and opens when it does.
+For the owner, plain links, Markdown links and Sent to links to another board keep its address, port, project and turn. The destination board checks access.
+
+![[../../board/src/session-chat-render.ts#createChatMarkdown]]
+
+On the same board a turn link opens the same window for the turn its request started, over the current page. A request that has not started yet says so and opens when it does.
 
 ![[../../board/src/client/workspace-legacy.tsx#openSentTurn]]
 
