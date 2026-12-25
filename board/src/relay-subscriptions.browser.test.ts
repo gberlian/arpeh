@@ -122,7 +122,9 @@ test("the model menu lists models only and Settings keeps subscriptions", async 
           await page.goto(owner + "/board/p/team", {
             waitUntil: "domcontentloaded",
           });
-          await page.waitForSelector("#parallel-model:not(:disabled) option");
+          await page.waitForSelector(
+            "#parallel-model:not(:disabled) optgroup option",
+          );
           expect(
             await page.$$eval("#parallel-model optgroup", (els) =>
               els.map((el) => el.label),
