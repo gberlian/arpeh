@@ -43,6 +43,6 @@ Before 16 Dec the server files were never type-checked: 1,657 errors without Bun
 | 4 | `exactOptionalPropertyTypes` | 180 | `{ field: undefined }` where the field should be absent | no: highest cost, least found |
 | 5 | Remove `@ts-nocheck` from `doc-book.ts` and `personal-sidebar.ts` | 64 | everything, in the two files exempt today | yes |
 | 6 | Replace explicit `any` in non-test code | 147 uses | wrong shapes of JSON read from disk and from providers | yes, starting with files read from disk |
-| 7 | Convert `client/workspace-legacy.js` (5,552 lines, unchecked JavaScript) to typed modules | not measured | the largest part of the board with no type-check at all | yes, one window at a time |
+| 7 | Convert `client/workspace-legacy.tsx` (5,552 lines, unchecked JavaScript) to typed modules | not measured | the largest part of the board with no type-check at all | yes, one window at a time |
 | 8 | Type-check the Result starter template | 2 | a starter that every new project copies | yes |
 | 9 | Run both type-checks and `bun test` in GitHub CI | 0 | a push that breaks them; CI runs only the earlier kit's tests today | yes |

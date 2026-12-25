@@ -7,7 +7,7 @@ function publicValues(file, text) {
     text = text.replace(/"sha512-[\w+/]{86}=="/g, "");
   if (["board/bun.lock", "board/package.json"].includes(file))
     text = text.replace(/github:gberlian\/bgrun#[a-f0-9]{40}(?=")/g, "");
-  if (file === "board/src/client/workspace-legacy.js")
+  if (file === "board/src/client/workspace-legacy.tsx")
     text = text.replace(/\brefreshWorkspace(?:ConnectionControls)\b/g, "");
   if (fixture)
     text = text.replace(/\bM9QDwADhgGAWjR9aw(?:AAAABJRU5ErkJggg)==/g, "");

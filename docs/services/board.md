@@ -4,9 +4,9 @@
 
 `/board/p/<workspace>` without a project opens the workspace view (`/board/w/<workspace>` redirects there): the project page's own layout, project cards on the left, the same chat on the right. A card slides into its project in place (the address gets `?project=`); the top bar's All projects link and the browser's Back slide out again.
 
-![[../../board/src/client/workspace-legacy.js#setWorkspaceView]]
+![[../../board/src/client/workspace-legacy.tsx#setWorkspaceView]]
 
-![[../../board/src/client/workspace-legacy.js#workspaceGridNode]]
+![[../../board/src/client/workspace-legacy.tsx#workspaceGridNode]]
 
 On the workspace view, Decisions and Documents list every project's, grouped under its title. The folder path in the top bar is the open project's repository folder (the workspace folder on the workspace view) and opens its Repository window: remote, Pull, Push, branch and commits. Services and People are tabs of workspace Settings. The workspace view's cards and groups are TSX:
 
@@ -27,11 +27,11 @@ The workspace chat is separate from the project chats: it holds only the message
 ![[../../board/src/client/workspace-view.tsx#feedChat]]
 
 
-![[../../board/src/client/workspace-legacy.js#workspaceGroupNodes]]
+![[../../board/src/client/workspace-legacy.tsx#workspaceGroupNodes]]
 
 The picker inside the message box shows Auto or the project chosen by hand.
 
-![[../../board/src/client/workspace-legacy.js#paintWorkspaceTarget]]
+![[../../board/src/client/workspace-legacy.tsx#paintWorkspaceTarget]]
 
 On the workspace view the chat is the workspace's own agent: one fixed chat per workspace, checked out from the workspace repository. It answers from every project's board and files, and sends each project concerned a rewritten request with project_message; that project's agent replies in its own chat. Inside a project the chat is that project's agent.
 
@@ -133,15 +133,15 @@ Every step shows its comment, its tools, each tool's command and output, with no
 
 On the left, a chapter list names each step (its number, tool count and the first line of its comment) with one row per tool; a click jumps the window to that step or tool at once and marks exactly the step clicked, the last one included; while scrolling, the step being read is marked. Step comments and tool titles wrap onto more lines instead of being cut off, and steps are separated by spacing and a thin rule, with no colored stripe.
 
-![[../../board/src/client/workspace-legacy.js#wireTraceChapters]]
+![[../../board/src/client/workspace-legacy.tsx#wireTraceChapters]]
 
 Copy reference works as soon as the window opens. The summary and the step list come first; a step's commands, output and pictures load five steps at a time as they are reached, and its raw request and response only when Raw shows that step. A load that fails says why and offers Retry.
 
-![[../../board/src/client/workspace-legacy.js#openTurnDetails]]
+![[../../board/src/client/workspace-legacy.tsx#openTurnDetails]]
 
 A Sent to link under a reply opens the same window for the turn its request started, over the current page. A request that has not started yet says so and opens when it does.
 
-![[../../board/src/client/workspace-legacy.js#openSentTurn]]
+![[../../board/src/client/workspace-legacy.tsx#openSentTurn]]
 
 A turn on a connected board is read through this board; a board that is not connected keeps the normal link.
 
@@ -175,7 +175,7 @@ A Markdown picture in a reply is drawn from the first of its sources that loads:
 
 ![[../../board/src/session-chat-render.ts#createChatMarkdown]]
 
-![[../../board/src/client/workspace-legacy.js#chatImageSources]]
+![[../../board/src/client/workspace-legacy.tsx#chatImageSources]]
 
 ## Pictures in turn details and what a turn produced
 A picture a tool returns (view_image) is kept with its step and shows in turn details; a click shows it full size.
@@ -186,15 +186,15 @@ Under a reply, links name what its turn produced: decisions asked or read, docum
 
 ![[../../board/src/harness/turn-produced.ts#turnProduced]]
 
-![[../../board/src/client/workspace-legacy.js#producedNode]]
+![[../../board/src/client/workspace-legacy.tsx#producedNode]]
 
 Requirements the turn added, reworded, deleted or gave another check are listed too, one link per card. The chat carries only the card and what happened to it; its status is read from the board's own list each time that list changes, and a click opens the card's window in the same tab, also for another project's card.
 
 ![[../../board/src/harness/requirement-changes.ts#changedCards]]
 
-![[../../board/src/client/workspace-legacy.js#producedRequirementNode]]
+![[../../board/src/client/workspace-legacy.tsx#producedRequirementNode]]
 
-![[../../board/src/client/workspace-legacy.js#refreshProducedRequirements]]
+![[../../board/src/client/workspace-legacy.tsx#refreshProducedRequirements]]
 
 Links never point into hidden folders, installed dependencies or build output (node_modules, dist, build, android/app/build); a turn that changed more than five documents shows the first five and "N more".
 
@@ -391,7 +391,7 @@ Choosing one in a workspace keeps the current model when the address offers it:
 
 Opening a project from the workspace page, or going back, only swaps the main area inside a 150 ms crossfade; the chat and the Repo and Services panels load once it ends. The language switch translates only what changed, and nothing while the page is in English.
 
-![[../../board/src/client/workspace-legacy.js#setWorkspaceView]]
+![[../../board/src/client/workspace-legacy.tsx#setWorkspaceView]]
 
 ## A workspace theme reaches open pages
 
@@ -403,11 +403,11 @@ Every open page of a workspace reads its shared theme every 4 s, and when it com
 
 On phones one row of tabs sits under the header on every tab: **Board**, **Chat**, **Decisions**, then the rest. On a wider screen the same row heads the chat, without Board.
 
-![[../../board/src/client/workspace-legacy.js#paintProjectTabs]]
+![[../../board/src/client/workspace-legacy.tsx#paintProjectTabs]]
 
 **Chat messages** in the sidebar settings chooses Mine or Everyone. The browser keeps the choice for each person across projects, reloads and board restarts. **Mine** filters the existing chat for each teammate and the server owner. **Everyone** shows all authorized turns. A direct turn link reveals its target. Both views keep the same busy state, queue and conversation. Solo boards show all turns.
 
-![[../../board/src/client/workspace-legacy.js#chatAudience]]
+![[../../board/src/client/workspace-legacy.tsx#chatAudience]]
 
 The chat picker groups Claude and GPT and offers the newest revision of each family that any signed-in subscription this workspace may use lists, also when its quota is used up. A sign-in check that does not answer keeps its last result. **Refresh models** rebuilds the list. An older selection stays visible in its chat; refreshing never rewrites a chat, a thinking level or a past turn. Choosing a model changes this chat only; a model sent with an agent request applies only to that request. Queued requests with overrides or different authors stay separate.
 
@@ -463,7 +463,7 @@ The chat and the project's card show the reset time in the viewer's time zone. *
 ![[../../board/src/harness/project-chats.ts#resumeQuotaWaits]]
 ![[../../board/src/harness/project-chats.ts#switchWaitingModel]]
 ![[../../board/src/harness/project-chats.ts#stopWaitingForQuota]]
-![[../../board/src/client/workspace-legacy.js#quotaWaitNode]]
+![[../../board/src/client/workspace-legacy.tsx#quotaWaitNode]]
 
 ![[../../board/src/harness/turn-routing.ts#turnRouter]]
 ![[../../board/src/harness/turn-routing.ts#activeDeadline]]
@@ -528,7 +528,7 @@ A project's preview address serves committed pptx, docx, xlsx, odp, odt, ods, zi
 
 The workspace page shows Vision and Purpose only when they have text; a click edits them there. Settings > General edits both, empty or not. They are saved in the workspace's GOALS.md.
 
-![[../../board/src/client/workspace-legacy.js#workspaceBriefInputs]]
+![[../../board/src/client/workspace-legacy.tsx#workspaceBriefInputs]]
 
 ## Public address
 
@@ -548,7 +548,7 @@ The agent's opening context carries the addresses. The agent publishes a finishe
 
 The project page shows each address beside Objective and Purpose, a "site is behind" notice with Publish when main is newer (Publish asks the project's agent to publish), and the last failed release of an address with its own release process:
 
-![[../../board/src/client/workspace-legacy.js#publishedNode]]
+![[../../board/src/client/workspace-legacy.tsx#publishedNode]]
 
 ## History tools
 
@@ -616,7 +616,7 @@ Opening a step loads its input and output:
 
 An answer cut off partway counts as a failed load and is never kept. A slow load continues while data keeps arriving, and only one chat load runs at a time:
 
-![[../../board/src/client/workspace-legacy.js#pollJson]]
+![[../../board/src/client/workspace-legacy.tsx#pollJson]]
 
 ## Tests end their own processes
 
@@ -706,11 +706,11 @@ The board can hand one running Mac preview to bgrun without stopping it. Before 
 
 **Services** checks the Mac and server separately. **Outdated link** means a successful check found no exact match. **Unknown** means no reliable state was received. Neither allows controls. **Manage** opens live output, errors and state-specific controls for linked bgrun apps. Stop and Restart ask for confirmation.
 
-![[../../board/src/client/workspace-legacy.js#loadServices]]
+![[../../board/src/client/workspace-legacy.tsx#loadServices]]
 
-![[../../board/src/client/workspace-legacy.js#serviceKey]]
+![[../../board/src/client/workspace-legacy.tsx#serviceKey]]
 
-![[../../board/src/client/workspace-legacy.js#openService]]
+![[../../board/src/client/workspace-legacy.tsx#openService]]
 
 **Public · live** is an app published with the publish command. Its publishing record names the project and version, and the board asks the address itself whether it answers. It leads the list; a **Local Mac preview · for development** stays below it. An app that also has a server row at the same address shows its version there.
 
@@ -718,13 +718,13 @@ The board can hand one running Mac preview to bgrun without stopping it. Before 
 
 ![[../../board/src/published-services.ts#publicAnswer]]
 
-![[../../board/src/client/workspace-legacy.js#foldPublished]]
+![[../../board/src/client/workspace-legacy.tsx#foldPublished]]
 
 A port forward runs no app on the Mac. It becomes **Private link** in the server row with the same project and port, or a **Private link to server** row when no such row exists.
 
 ![[../../board/src/services-tab.ts#forwardedPort]]
 
-![[../../board/src/client/workspace-legacy.js#foldForwards]]
+![[../../board/src/client/workspace-legacy.tsx#foldForwards]]
 
 `service-bindings.json` in the private installation folder links workspace, project ID and unique binding ID to a server service. The service name is exact, not inferred from a port. `site` is an optional public HTTPS origin. `serverOnly` blocks local previews even during disconnection.
 
@@ -748,7 +748,7 @@ Only the private owner listener accepts these requests. Actions require same-ori
 
 ![[../../board/src/remote-services.ts#remoteServices]]
 
-![[../../board/src/client/workspace-legacy.js#remoteServiceAction]]
+![[../../board/src/client/workspace-legacy.tsx#remoteServiceAction]]
 
 ![[../../board/src/remote-services.ts#remoteServiceResponse]]
 

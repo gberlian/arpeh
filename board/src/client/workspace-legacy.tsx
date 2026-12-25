@@ -1,8 +1,10 @@
+/** @jsxImportSource tradjs/client */
+// @ts-nocheck Not typed yet: parts move from here into typed modules one at a time.
 import { currentModels, fillModelMenu } from "./model-menu";
 import { mountTeamPeople } from "./team-people";
 import { mountSubscriptions } from "./subscriptions";
 // The old controller still shares state across chat, cards and settings. Keep new UI in imported components.
-import { h, render as tradRender, Fragment } from "tradjs/client";
+import { render as tradRender } from "tradjs/client";
 import { esc, ago, post } from "./page-shared.js";
 import { mountRowMenu } from "./row-menu.js";
 import {
@@ -102,15 +104,18 @@ export async function mountWorkspaceLegacy({
     document.activeElement && document.activeElement.isContentEditable;
   let loading = false;
   function edNode(op, extra, text, cls, tag) {
-    return h(
-      tag || "div",
-      {
-        class: cls + (P.editEnabled ? " editable" : ""),
-        "data-edit": P.editEnabled
-          ? JSON.stringify(Object.assign({ op }, extra))
-          : undefined,
-      },
-      String(text ?? ""),
+    const Tag = tag || "div";
+    return (
+      <Tag
+        class={cls + (P.editEnabled ? " editable" : "")}
+        data-edit={
+          P.editEnabled
+            ? JSON.stringify(Object.assign({ op }, extra))
+            : undefined
+        }
+      >
+        {String(text ?? "")}
+      </Tag>
     );
   }
   function answerText(item) {
@@ -199,9 +204,9 @@ export async function mountWorkspaceLegacy({
     );
   }
   function decisionOptionImages(o, src) {
-    return (o.images || []).map((img) =>
-      h("img", { loading: "lazy", alt: String(o.label), src: src(img) }),
-    );
+    return (o.images || []).map((img) => (
+      <img loading="lazy" alt={String(o.label)} src={src(img)} />
+    ));
   }
   // Owner 11 Dec: an option shows the alternative itself; a fenced block in its detail is drawn as code.
   function decisionDetail(detail) {
@@ -211,59 +216,49 @@ export async function mountWorkspaceLegacy({
     return String(detail)
       .split(fence)
       .map((part, i) =>
-        i % 2
-          ? h(
-              "pre",
-              { class: "decision-code" },
-              h("code", null, part.slice(part.indexOf(nl) + 1).trimEnd()),
-            )
-          : part.trim()
-            ? h("small", null, part.trim())
-            : null,
+        i % 2 ? (
+          <pre class="decision-code">
+            <code>{part.slice(part.indexOf(nl) + 1).trimEnd()}</code>
+          </pre>
+        ) : part.trim() ? (
+          <small>{part.trim()}</small>
+        ) : null,
       );
   }
   function customDecisionChoiceNode(name, checked = false, disabled = false) {
-    return h(
-      "label",
-      { class: "question-option" },
-      h("input", {
-        type: "radio",
-        name,
-        value: "",
-        "data-custom-choice": "1",
-        checked: checked ? true : undefined,
-        disabled: disabled ? true : undefined,
-      }),
-      h("span", null, "Write my own answer"),
+    return (
+      <label class="question-option">
+        <input
+          type="radio"
+          name={name}
+          value=""
+          data-custom-choice="1"
+          checked={checked ? true : undefined}
+          disabled={disabled ? true : undefined}
+        />
+        <span>Write my own answer</span>
+      </label>
     );
   }
   // The same microphone as in the chat box; the words go only into the field it sits in.
   function dictationFieldNode(label, field, disabled = false) {
-    return h(
-      "div",
-      { class: "dictation-field" },
-      field,
-      disabled
-        ? null
-        : h(
-            "button",
-            {
-              type: "button",
-              class: "dictate",
-              "data-dictate-answer": "1",
-              "aria-label": label
-                ? "Dictate answer: " + label
-                : "Dictate answer",
-              title: "Dictate answer",
-              "aria-pressed": "false",
-            },
-            h("span", { class: "chat-mic-icon", "aria-hidden": "true" }),
-          ),
-      h("output", {
-        class: "dictation-status",
-        "aria-live": "polite",
-        hidden: true,
-      }),
+    return (
+      <div class="dictation-field">
+        {field}
+        {disabled ? null : (
+          <button
+            type="button"
+            class="dictate"
+            data-dictate-answer="1"
+            aria-label={label ? "Dictate answer: " + label : "Dictate answer"}
+            title="Dictate answer"
+            aria-pressed="false"
+          >
+            <span class="chat-mic-icon" aria-hidden="true" />
+          </button>
+        )}
+        <output class="dictation-status" aria-live="polite" hidden={true} />
+      </div>
     );
   }
   function cancelAnswerDictation() {
@@ -275,29 +270,25 @@ export async function mountWorkspaceLegacy({
       const a = answer?.answers?.[q.key] || {};
       // Owner 1 Dec: options are plain rows, the chosen one marked; no "No option" row (click a chosen option again to
       // clear it) and no "Answer" label (the note box says what it is).
-      const opts = (q.options || []).map((o) =>
-        h(
-          "label",
-          { class: "question-option" },
-          h("input", {
-            type: "radio",
-            name: "key-" + q.key,
-            value: o.key,
-            checked: a.key === o.key ? true : undefined,
-            disabled: disabled ? true : undefined,
-          }),
-          h(
-            "span",
-            null,
-            String(o.label),
-            decisionDetail(o.detail),
-            decisionOptionImages(
+      const opts = (q.options || []).map((o) => (
+        <label class="question-option">
+          <input
+            type="radio"
+            name={"key-" + q.key}
+            value={o.key}
+            checked={a.key === o.key ? true : undefined}
+            disabled={disabled ? true : undefined}
+          />
+          <span>
+            {String(o.label)}
+            {decisionDetail(o.detail)}
+            {decisionOptionImages(
               o,
               (img) => imageBase + encodeURIComponent(img),
-            ),
-          ),
-        ),
-      );
+            )}
+          </span>
+        </label>
+      ));
       const custom = q.options?.length
         ? customDecisionChoiceNode("key-" + q.key, !a.key && !!a.note, disabled)
         : null;
@@ -308,29 +299,29 @@ export async function mountWorkspaceLegacy({
         : "Your answer";
       const note = dictationFieldNode(
         q.question,
-        h("textarea", {
-          name: "note-" + q.key,
-          rows: "2",
-          "aria-label": hint,
-          placeholder: hint,
-          required: !q.options?.length && q.required ? true : undefined,
-          "data-custom-answer": !q.text && q.options?.length ? "1" : undefined,
-          disabled: disabled ? true : undefined,
-          value: String(a.note || ""),
-        }),
+        <textarea
+          name={"note-" + q.key}
+          rows="2"
+          aria-label={hint}
+          placeholder={hint}
+          required={!q.options?.length && q.required ? true : undefined}
+          data-custom-answer={!q.text && q.options?.length ? "1" : undefined}
+          disabled={disabled ? true : undefined}
+          value={String(a.note || "")}
+        />,
         disabled,
       );
-      return h(
-        "fieldset",
-        {
-          class: "questionnaire-question",
-          "data-question": q.key,
-          disabled: disabled ? true : undefined,
-        },
-        h("legend", null, String(q.question)),
-        opts,
-        custom,
-        note,
+      return (
+        <fieldset
+          class="questionnaire-question"
+          data-question={q.key}
+          disabled={disabled ? true : undefined}
+        >
+          <legend>{String(q.question)}</legend>
+          {opts}
+          {custom}
+          {note}
+        </fieldset>
       );
     });
   }
@@ -345,15 +336,15 @@ export async function mountWorkspaceLegacy({
     const x = c.decisionItem,
       d = x?.decision;
     if (!d || x.state === "error")
-      return h(
-        "div",
-        { class: "card-decision" },
-        "Decision unavailable: " + (x?.error || c.decision),
+      return (
+        <div class="card-decision">
+          {"Decision unavailable: " + (x?.error || c.decision)}
+        </div>
       );
     const ray = c.decisionRay || RAY,
       locked = typeof P !== "undefined" && P?.decisionEnabled === false;
-    const title = h("h3", null, String(d.title)),
-      question = d.question ? h("p", null, String(d.question)) : null;
+    const title = <h3>{String(d.title)}</h3>,
+      question = d.question ? <p>{String(d.question)}</p> : null;
     const current = changing && !locked ? x.answer : null;
     // Owner 2 Dec: an answered decision is read-only text, each question with the answer chosen, never a form that looks unanswered.
     if (x.answer && !current) {
@@ -370,119 +361,97 @@ export async function mountWorkspaceLegacy({
         ? d.questions.flatMap((q) => {
             const v = x.answer.answers?.[q.key];
             return [
-              h("dt", null, String(q.question)),
-              h(
-                "dd",
-                null,
-                v
+              <dt>{String(q.question)}</dt>,
+              <dd>
+                {v
                   ? [
                       q.options?.find((o) => o.key === v.key)?.label || v.key,
                       v.note,
                     ]
                       .filter(Boolean)
                       .join(" · ")
-                  : "No answer",
-              ),
+                  : "No answer"}
+              </dd>,
             ];
           })
-        : [h("dd", null, savedAnswerText(d, x.answer))];
-      const list = (options) =>
-        h(
-          "ul",
-          null,
-          options.map((o) =>
-            h("li", null, o.label + (o.detail ? " · " + o.detail : "")),
-          ),
-        );
+        : [<dd>{savedAnswerText(d, x.answer)}</dd>];
+      const list = (options) => (
+        <ul>
+          {options.map((o) => (
+            <li>{o.label + (o.detail ? " · " + o.detail : "")}</li>
+          ))}
+        </ul>
+      );
       const options = d.questions
         ? d.questions
             .filter((q) => q.options?.length > 1)
-            .flatMap((q) => [
-              h("h4", null, String(q.question)),
-              list(q.options),
-            ])
+            .flatMap((q) => [<h4>{String(q.question)}</h4>, list(q.options)])
         : d.options.length > 1
           ? [list(d.options)]
           : [];
       const earlier = [...(x.answer.earlier || [])].reverse();
-      return h(
-        "section",
-        { class: "card-decision answered" },
-        title,
-        question,
-        h(
-          "p",
-          { class: "decision-answer" },
-          [
-            earlier.length ? "Answer changed" : "Answered",
-            x.answer.by,
-            when(x.answer.at),
-          ]
-            .filter(Boolean)
-            .join(" · "),
-        ),
-        h("dl", { class: "decision-chosen" }, rows),
-        locked
-          ? null
-          : h(
-              "div",
-              { class: "decision-change" },
-              h(
-                "button",
-                { type: "button", "data-change-answer": "1" },
-                "Change answer",
-              ),
-            ),
-        earlier.length
-          ? h(
-              "section",
-              { class: "decision-options content-group" },
-              h("h3", null, "Earlier answers"),
-              h(
-                "div",
-                {
-                  class: "scroll-pane",
-                  tabindex: "0",
-                  "aria-label": "Earlier answers",
-                },
-                h(
-                  "dl",
-                  { class: "decision-chosen" },
-                  earlier.flatMap((old) => [
-                    h(
-                      "dt",
-                      null,
-                      [old.by, when(old.at)].filter(Boolean).join(" · "),
-                    ),
-                    h("dd", null, savedAnswerText(d, old)),
-                  ]),
-                ),
-              ),
-            )
-          : null,
-        options.length
-          ? h(
-              "section",
-              { class: "decision-options content-group" },
-              h("h3", null, "Options considered"),
-              h(
-                "div",
-                {
-                  class: "scroll-pane",
-                  tabindex: "0",
-                  "aria-label": "Options considered",
-                },
-                options,
-              ),
-            )
-          : null,
+      return (
+        <section class="card-decision answered">
+          {title}
+          {question}
+          <p class="decision-answer">
+            {[
+              earlier.length ? "Answer changed" : "Answered",
+              x.answer.by,
+              when(x.answer.at),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+          <dl class="decision-chosen">{rows}</dl>
+          {locked ? null : (
+            <div class="decision-change">
+              <button type="button" data-change-answer="1">
+                Change answer
+              </button>
+            </div>
+          )}
+          {earlier.length ? (
+            <section class="decision-options content-group">
+              <h3>Earlier answers</h3>
+              <div
+                class="scroll-pane"
+                tabindex="0"
+                aria-label="Earlier answers"
+              >
+                <dl class="decision-chosen">
+                  {earlier.flatMap((old) => [
+                    <dt>
+                      {[old.by, when(old.at)].filter(Boolean).join(" · ")}
+                    </dt>,
+                    <dd>{savedAnswerText(d, old)}</dd>,
+                  ])}
+                </dl>
+              </div>
+            </section>
+          ) : null}
+          {options.length ? (
+            <section class="decision-options content-group">
+              <h3>Options considered</h3>
+              <div
+                class="scroll-pane"
+                tabindex="0"
+                aria-label="Options considered"
+              >
+                {options}
+              </div>
+            </section>
+          ) : null}
+        </section>
       );
     }
     const change = current ? "1" : undefined;
     const cancel = () =>
-      current
-        ? h("button", { type: "button", "data-cancel-change": "1" }, "Cancel")
-        : null;
+      current ? (
+        <button type="button" data-cancel-change="1">
+          Cancel
+        </button>
+      ) : null;
     if (d.questions) {
       const body = questionnaireNodes(
         d,
@@ -493,86 +462,69 @@ export async function mountWorkspaceLegacy({
           "/decision-image?path=",
       );
       const retry =
-        x.applicationPending && !readOnly
-          ? h(
-              "form",
-              {
-                id: "card-decision-form",
-                "data-questionnaire": "1",
-                "data-retry": "1",
-              },
-              h("button", { type: "submit" }, "Retry saved answers"),
-              h("output", { "aria-live": "polite" }),
-            )
-          : null;
-      return h(
-        "section",
-        { class: "card-decision" },
-        title,
-        question,
-        ...(locked
-          ? [...body, retry]
-          : [
-              h(
-                "form",
-                {
-                  id: "card-decision-form",
-                  "data-questionnaire": "1",
-                  "data-change": change,
-                },
-                body,
-                h(
-                  "div",
-                  { class: "dec-bar" },
-                  h("output", { "aria-live": "polite" }),
-                  cancel(),
-                  h(
-                    "button",
-                    { type: "submit" },
-                    current ? "Save answer" : "Submit",
-                  ),
-                ),
-              ),
-            ]),
+        x.applicationPending && !readOnly ? (
+          <form id="card-decision-form" data-questionnaire="1" data-retry="1">
+            <button type="submit">Retry saved answers</button>
+            <output aria-live="polite" />
+          </form>
+        ) : null;
+      return (
+        <section class="card-decision">
+          {title}
+          {question}
+          {...locked
+            ? [...body, retry]
+            : [
+                <form
+                  id="card-decision-form"
+                  data-questionnaire="1"
+                  data-change={change}
+                >
+                  {body}
+                  <div class="dec-bar">
+                    <output aria-live="polite" />
+                    {cancel()}
+                    <button type="submit">
+                      {current ? "Save answer" : "Submit"}
+                    </button>
+                  </div>
+                </form>,
+              ]}
+        </section>
       );
     }
     if (locked)
-      return h(
-        "section",
-        { class: "card-decision" },
-        title,
-        question,
-        d.options.map((o) =>
-          h(
-            "p",
-            null,
-            o.label + (o.detail ? " · " + o.detail : ""),
-            decisionOptionImages(
-              o,
-              (img) =>
-                "/api/board/project/" +
-                encodeURIComponent(ray) +
-                "/decision-image?path=" +
-                encodeURIComponent(img),
-            ),
-          ),
-        ),
+      return (
+        <section class="card-decision">
+          {title}
+          {question}
+          {d.options.map((o) => (
+            <p>
+              {o.label + (o.detail ? " · " + o.detail : "")}
+              {decisionOptionImages(
+                o,
+                (img) =>
+                  "/api/board/project/" +
+                  encodeURIComponent(ray) +
+                  "/decision-image?path=" +
+                  encodeURIComponent(img),
+              )}
+            </p>
+          ))}
+        </section>
       );
-    const bar = () =>
-      h(
-        "div",
-        { class: "dec-bar" },
-        current?.key === "dismissed"
-          ? null
-          : h(
-              "button",
-              { type: "button", class: "dismiss", "data-dismiss": "1" },
-              "Dismiss",
-            ),
-        h("output", { "aria-live": "polite" }),
-        cancel(),
-        h("button", { type: "submit" }, current ? "Save answer" : "Answer"),
-      );
+    const bar = () => (
+      <div class="dec-bar">
+        {current?.key === "dismissed" ? null : (
+          <button type="button" class="dismiss" data-dismiss="1">
+            Dismiss
+          </button>
+        )}
+        <output aria-live="polite" />
+        {cancel()}
+        <button type="submit">{current ? "Save answer" : "Answer"}</button>
+      </div>
+    );
     const hint = d.allowNote
         ? "Note or your own answer"
         : "Write your own answer",
@@ -582,83 +534,71 @@ export async function mountWorkspaceLegacy({
       d.options.length === 1 &&
       d.allowNote &&
       /note|reply/i.test(d.options[0].key + " " + d.options[0].label);
-    return h(
-      "section",
-      { class: "card-decision" },
-      title,
-      question,
-      noteOnly
-        ? h(
-            "form",
-            { id: "card-decision-form", "data-change": change },
-            h("input", {
-              type: "hidden",
-              name: "key",
-              value: d.options[0].key,
-            }),
-            dictationFieldNode(
+    return (
+      <section class="card-decision">
+        {title}
+        {question}
+        {noteOnly ? (
+          <form id="card-decision-form" data-change={change}>
+            <input type="hidden" name="key" value={d.options[0].key} />
+            {dictationFieldNode(
               "",
-              h("textarea", {
-                name: "note",
-                rows: "3",
-                required: true,
-                "aria-label": "Your answer",
-                placeholder: "Your answer",
-                value: note,
-              }),
-            ),
-            bar(),
-          )
-        : h(
-            "form",
-            { id: "card-decision-form", "data-change": change },
-            h(
-              "fieldset",
-              { class: "questionnaire-question" },
-              d.options.map((o) =>
-                h(
-                  "label",
-                  { class: "question-option" },
-                  h("input", {
-                    type: "radio",
-                    name: "key",
-                    value: o.key,
-                    checked: current?.key === o.key ? true : undefined,
-                  }),
-                  h(
-                    "span",
-                    null,
-                    String(o.label),
-                    decisionDetail(o.detail),
-                    decisionOptionImages(
+              <textarea
+                name="note"
+                rows="3"
+                required={true}
+                aria-label="Your answer"
+                placeholder="Your answer"
+                value={note}
+              />,
+            )}
+            {bar()}
+          </form>
+        ) : (
+          <form id="card-decision-form" data-change={change}>
+            <fieldset class="questionnaire-question">
+              {d.options.map((o) => (
+                <label class="question-option">
+                  <input
+                    type="radio"
+                    name="key"
+                    value={o.key}
+                    checked={current?.key === o.key ? true : undefined}
+                  />
+                  <span>
+                    {String(o.label)}
+                    {decisionDetail(o.detail)}
+                    {decisionOptionImages(
                       o,
                       (img) =>
                         "/api/decisions/image?ray=" +
                         encodeURIComponent(ray) +
                         "&path=" +
                         encodeURIComponent(img),
-                    ),
-                  ),
-                ),
-              ),
-              customDecisionChoiceNode(
+                    )}
+                  </span>
+                </label>
+              ))}
+              {customDecisionChoiceNode(
                 "key",
                 !!current && !current.key && !!note,
-              ),
-              dictationFieldNode(
+              )}
+              {dictationFieldNode(
                 "",
-                h("textarea", {
-                  name: "note",
-                  rows: "2",
-                  "aria-label": hint,
-                  placeholder: hint,
-                  "data-custom-answer": d.allowNote ? undefined : "1",
-                  value: note,
-                }),
-              ),
-            ),
-            bar(),
-          ),
+                <textarea
+                  name="note"
+                  rows="2"
+                  aria-label={hint}
+                  placeholder={hint}
+                  data-custom-answer={d.allowNote ? undefined : "1"}
+                  value={note}
+                />,
+              )}
+            </fieldset>
+            {bar()}
+          </form>
+        )}
+      </section>
     );
   }
   // Owner 23 Dec: text over the limit stays in the field; the window says how much is over and holds the button.
@@ -779,15 +719,15 @@ export async function mountWorkspaceLegacy({
   function cardNode(r, c, state) {
     const waitingForCheck =
       state === "planned" && c.acceptance && c.proof && !linkedTask(c);
-    return h(
-      "div",
-      { class: "card", "data-id": r.id, "data-i": String(c.index) },
-      h("span", { class: "t" }, String(c.text)),
-      waitingForCheck
-        ? h("small", { class: "card-note" }, "Needs verification")
-        : state === "planned" && cardLaneWord(c)
-          ? h("small", { class: "card-note" }, String(cardLaneWord(c)))
-          : null,
+    return (
+      <div class="card" data-id={r.id} data-i={String(c.index)}>
+        <span class="t">{String(c.text)}</span>
+        {waitingForCheck ? (
+          <small class="card-note">Needs verification</small>
+        ) : state === "planned" && cardLaneWord(c) ? (
+          <small class="card-note">{String(cardLaneWord(c))}</small>
+        ) : null}
+      </div>
     );
   }
   function checkLightNode(r) {
@@ -803,12 +743,14 @@ export async function mountWorkspaceLegacy({
       (!at && r.checkResult?.state === "manual"
         ? " (awaiting manual report)"
         : "");
-    return h("span", {
-      class: "check-light " + state,
-      role: "img",
-      "aria-label": tip,
-      title: tip,
-    });
+    return (
+      <span
+        class={"check-light " + state}
+        role="img"
+        aria-label={tip}
+        title={tip}
+      />
+    );
   }
   // Owner 29 Nov: any result or insight can be hidden; stored per project like collapsed results.
   let hiddenItems = new Set();
@@ -827,19 +769,19 @@ export async function mountWorkspaceLegacy({
       : hiddenItems.has(itemKey(kind, id));
   }
   function raySwitchNode(id, on) {
-    return h(
-      "label",
-      {
-        class: "sk ray-sw",
-        "data-hide-key": itemKey("result", id),
-        "data-restore": on ? "0" : "1",
-      },
-      h("input", {
-        type: "checkbox",
-        checked: on ? true : undefined,
-        disabled: P.editEnabled ? undefined : true,
-        "aria-label": on ? "On" : "Off",
-      }),
+    return (
+      <label
+        class="sk ray-sw"
+        data-hide-key={itemKey("result", id)}
+        data-restore={on ? "0" : "1"}
+      >
+        <input
+          type="checkbox"
+          checked={on ? true : undefined}
+          disabled={P.editEnabled ? undefined : true}
+          aria-label={on ? "On" : "Off"}
+        />
+      </label>
     );
   }
   function changeVisibility(e) {
@@ -882,47 +824,41 @@ export async function mountWorkspaceLegacy({
   const docLink = (x) => docUrl(x.path) + "&view=1";
   const docPdf = (x) => (x.pdf ? pdfLink(x) : docUrl(x.path) + "&pdf=1");
   function modalLinksNode(view, pdf) {
-    return h(
-      "div",
-      { key: "links", class: "ctx" },
-      h(
-        "a",
-        { href: view, target: "_blank", rel: "noopener" },
-        "Open in new tab",
-      ),
-      " · ",
-      h("a", { href: pdf, target: "_blank", rel: "noopener" }, "PDF"),
+    return (
+      <div key="links" class="ctx">
+        <a href={view} target="_blank" rel="noopener">
+          Open in new tab
+        </a>
+        {" · "}
+        <a href={pdf} target="_blank" rel="noopener">
+          PDF
+        </a>
+      </div>
     );
   }
   function decisionSharingNode(c) {
     if (!c.decisionItem?.decision || P?.decisionEnabled === false) return null;
-    return h(
-      "section",
-      { class: "decision-sharing" },
-      h(
-        "div",
-        { class: "decision-share-actions" },
-        c.decisionItem.answer
-          ? null
-          : h(
-              "button",
-              { type: "button", "data-share-decision": "1" },
-              "Share link",
-            ),
-        h(
-          "button",
-          { type: "button", "data-revoke-decision": "1", hidden: true },
-          "Revoke link",
-        ),
-        h("output", { role: "status" }),
-      ),
-      h("input", {
-        class: "decision-share-url",
-        readonly: true,
-        hidden: true,
-        "aria-label": "Decision share link",
-      }),
-      h("div", { "data-decision-responses": "1" }),
+    return (
+      <section class="decision-sharing">
+        <div class="decision-share-actions">
+          {c.decisionItem.answer ? null : (
+            <button type="button" data-share-decision="1">
+              Share link
+            </button>
+          )}
+          <button type="button" data-revoke-decision="1" hidden={true}>
+            Revoke link
+          </button>
+          <output role="status" />
+        </div>
+        <input
+          class="decision-share-url"
+          readonly={true}
+          hidden={true}
+          aria-label="Decision share link"
+        />
+        <div data-decision-responses="1" />
+      </section>
     );
   }
   function decisionLinksNode(ray, id) {
@@ -964,37 +900,29 @@ export async function mountWorkspaceLegacy({
         revoke.hidden = !data.linked;
         tradInto(
           responses,
-          data.responses.length
-            ? h(
-                Fragment,
-                null,
-                h("h3", { key: "title" }, "Guest responses"),
-                h(
-                  "div",
-                  {
-                    key: "pane",
-                    class: "scroll-pane",
-                    tabindex: "0",
-                    "aria-label": "Guest responses",
-                  },
-                  data.responses.map((row, i) =>
-                    h(
-                      "div",
-                      { key: "r" + i, class: "decision-guest-response" },
-                      h("strong", { key: "n" }, row.name),
-                      h(
-                        "p",
-                        { key: "a" },
-                        answerText({
-                          decision: c.decisionItem.decision,
-                          answer: row.answer,
-                        }),
-                      ),
-                    ),
-                  ),
-                ),
-              )
-            : null,
+          data.responses.length ? (
+            <>
+              <h3 key="title">Guest responses</h3>
+              <div
+                key="pane"
+                class="scroll-pane"
+                tabindex="0"
+                aria-label="Guest responses"
+              >
+                {data.responses.map((row, i) => (
+                  <div key={"r" + i} class="decision-guest-response">
+                    <strong key="n">{row.name}</strong>
+                    <p key="a">
+                      {answerText({
+                        decision: c.decisionItem.decision,
+                        answer: row.answer,
+                      })}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : null,
         );
         if (op === "create" && data.url) {
           url.value = data.url;
@@ -1078,36 +1006,33 @@ export async function mountWorkspaceLegacy({
         (x.state === "pending" || x.applicationPending),
     );
     const head = [
-      h("a", { class: "delivery-history", href: "?" }, "Back to projects"),
-      h("h1", null, String(P.name)),
-      pendingOnboarding
-        ? h(
-            "p",
-            null,
-            h(
-              "a",
-              {
-                href:
-                  "/board/p/" +
-                  encodeURIComponent(RAY) +
-                  "?decision=" +
-                  encodeURIComponent(pendingOnboarding.id),
-              },
-              pendingOnboarding.applicationPending
-                ? "Finish saved questionnaire"
-                : String(pendingOnboarding.decision.title),
-            ),
-          )
-        : null,
+      <a class="delivery-history" href="?">
+        Back to projects
+      </a>,
+      <h1>{String(P.name)}</h1>,
+      pendingOnboarding ? (
+        <p>
+          <a
+            href={
+              "/board/p/" +
+              encodeURIComponent(RAY) +
+              "?decision=" +
+              encodeURIComponent(pendingOnboarding.id)
+            }
+          >
+            {pendingOnboarding.applicationPending
+              ? "Finish saved questionnaire"
+              : String(pendingOnboarding.decision.title)}
+          </a>
+        </p>
+      ) : null,
       edNode("header", { key: "vision" }, P.vision, "vision"),
-      P.purpose || P.editEnabled
-        ? h(
-            "div",
-            { class: "meta" },
-            h("b", null, "purpose"),
-            edNode("header", { key: "purpose" }, P.purpose, "", "span"),
-          )
-        : null,
+      P.purpose || P.editEnabled ? (
+        <div class="meta">
+          <b>purpose</b>
+          {edNode("header", { key: "purpose" }, P.purpose, "", "span")}
+        </div>
+      ) : null,
     ];
     const columns = [
       ["failing", "Failing"],
@@ -1124,16 +1049,14 @@ export async function mountWorkspaceLegacy({
     // off, so flipping never moves the list.
     const results = ordered.map((r) => {
       if (isHidden("result", r.id))
-        return h(
-          "div",
-          { class: "lrow sk ray-off" },
-          h(
-            "span",
-            { class: "t" },
-            h("span", { class: "num" }, "Result #" + r.id),
-            " " + r.title,
-          ),
-          raySwitchNode(r.id, false),
+        return (
+          <div class="lrow sk ray-off">
+            <span class="t">
+              <span class="num">{"Result #" + r.id}</span>
+              {" " + r.title}
+            </span>
+            {raySwitchNode(r.id, false)}
+          </div>
         );
       const lanes = {
         failing: [],
@@ -1149,62 +1072,51 @@ export async function mountWorkspaceLegacy({
         ["waiting", "Needs you"],
         ["planned", "Not checked yet"],
       ].map(([state, label]) =>
-        lanes[state].length
-          ? h(
-              "section",
-              { class: "card-backlog " + state, "aria-label": label },
-              h("h3", null, label + " · " + lanes[state].length),
-              h(
-                "div",
-                { class: "backlog-list" },
-                lanes[state].map((c) => cardNode(r, c, state)),
-              ),
-            )
-          : null,
+        lanes[state].length ? (
+          <section class={"card-backlog " + state} aria-label={label}>
+            <h3>{label + " · " + lanes[state].length}</h3>
+            <div class="backlog-list">
+              {lanes[state].map((c) => cardNode(r, c, state))}
+            </div>
+          </section>
+        ) : null,
       );
-      return h(
-        "details",
-        {
-          class: "result",
-          "data-id": r.id,
-          open: closedResults.has(r.id) ? undefined : true,
-        },
-        h(
-          "summary",
-          { class: "rhead" },
-          h("span", { class: "num" }, "Result #" + r.id),
-          h("span", { class: "title" }, String(r.title)),
-          checkLightNode(r),
-          h(
-            "span",
-            { class: "count" },
-            lanes.done.length + "/" + r.cards.length,
-          ),
-          raySwitchNode(r.id, true),
-        ),
-        edNode("result", { id: r.id, key: "result" }, r.result, "rtext"),
-        edNode("result", { id: r.id, key: "purpose" }, r.purpose, "rpurp"),
-        h(
-          "div",
-          { class: "kanban" },
-          columns.map(([k, title]) =>
-            h(
-              "div",
-              { class: "col " + k, "data-id": r.id },
-              h(
-                "h3",
-                null,
-                h("span", null, title),
-                h("span", null, String(lanes[k].length)),
-              ),
-              lanes[k].map((c) => cardNode(r, c, k)),
-            ),
-          ),
-        ),
-        backlog,
-        r.now
-          ? h("div", { class: "rnow" }, h("b", null, "Now:"), " " + r.now)
-          : null,
+      return (
+        <details
+          class="result"
+          data-id={r.id}
+          open={closedResults.has(r.id) ? undefined : true}
+        >
+          <summary class="rhead">
+            <span class="num">{"Result #" + r.id}</span>
+            <span class="title">{String(r.title)}</span>
+            {checkLightNode(r)}
+            <span class="count">
+              {lanes.done.length + "/" + r.cards.length}
+            </span>
+            {raySwitchNode(r.id, true)}
+          </summary>
+          {edNode("result", { id: r.id, key: "result" }, r.result, "rtext")}
+          {edNode("result", { id: r.id, key: "purpose" }, r.purpose, "rpurp")}
+          <div class="kanban">
+            {columns.map(([k, title]) => (
+              <div class={"col " + k} data-id={r.id}>
+                <h3>
+                  <span>{title}</span>
+                  <span>{String(lanes[k].length)}</span>
+                </h3>
+                {lanes[k].map((c) => cardNode(r, c, k))}
+              </div>
+            ))}
+          </div>
+          {backlog}
+          {r.now ? (
+            <div class="rnow">
+              <b>Now:</b>
+              {" " + r.now}
+            </div>
+          ) : null}
+        </details>
       );
     });
     rpm.replaceChildren(...tradNodes(...head, ...results));
@@ -1359,33 +1271,26 @@ export async function mountWorkspaceLegacy({
             (a, b) =>
               (Number(b.lastActivity) || 0) - (Number(a.lastActivity) || 0),
           )
-          .map((p) =>
-            h(
-              "a",
-              {
-                key: "p:" + p.ray,
-                href: "/board/w/" + encodeURIComponent(p.ray),
-                class: p.ray === RAY ? "on" : undefined,
-                title:
-                  p.ray +
-                  (p.turns ? " · agent responding" : " · no agent responding"),
-              },
-              h("span", { class: "dot" + (p.turns ? " running" : "") }),
-              String(p.name || p.ray),
-            ),
-          ),
-        d.editEnabled ? h("hr", { key: "rule" }) : null,
-        d.editEnabled
-          ? h(
-              "a",
-              {
-                key: "new",
-                href: "/board/projects?new=1",
-                "data-new-workspace": "",
-              },
-              "+ New workspace",
-            )
-          : null,
+          .map((p) => (
+            <a
+              key={"p:" + p.ray}
+              href={"/board/w/" + encodeURIComponent(p.ray)}
+              class={p.ray === RAY ? "on" : undefined}
+              title={
+                p.ray +
+                (p.turns ? " · agent responding" : " · no agent responding")
+              }
+            >
+              <span class={"dot" + (p.turns ? " running" : "")} />
+              {String(p.name || p.ray)}
+            </a>
+          )),
+        d.editEnabled ? <hr key="rule" /> : null,
+        d.editEnabled ? (
+          <a key="new" href="/board/projects?new=1" data-new-workspace="">
+            + New workspace
+          </a>
+        ) : null,
       ),
     );
   }
@@ -1549,7 +1454,7 @@ export async function mountWorkspaceLegacy({
       DEFAULTS = d;
     } catch (e) {
       if (!DEFAULTS) {
-        box.replaceChildren(...tradNodes(h("p", { class: "err" }, e.message)));
+        box.replaceChildren(...tradNodes(<p class="err">{e.message}</p>));
         return;
       }
     }
@@ -1562,23 +1467,19 @@ export async function mountWorkspaceLegacy({
           : r.model;
     box.replaceChildren(
       ...tradNodes(
-        h("h4", { key: "title" }, "Roles"),
-        ...Object.entries(DEFAULTS.roles || {}).map(([role, r]) =>
-          h(
-            "div",
-            { key: "role:" + role, class: "lrow" },
-            h("span", { class: "t" }, role),
-            h(
-              "select",
-              {
-                "data-def-role": role,
-                "aria-label": "Default model for " + role,
-              },
-              modelOptionNodes(DEFAULTS.models, chosen(r)),
-            ),
-          ),
-        ),
-        h("p", { key: "err", class: "err", id: "defaults-err" }),
+        <h4 key="title">Roles</h4>,
+        ...Object.entries(DEFAULTS.roles || {}).map(([role, r]) => (
+          <div key={"role:" + role} class="lrow">
+            <span class="t">{role}</span>
+            <select
+              data-def-role={role}
+              aria-label={"Default model for " + role}
+            >
+              {modelOptionNodes(DEFAULTS.models, chosen(r))}
+            </select>
+          </div>
+        )),
+        <p key="err" class="err" id="defaults-err" />,
       ),
     );
     for (const select of box.querySelectorAll("select[data-def-role]")) {
@@ -1636,18 +1537,16 @@ export async function mountWorkspaceLegacy({
     }
     return href;
   };
-  const linkNode = (l) =>
-    h(
-      "a",
-      { href: scopedProofHref(l.href), target: "_blank", rel: "noopener" },
-      l.label,
-    );
-  const diffFrameNode = (url) =>
-    h(
-      "a",
-      { class: "difflink", href: url, target: "_blank", rel: "noopener" },
-      "Open the change",
-    );
+  const linkNode = (l) => (
+    <a href={scopedProofHref(l.href)} target="_blank" rel="noopener">
+      {l.label}
+    </a>
+  );
+  const diffFrameNode = (url) => (
+    <a class="difflink" href={url} target="_blank" rel="noopener">
+      Open the change
+    </a>
+  );
   /** Proof shown in the modal itself (owner 26 Nov: "cant we just embed it there in modal"). */
   function fileLabel(l) {
     if (l.label.startsWith("commit ")) return "change " + l.label.slice(7, 14);
@@ -1663,23 +1562,21 @@ export async function mountWorkspaceLegacy({
   // Owner 1 Dec: the running card shows the executor at work: what it says as it streams, each tool it calls, every
   // validation run and the final verdict. Polls the task's progress lines every 1.5 s while the window is open.
   function progressItem(x) {
-    if (x.kind === "text") return h("p", null, x.text);
-    if (x.kind === "tool") return h("div", { class: "tool" }, "› " + x.text);
-    if (x.kind === "tool_end") return h("div", { class: "out" }, x.text);
+    if (x.kind === "text") return <p>{x.text}</p>;
+    if (x.kind === "tool") return <div class="tool">{"› " + x.text}</div>;
+    if (x.kind === "tool_end") return <div class="out">{x.text}</div>;
     if (x.kind === "validation")
-      return h(
-        "pre",
-        { class: /^exit 0 /.test(x.text) ? "pass" : "fail" },
-        x.text,
+      return (
+        <pre class={/^exit 0 /.test(x.text) ? "pass" : "fail"}>{x.text}</pre>
       );
-    if (x.kind === "error") return h("p", { class: "err" }, x.text);
-    return h(
-      "div",
-      { class: "st" },
-      (x.n ? "Attempt " + x.n + " · " : "") +
-        x.text +
-        " · " +
-        new Date(x.at).toLocaleTimeString(),
+    if (x.kind === "error") return <p class="err">{x.text}</p>;
+    return (
+      <div class="st">
+        {(x.n ? "Attempt " + x.n + " · " : "") +
+          x.text +
+          " · " +
+          new Date(x.at).toLocaleTimeString()}
+      </div>
     );
   }
   function startProgress(session, el, initialView = "updates") {
@@ -1687,111 +1584,85 @@ export async function mountWorkspaceLegacy({
     el.className = "worker-conversation";
     el.replaceChildren(
       ...tradNodes(
-        h(
-          "p",
-          { key: "status", "data-worker-status": "1", "aria-live": "polite" },
-          "Loading activity…",
-        ),
-        h(
-          "section",
-          {
-            key: "validation",
-            class: "content-group",
-            "data-worker-validation": "1",
-          },
-          h("h3", { key: "h" }),
-          h("pre", {
-            key: "p",
-            class: "check-output scroll-pane",
-            tabindex: "0",
-            "aria-label": "Validation output",
-          }),
-        ),
-        h(
-          "section",
-          { key: "brief", class: "content-group" },
-          h("h3", { key: "h" }, "Task brief"),
-          h(
-            "pre",
-            {
-              key: "p",
-              class: "check-output scroll-pane",
-              tabindex: "0",
-              "aria-label": "Task brief",
-              "data-worker-brief": "1",
-            },
-            "Loading…",
-          ),
-        ),
-        h(
-          "div",
-          {
-            key: "switch",
-            class: "worker-view-switch",
-            role: "group",
-            "aria-label": "Worker activity view",
-          },
-          h(
-            "button",
-            {
-              key: "u",
-              type: "button",
-              "data-worker-view": "updates",
-              "aria-pressed": "true",
-            },
-            "Updates",
-          ),
-          h(
-            "button",
-            {
-              key: "t",
-              type: "button",
-              "data-worker-view": "tools",
-              "aria-pressed": "false",
-            },
-            "Tools",
-          ),
-        ),
-        h(
-          "div",
-          {
-            key: "updates",
-            class: "worker-updates scroll-pane",
-            "data-worker-updates": "1",
-            tabindex: "0",
-            "aria-label": "Worker updates",
-          },
-          h(
-            "p",
-            { class: "mute", "data-progress-placeholder": "1" },
-            "No updates yet.",
-          ),
-        ),
-        h(
-          "div",
-          { key: "tools", "data-worker-tools": "1" },
-          h("div", {
-            key: "list",
-            class: "worker-tool-list scroll-pane",
-            tabindex: "0",
-            "aria-label": "Worker tools",
-          }),
-          h(
-            "section",
-            {
-              key: "diag",
-              class: "content-group",
-              "data-worker-diagnostics": "1",
-            },
-            h("h3", { key: "h" }, "Diagnostics"),
-            h("div", {
-              key: "p",
-              class: "scroll-pane",
-              tabindex: "0",
-              "aria-label": "Diagnostics",
-            }),
-          ),
-        ),
+        <p key="status" data-worker-status="1" aria-live="polite">
+          Loading activity…
+        </p>,
+        <section
+          key="validation"
+          class="content-group"
+          data-worker-validation="1"
+        >
+          <h3 key="h" />
+          <pre
+            key="p"
+            class="check-output scroll-pane"
+            tabindex="0"
+            aria-label="Validation output"
+          />
+        </section>,
+        <section key="brief" class="content-group">
+          <h3 key="h">Task brief</h3>
+          <pre
+            key="p"
+            class="check-output scroll-pane"
+            tabindex="0"
+            aria-label="Task brief"
+            data-worker-brief="1"
+          >
+            Loading…
+          </pre>
+        </section>,
+        <div
+          key="switch"
+          class="worker-view-switch"
+          role="group"
+          aria-label="Worker activity view"
+        >
+          <button
+            key="u"
+            type="button"
+            data-worker-view="updates"
+            aria-pressed="true"
+          >
+            Updates
+          </button>
+          <button
+            key="t"
+            type="button"
+            data-worker-view="tools"
+            aria-pressed="false"
+          >
+            Tools
+          </button>
+        </div>,
+        <div
+          key="updates"
+          class="worker-updates scroll-pane"
+          data-worker-updates="1"
+          tabindex="0"
+          aria-label="Worker updates"
+        >
+          <p class="mute" data-progress-placeholder="1">
+            No updates yet.
+          </p>
+        </div>,
+        <div key="tools" data-worker-tools="1">
+          <div
+            key="list"
+            class="worker-tool-list scroll-pane"
+            tabindex="0"
+            aria-label="Worker tools"
+          />
+          <section key="diag" class="content-group" data-worker-diagnostics="1">
+            <h3 key="h">Diagnostics</h3>
+            <div
+              key="p"
+              class="scroll-pane"
+              tabindex="0"
+              aria-label="Diagnostics"
+            />
+          </section>
+        </div>,
       ),
     );
     for (const part of el.querySelectorAll(
@@ -1981,57 +1852,37 @@ export async function mountWorkspaceLegacy({
       "?worker=" +
       encodeURIComponent(task.id);
     return [
-      h(
-        "section",
-        { key: "task-validation", class: "card-section" },
-        h(
-          "div",
-          { key: "head", class: "validation-heading" },
-          h("h3", { key: "h" }, "Validation"),
-          h(
-            "button",
-            { key: "b", type: "button", "data-task-rerun": "1" },
-            "Rerun validation",
-          ),
-        ),
-        h("p", {
-          key: "notice",
-          "data-task-notice": "1",
-          "aria-live": "polite",
-        }),
-        h(
-          "div",
-          { key: "check", "data-task-check": "1", "aria-live": "polite" },
-          h("p", { class: "mute" }, "Loading…"),
-        ),
-      ),
-      h(
-        "section",
-        { key: "task-worker", class: "card-section" },
-        h(
-          "div",
-          { key: "head", class: "worker-heading" },
-          h("h3", { key: "h", "data-task-state": "1" }, String(task.role)),
-          h(
-            "a",
-            {
-              key: "a",
-              class: "worker-link",
-              href: workerUrl,
-              "data-worker-ray": ray,
-              "data-worker-chat": task.id,
-              "data-worker-title": task.title,
-            },
-            "Worker activity",
-          ),
-        ),
-        h("div", { key: "outcome", "data-task-outcome": "1" }),
-      ),
-      h("section", {
-        key: "task-brief",
-        class: "card-section",
-        "data-task-brief": "1",
-      }),
+      <section key="task-validation" class="card-section">
+        <div key="head" class="validation-heading">
+          <h3 key="h">Validation</h3>
+          <button key="b" type="button" data-task-rerun="1">
+            Rerun validation
+          </button>
+        </div>
+        <p key="notice" data-task-notice="1" aria-live="polite" />
+        <div key="check" data-task-check="1" aria-live="polite">
+          <p class="mute">Loading…</p>
+        </div>
+      </section>,
+      <section key="task-worker" class="card-section">
+        <div key="head" class="worker-heading">
+          <h3 key="h" data-task-state="1">
+            {String(task.role)}
+          </h3>
+          <a
+            key="a"
+            class="worker-link"
+            href={workerUrl}
+            data-worker-ray={ray}
+            data-worker-chat={task.id}
+            data-worker-title={task.title}
+          >
+            Worker activity
+          </a>
+        </div>
+        <div key="outcome" data-task-outcome="1" />
+      </section>,
+      <section key="task-brief" class="card-section" data-task-brief="1" />,
     ];
   }
   // The brief stays hidden and Rerun disabled until the task's record has loaded.
@@ -2099,83 +1950,71 @@ export async function mountWorkspaceLegacy({
             : "";
         tradInto(
           check,
-          h(
-            Fragment,
-            null,
-            d.task.checks
-              ? h(
-                  "p",
-                  { key: "scope", class: "validation-scope" },
-                  h(
-                    "strong",
-                    null,
-                    last ? "What was checked" : "What the check will measure",
-                  ),
-                  h("br", null),
-                  String(d.task.checks),
-                )
-              : null,
-            last
-              ? h(
-                  "p",
-                  {
-                    key: "state",
-                    class: "check-state " + (passed ? "pass" : "fail"),
-                  },
-                  (recheck ? "Recheck: " : "") +
-                    checkLabel(last.validation.exit) +
-                    (!recheck && last.n > 1 ? " · attempt " + last.n : ""),
-                )
-              : h("p", { key: "state", class: "mute" }, "No verdict yet."),
-            last?.log
-              ? h(
-                  "pre",
-                  {
-                    key: "log",
-                    class: "check-output validation-output",
-                    tabindex: "0",
-                    "aria-label": "Validation output",
-                  },
-                  last.log.trim(),
-                )
-              : null,
-          ),
+          <>
+            {d.task.checks ? (
+              <p key="scope" class="validation-scope">
+                <strong>
+                  {last ? "What was checked" : "What the check will measure"}
+                </strong>
+                <br />
+                {String(d.task.checks)}
+              </p>
+            ) : null}
+            {last ? (
+              <p
+                key="state"
+                class={"check-state " + (passed ? "pass" : "fail")}
+              >
+                {(recheck ? "Recheck: " : "") +
+                  checkLabel(last.validation.exit) +
+                  (!recheck && last.n > 1 ? " · attempt " + last.n : "")}
+              </p>
+            ) : (
+              <p key="state" class="mute">
+                No verdict yet.
+              </p>
+            )}
+            {last?.log ? (
+              <pre
+                key="log"
+                class="check-output validation-output"
+                tabindex="0"
+                aria-label="Validation output"
+              >
+                {last.log.trim()}
+              </pre>
+            ) : null}
+          </>,
         );
         const brief = pbody.querySelector("[data-task-brief]");
         if (brief.hidden && (d.input || d.validate)) {
           brief.hidden = false;
           tradInto(
             brief,
-            h(
-              Fragment,
-              null,
-              d.input ? h("h3", { key: "ih" }, "Assignment") : null,
-              d.input
-                ? h(
-                    "pre",
-                    {
-                      key: "i",
-                      class: "check-output scroll-pane",
-                      tabindex: "0",
-                      "aria-label": "Assignment",
-                    },
-                    d.input,
-                  )
-                : null,
-              d.validate ? h("h3", { key: "vh" }, "Validation script") : null,
-              d.validate
-                ? h(
-                    "pre",
-                    {
-                      key: "v",
-                      class: "check-output scroll-pane",
-                      tabindex: "0",
-                      "aria-label": "Validation script",
-                    },
-                    d.validate,
-                  )
-                : null,
-            ),
+            <>
+              {d.input ? <h3 key="ih">Assignment</h3> : null}
+              {d.input ? (
+                <pre
+                  key="i"
+                  class="check-output scroll-pane"
+                  tabindex="0"
+                  aria-label="Assignment"
+                >
+                  {d.input}
+                </pre>
+              ) : null}
+              {d.validate ? <h3 key="vh">Validation script</h3> : null}
+              {d.validate ? (
+                <pre
+                  key="v"
+                  class="check-output scroll-pane"
+                  tabindex="0"
+                  aria-label="Validation script"
+                >
+                  {d.validate}
+                </pre>
+              ) : null}
+            </>,
           );
         }
       }
@@ -2239,12 +2078,12 @@ export async function mountWorkspaceLegacy({
     beginPanel(session);
     panel.classList.toggle("card-modal", true);
     panelRender(
-      h(
-        "article",
-        { class: "pcard card-detail" },
-        h("header", { key: "head" }, h("h2", null, String(task.title))),
-        taskSectionNodes(task, ray || RAY),
-      ),
+      <article class="pcard card-detail">
+        <header key="head">
+          <h2>{String(task.title)}</h2>
+        </header>
+        {taskSectionNodes(task, ray || RAY)}
+      </article>,
     );
     armTaskSections();
     showPanel();
@@ -2272,59 +2111,49 @@ export async function mountWorkspaceLegacy({
     const links = tabs
       .filter((t) => !pictures.includes(t))
       .map((t) =>
-        t.href
-          ? h(
-              "a",
-              {
-                href: scopedProofHref(t.href),
-                target: "_blank",
-                rel: "noopener",
-                title: t.path || t.href,
-              },
-              String(t.label),
-            )
-          : h("span", { title: t.path || "" }, String(t.label)),
+        t.href ? (
+          <a
+            href={scopedProofHref(t.href)}
+            target="_blank"
+            rel="noopener"
+            title={t.path || t.href}
+          >
+            {String(t.label)}
+          </a>
+        ) : (
+          <span title={t.path || ""}>{String(t.label)}</span>
+        ),
       );
     const entries = c.proofs?.length ? c.proofs : c.proof ? [c.proof] : [];
     const latest = entries.at(-1),
       earlier = entries.slice(0, -1).reverse();
     return [
-      latest ? h("p", { class: "card-proof-text" }, String(latest)) : null,
-      earlier.length
-        ? h(
-            "div",
-            null,
-            h("h4", null, "Earlier evidence (" + earlier.length + ")"),
-            h(
-              "div",
-              {
-                class: "scroll-pane",
-                tabindex: "0",
-                "aria-label": "Earlier evidence",
-              },
-              earlier.map((text) =>
-                h("p", { class: "card-proof-text" }, String(text)),
-              ),
-            ),
-          )
-        : null,
-      links.length ? h("div", { class: "card-files" }, links) : null,
-      ...pictures.map((t) =>
-        h(
-          "a",
-          {
-            class: "pview",
-            href: scopedProofHref(t.href),
-            target: "_blank",
-            rel: "noopener",
-          },
-          h("img", {
-            loading: "lazy",
-            src: scopedProofHref(t.href),
-            alt: String(t.label),
-          }),
-        ),
-      ),
+      latest ? <p class="card-proof-text">{String(latest)}</p> : null,
+      earlier.length ? (
+        <div>
+          <h4>{"Earlier evidence (" + earlier.length + ")"}</h4>
+          <div class="scroll-pane" tabindex="0" aria-label="Earlier evidence">
+            {earlier.map((text) => (
+              <p class="card-proof-text">{String(text)}</p>
+            ))}
+          </div>
+        </div>
+      ) : null,
+      links.length ? <div class="card-files">{links}</div> : null,
+      ...pictures.map((t) => (
+        <a
+          class="pview"
+          href={scopedProofHref(t.href)}
+          target="_blank"
+          rel="noopener"
+        >
+          <img
+            loading="lazy"
+            src={scopedProofHref(t.href)}
+            alt={String(t.label)}
+          />
+        </a>
+      )),
     ].filter(Boolean);
   }
   const cardStateLabel = (state) =>
@@ -2349,55 +2178,40 @@ export async function mountWorkspaceLegacy({
       .filter(Boolean);
     const needsVerification =
       acceptance.length && c.proof && !task && state === "planned";
-    const criteria = acceptance.length
-      ? h(
-          "section",
-          { key: "criteria", class: "card-section card-acceptance" },
-          h("h3", null, "What counts as passing"),
-          h(
-            "ul",
-            null,
-            acceptance.map((line) => h("li", null, line)),
-          ),
-          !task && state !== "done"
-            ? h(
-                "p",
-                { class: "mute" },
-                "No check has verified these criteria yet.",
-              )
-            : null,
-        )
-      : null;
-    const earlierTasks = !previous.length
-      ? null
-      : h(
-          "section",
-          { key: "earlier", class: "card-section task-history" },
-          h("h3", null, "Earlier tasks (" + previous.length + ")"),
-          h(
-            "div",
-            {
-              class: "scroll-pane",
-              tabindex: "0",
-              "aria-label": "Earlier tasks",
-            },
-            previous.map((t) =>
-              h(
-                "a",
-                {
-                  "data-worker-chat": t.id,
-                  "data-worker-title": t.title,
-                  href:
-                    "/board/p/" +
-                    encodeURIComponent(RAY) +
-                    "?worker=" +
-                    encodeURIComponent(t.id),
-                },
-                String(t.title),
-              ),
-            ),
-          ),
-        );
+    const criteria = acceptance.length ? (
+      <section key="criteria" class="card-section card-acceptance">
+        <h3>What counts as passing</h3>
+        <ul>
+          {acceptance.map((line) => (
+            <li>{line}</li>
+          ))}
+        </ul>
+        {!task && state !== "done" ? (
+          <p class="mute">No check has verified these criteria yet.</p>
+        ) : null}
+      </section>
+    ) : null;
+    const earlierTasks = !previous.length ? null : (
+      <section key="earlier" class="card-section task-history">
+        <h3>{"Earlier tasks (" + previous.length + ")"}</h3>
+        <div class="scroll-pane" tabindex="0" aria-label="Earlier tasks">
+          {previous.map((t) => (
+            <a
+              data-worker-chat={t.id}
+              data-worker-title={t.title}
+              href={
+                "/board/p/" +
+                encodeURIComponent(RAY) +
+                "?worker=" +
+                encodeURIComponent(t.id)
+              }
+            >
+              {String(t.title)}
+            </a>
+          ))}
+        </div>
+      </section>
+    );
     const session = {
       id,
       i,
@@ -2419,75 +2233,58 @@ export async function mountWorkspaceLegacy({
     const handoff = (P.cardHandoffs || []).find((x) => x.card === norm);
     const proof = cardProofNodes(c);
     const hasDecision = !!(c.decision || c.decisionItem);
-    const decision = (key) =>
-      h(
-        "section",
-        { key, class: "card-section" },
-        decisionNode(c),
-        decisionSharingNode(c),
-      );
+    const decision = (key) => (
+      <section key={key} class="card-section">
+        {decisionNode(c)}
+        {decisionSharingNode(c)}
+      </section>
+    );
     const pendingChoice =
       hasDecision && (!c.decisionItem || decisionOpen(c.decisionItem));
     panelRender(
-      h(
-        "article",
-        { class: "pcard card-detail" },
-        h(
-          "header",
-          { key: "head" },
-          h("div", { class: "card-result" }, String(r.title)),
-          h("h2", null, String(norm || c.text)),
-          h(
-            "span",
-            { "data-card-state": "1", class: "card-state " + state },
-            needsVerification
+      <article class="pcard card-detail">
+        <header key="head">
+          <div class="card-result">{String(r.title)}</div>
+          <h2>{String(norm || c.text)}</h2>
+          <span data-card-state="1" class={"card-state " + state}>
+            {needsVerification
               ? "Needs verification"
-              : String(cardStateLabel(state)),
-          ),
-          handoff?.chip ? " " : null,
-          handoff?.chip
-            ? h("span", { class: "card-state" }, String(handoff.chip))
-            : null,
-        ),
-        criteria,
-        pendingChoice ? decision("choice") : null,
-        !task && c.cause?.kind === "failed" && c.cause.reason
-          ? h(
-              "section",
-              { key: "cause", class: "card-section" },
-              h("p", null, String(c.cause.reason)),
-            )
-          : null,
-        proof.length
-          ? h(
-              "section",
-              { key: "proof", class: "card-section" },
-              h(
-                "h3",
-                null,
-                acceptance.length && !task && state !== "done"
-                  ? "Previous evidence"
-                  : "Evidence",
-              ),
-              proof,
-            )
-          : null,
-        task ? taskSectionNodes(task) : null,
-        hasDecision && !pendingChoice ? decision("decided") : null,
-        earlierTasks,
-        P.editEnabled && !newChatButton.hidden
-          ? h(
-              "div",
-              { key: "chats", class: "card-chat-actions" },
-              h("div", { "data-card-chats": "1" }),
-              h(
-                "button",
-                { type: "button", "data-card-new-chat": "1" },
-                "New chat for this card",
-              ),
-            )
-          : null,
-      ),
+              : String(cardStateLabel(state))}
+          </span>
+          {handoff?.chip ? " " : null}
+          {handoff?.chip ? (
+            <span class="card-state">{String(handoff.chip)}</span>
+          ) : null}
+        </header>
+        {criteria}
+        {pendingChoice ? decision("choice") : null}
+        {!task && c.cause?.kind === "failed" && c.cause.reason ? (
+          <section key="cause" class="card-section">
+            <p>{String(c.cause.reason)}</p>
+          </section>
+        ) : null}
+        {proof.length ? (
+          <section key="proof" class="card-section">
+            <h3>
+              {acceptance.length && !task && state !== "done"
+                ? "Previous evidence"
+                : "Evidence"}
+            </h3>
+            {proof}
+          </section>
+        ) : null}
+        {task ? taskSectionNodes(task) : null}
+        {hasDecision && !pendingChoice ? decision("decided") : null}
+        {earlierTasks}
+        {P.editEnabled && !newChatButton.hidden ? (
+          <div key="chats" class="card-chat-actions">
+            <div data-card-chats="1" />
+            <button type="button" data-card-new-chat="1">
+              New chat for this card
+            </button>
+          </div>
+        ) : null}
+      </article>,
     );
     if (task) armTaskSections();
     pbody
@@ -2535,18 +2332,18 @@ export async function mountWorkspaceLegacy({
           .pop();
       tradInto(
         el.querySelector(".attachments"),
-        t.attachments?.length
-          ? h(
-              Fragment,
-              null,
-              h("div", { key: "lbl", class: "lbl" }, "Sent with the request"),
-              h(
-                "ul",
-                { key: "list", class: "flist" },
-                t.attachments.map((a, i) => h("li", { key: "a" + i }, base(a))),
-              ),
-            )
-          : null,
+        t.attachments?.length ? (
+          <>
+            <div key="lbl" class="lbl">
+              Sent with the request
+            </div>
+            <ul key="list" class="flist">
+              {t.attachments.map((a, i) => (
+                <li key={"a" + i}>{base(a)}</li>
+              ))}
+            </ul>
+          </>
+        ) : null,
       );
       const isImg = (f) =>
         /[.](png|jpe?g|gif|webp|svg)$/i.test(
@@ -2554,36 +2351,30 @@ export async function mountWorkspaceLegacy({
         ) && f.href.includes("/board/doc-asset");
       tradInto(
         el.querySelector(".artifacts"),
-        t.files?.length
-          ? h(
-              Fragment,
-              null,
-              h("div", { key: "lbl", class: "lbl" }, "Returned files"),
-              h(
-                "ul",
-                { key: "list", class: "flist" },
-                t.files.map((f, i) =>
-                  h(
-                    "li",
-                    { key: "f" + i },
-                    linkNode(f),
-                    isImg(f)
-                      ? h(
-                          "a",
-                          {
-                            class: "thumb",
-                            href: f.href,
-                            target: "_blank",
-                            rel: "noopener",
-                          },
-                          h("img", { loading: "lazy", src: f.href, alt: "" }),
-                        )
-                      : null,
-                  ),
-                ),
-              ),
-            )
-          : null,
+        t.files?.length ? (
+          <>
+            <div key="lbl" class="lbl">
+              Returned files
+            </div>
+            <ul key="list" class="flist">
+              {t.files.map((f, i) => (
+                <li key={"f" + i}>
+                  {linkNode(f)}
+                  {isImg(f) ? (
+                    <a
+                      class="thumb"
+                      href={f.href}
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      <img loading="lazy" src={f.href} alt="" />
+                    </a>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null,
       );
       if (t.appliedCommit && (recovered || !el.querySelector(".diff a"))) {
         const url =
@@ -2885,7 +2676,7 @@ export async function mountWorkspaceLegacy({
   // Nodes drawn by the renderer, handed over to be placed by the caller (a form's fields, a row of buttons).
   function tradNodes(...vnodes) {
     const host = document.createElement("div");
-    tradRender(h("div", null, vnodes.filter(Boolean)), host);
+    tradRender(<div>{vnodes.filter(Boolean)}</div>, host);
     return [...host.firstElementChild.childNodes];
   }
   // What a list of drawn nodes says, to tell whether a part of the page needs drawing again.
@@ -2900,43 +2691,43 @@ export async function mountWorkspaceLegacy({
       .join("");
   }
   function panelDocNode(title) {
-    return h(
-      "div",
-      { class: "pcard" },
-      h("h2", { key: "title" }, String(title ?? "")),
-      h("div", { key: "doc", class: "board-document" }, "Loading…"),
+    return (
+      <div class="pcard">
+        <h2 key="title">{String(title ?? "")}</h2>
+        <div key="doc" class="board-document">
+          Loading…
+        </div>
+      </div>
     );
   }
   function tableNode(key, head, rows) {
-    return h(
-      "table",
-      { key },
-      h(
-        "tbody",
-        { key: "body" },
-        h(
-          "tr",
-          { key: "head" },
-          head.map((text, i) => h("th", { key: "h" + i }, text)),
-        ),
-        rows.map((row, i) =>
-          h(
-            "tr",
-            { key: "r" + i, class: row.miss ? "miss" : undefined },
-            row.cells.map((cell, j) =>
-              h("td", { key: "c" + j }, String(cell ?? "")),
-            ),
-          ),
-        ),
-      ),
+    return (
+      <table key={key}>
+        <tbody key="body">
+          <tr key="head">
+            {head.map((text, i) => (
+              <th key={"h" + i}>{text}</th>
+            ))}
+          </tr>
+          {rows.map((row, i) => (
+            <tr key={"r" + i} class={row.miss ? "miss" : undefined}>
+              {row.cells.map((cell, j) => (
+                <td key={"c" + j}>{String(cell ?? "")}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     );
   }
   function panelNoteNode(title, text, kind) {
-    return h(
-      "div",
-      { class: "pcard " + (kind || "trace") },
-      h("h2", { key: "title" }, title),
-      h("p", { key: "note", class: "mute" }, text),
+    return (
+      <div class={"pcard " + (kind || "trace")}>
+        <h2 key="title">{title}</h2>
+        <p key="note" class="mute">
+          {text}
+        </p>
+      </div>
     );
   }
   // Owner 27 Nov: see the context the session sends with every call, and what it costs; from the usage proxy's records.
@@ -2956,36 +2747,34 @@ export async function mountWorkspaceLegacy({
     first_call: "first call of the session",
   };
   function usageTabsNode(start) {
-    return h(
-      "div",
-      { key: "tabs", class: "card-tabs ctx-tabs" },
-      h(
-        "button",
-        {
-          key: "now",
-          type: "button",
-          "aria-selected": start ? undefined : "true",
-          "data-ctx-now": start ? "1" : undefined,
-        },
-        "Now",
-      ),
-      h(
-        "button",
-        {
-          key: "start",
-          type: "button",
-          "aria-selected": start ? "true" : undefined,
-          "data-start-ctx": start ? undefined : "1",
-        },
-        "At start",
-      ),
+    return (
+      <div key="tabs" class="card-tabs ctx-tabs">
+        <button
+          key="now"
+          type="button"
+          aria-selected={start ? undefined : "true"}
+          data-ctx-now={start ? "1" : undefined}
+        >
+          Now
+        </button>
+        <button
+          key="start"
+          type="button"
+          aria-selected={start ? "true" : undefined}
+          data-start-ctx={start ? undefined : "1"}
+        >
+          At start
+        </button>
+      </div>
     );
   }
   async function usageModal(kind) {
     const request = { usage: kind };
     const note = (text) =>
       panelRender(
-        h("div", { class: "pcard usage" }, h("p", { key: "note" }, text)),
+        <div class="pcard usage">
+          <p key="note">{text}</p>
+        </div>,
       );
     beginPanel(request);
     note("Loading…");
@@ -3012,41 +2801,35 @@ export async function mountWorkspaceLegacy({
         return;
       }
       const total = l.sysChars + l.toolsChars + l.msgsChars || 1;
-      const part = (key, n, c) =>
-        h("i", {
-          key,
-          style:
-            "width:" + ((100 * n) / total).toFixed(1) + "%;background:" + c,
-        });
+      const part = (key, n, c) => (
+        <i
+          key={key}
+          style={
+            "width:" + ((100 * n) / total).toFixed(1) + "%;background:" + c
+          }
+        />
+      );
       panelRender(
-        h(
-          "div",
-          { class: "pcard usage", "data-view": "now" },
-          usageTabsNode(false),
-          h("h2", { key: "title" }, "Context"),
-          h(
-            "div",
-            { key: "big", class: "big" },
-            kTok(l.contextTokens) + " tokens",
-          ),
-          h(
-            "p",
-            { key: "about" },
-            "sent with every call · " +
+        <div class="pcard usage" data-view="now">
+          {usageTabsNode(false)}
+          <h2 key="title">Context</h2>
+          <div key="big" class="big">
+            {kTok(l.contextTokens) + " tokens"}
+          </div>
+          <p key="about">
+            {"sent with every call · " +
               l.msgCount +
               " messages · " +
               l.toolCount +
               " tools · " +
-              l.model,
-          ),
-          h(
-            "div",
-            { key: "bar", class: "ctxbar" },
-            part("sys", l.sysChars, "var(--busy)"),
-            part("tools", l.toolsChars, "var(--mute)"),
-            part("msgs", l.msgsChars, "var(--done)"),
-          ),
-          tableNode(
+              l.model}
+          </p>
+          <div key="bar" class="ctxbar">
+            {part("sys", l.sysChars, "var(--busy)")}
+            {part("tools", l.toolsChars, "var(--mute)")}
+            {part("msgs", l.msgsChars, "var(--done)")}
+          </div>
+          {tableNode(
             "parts",
             ["Part", "Characters", "Share"],
             [
@@ -3056,9 +2839,9 @@ export async function mountWorkspaceLegacy({
             ].map(([n, c]) => ({
               cells: [n, kTok(c), ((100 * c) / total).toFixed(0) + "%"],
             })),
-          ),
-          h("h3", { key: "calls" }, "Last calls"),
-          tableNode(
+          )}
+          <h3 key="calls">Last calls</h3>
+          {tableNode(
             "last",
             ["Time", "From cache", "Written", "Why", "Cost"],
             u.calls.slice(0, 15).map((c) => ({
@@ -3074,47 +2857,47 @@ export async function mountWorkspaceLegacy({
                 usd(c.usd),
               ],
             })),
-          ),
-        ),
+          )}
+        </div>,
       );
     } else {
       const s = u.session24h,
         r = u.ray24h;
       panelRender(
-        h(
-          "div",
-          { class: "pcard usage" },
-          h("h2", { key: "title" }, "Spend, last 24 hours"),
-          h("div", { key: "big", class: "big" }, usd(r.usd)),
-          h(
-            "p",
-            { key: "about" },
-            r.calls +
+        <div class="pcard usage">
+          <h2 key="title">Spend, last 24 hours</h2>
+          <div key="big" class="big">
+            {usd(r.usd)}
+          </div>
+          <p key="about">
+            {r.calls +
               " calls for this project at API prices · this session " +
               usd(s.usd) +
               " in " +
               s.calls +
-              " calls",
-          ),
-          tableNode(
+              " calls"}
+          </p>
+          {tableNode(
             "session",
             ["", "This session"],
             [
               { cells: ["Read from cache", kTok(s.cacheRead) + " tokens"] },
               { cells: ["Written to cache", kTok(s.cacheWrite) + " tokens"] },
             ],
-          ),
-          h("h3", { key: "misses" }, "Cache misses, whole project"),
-          u.misses.length
-            ? tableNode(
-                "missed",
-                ["Why", "Calls", "Tokens rebuilt"],
-                u.misses.map((m) => ({
-                  cells: [WHY[m.reason] || m.reason, m.calls, kTok(m.wasted)],
-                })),
-              )
-            : h("p", { key: "none" }, "None."),
-        ),
+          )}
+          <h3 key="misses">Cache misses, whole project</h3>
+          {u.misses.length ? (
+            tableNode(
+              "missed",
+              ["Why", "Calls", "Tokens rebuilt"],
+              u.misses.map((m) => ({
+                cells: [WHY[m.reason] || m.reason, m.calls, kTok(m.wasted)],
+              })),
+            )
+          ) : (
+            <p key="none">None.</p>
+          )}
+        </div>,
       );
     }
   }
@@ -3127,10 +2910,13 @@ export async function mountWorkspaceLegacy({
     const draw = (...children) => {
       if (panelCard === request)
         panelRender(
-          h("div", { class: "pcard usage" }, usageTabsNode(true), children),
+          <div class="pcard usage">
+            {usageTabsNode(true)}
+            {children}
+          </div>,
         );
     };
-    draw(h("p", { key: "note" }, "Loading…"));
+    draw(<p key="note">Loading…</p>);
     let c;
     try {
       c = await (
@@ -3142,31 +2928,21 @@ export async function mountWorkspaceLegacy({
       c = null;
     }
     if (!c || c.error || !c.at) {
-      draw(
-        h(
-          "p",
-          { key: "note" },
-          "The start of this session is not in the records.",
-        ),
-      );
+      draw(<p key="note">The start of this session is not in the records.</p>);
       return;
     }
     draw(
-      h("h2", { key: "title" }, "At start"),
-      h(
-        "p",
-        { key: "when" },
-        new Date(c.at).toLocaleString() + " · " + c.model,
-      ),
-      h("h3", { key: "tools" }, "Tools (" + c.tools.length + ")"),
-      h(
-        "p",
-        { key: "names" },
-        c.tools.flatMap((t, i) => [
+      <h2 key="title">At start</h2>,
+      <p key="when">{new Date(c.at).toLocaleString() + " · " + c.model}</p>,
+      <h3 key="tools">{"Tools (" + c.tools.length + ")"}</h3>,
+      <p key="names">
+        {c.tools.flatMap((t, i) => [
           i ? " " : null,
-          h("code", { key: "tool:" + i, title: t.description }, t.name),
-        ]),
-      ),
+          <code key={"tool:" + i} title={t.description}>
+            {t.name}
+          </code>,
+        ])}
+      </p>,
       c.system.map((t, i) =>
         tracePayloadNode(
           "system:" + i,
@@ -3187,14 +2963,16 @@ export async function mountWorkspaceLegacy({
     beginPanel(session);
     const draw = (...children) =>
       panelRender(
-        h(
-          "article",
-          { class: "pcard planner-context" },
-          h("h2", { key: "title" }, "What the agent can see"),
-          children,
-        ),
+        <article class="pcard planner-context">
+          <h2 key="title">What the agent can see</h2>
+          {children}
+        </article>,
       );
-    draw(h("p", { key: "note", class: "mute" }, "Loading…"));
+    draw(
+      <p key="note" class="mute">
+        Loading…
+      </p>,
+    );
     showPanel();
     let d;
     try {
@@ -3209,11 +2987,9 @@ export async function mountWorkspaceLegacy({
     if (panelCard !== session) return;
     if (!d) {
       draw(
-        h(
-          "p",
-          { key: "note", class: "mute" },
-          "The agent's context is unavailable. Reopen it to retry.",
-        ),
+        <p key="note" class="mute">
+          The agent's context is unavailable. Reopen it to retry.
+        </p>,
       );
       return;
     }
@@ -3243,57 +3019,38 @@ export async function mountWorkspaceLegacy({
     );
     const automation = P?.editEnabled && activity?.state === "idle";
     draw(
-      h(
-        "p",
-        { key: "note", class: "mute" },
-        "A snapshot for its next turn. Open Details on a reply to inspect that past turn.",
-      ),
-      h(
-        "dl",
-        { key: "summary", class: "context-summary" },
-        sources.map(([title, explanation]) =>
-          h(
-            "div",
-            { key: title },
-            h("dt", { key: "title" }, title),
-            h("dd", { key: "about" }, explanation),
-          ),
-        ),
-      ),
-      h(
-        "section",
-        { key: "technical", class: "context-technical" },
-        h("h3", { key: "title" }, "Prompt details and usage"),
-        Number.isSafeInteger(lastUsage?.todayTokens)
-          ? h(
-              "p",
-              { key: "usage" },
-              fmtN(lastUsage.todayTokens) +
-                " tokens across agent turns today (UTC), including cached input.",
-            )
-          : null,
-        d.sections.map((section, i) =>
+      <p key="note" class="mute">
+        A snapshot for its next turn. Open Details on a reply to inspect that
+        past turn.
+      </p>,
+      <dl key="summary" class="context-summary">
+        {sources.map(([title, explanation]) => (
+          <div key={title}>
+            <dt key="title">{title}</dt>
+            <dd key="about">{explanation}</dd>
+          </div>
+        ))}
+      </dl>,
+      <section key="technical" class="context-technical">
+        <h3 key="title">Prompt details and usage</h3>
+        {Number.isSafeInteger(lastUsage?.todayTokens) ? (
+          <p key="usage">
+            {fmtN(lastUsage.todayTokens) +
+              " tokens across agent turns today (UTC), including cached input."}
+          </p>
+        ) : null}
+        {d.sections.map((section, i) =>
           tracePayloadNode("section:" + i, section.title, section.text),
-        ),
-      ),
-      automation
-        ? h(
-            "button",
-            {
-              key: "automation",
-              type: "button",
-              "data-context-automation": "1",
-            },
-            activity.paused ? "Resume automatic work" : "Pause automatic work",
-          )
-        : null,
-      automation
-        ? h("output", {
-            key: "status",
-            "data-automation-status": "1",
-            "aria-live": "polite",
-          })
-        : null,
+        )}
+      </section>,
+      automation ? (
+        <button key="automation" type="button" data-context-automation="1">
+          {activity.paused ? "Resume automatic work" : "Pause automatic work"}
+        </button>
+      ) : null,
+      automation ? (
+        <output key="status" data-automation-status="1" aria-live="polite" />
+      ) : null,
     );
   }
 
@@ -3391,18 +3148,14 @@ export async function mountWorkspaceLegacy({
       if (panelCard?.decisionLoading === id) panelCard = { c };
       else beginPanel({ c });
       panelRender(
-        h(
-          "div",
-          { class: "pcard" },
-          decisionSharingNode(c),
-          decisionNode(c, changing),
-          h(
-            "div",
-            { class: "dec-links" },
-            ray === RAY ? null : h("span", { key: "ray" }, ray + " · "),
-            decisionLinksNode(ray, id),
-          ),
-        ),
+        <div class="pcard">
+          {decisionSharingNode(c)}
+          {decisionNode(c, changing)}
+          <div class="dec-links">
+            {ray === RAY ? null : <span key="ray">{ray + " · "}</span>}
+            {decisionLinksNode(ray, id)}
+          </div>
+        </div>,
       );
       loadDecisionSharing(c, shareNow);
       showPanel();
@@ -3412,7 +3165,9 @@ export async function mountWorkspaceLegacy({
     beginPanel({ decisionLoading: id });
     const request = docRequest;
     panelRender(
-      h("div", { class: "pcard" }, h("p", { class: "mute" }, "Loading…")),
+      <div class="pcard">
+        <p class="mute">Loading…</p>
+      </div>,
     );
     showPanel();
     let x = null;
@@ -3429,7 +3184,9 @@ export async function mountWorkspaceLegacy({
     if (request !== docRequest || panelCard?.decisionLoading !== id) return;
     if (!x?.decision) {
       panelRender(
-        h("div", { class: "pcard" }, h("p", null, id + " not found")),
+        <div class="pcard">
+          <p>{id + " not found"}</p>
+        </div>,
       );
       return;
     }
@@ -3728,20 +3485,19 @@ export async function mountWorkspaceLegacy({
 
   // Owner 28 Nov: tool input and output read as code blocks, one per input field, strings as written (real line breaks).
   function toolInputBlocks(input) {
-    const block = (v, key) =>
-      h(
-        "pre",
-        { key, class: "codeblock" },
-        h(
-          "code",
-          null,
-          typeof v === "string" ? v : JSON.stringify(v ?? null, null, 2),
-        ),
-      );
+    const block = (v, key) => (
+      <pre key={key} class="codeblock">
+        <code>
+          {typeof v === "string" ? v : JSON.stringify(v ?? null, null, 2)}
+        </code>
+      </pre>
+    );
     if (!input || typeof input !== "object" || Array.isArray(input))
       return [block(input, "input")];
     return Object.entries(input).flatMap(([k, v]) => [
-      h("h4", { key: "k:" + k, class: "codekey" }, k),
+      <h4 key={"k:" + k} class="codekey">
+        {k}
+      </h4>,
       block(v, "v:" + k),
     ]);
   }
@@ -3823,50 +3579,36 @@ export async function mountWorkspaceLegacy({
         (tool.endedAt ? " to " + plainTime(tool.endedAt) : "")
       : "";
     panelRender(
-      h(
-        "div",
-        { class: "pcard pdoc" },
-        activityBack
-          ? h(
-              "button",
-              { key: "back", type: "button", "data-activity-back": "1" },
-              "Back to activity",
-            )
-          : null,
-        h("h2", { key: "title" }, String(tool.name)),
-        h(
-          "p",
-          { key: "meta", class: "tool-detail-meta" },
-          h(
-            "code",
-            null,
-            String(tool.tool || tool.location?.tool || tool.name || "Unknown"),
-          ),
-          status ? " · " + status : null,
-        ),
-        h("h3", { key: "in" }, "Input"),
-        toolInputBlocks(tool.input),
-        h("h3", { key: "out" }, "Output"),
-        h(
-          "pre",
-          { key: "result", class: "codeblock" },
-          h(
-            "code",
-            null,
-            String(
+      <div class="pcard pdoc">
+        {activityBack ? (
+          <button key="back" type="button" data-activity-back="1">
+            Back to activity
+          </button>
+        ) : null}
+        <h2 key="title">{String(tool.name)}</h2>
+        <p key="meta" class="tool-detail-meta">
+          <code>
+            {String(tool.tool || tool.location?.tool || tool.name || "Unknown")}
+          </code>
+          {status ? " · " + status : null}
+        </p>
+        <h3 key="in">Input</h3>
+        {toolInputBlocks(tool.input)}
+        <h3 key="out">Output</h3>
+        <pre key="result" class="codeblock">
+          <code>
+            {String(
               tool.result ??
                 (tool.ok === null
                   ? "Waiting for output"
                   : "No output recorded"),
-            ),
-          ),
-        ),
-        h(
-          "p",
-          { key: "time" },
-          [timing, spanMs(tool.durationMs)].filter(Boolean).join(" · "),
-        ),
-      ),
+            )}
+          </code>
+        </pre>
+        <p key="time">
+          {[timing, spanMs(tool.durationMs)].filter(Boolean).join(" · ")}
+        </p>
+      </div>,
     );
     panel.classList.toggle("wide", true);
     showPanel();
@@ -3943,7 +3685,7 @@ export async function mountWorkspaceLegacy({
       .map((entry) => {
         if (entry.breakTurn) return plannerTurnNode(entry.breakTurn);
         const body = entry.turns.map(plannerTurnNode).filter(Boolean);
-        return body.length ? h("div", { class: "ex" }, body) : null;
+        return body.length ? <div class="ex">{body}</div> : null;
       })
       .filter(Boolean);
   }
@@ -3994,31 +3736,28 @@ export async function mountWorkspaceLegacy({
           ? "Failed"
           : spanMs(x.durationMs);
     // Owner 7 Dec: a running tool's time ticks (tickRunning), so a long command never looks frozen.
-    return h(
-      "button",
-      {
-        type: "button",
-        class: "trow" + (x.ok === false ? " bad" : ""),
-        "data-read-tool": key,
-        title: String(label ?? ""),
-      },
-      h("code", null, String(tool)),
-      label && label !== tool
-        ? h("span", { class: "tt" }, String(label))
-        : gist
-          ? h("span", { class: "tg" }, gist)
-          : null,
-      status
-        ? h(
-            "span",
-            {
-              class: "tm2",
-              "data-since":
-                x.ok === null && x.startedAt ? x.startedAt : undefined,
-            },
-            String(status),
-          )
-        : null,
+    return (
+      <button
+        type="button"
+        class={"trow" + (x.ok === false ? " bad" : "")}
+        data-read-tool={key}
+        title={String(label ?? "")}
+      >
+        <code>{String(tool)}</code>
+        {label && label !== tool ? (
+          <span class="tt">{String(label)}</span>
+        ) : gist ? (
+          <span class="tg">{gist}</span>
+        ) : null}
+        {status ? (
+          <span
+            class="tm2"
+            data-since={x.ok === null && x.startedAt ? x.startedAt : undefined}
+          >
+            {String(status)}
+          </span>
+        ) : null}
+      </button>
     );
   }
   function runningLabel(at) {
@@ -4065,39 +3804,31 @@ export async function mountWorkspaceLegacy({
       return steps.length === 1
         ? list
         : [
-            h(
-              "div",
-              { class: "tstep" },
-              h(
-                "span",
-                { class: "mute" },
-                String(s.label || "Step " + (s.index + 1)),
-              ),
-              list,
-            ),
+            <div class="tstep">
+              <span class="mute">
+                {String(s.label || "Step " + (s.index + 1))}
+              </span>
+              {list}
+            </div>,
           ];
     });
-    return h(
-      "section",
-      { class: "tool-activity" },
-      h(
-        "div",
-        null,
-        n + (n === 1 ? " tool" : " tools") + " · ",
-        h("span", { class: "tool-names" }, namesLabel),
-        bad ? " · " : null,
-        bad ? h("span", { class: "bad" }, bad + " failed") : null,
-      ),
-      h(
-        "div",
-        {
-          class: "tsteps scroll-pane follow",
-          tabindex: "0",
-          "aria-label": "Tool activity",
-          "data-scroll-key": String(id),
-        },
-        rows,
-      ),
+    return (
+      <section class="tool-activity">
+        <div>
+          {n + (n === 1 ? " tool" : " tools") + " · "}
+          <span class="tool-names">{namesLabel}</span>
+          {bad ? " · " : null}
+          {bad ? <span class="bad">{bad + " failed"}</span> : null}
+        </div>
+        <div
+          class="tsteps scroll-pane follow"
+          tabindex="0"
+          aria-label="Tool activity"
+          data-scroll-key={String(id)}
+        >
+          {rows}
+        </div>
+      </section>
     );
   }
   // Owner 1 Dec: what a turn changed (cards, decisions, tasks, insights) shows under the answer, not as answer lines.
@@ -4116,44 +3847,38 @@ export async function mountWorkspaceLegacy({
     const decisions = facts.filter((f) => f.kind === "decision");
     const changes = facts.filter((f) => f.kind !== "decision");
     const row = (f) => {
-      const v = verb[f.kind] ? [h("i", null, verb[f.kind]), " "] : [];
+      const v = verb[f.kind] ? [<i>{verb[f.kind]}</i>, " "] : [];
       if (f.kind === "decision" && f.ref)
-        return h(
-          "a",
-          {
-            "data-decision": f.ref,
-            href: "?decision=" + encodeURIComponent(f.ref),
-          },
-          v,
-          String(f.label || f.ref),
+        return (
+          <a
+            data-decision={f.ref}
+            href={"?decision=" + encodeURIComponent(f.ref)}
+          >
+            {v}
+            {String(f.label || f.ref)}
+          </a>
         );
-      return h(
-        "span",
-        { class: f.kind === "card-done" ? "ok" : undefined },
-        v,
-        String(f.label ?? ""),
+      return (
+        <span class={f.kind === "card-done" ? "ok" : undefined}>
+          {v}
+          {String(f.label ?? "")}
+        </span>
       );
     };
     return [
-      decisions.length
-        ? h("div", { class: "facts" }, decisions.map(row))
-        : null,
-      changes.length
-        ? h(
-            "section",
-            { class: "chat-changes" },
-            h("div", { class: "mute" }, "Board changes"),
-            h(
-              "div",
-              {
-                class: "facts scroll-pane",
-                tabindex: "0",
-                "aria-label": "Board changes",
-              },
-              changes.map(row),
-            ),
-          )
-        : null,
+      decisions.length ? <div class="facts">{decisions.map(row)}</div> : null,
+      changes.length ? (
+        <section class="chat-changes">
+          <div class="mute">Board changes</div>
+          <div
+            class="facts scroll-pane"
+            tabindex="0"
+            aria-label="Board changes"
+          >
+            {changes.map(row)}
+          </div>
+        </section>
+      ) : null,
     ].filter(Boolean);
   }
   let chatWaiting = [],
@@ -4182,26 +3907,23 @@ export async function mountWorkspaceLegacy({
     drawWaiting();
   }
   function plannerTurnNode(t) {
-    if (t.role === "system")
-      return h("div", { class: "turn system", hidden: true });
+    if (t.role === "system") return <div class="turn system" hidden={true} />;
     if (t.role === "break")
-      return h(
-        "div",
-        { class: "turn break" },
-        h(
-          "span",
-          null,
-          "new session" +
-            (t.at
-              ? " · " +
-                new Date(t.at).toLocaleString([], {
-                  month: "short",
-                  day: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })
-              : ""),
-        ),
+      return (
+        <div class="turn break">
+          <span>
+            {"new session" +
+              (t.at
+                ? " · " +
+                  new Date(t.at).toLocaleString([], {
+                    month: "short",
+                    day: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })
+                : "")}
+          </span>
+        </div>
       );
     const who =
       t.role === "owner"
@@ -4221,7 +3943,7 @@ export async function mountWorkspaceLegacy({
     // Owner 28 Nov: hook and system texts (wake-ups, reminders) never show; the work the session did after one
     // shows as the session's own tool lines, in the same place and style as every other turn.
     if (t.role === "system")
-      return tools ? h("div", { class: "turn session" }, tools) : null;
+      return tools ? <div class="turn session">{tools}</div> : null;
     // Owner 26 Nov: only the time, on the same line; colour tells you from the session. Peers keep their name.
     const label =
       t.role === "peer"
@@ -4232,19 +3954,15 @@ export async function mountWorkspaceLegacy({
     const events = (t.events || []).filter(
       (x) => x.kind === "decision" || x.kind === "handoff" || x.kind === "peer",
     );
-    const ev = events.length
-      ? h(
-          "div",
-          { class: "ev" },
-          events.map((x) =>
-            h(
-              "span",
-              { class: /failed/.test(x.label) ? "bad" : undefined },
-              String(x.label),
-            ),
-          ),
-        )
-      : null;
+    const ev = events.length ? (
+      <div class="ev">
+        {events.map((x) => (
+          <span class={/failed/.test(x.label) ? "bad" : undefined}>
+            {String(x.label)}
+          </span>
+        ))}
+      </div>
+    ) : null;
     const ref = t.at
       ? "message in " +
         RAY +
@@ -4260,21 +3978,21 @@ export async function mountWorkspaceLegacy({
           : "")
       : "";
     const inspect = ref && t.role === "session" && !t.live;
-    const tm = inspect
-      ? h(
-          "button",
-          {
-            type: "button",
-            class: "tm",
-            title: "Inspect this turn",
-            "data-at": t.at,
-            "data-turn-id": t.turnId || "",
-            "data-ref": ref,
-          },
-          label + " · Details",
-        )
-      : h("span", { class: "tm" }, label);
-    const meta = label ? h("div", { class: "turn-meta" }, tm) : null;
+    const tm = inspect ? (
+      <button
+        type="button"
+        class="tm"
+        title="Inspect this turn"
+        data-at={t.at}
+        data-turn-id={t.turnId || ""}
+        data-ref={ref}
+      >
+        {label + " · Details"}
+      </button>
+    ) : (
+      <span class="tm">{label}</span>
+    );
+    const meta = label ? <div class="turn-meta">{tm}</div> : null;
     let body = t.text ? chatMd(t.text) : "";
     // Owner 1 Dec: a decision named in a message opens when clicked.
     body = body
@@ -4333,21 +4051,25 @@ export async function mountWorkspaceLegacy({
       .join("");
     body += chatImagesHtml(t.images);
     if (!body)
-      return tools || ev || inspect
-        ? h("div", { class: "turn " + t.role }, meta, ev, tools)
-        : null;
-    return h(
-      "div",
-      { class: "turn " + t.role },
-      meta,
-      ev,
-      tools,
-      h("div", {
-        class: "msg",
-        "data-scroll-key": "message:" + t.role + ":" + t.at,
-        ref: rawHtml(body),
-      }),
-      factsNodes(t.facts),
+      return tools || ev || inspect ? (
+        <div class={"turn " + t.role}>
+          {meta}
+          {ev}
+          {tools}
+        </div>
+      ) : null;
+    return (
+      <div class={"turn " + t.role}>
+        {meta}
+        {ev}
+        {tools}
+        <div
+          class="msg"
+          data-scroll-key={"message:" + t.role + ":" + t.at}
+          ref={rawHtml(body)}
+        />
+        {factsNodes(t.facts)}
+      </div>
     );
   }
   // Owner 28 Nov: one live line under the chat: what the session is doing, or a countdown to its next wake-up.
@@ -4381,20 +4103,21 @@ export async function mountWorkspaceLegacy({
     return null;
   }
   function plannerCardLinkNode({ result, card }, suffix = "") {
-    return h(
-      "a",
-      {
-        href:
+    return (
+      <a
+        href={
           "/board/p/" +
           encodeURIComponent(RAY) +
           "#card=" +
           result.id +
           "." +
-          card.index,
-        "data-planner-result": result.id,
-        "data-planner-card": String(card.index),
-      },
-      card.text + suffix,
+          card.index
+        }
+        data-planner-result={result.id}
+        data-planner-card={String(card.index)}
+      >
+        {card.text + suffix}
+      </a>
     );
   }
   function drawNow() {
@@ -4407,21 +4130,22 @@ export async function mountWorkspaceLegacy({
         { running: "In progress", validating: "Checking", fixing: "Retrying" }[
           a.status
         ] || "In progress";
-      detail = linked
-        ? plannerCardLinkNode(linked)
-        : h(
-            "a",
-            {
-              "data-worker-chat": a.taskId,
-              "data-worker-title": a.title,
-              href:
-                "/board/p/" +
-                encodeURIComponent(RAY) +
-                "?worker=" +
-                encodeURIComponent(a.taskId),
-            },
-            String(a.title),
-          );
+      detail = linked ? (
+        plannerCardLinkNode(linked)
+      ) : (
+        <a
+          data-worker-chat={a.taskId}
+          data-worker-title={a.title}
+          href={
+            "/board/p/" +
+            encodeURIComponent(RAY) +
+            "?worker=" +
+            encodeURIComponent(a.taskId)
+          }
+        >
+          {String(a.title)}
+        </a>
+      );
     } else if (
       a?.state === "running" ||
       a?.state === "thinking" ||
@@ -4446,14 +4170,14 @@ export async function mountWorkspaceLegacy({
     }
     tradInto(
       nowEl,
-      label
-        ? h(
-            Fragment,
-            null,
-            h("span", { key: "label", class: "brief-label" }, label),
-            h("span", { key: "detail" }, detail),
-          )
-        : null,
+      label ? (
+        <>
+          <span key="label" class="brief-label">
+            {label}
+          </span>
+          <span key="detail">{detail}</span>
+        </>
+      ) : null,
     );
     nowEl.hidden = !label;
     pauseBtn.hidden = !a?.paused || !P?.editEnabled;
@@ -4638,22 +4362,19 @@ export async function mountWorkspaceLegacy({
     );
   }
   function tracePayloadNode(key, label, text, fallback) {
-    return h(
-      "section",
-      { key, class: "trace-payload" },
-      h("h4", { key: "label" }, label),
-      text != null
-        ? h(
-            "pre",
-            {
-              key: "text",
-              class: "scroll-pane",
-              tabindex: "0",
-              "aria-label": label,
-            },
-            String(text),
-          )
-        : h("p", { key: "none", class: "mute" }, fallback || "Unavailable"),
+    return (
+      <section key={key} class="trace-payload">
+        <h4 key="label">{label}</h4>
+        {text != null ? (
+          <pre key="text" class="scroll-pane" tabindex="0" aria-label={label}>
+            {String(text)}
+          </pre>
+        ) : (
+          <p key="none" class="mute">
+            {fallback || "Unavailable"}
+          </p>
+        )}
+      </section>
     );
   }
   const quotaTime = (ms) =>
@@ -4790,102 +4511,82 @@ export async function mountWorkspaceLegacy({
           ]
             .filter(Boolean)
             .join(" · ");
-      const tokenLine = k
-        ? h(
-            "p",
-            { key: "tokens", class: "trace-meta trace-tokens" },
-            [
-              "Read from cache " + fmtN(k.cached),
-              "written to cache " + fmtN(k.written),
-              "input " + fmtN(k.fresh),
-              "output " + fmtN(k.output),
-            ].join(" · "),
-          )
-        : null;
+      const tokenLine = k ? (
+        <p key="tokens" class="trace-meta trace-tokens">
+          {[
+            "Read from cache " + fmtN(k.cached),
+            "written to cache " + fmtN(k.written),
+            "input " + fmtN(k.fresh),
+            "output " + fmtN(k.output),
+          ].join(" · ")}
+        </p>
+      ) : null;
       const toolNode = (tool, n) => {
         const shell = typeof tool.command === "string";
-        return h(
-          "div",
-          {
-            key: "tool:" + n,
-            id: "trace-tool-" + i + "-" + runs.indexOf(tool),
-            class: "trace-tool" + (tool.error ? " bad" : ""),
-          },
-          h(
-            "div",
-            { key: "head", class: "trace-tool-head" },
-            h("code", { key: "name" }, tool.name),
-            tool.title || shell
-              ? h(
-                  "span",
-                  { key: "title", class: "tt" },
-                  String(
+        return (
+          <div
+            key={"tool:" + n}
+            id={"trace-tool-" + i + "-" + runs.indexOf(tool)}
+            class={"trace-tool" + (tool.error ? " bad" : "")}
+          >
+            <div key="head" class="trace-tool-head">
+              <code key="name">{tool.name}</code>
+              {tool.title || shell ? (
+                <span key="title" class="tt">
+                  {String(
                     tool.title ||
                       tool.command.split(String.fromCharCode(10))[0],
-                  ),
-                )
-              : null,
-            h(
-              "small",
-              { key: "meta" },
-              [
-                tool.error ? "Failed" : "",
-                direct && tool.startedMs != null
-                  ? "+" + spanMs(tool.startedMs)
-                  : "",
-                tool.ms != null ? spanMs(tool.ms) : "",
-              ]
-                .filter(Boolean)
-                .join(" · "),
-            ),
-          ),
-          step.pending
-            ? null
-            : h(
-                "div",
-                { key: "pair", class: "trace-pair" },
-                h(
-                  "div",
-                  { key: "in" },
-                  h("h5", { key: "label" }, shell ? "Command" : "Input"),
-                  h(
-                    "pre",
-                    { key: "text" },
-                    String(shell ? tool.command : tool.args || "Unavailable"),
-                  ),
-                ),
-                h(
-                  "div",
-                  { key: "out" },
-                  h("h5", { key: "label" }, "Output"),
-                  h("pre", { key: "text" }, String(tool.out ?? "Unavailable")),
-                ),
-              ),
-          // Owner 20 Dec: a picture the tool returned shows in its step; a click shows it full size.
-          tool.images?.length
-            ? h(
-                "div",
-                { key: "images", class: "trace-images" },
-                tool.images.map((image, k) =>
-                  h(
-                    "button",
-                    {
-                      key: "image" + k,
-                      type: "button",
-                      class: "trace-image",
-                      "data-trace-image": image.src,
-                      title: "Show " + image.name + " full size",
-                    },
-                    h("img", {
-                      key: "img",
-                      src: image.src,
-                      alt: image.name,
-                      loading: "lazy",
-                    }),
-                  ),
-                ),
-              )
-            : null,
+                  )}
+                </span>
+              ) : null}
+              <small key="meta">
+                {[
+                  tool.error ? "Failed" : "",
+                  direct && tool.startedMs != null
+                    ? "+" + spanMs(tool.startedMs)
+                    : "",
+                  tool.ms != null ? spanMs(tool.ms) : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </small>
+            </div>
+            {step.pending ? null : (
+              <div key="pair" class="trace-pair">
+                <div key="in">
+                  <h5 key="label">{shell ? "Command" : "Input"}</h5>
+                  <pre key="text">
+                    {String(shell ? tool.command : tool.args || "Unavailable")}
+                  </pre>
+                </div>
+                <div key="out">
+                  <h5 key="label">Output</h5>
+                  <pre key="text">{String(tool.out ?? "Unavailable")}</pre>
+                </div>
+              </div>
+            )}
+            {/* Owner 20 Dec: a picture the tool returned shows in its step; a click shows it full size. */}
+            {tool.images?.length ? (
+              <div key="images" class="trace-images">
+                {tool.images.map((image, k) => (
+                  <button
+                    key={"image" + k}
+                    type="button"
+                    class="trace-image"
+                    data-trace-image={image.src}
+                    title={"Show " + image.name + " full size"}
+                  >
+                    <img
+                      key="img"
+                      src={image.src}
+                      alt={image.name}
+                      loading="lazy"
+                    />
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
         );
       };
       // Tools whose run times overlap ran together: one box per group.
@@ -4902,31 +4603,27 @@ export async function mountWorkspaceLegacy({
           last.end = Math.max(last.end, end);
         } else groups.push({ tools: [tool], end });
       }
-      const tools = groups.map((g, n) =>
-        h(
-          "div",
-          { key: "group:" + n, class: "trace-tools" },
-          direct && g.tools.length > 1
-            ? h(
-                "p",
-                { key: "overlap", class: "trace-meta" },
-                "Overlapping tool runs",
-              )
-            : null,
-          g.tools.map(toolNode),
-        ),
-      );
+      const tools = groups.map((g, n) => (
+        <div key={"group:" + n} class="trace-tools">
+          {direct && g.tools.length > 1 ? (
+            <p key="overlap" class="trace-meta">
+              Overlapping tool runs
+            </p>
+          ) : null}
+          {g.tools.map(toolNode)}
+        </div>
+      ));
       const capture = step.capture;
       // Owner 7 Dec: each step shows its own text (the last one is the final reply) and Raw replaces the formatted parts.
       const said = step.responseText || (i === all.length - 1 ? t.reply : "");
-      const reply = said
-        ? h("div", {
-            key: "reply",
-            class: "trace-said msg",
-            "data-trace-formatted": "1",
-            ref: rawHtml(chatMd(said)),
-          })
-        : null;
+      const reply = said ? (
+        <div
+          key="reply"
+          class="trace-said msg"
+          data-trace-formatted="1"
+          ref={rawHtml(chatMd(said))}
+        />
+      ) : null;
       // Owner 19 Dec: the steps are listed as chapters on the left; each step and tool jumps to its place.
       chapters.push({
         i,
@@ -4950,302 +4647,243 @@ export async function mountWorkspaceLegacy({
         })),
       });
       // Owner 19 Dec: no folds inside the window: every step shows its tools, commands and output.
-      return h(
-        "section",
-        {
-          key: "step:" + i,
-          id: "trace-step-" + i,
-          class: "trace-step",
-          "data-lazy-step": step.pending ? String(i) : undefined,
-        },
-        h(
-          "header",
-          { key: "caption", class: "trace-step-head" },
-          h("span", { key: "title", class: "trace-step-title" }, caption),
-        ),
-        tokenLine,
-        notes.map((note, n) =>
-          h(
-            "p",
-            {
-              key: "note:" + n,
-              class: "trace-meta",
-              "data-trace-formatted": "1",
-            },
-            String(note.title || note.out || note.name),
-          ),
-        ),
-        count && !native ? reply : null,
-        tools.length
-          ? h(
-              "div",
-              {
-                key: "groups",
-                class: "trace-groups",
-                "data-trace-formatted": "1",
-              },
-              tools,
-            )
-          : null,
-        step.pending
-          ? h(
-              "p",
-              {
-                key: "pending",
-                class: "mute",
-                "data-trace-formatted": "1",
-                "data-lazy-note": "1",
-              },
-              "Loading…",
-            )
-          : null,
-        !count || native ? reply : null,
-        h(
-          "div",
-          {
-            key: "raw",
-            class: "trace-pair",
-            "data-trace-raw": "1",
-            "data-lazy-raw": step.rawPending ? String(i) : undefined,
-            hidden: true,
-          },
-          tracePayloadNode(
-            "request",
-            direct
-              ? "Responses API request"
-              : native && capture?.runtimeRequest
-                ? "Codex App Server input"
+      return (
+        <section
+          key={"step:" + i}
+          id={"trace-step-" + i}
+          class="trace-step"
+          data-lazy-step={step.pending ? String(i) : undefined}
+        >
+          <header key="caption" class="trace-step-head">
+            <span key="title" class="trace-step-title">
+              {caption}
+            </span>
+          </header>
+          {tokenLine}
+          {notes.map((note, n) => (
+            <p key={"note:" + n} class="trace-meta" data-trace-formatted="1">
+              {String(note.title || note.out || note.name)}
+            </p>
+          ))}
+          {count && !native ? reply : null}
+          {tools.length ? (
+            <div key="groups" class="trace-groups" data-trace-formatted="1">
+              {tools}
+            </div>
+          ) : null}
+          {step.pending ? (
+            <p
+              key="pending"
+              class="mute"
+              data-trace-formatted="1"
+              data-lazy-note="1"
+            >
+              Loading…
+            </p>
+          ) : null}
+          {!count || native ? reply : null}
+          <div
+            key="raw"
+            class="trace-pair"
+            data-trace-raw="1"
+            data-lazy-raw={step.rawPending ? String(i) : undefined}
+            hidden={true}
+          >
+            {tracePayloadNode(
+              "request",
+              direct
+                ? "Responses API request"
+                : native && capture?.runtimeRequest
+                  ? "Codex App Server input"
+                  : native
+                    ? "Apetown prompt"
+                    : "Runtime input",
+              capture?.request,
+              step.rawPending
+                ? "Loading…"
+                : capture?.requestOmitted
+                  ? "Capture exceeded the size limit or could not be serialized."
+                  : "Input was not captured.",
+            )}
+            {tracePayloadNode(
+              "response",
+              direct
+                ? "Responses API response"
                 : native
-                  ? "Apetown prompt"
-                  : "Runtime input",
-            capture?.request,
-            step.rawPending
-              ? "Loading…"
-              : capture?.requestOmitted
-                ? "Capture exceeded the size limit or could not be serialized."
-                : "Input was not captured.",
-          ),
-          tracePayloadNode(
-            "response",
-            direct
-              ? "Responses API response"
-              : native
-                ? "Codex App Server output"
-                : "Runtime output",
-            capture?.response,
-            step.rawPending
-              ? "Loading…"
-              : capture?.responseOmitted
-                ? "Capture exceeded the size limit or could not be serialized."
-                : "Output was not captured.",
-          ),
-        ),
+                  ? "Codex App Server output"
+                  : "Runtime output",
+              capture?.response,
+              step.rawPending
+                ? "Loading…"
+                : capture?.responseOmitted
+                  ? "Capture exceeded the size limit or could not be serialized."
+                  : "Output was not captured.",
+            )}
+          </div>
+        </section>
       );
     });
     // Owner 6 Dec: Copy reference comes first; the formatted view is the default and the runtime payloads show only in Raw.
     const chapterNav =
-      chapters.length > 1 || chapters[0]?.tools.length > 2
-        ? h(
-            "nav",
-            { key: "chapters", class: "trace-chapters", "aria-label": "Steps" },
-            h(
-              "ol",
-              { key: "list" },
-              chapters.map((c) =>
-                h(
-                  "li",
-                  { key: "c" + c.i, "data-chapter": "trace-step-" + c.i },
-                  h(
-                    "button",
-                    {
-                      key: "step",
-                      type: "button",
-                      class: "chap-step",
-                      "data-trace-jump": "trace-step-" + c.i,
-                      title: c.say || c.title,
-                    },
-                    h(
-                      "span",
-                      { key: "title" },
-                      c.title +
-                        (c.tools.length
-                          ? " · " +
-                            c.tools.length +
-                            (c.tools.length === 1 ? " tool" : " tools")
-                          : ""),
-                    ),
-                    c.say
-                      ? h("span", { key: "say", class: "chap-say" }, c.say)
-                      : null,
-                  ),
-                  c.tools.map((tool) =>
-                    h(
-                      "button",
-                      {
-                        key: tool.id,
-                        type: "button",
-                        class: "chap-tool" + (tool.bad ? " bad" : ""),
-                        "data-trace-jump": tool.id,
-                        title: tool.title || tool.name,
-                      },
-                      h("code", { key: "name" }, tool.name),
-                      tool.title
-                        ? h("span", { key: "title" }, tool.title)
-                        : null,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          )
-        : null;
-    return h(
-      "div",
-      { class: "pcard trace" + (chapterNav ? " has-chapters" : "") },
-      chapterNav,
-      h(
-        "div",
-        { key: "main", class: "trace-main" },
-        h("h2", { key: "title" }, "Turn details"),
-        h(
-          "button",
-          { key: "copy", class: "trace-copy", type: "button", id: "copy-ref" },
-          "Copy reference",
-        ),
-        t.deletable
-          ? h(
-              "button",
-              {
-                key: "delete",
-                class: "trace-copy quiet",
-                type: "button",
-                id: "delete-turn",
-                style: "margin-left:8px",
-              },
-              "Delete message",
-            )
-          : null,
-        h(
-          "p",
-          { key: "meta", class: "trace-meta" },
-          [
-            t.model,
-            new Date(t.at).toLocaleTimeString(),
-            spanMs(t.ms),
-            t.estimate ? t.estimate.map(money).join("–") : "",
-          ]
-            .filter(Boolean)
-            .join(" · "),
-        ),
-        steps.length || diagnostics
-          ? h(
-              "label",
-              { key: "switch", class: "sk trace-switch" },
-              "Raw ",
-              h("input", {
-                key: "input",
-                type: "checkbox",
-                role: "switch",
-                "data-trace-switch": "1",
-                "aria-label": "Show raw turn details",
-              }),
-            )
-          : null,
-        t.busy && steps.length
-          ? h(
-              "p",
-              { key: "running", class: "trace-meta", role: "status" },
-              "Still running. These are the steps so far.",
-            )
-          : null,
-        t.switchReason
-          ? h(
-              "p",
-              {
-                key: "why-switched",
-                class: "trace-meta",
-                "data-switch-reason": "",
-              },
-              switchExplained(t.switchReason, t.switched),
-            )
-          : null,
-        folds
-          ? h(
-              "p",
-              {
-                key: "folds",
-                class: "trace-meta",
-                "data-context-folds": String(folds),
-              },
-              "Earlier tool output was shortened to fit the model’s context.",
-            )
-          : null,
-        native && steps.length
-          ? h(
-              "p",
-              { key: "native", class: "trace-meta" },
-              "Codex reports aggregate usage for each turn. Its internal model request count is unavailable. Tool times measure local execution.",
-            )
-          : null,
-        stats.length
-          ? h(
-              "dl",
-              { key: "stats" },
-              stats.map(([label, value]) =>
-                h(
-                  "div",
-                  { key: label },
-                  h("dt", { key: "label" }, label),
-                  h("dd", { key: "value" }, String(value)),
-                ),
-              ),
-            )
-          : null,
-        billing && estimate
-          ? h(
-              "p",
-              { key: "prices", class: "mute" },
-              "The estimate uses API list prices.",
-            )
-          : null,
-        h(
-          "div",
-          { key: "input", "data-trace-formatted": "1" },
-          tracePayloadNode("payload", "Recorded input message", t.inputMessage),
-        ),
-        steps.length
-          ? steps
-          : t.reply
-            ? h(
-                "section",
-                { key: "reply", class: "trace-step" },
-                h("h3", { key: "caption" }, "Reply"),
-                h("div", {
-                  key: "said",
-                  class: "trace-said msg",
-                  ref: rawHtml(chatMd(t.reply)),
-                }),
-              )
-            : h(
-                "p",
-                { key: "none", class: "mute" },
-                t.busy ? "Turn in progress." : "No tool calls were recorded.",
-              ),
-        t.error
-          ? h(
-              "p",
-              { key: "error", class: "bad" },
-              String(t.errorSummary || t.error),
-            )
-          : null,
-        diagnostics
-          ? h(
-              "div",
-              { key: "diagnostics", "data-trace-raw": "1", hidden: true },
-              tracePayloadNode("payload", "Error diagnostics", t.error),
-            )
-          : null,
-      ),
+      chapters.length > 1 || chapters[0]?.tools.length > 2 ? (
+        <nav key="chapters" class="trace-chapters" aria-label="Steps">
+          <ol key="list">
+            {chapters.map((c) => (
+              <li key={"c" + c.i} data-chapter={"trace-step-" + c.i}>
+                <button
+                  key="step"
+                  type="button"
+                  class="chap-step"
+                  data-trace-jump={"trace-step-" + c.i}
+                  title={c.say || c.title}
+                >
+                  <span key="title">
+                    {c.title +
+                      (c.tools.length
+                        ? " · " +
+                          c.tools.length +
+                          (c.tools.length === 1 ? " tool" : " tools")
+                        : "")}
+                  </span>
+                  {c.say ? (
+                    <span key="say" class="chap-say">
+                      {c.say}
+                    </span>
+                  ) : null}
+                </button>
+                {c.tools.map((tool) => (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    class={"chap-tool" + (tool.bad ? " bad" : "")}
+                    data-trace-jump={tool.id}
+                    title={tool.title || tool.name}
+                  >
+                    <code key="name">{tool.name}</code>
+                    {tool.title ? <span key="title">{tool.title}</span> : null}
+                  </button>
+                ))}
+              </li>
+            ))}
+          </ol>
+        </nav>
+      ) : null;
+    return (
+      <div class={"pcard trace" + (chapterNav ? " has-chapters" : "")}>
+        {chapterNav}
+        <div key="main" class="trace-main">
+          <h2 key="title">Turn details</h2>
+          <button key="copy" class="trace-copy" type="button" id="copy-ref">
+            Copy reference
+          </button>
+          {t.deletable ? (
+            <button
+              key="delete"
+              class="trace-copy quiet"
+              type="button"
+              id="delete-turn"
+              style="margin-left:8px"
+            >
+              Delete message
+            </button>
+          ) : null}
+          <p key="meta" class="trace-meta">
+            {[
+              t.model,
+              new Date(t.at).toLocaleTimeString(),
+              spanMs(t.ms),
+              t.estimate ? t.estimate.map(money).join("–") : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+          {steps.length || diagnostics ? (
+            <label key="switch" class="sk trace-switch">
+              {"Raw "}
+              <input
+                key="input"
+                type="checkbox"
+                role="switch"
+                data-trace-switch="1"
+                aria-label="Show raw turn details"
+              />
+            </label>
+          ) : null}
+          {t.busy && steps.length ? (
+            <p key="running" class="trace-meta" role="status">
+              Still running. These are the steps so far.
+            </p>
+          ) : null}
+          {t.switchReason ? (
+            <p key="why-switched" class="trace-meta" data-switch-reason="">
+              {switchExplained(t.switchReason, t.switched)}
+            </p>
+          ) : null}
+          {folds ? (
+            <p
+              key="folds"
+              class="trace-meta"
+              data-context-folds={String(folds)}
+            >
+              Earlier tool output was shortened to fit the model’s context.
+            </p>
+          ) : null}
+          {native && steps.length ? (
+            <p key="native" class="trace-meta">
+              Codex reports aggregate usage for each turn. Its internal model
+              request count is unavailable. Tool times measure local execution.
+            </p>
+          ) : null}
+          {stats.length ? (
+            <dl key="stats">
+              {stats.map(([label, value]) => (
+                <div key={label}>
+                  <dt key="label">{label}</dt>
+                  <dd key="value">{String(value)}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+          {billing && estimate ? (
+            <p key="prices" class="mute">
+              The estimate uses API list prices.
+            </p>
+          ) : null}
+          <div key="input" data-trace-formatted="1">
+            {tracePayloadNode(
+              "payload",
+              "Recorded input message",
+              t.inputMessage,
+            )}
+          </div>
+          {steps.length ? (
+            steps
+          ) : t.reply ? (
+            <section key="reply" class="trace-step">
+              <h3 key="caption">Reply</h3>
+              <div
+                key="said"
+                class="trace-said msg"
+                ref={rawHtml(chatMd(t.reply))}
+              />
+            </section>
+          ) : (
+            <p key="none" class="mute">
+              {t.busy ? "Turn in progress." : "No tool calls were recorded."}
+            </p>
+          )}
+          {t.error ? (
+            <p key="error" class="bad">
+              {String(t.errorSummary || t.error)}
+            </p>
+          ) : null}
+          {diagnostics ? (
+            <div key="diagnostics" data-trace-raw="1" hidden={true}>
+              {tracePayloadNode("payload", "Error diagnostics", t.error)}
+            </div>
+          ) : null}
+        </div>
+      </div>
     );
   }
   let traceSpy = null;
@@ -5384,7 +5022,9 @@ export async function mountWorkspaceLegacy({
       (next ? "&to=" + encodeURIComponent(next.dataset.at) : "");
     beginPanel({ req: el.dataset.at });
     panelRender(
-      h("div", { class: "pcard reqs" }, h("p", { class: "mute" }, "Loading…")),
+      <div class="pcard reqs">
+        <p class="mute">Loading…</p>
+      </div>,
     );
     panel.classList.toggle("wide", true);
     showPanel();
@@ -5408,121 +5048,93 @@ export async function mountWorkspaceLegacy({
         ? "price unknown"
         : "$" + (v < 0.01 ? v.toFixed(4) : v.toFixed(2));
     panelRender(
-      h(
-        "div",
-        { class: "pcard reqs" },
-        h(
-          "h3",
-          { key: "head" },
-          rows.length +
+      <div class="pcard reqs">
+        <h3 key="head">
+          {rows.length +
             (rows.length === 1 ? " request" : " requests") +
             " · " +
             money(
               sum("price"),
               rows.every((r) => r.priceKnown !== false),
-            ),
-        ),
-        h(
-          "p",
-          { key: "sum", class: "mute" },
-          fmtN(total) +
+            )}
+        </h3>
+        <p key="sum" class="mute">
+          {fmtN(total) +
             " tokens sent in all, " +
             (total ? Math.round((100 * cached) / total) : 0) +
             "% read from the cache · " +
             fmtN(sum("output")) +
-            " tokens back · list prices",
-        ),
-        rows.length
-          ? h(
-              "table",
-              { key: "table", class: "req-table" },
-              h(
-                "thead",
-                { key: "head" },
-                h(
-                  "tr",
-                  { key: "row" },
-                  [
-                    "Time",
-                    "Sent",
-                    "From cache",
-                    "New to cache",
-                    "Fresh",
-                    "Back",
-                    "Price",
-                    "Ran",
-                  ].map((text) => h("th", { key: text }, text)),
-                ),
-              ),
-              h(
-                "tbody",
-                { key: "body" },
-                rows.flatMap((r, i) => [
-                  h(
-                    "tr",
-                    { key: "r" + i },
-                    [
-                      new Date(r.at).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                        second: "2-digit",
-                      }),
-                      fmtN(r.total),
-                      fmtN(r.cacheRead),
-                      fmtN(r.cacheWrite),
-                      fmtN(r.input),
-                      fmtN(r.output),
-                      money(r.price || 0, r.priceKnown),
-                      r.tools.length
-                        ? r.tools.join(", ")
-                        : r.text
-                          ? "reply"
-                          : "",
-                    ].map((cell, j) => h("td", { key: "c" + j }, cell)),
-                  ),
-                  r.reply || (r.toolInputs || []).length
-                    ? h(
-                        "tr",
-                        { key: "d" + i, class: "req-detail" },
-                        h(
-                          "td",
-                          { key: "cell", colspan: "8" },
-                          r.reply
-                            ? h(
-                                "div",
-                                { key: "reply", class: "req-reply" },
-                                String(r.reply),
-                              )
-                            : null,
-                          (r.toolInputs || []).map((x, j) =>
-                            h(
-                              "div",
-                              { key: "tool" + j, class: "req-tool" },
-                              h("b", { key: "name" }, x.name),
-                              " " + String(x.summary ?? ""),
-                            ),
-                          ),
-                        ),
-                      )
-                    : null,
-                ]),
-              ),
-            )
-          : h(
-              "p",
-              { key: "none", class: "mute" },
-              "No requests recorded for this message.",
-            ),
-        h(
-          "p",
-          { key: "copy" },
-          h(
-            "button",
-            { key: "button", type: "button", id: "copy-ref" },
-            "Copy reference",
-          ),
-        ),
-      ),
+            " tokens back · list prices"}
+        </p>
+        {rows.length ? (
+          <table key="table" class="req-table">
+            <thead key="head">
+              <tr key="row">
+                {[
+                  "Time",
+                  "Sent",
+                  "From cache",
+                  "New to cache",
+                  "Fresh",
+                  "Back",
+                  "Price",
+                  "Ran",
+                ].map((text) => (
+                  <th key={text}>{text}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody key="body">
+              {rows.flatMap((r, i) => [
+                <tr key={"r" + i}>
+                  {[
+                    new Date(r.at).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      second: "2-digit",
+                    }),
+                    fmtN(r.total),
+                    fmtN(r.cacheRead),
+                    fmtN(r.cacheWrite),
+                    fmtN(r.input),
+                    fmtN(r.output),
+                    money(r.price || 0, r.priceKnown),
+                    r.tools.length ? r.tools.join(", ") : r.text ? "reply" : "",
+                  ].map((cell, j) => (
+                    <td key={"c" + j}>{cell}</td>
+                  ))}
+                </tr>,
+                r.reply || (r.toolInputs || []).length ? (
+                  <tr key={"d" + i} class="req-detail">
+                    <td key="cell" colspan="8">
+                      {r.reply ? (
+                        <div key="reply" class="req-reply">
+                          {String(r.reply)}
+                        </div>
+                      ) : null}
+                      {(r.toolInputs || []).map((x, j) => (
+                        <div key={"tool" + j} class="req-tool">
+                          <b key="name">{x.name}</b>
+                          {" " + String(x.summary ?? "")}
+                        </div>
+                      ))}
+                    </td>
+                  </tr>
+                ) : null,
+              ])}
+            </tbody>
+          </table>
+        ) : (
+          <p key="none" class="mute">
+            No requests recorded for this message.
+          </p>
+        )}
+        <p key="copy">
+          <button key="button" type="button" id="copy-ref">
+            Copy reference
+          </button>
+        </p>
+      </div>,
     );
 
     pbody.querySelector("#copy-ref").onclick = async (ev) => {
@@ -5634,13 +5246,13 @@ export async function mountWorkspaceLegacy({
       title: relative.split("/").pop(),
     };
     panelRender(
-      h(
-        "div",
-        { class: "pcard pdoc" },
-        h("h2", { key: "title" }, String(item.title)),
-        modalLinksNode(docLink(item), docPdf(item)),
-        h("div", { key: "body", class: "doc-body" }, "Loading document…"),
-      ),
+      <div class="pcard pdoc">
+        <h2 key="title">{String(item.title)}</h2>
+        {modalLinksNode(docLink(item), docPdf(item))}
+        <div key="body" class="doc-body">
+          Loading document…
+        </div>
+      </div>,
     );
     panel.classList.toggle("wide", true);
     showPanel();
@@ -5756,24 +5368,20 @@ export async function mountWorkspaceLegacy({
     sel = modelChoice(models, sel);
     const known = (models || []).some((m) => m.id === sel);
     return [
-      ...(models || []).map((m) =>
-        h(
-          "option",
-          {
-            key: m.id,
-            value: m.id,
-            "data-picked": m.id === sel ? "1" : undefined,
-          },
-          m.name,
-        ),
+      ...(models || []).map((m) => (
+        <option
+          key={m.id}
+          value={m.id}
+          data-picked={m.id === sel ? "1" : undefined}
+        >
+          {m.name}
+        </option>
+      )),
+      known || !sel ? null : (
+        <option key={"own:" + sel} value={sel} data-picked="1">
+          {sel}
+        </option>
       ),
-      known || !sel
-        ? null
-        : h(
-            "option",
-            { key: "own:" + sel, value: sel, "data-picked": "1" },
-            sel,
-          ),
     ];
   }
   // A drawn select shows the option marked as picked, and remembers it as the one to go back to.
@@ -5976,189 +5584,164 @@ export async function mountWorkspaceLegacy({
         if (x.host) {
           const key = serviceKey(p.ray, x),
             location = serviceLocation(x);
-          return h(
-            "div",
-            {
-              key,
-              class:
+          return (
+            <div
+              key={key}
+              class={
                 "lrow srow host-service" +
                 (x.status === "running"
                   ? " up"
                   : ["crashed", "unavailable"].includes(x.status)
                     ? " bad"
-                    : ""),
-              "data-host": x.host,
-            },
-            h(
-              "div",
-              { key: "details", class: "host-details" },
-              h(
-                "div",
-                { key: "name" },
-                h("strong", {}, location),
-                " · ",
-                String(x.label || x.name),
-              ),
-              h(
-                "div",
-                { key: "facts", class: "host-facts" },
-                serviceInfo(x),
-                x.controls || x.backend === "bgrun"
-                  ? " · bgrun"
-                  : x.binding && !x.issue
-                    ? " · Read only"
-                    : "",
-              ),
-              x.issue
-                ? h(
-                    "div",
-                    { key: "issue", class: "host-issue" },
-                    x.outdated
+                    : "")
+              }
+              data-host={x.host}
+            >
+              <div key="details" class="host-details">
+                <div key="name">
+                  <strong>{location}</strong>
+                  {" · "}
+                  {String(x.label || x.name)}
+                </div>
+                <div key="facts" class="host-facts">
+                  {serviceInfo(x)}
+                  {x.controls || x.backend === "bgrun"
+                    ? " · bgrun"
+                    : x.binding && !x.issue
+                      ? " · Read only"
+                      : ""}
+                </div>
+                {x.issue ? (
+                  <div key="issue" class="host-issue">
+                    {x.outdated
                       ? "Check the saved name and manager for " + x.name + "."
-                      : x.issue,
-                  )
-                : null,
-              x.dashboard &&
+                      : x.issue}
+                  </div>
+                ) : null}
+                {x.dashboard &&
                 ["localhost", "127.0.0.1", "[::1]"].includes(
                   window.location.hostname,
-                )
-                ? h(
-                    "a",
-                    {
-                      key: "dashboard",
-                      class: "addr",
-                      href: x.dashboard,
-                      target: "_blank",
-                      rel: "noopener noreferrer",
-                    },
-                    "Private server project",
-                  )
-                : null,
-              x.address
-                ? h(
-                    "a",
-                    {
-                      key: "url",
-                      class: "addr",
-                      href: x.address,
-                      target: "_blank",
-                      rel: "noopener noreferrer",
-                    },
-                    String(host),
-                  )
-                : null,
-              x.privateLink &&
+                ) ? (
+                  <a
+                    key="dashboard"
+                    class="addr"
+                    href={x.dashboard}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Private server project
+                  </a>
+                ) : null}
+                {x.address ? (
+                  <a
+                    key="url"
+                    class="addr"
+                    href={x.address}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {String(host)}
+                  </a>
+                ) : null}
+                {x.privateLink &&
                 ["localhost", "127.0.0.1", "[::1]"].includes(
                   window.location.hostname,
-                )
-                ? h(
-                    "span",
-                    { key: "private" },
-                    x.address ? " · " : null,
-                    h(
-                      "a",
-                      {
-                        class: "addr",
-                        href: x.privateLink,
-                        target: "_blank",
-                        rel: "noopener noreferrer",
-                      },
-                      "Private link",
-                    ),
-                  )
-                : null,
-            ),
-            h(
-              "span",
-              { key: "state", class: "hs" },
-              x.outdated
-                ? "Outdated link"
-                : x.forward
-                  ? x.status === "running"
-                    ? "Connected"
-                    : "Disconnected"
-                  : x.host === "public" && x.status === "running"
-                    ? "Live"
-                    : serviceState(x.status),
-            ),
-            x.logs === false
-              ? null
-              : h(
-                  "button",
-                  {
-                    key: "logs",
-                    type: "button",
-                    "data-svc": key,
-                    "aria-label":
-                      (x.controls ? "Manage · " : "Logs · ") +
-                      location +
-                      " · " +
-                      (x.label || x.name),
-                  },
-                  x.controls ? "Manage" : "Logs",
-                ),
+                ) ? (
+                  <span key="private">
+                    {x.address ? " · " : null}
+                    <a
+                      class="addr"
+                      href={x.privateLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Private link
+                    </a>
+                  </span>
+                ) : null}
+              </div>
+              <span key="state" class="hs">
+                {x.outdated
+                  ? "Outdated link"
+                  : x.forward
+                    ? x.status === "running"
+                      ? "Connected"
+                      : "Disconnected"
+                    : x.host === "public" && x.status === "running"
+                      ? "Live"
+                      : serviceState(x.status)}
+              </span>
+              {x.logs === false ? null : (
+                <button
+                  key="logs"
+                  type="button"
+                  data-svc={key}
+                  aria-label={
+                    (x.controls ? "Manage · " : "Logs · ") +
+                    location +
+                    " · " +
+                    (x.label || x.name)
+                  }
+                >
+                  {x.controls ? "Manage" : "Logs"}
+                </button>
+              )}
+            </div>
           );
         }
         // Board design: a service row is its name, address and state; the command, folder and PID are in the opened service.
-        return h(
-          "div",
-          {
-            key: p.ray + ":" + x.name,
-            class:
+        return (
+          <div
+            key={p.ray + ":" + x.name}
+            class={
               "lrow srow" +
               (x.status === "running"
                 ? " up"
                 : x.status === "crashed"
                   ? " bad"
-                  : ""),
-          },
-          h(
-            "button",
-            {
-              key: "open",
-              type: "button",
-              class: "service-summary",
-              "data-svc": x.name,
-              "data-ray": p.ray,
-            },
-            h(
-              "span",
-              {
-                key: "name",
-                class: "service-name",
-                title: [x.command, cwd].filter(Boolean).join(" in "),
-              },
-              String(x.label || x.name),
-            ),
-            x.command
-              ? h(
-                  "code",
-                  { key: "cmd", "data-no-translate": "" },
-                  String(x.command).slice(0, 60),
-                )
-              : null,
-            x.pid
-              ? h("span", { key: "pid", class: "service-cwd" }, "PID " + x.pid)
-              : null,
-          ),
-          x.address
-            ? h(
-                "a",
-                {
-                  key: "addr",
-                  class: "addr",
-                  href: x.address,
-                  target: "_blank",
-                  rel: "noopener",
-                },
-                String(host),
-              )
-            : null,
-          h(
-            "span",
-            { key: "state", class: "hs" },
-            String(serviceState(x.status)),
-          ),
+                  : "")
+            }
+          >
+            <button
+              key="open"
+              type="button"
+              class="service-summary"
+              data-svc={x.name}
+              data-ray={p.ray}
+            >
+              <span
+                key="name"
+                class="service-name"
+                title={[x.command, cwd].filter(Boolean).join(" in ")}
+              >
+                {String(x.label || x.name)}
+              </span>
+              {x.command ? (
+                <code key="cmd" data-no-translate="">
+                  {String(x.command).slice(0, 60)}
+                </code>
+              ) : null}
+              {x.pid ? (
+                <span key="pid" class="service-cwd">
+                  {"PID " + x.pid}
+                </span>
+              ) : null}
+            </button>
+            {x.address ? (
+              <a
+                key="addr"
+                class="addr"
+                href={x.address}
+                target="_blank"
+                rel="noopener"
+              >
+                {String(host)}
+              </a>
+            ) : null}
+            <span key="state" class="hs">
+              {String(serviceState(x.status))}
+            </span>
+          </div>
         );
       }),
     );
@@ -6324,123 +5907,99 @@ export async function mountWorkspaceLegacy({
         (s.label || s.name)
       : String(s.label || s.name);
     panelRender(
-      h(
-        "div",
-        { class: "pcard service-detail" },
-        h("h2", { key: "title" }, title),
-        h(
-          "p",
-          { key: "status", class: "ctx", "data-service-state": "1" },
-          remote
+      <div class="pcard service-detail">
+        <h2 key="title">{title}</h2>
+        <p key="status" class="ctx" data-service-state="1">
+          {remote
             ? [serviceState(s.status), serviceInfo(s)]
                 .filter(Boolean)
                 .join(" · ")
-            : status.join(" · "),
-        ),
-        s.host
-          ? h(
-              "code",
-              { key: "identity", class: "host-facts" },
-              session.controls || s.name,
-            )
-          : null,
-        s.address
-          ? h(
-              "p",
-              { key: "addr" },
-              h(
-                "a",
-                { href: s.address, target: "_blank", rel: "noopener" },
-                s.address,
-              ),
-            )
-          : null,
-        s.command
-          ? h(
-              "pre",
-              { key: "cmd", class: "codeblock service-command" },
-              s.command,
-            )
-          : null,
-        s.directory
-          ? h("p", { key: "dir", class: "ctx" }, h("code", null, s.directory))
-          : null,
-        s.lastExit
-          ? h("p", { key: "exit", class: "ctx" }, "Last exit · " + s.lastExit)
-          : null,
-        h(
-          "div",
-          {
-            key: "controls",
-            class: "service-log-controls",
-            role: "group",
-            "aria-label": "Log stream",
-          },
-          tabs.map(([stream, label]) =>
-            h(
-              "button",
-              {
-                key: stream,
-                type: "button",
-                "data-log-stream": stream,
-                "aria-pressed": String(stream === session.stream),
-              },
-              label,
-            ),
-          ),
-          h(
-            "button",
-            { key: "refresh", type: "button", "data-log-refresh": "1" },
-            "Refresh",
-          ),
-        ),
-        h("p", {
-          key: "notice",
-          class: "service-log-notice",
-          "data-service-log-notice": "1",
-        }),
-        h(
-          "pre",
-          {
-            key: "log",
-            class: "service-log",
-            "data-service-log": "1",
-            tabindex: "0",
-            "aria-label": "Service log",
-          },
-          "Loading…",
-        ),
-        session.controls
-          ? h(
-              "div",
-              { key: "remote", class: "service-log-controls" },
-              h("output", { id: "svc-out", "aria-live": "polite" }),
-              ...["Start", "Stop", "Restart"].map((label) =>
-                h(
-                  "button",
-                  {
-                    type: "button",
-                    key: label,
-                    "data-remote-action": label.toLowerCase(),
-                  },
-                  label,
-                ),
-              ),
-            )
-          : null,
-        session.managed
-          ? h(
-              "div",
-              { key: "row", class: "row" },
-              h("output", { key: "out", id: "svc-out", "aria-live": "polite" }),
-              h(
-                "button",
-                { key: "restart", type: "button", id: "svc-restart" },
-                "Restart",
-              ),
-            )
-          : null,
-      ),
+            : status.join(" · ")}
+        </p>
+        {s.host ? (
+          <code key="identity" class="host-facts">
+            {session.controls || s.name}
+          </code>
+        ) : null}
+        {s.address ? (
+          <p key="addr">
+            <a href={s.address} target="_blank" rel="noopener">
+              {s.address}
+            </a>
+          </p>
+        ) : null}
+        {s.command ? (
+          <pre key="cmd" class="codeblock service-command">
+            {s.command}
+          </pre>
+        ) : null}
+        {s.directory ? (
+          <p key="dir" class="ctx">
+            <code>{s.directory}</code>
+          </p>
+        ) : null}
+        {s.lastExit ? (
+          <p key="exit" class="ctx">
+            {"Last exit · " + s.lastExit}
+          </p>
+        ) : null}
+        <div
+          key="controls"
+          class="service-log-controls"
+          role="group"
+          aria-label="Log stream"
+        >
+          {tabs.map(([stream, label]) => (
+            <button
+              key={stream}
+              type="button"
+              data-log-stream={stream}
+              aria-pressed={String(stream === session.stream)}
+            >
+              {label}
+            </button>
+          ))}
+          <button key="refresh" type="button" data-log-refresh="1">
+            Refresh
+          </button>
+        </div>
+        <p
+          key="notice"
+          class="service-log-notice"
+          data-service-log-notice="1"
+        />
+        <pre
+          key="log"
+          class="service-log"
+          data-service-log="1"
+          tabindex="0"
+          aria-label="Service log"
+        >
+          Loading…
+        </pre>
+        {session.controls ? (
+          <div key="remote" class="service-log-controls">
+            <output id="svc-out" aria-live="polite" />
+            {...["Start", "Stop", "Restart"].map((label) => (
+              <button
+                type="button"
+                key={label}
+                data-remote-action={label.toLowerCase()}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {session.managed ? (
+          <div key="row" class="row">
+            <output key="out" id="svc-out" aria-live="polite" />
+            <button key="restart" type="button" id="svc-restart">
+              Restart
+            </button>
+          </div>
+        ) : null}
+      </div>,
     );
     pbody.querySelector("[data-service-log-notice]").hidden = true;
     updateServiceControls(session, s.status);
@@ -6563,203 +6122,167 @@ export async function mountWorkspaceLegacy({
   }
   function codeRowNodes(d) {
     return (d.projects || []).flatMap((p) =>
-      p.repos.map((r) =>
-        h(
-          "div",
-          { class: "repo" },
-          h("b", null, String(r.name)),
-          " ",
-          h(
-            "small",
-            null,
-            (r.branch || "") +
+      p.repos.map((r) => (
+        <div class="repo">
+          <b>{String(r.name)}</b>{" "}
+          <small>
+            {(r.branch || "") +
               (r.dirty ? " · " + r.dirty + " uncommitted" : "") +
-              (r.error ? " · " + r.error : ""),
-          ),
-          (r.commits || []).slice(0, 5).map((c) =>
-            h(
-              "div",
-              { class: "lrow" },
-              h(
-                "a",
-                {
-                  class: "t",
-                  title: c.hash,
-                  href:
-                    "/board/diff?hash=" +
-                    encodeURIComponent(c.hash) +
-                    "&ray=" +
-                    encodeURIComponent(p.ray) +
-                    "&repo=" +
-                    encodeURIComponent(r.name),
-                  "data-commit": "1",
-                },
-                String(c.subject),
-              ),
-              h("time", { title: c.hash }, String(shortDate(c.at))),
-            ),
-          ),
-        ),
-      ),
+              (r.error ? " · " + r.error : "")}
+          </small>
+          {(r.commits || []).slice(0, 5).map((c) => (
+            <div class="lrow">
+              <a
+                class="t"
+                title={c.hash}
+                href={
+                  "/board/diff?hash=" +
+                  encodeURIComponent(c.hash) +
+                  "&ray=" +
+                  encodeURIComponent(p.ray) +
+                  "&repo=" +
+                  encodeURIComponent(r.name)
+                }
+                data-commit="1"
+              >
+                {String(c.subject)}
+              </a>
+              <time title={c.hash}>{String(shortDate(c.at))}</time>
+            </div>
+          ))}
+        </div>
+      )),
     );
   }
   function workerRowNodes(d) {
     const edit = canEdit();
     const sections = (d.projects || []).flatMap((p) => {
       const queue = workerQueue(p.tasks);
-      const roles = p.roles.map((r) =>
-        h(
-          "div",
-          { class: "lrow" },
-          h("span", { class: "t" }, String(r.role)),
-          h(
-            "select",
-            {
-              "data-role": r.role,
-              "data-ray": p.ray,
-              "aria-label": "Model for " + r.role,
-              disabled: edit ? undefined : true,
-            },
-            modelOptionNodes(d.models, r.model),
-          ),
-        ),
+      const roles = p.roles.map((r) => (
+        <div class="lrow">
+          <span class="t">{String(r.role)}</span>
+          <select
+            data-role={r.role}
+            data-ray={p.ray}
+            aria-label={"Model for " + r.role}
+            disabled={edit ? undefined : true}
+          >
+            {modelOptionNodes(d.models, r.model)}
+          </select>
+        </div>
+      ));
+      const taskRow = ({ task: t, earlier, needsAttention }) => (
+        <button
+          type="button"
+          class={
+            "lrow trow" +
+            (needsAttention
+              ? " bad"
+              : TASK_LIVE.includes(t.status)
+                ? " live"
+                : "")
+          }
+          data-task={t.id}
+          data-ray={p.ray}
+          data-earlier-task={earlier ? "1" : undefined}
+        >
+          <span class="t">
+            {String(t.title)}
+            <small>{" · " + t.role}</small>
+          </span>
+          <span class="hs">{String(taskStatus(t))}</span>
+        </button>
       );
-      const taskRow = ({ task: t, earlier, needsAttention }) =>
-        h(
-          "button",
-          {
-            type: "button",
-            class:
-              "lrow trow" +
-              (needsAttention
-                ? " bad"
-                : TASK_LIVE.includes(t.status)
-                  ? " live"
-                  : ""),
-            "data-task": t.id,
-            "data-ray": p.ray,
-            "data-earlier-task": earlier ? "1" : undefined,
-          },
-          h(
-            "span",
-            { class: "t" },
-            String(t.title),
-            h("small", null, " · " + t.role),
-          ),
-          h("span", { class: "hs" }, String(taskStatus(t))),
-        );
       const active = queue.filter((x) => x.inProgress || x.needsAttention);
       const earlier = queue.filter((x) => !x.inProgress && !x.needsAttention);
-      const jobs = p.handoffs.map((job) =>
-        h(
-          "div",
-          {
-            class: "lrow hrow" + (jobWord(job) === "failed" ? " bad" : ""),
-            "data-job": job.name,
-            "data-ray": p.ray,
-          },
-          h(
-            "span",
-            { class: "t" },
-            String(job.name),
-            h("small", null, " · chatgpt"),
-          ),
-          h(
-            "span",
-            {
-              class: "hs",
-              title: String(job.failureReason || job.state || ""),
-            },
-            jobWord(job) +
-              (job.minutes ? " · " + Math.round(job.minutes) + "m" : ""),
-          ),
-          h(
-            "time",
-            null,
-            String(job.finishedAt || job.startedAt || "").slice(11, 16),
-          ),
-        ),
-      );
+      const jobs = p.handoffs.map((job) => (
+        <div
+          class={"lrow hrow" + (jobWord(job) === "failed" ? " bad" : "")}
+          data-job={job.name}
+          data-ray={p.ray}
+        >
+          <span class="t">
+            {String(job.name)}
+            <small>{" · chatgpt"}</small>
+          </span>
+          <span class="hs" title={String(job.failureReason || job.state || "")}>
+            {jobWord(job) +
+              (job.minutes ? " · " + Math.round(job.minutes) + "m" : "")}
+          </span>
+          <time>
+            {String(job.finishedAt || job.startedAt || "").slice(11, 16)}
+          </time>
+        </div>
+      ));
       return [
         ...(active.length
           ? active.map(taskRow)
-          : [h("p", { class: "empty" }, "No active tasks.")]),
-        earlier.length
-          ? h(
-              "section",
-              { class: "worker-history content-group" },
-              h("h3", null, "Task history (" + earlier.length + ")"),
-              h(
-                "div",
-                {
-                  class: "scroll-pane",
-                  tabindex: "0",
-                  "aria-label": "Task history",
-                  "data-scroll-key": "tasks:" + p.ray,
-                },
-                earlier.map(taskRow),
-              ),
-            )
-          : null,
+          : [<p class="empty">No active tasks.</p>]),
+        earlier.length ? (
+          <section class="worker-history content-group">
+            <h3>{"Task history (" + earlier.length + ")"}</h3>
+            <div
+              class="scroll-pane"
+              tabindex="0"
+              aria-label="Task history"
+              data-scroll-key={"tasks:" + p.ray}
+            >
+              {earlier.map(taskRow)}
+            </div>
+          </section>
+        ) : null,
         ...jobs,
-        roles.length
-          ? h("div", { class: "roles" }, h("h3", null, "Worker models"), roles)
-          : null,
+        roles.length ? (
+          <div class="roles">
+            <h3>Worker models</h3>
+            {roles}
+          </div>
+        ) : null,
       ];
     });
     const add =
-      edit && (d.projects || []).length
-        ? h(
-            "form",
-            { id: "role-add", class: "role-add" },
-            h("input", {
-              name: "role",
-              "aria-label": "Role name",
-              placeholder: "Role",
-              maxlength: "40",
-              pattern: "[A-Za-z0-9][A-Za-z0-9_-]*",
-              required: true,
-            }),
-            h("button", { type: "submit" }, "Add"),
-          )
-        : null;
-    return [...sections, add, h("p", { class: "err", id: "roles-err" })];
+      edit && (d.projects || []).length ? (
+        <form id="role-add" class="role-add">
+          <input
+            name="role"
+            aria-label="Role name"
+            placeholder="Role"
+            maxlength="40"
+            pattern="[A-Za-z0-9][A-Za-z0-9_-]*"
+            required={true}
+          />
+          <button type="submit">Add</button>
+        </form>
+      ) : null;
+    return [...sections, add, <p class="err" id="roles-err" />];
   }
   function skillRowNodes(d) {
     const edit = canEdit(),
       enabled = d.projects?.find((p) => p.ray === RAY)?.on || {};
     return [
-      h(
-        "div",
-        { class: "skills" },
-        (d.skills || []).map((s) =>
-          h(
-            "label",
-            { class: "lrow sk" },
-            h(
-              "span",
-              { class: "t" },
-              String(s.name),
-              h(
-                "small",
-                null,
-                String(
+      <div class="skills">
+        {(d.skills || []).map((s) => (
+          <label class="lrow sk">
+            <span class="t">
+              {String(s.name)}
+              <small>
+                {String(
                   s.description ||
                     (s.missing ? "Missing from the skills folder" : ""),
-                ),
-              ),
-            ),
-            h("input", {
-              type: "checkbox",
-              "data-skill": s.name,
-              checked: enabled[s.name] ? true : undefined,
-              disabled: edit ? undefined : true,
-              "aria-label": s.name,
-            }),
-          ),
-        ),
-      ),
-      h("p", { class: "err", id: "skills-err" }),
+                )}
+              </small>
+            </span>
+            <input
+              type="checkbox"
+              data-skill={s.name}
+              checked={enabled[s.name] ? true : undefined}
+              disabled={edit ? undefined : true}
+              aria-label={s.name}
+            />
+          </label>
+        ))}
+      </div>,
+      <p class="err" id="skills-err" />,
     ];
   }
   const SHARED_RENDER = {
@@ -6774,9 +6297,7 @@ export async function mountWorkspaceLegacy({
     const d = SHARED[VIEW];
     if (!d) {
       if (!list.dataset.view || list.dataset.view !== VIEW)
-        list.replaceChildren(
-          ...tradNodes(h("p", { class: "empty" }, "Loading…")),
-        );
+        list.replaceChildren(...tradNodes(<p class="empty">Loading…</p>));
       list.dataset.view = VIEW;
       return;
     }
@@ -6791,23 +6312,21 @@ export async function mountWorkspaceLegacy({
     const content = (SHARED_RENDER[VIEW]?.(d) || []).filter(Boolean);
     replaceScrollNodes(
       list,
-      d.error ? h("p", { class: "err" }, String(d.error)) : null,
+      d.error ? <p class="err">{String(d.error)}</p> : null,
       ...(content.length
         ? content
         : d.error
           ? []
           : [
-              h(
-                "p",
-                { class: "empty" },
-                String(
+              <p class="empty">
+                {String(
                   {
                     services: "No services",
                     code: "No repositories",
                     workers: "No workers",
                   }[VIEW] || "",
-                ),
-              ),
+                )}
+              </p>,
             ]),
     );
     for (const select of list.querySelectorAll("select")) pickOption(select);
@@ -6972,17 +6491,15 @@ export async function mountWorkspaceLegacy({
     !!x?.decision &&
     (x.applicationPending || (x.state === "pending" && !x.answer));
   function foldRowNode(x, preview, kind, size) {
-    return h(
-      "a",
-      { class: "fold", "data-doc": x.path, href: docLink(x) },
-      h(
-        "span",
-        { class: "ft" },
-        String(x.title),
-        kind ? h("i", null, String(kind)) : null,
-      ),
-      h("time", null, String(dayOf(x)) + (size ? " · " + size : "")),
-      preview ? h("p", null, String(preview)) : null,
+    return (
+      <a class="fold" data-doc={x.path} href={docLink(x)}>
+        <span class="ft">
+          {String(x.title)}
+          {kind ? <i>{String(kind)}</i> : null}
+        </span>
+        <time>{String(dayOf(x)) + (size ? " · " + size : "")}</time>
+        {preview ? <p>{String(preview)}</p> : null}
+      </a>
     );
   }
   function docsRowNodes(items) {
@@ -7001,13 +6518,11 @@ export async function mountWorkspaceLegacy({
             x.size != null ? docSizeText(x.size) : "",
           ),
         ),
-      items.length > docsShown
-        ? h(
-            "button",
-            { type: "button", class: "quiet more", "data-more": "docs" },
-            "More",
-          )
-        : null,
+      items.length > docsShown ? (
+        <button type="button" class="quiet more" data-more="docs">
+          More
+        </button>
+      ) : null,
     ];
   }
   function decisionRowNodes(resultId, decisions, records) {
@@ -7029,67 +6544,54 @@ export async function mountWorkspaceLegacy({
                   .filter(Boolean)
                   .join(" · ")
               : label(x.decision?.options, answer);
-      return h(
-        "a",
-        {
-          class: "decision-row",
-          "data-decision": x.id,
-          href:
-            placeHref("decisions") + "&decision=" + encodeURIComponent(x.id),
-        },
-        h(
-          "span",
-          { class: "decision-title" },
-          String(x.decision?.title || "Unavailable decision"),
-        ),
-        summary
-          ? h(
-              "span",
-              { class: "decision-choice", title: String(summary) },
-              String(summary),
-            )
-          : null,
+      return (
+        <a
+          class="decision-row"
+          data-decision={x.id}
+          href={
+            placeHref("decisions") + "&decision=" + encodeURIComponent(x.id)
+          }
+        >
+          <span class="decision-title">
+            {String(x.decision?.title || "Unavailable decision")}
+          </span>
+          {summary ? (
+            <span class="decision-choice" title={String(summary)}>
+              {String(summary)}
+            </span>
+          ) : null}
+        </a>
       );
     };
     const open = decisions.filter(decisionOpen),
       done = decisions.filter((x) => !decisionOpen(x));
     return [
-      open.length ? h("h3", null, "Decisions to answer") : null,
-      open.length
-        ? h(
-            "div",
-            {
-              class: "scroll-pane",
-              tabindex: "0",
-              "aria-label": "Decisions to answer",
-              "data-scroll-key": "pending:" + resultId,
-            },
-            open.map(row),
-          )
-        : null,
-      done.length || records.length
-        ? h(
-            "section",
-            { class: "decision-history" },
-            h(
-              "h3",
-              null,
-              "Decision history (" + (done.length + records.length) + ")",
-            ),
-            h(
-              "div",
-              {
-                class: "scroll-pane",
-                tabindex: "0",
-                "aria-label": "Decision history",
-                "data-decision-history": resultId,
-                "data-scroll-key": "decisions:" + resultId,
-              },
-              done.map(row),
-              records.map(docRowNode),
-            ),
-          )
-        : null,
+      open.length ? <h3>Decisions to answer</h3> : null,
+      open.length ? (
+        <div
+          class="scroll-pane"
+          tabindex="0"
+          aria-label="Decisions to answer"
+          data-scroll-key={"pending:" + resultId}
+        >
+          {open.map(row)}
+        </div>
+      ) : null,
+      done.length || records.length ? (
+        <section class="decision-history">
+          <h3>{"Decision history (" + (done.length + records.length) + ")"}</h3>
+          <div
+            class="scroll-pane"
+            tabindex="0"
+            aria-label="Decision history"
+            data-decision-history={resultId}
+            data-scroll-key={"decisions:" + resultId}
+          >
+            {done.map(row)}
+            {records.map(docRowNode)}
+          </div>
+        </section>
+      ) : null,
     ];
   }
   function renderLibrary() {
@@ -7105,10 +6607,9 @@ export async function mountWorkspaceLegacy({
         workspaceLibrary.rendered = drawn;
       }
     };
-    if (!P || (showDocs && !DOCS))
-      return update(h("p", { class: "empty" }, "Loading…"));
+    if (!P || (showDocs && !DOCS)) return update(<p class="empty">Loading…</p>);
     if (showDocs && DOCS.error)
-      return update(h("p", { class: "err" }, String(DOCS.error)));
+      return update(<p class="err">{String(DOCS.error)}</p>);
     const results = P.results || [];
     const groups =
       !showDocs && !TASK_BOARD
@@ -7153,40 +6654,30 @@ export async function mountWorkspaceLegacy({
               )
         ).filter(Boolean);
         if (!rows.length) return null;
-        return h(
-          "section",
-          { class: "library-group" },
-          title ? h("h2", null, String(title)) : null,
-          h(
-            "div",
-            { class: showDocs ? "library-strip" : "decision-list" },
-            rows,
-          ),
+        return (
+          <section class="library-group">
+            {title ? <h2>{String(title)}</h2> : null}
+            <div class={showDocs ? "library-strip" : "decision-list"}>
+              {rows}
+            </div>
+          </section>
         );
       })
       .filter(Boolean);
     const tools =
       showDocs && docs.length > 1
         ? [
-            h(
-              "div",
-              {
-                class: "library-tools",
-                role: "group",
-                "aria-label": "Sort documents",
-              },
-              ["date", "size"].map((key) =>
-                h(
-                  "button",
-                  {
-                    type: "button",
-                    "data-docs-sort": key,
-                    "aria-pressed": String(docsSort === key),
-                  },
-                  key === "date" ? "Newest" : "Largest",
-                ),
-              ),
-            ),
+            <div class="library-tools" role="group" aria-label="Sort documents">
+              {["date", "size"].map((key) => (
+                <button
+                  type="button"
+                  data-docs-sort={key}
+                  aria-pressed={String(docsSort === key)}
+                >
+                  {key === "date" ? "Newest" : "Largest"}
+                </button>
+              ))}
+            </div>,
           ]
         : [];
     update(
@@ -7194,11 +6685,9 @@ export async function mountWorkspaceLegacy({
       ...(content.length
         ? content
         : [
-            h(
-              "p",
-              { class: "empty" },
-              showDocs ? "No documents yet." : "No decisions yet.",
-            ),
+            <p class="empty">
+              {showDocs ? "No documents yet." : "No decisions yet."}
+            </p>,
           ]),
     );
   }
@@ -7273,29 +6762,21 @@ export async function mountWorkspaceLegacy({
     workerTools.clear();
     const linked = findTaskCard(task, ray);
     panelRender(
-      h(
-        "article",
-        { class: "pcard worker-activity" },
-        h(
-          "h2",
-          { key: "title" },
-          String(task?.title || title || "Worker activity"),
-        ),
-        linked
-          ? h(
-              "button",
-              {
-                key: "card",
-                type: "button",
-                class: "quiet",
-                "data-activity-card": linked.result.id,
-                "data-card-index": String(linked.card.index),
-              },
-              "View board card",
-            )
-          : null,
-        h("div", { key: "progress", id: "worker-progress" }),
-      ),
+      <article class="pcard worker-activity">
+        <h2 key="title">{String(task?.title || title || "Worker activity")}</h2>
+        {linked ? (
+          <button
+            key="card"
+            type="button"
+            class="quiet"
+            data-activity-card={linked.result.id}
+            data-card-index={String(linked.card.index)}
+          >
+            View board card
+          </button>
+        ) : null}
+        <div key="progress" id="worker-progress" />
+      </article>,
     );
     showPanel();
     startProgress(session, document.getElementById("worker-progress"), view);
@@ -7332,41 +6813,43 @@ export async function mountWorkspaceLegacy({
     beginPanel({ job: name });
     const rescue = hand.state === "done-zip-missing" && P?.editEnabled;
     panelRender(
-      h(
-        "div",
-        { class: "pcard" },
-        h("h2", { key: "title" }, String(name)),
-        h(
-          "div",
-          { key: "ctx", class: "ctx" },
-          hand.state +
+      <div class="pcard">
+        <h2 key="title">{String(name)}</h2>
+        <div key="ctx" class="ctx">
+          {hand.state +
             (hand.minutes ? " · " + Math.round(hand.minutes) + " min" : "") +
             (hand.failureReason ? " · " + hand.failureReason : "") +
             (hand.applied
               ? " · applied " + String(hand.applied).slice(0, 7)
-              : ""),
-        ),
-        h(
-          "div",
-          {
-            key: "job",
-            class: "job",
-            "data-job": name,
-            "data-ray": ray && ray !== RAY ? ray : undefined,
-          },
-          h("div", { key: "l1", class: "lbl" }, "Request"),
-          h("pre", { key: "req", class: "req" }, "Loading request…"),
-          h("div", { key: "att", class: "attachments" }),
-          h("div", { key: "l2", class: "lbl" }, "Reply"),
-          h("pre", { key: "rep", class: "rep" }),
-          h("div", { key: "art", class: "artifacts" }),
-          h("div", { key: "diff", class: "diff" }),
-          rescue
-            ? h("button", { key: "rescue", class: "rescue" }, "Retry download")
-            : null,
-          rescue ? h("output", { key: "rs", class: "rescue-status" }) : null,
-        ),
-      ),
+              : "")}
+        </div>
+        <div
+          key="job"
+          class="job"
+          data-job={name}
+          data-ray={ray && ray !== RAY ? ray : undefined}
+        >
+          <div key="l1" class="lbl">
+            Request
+          </div>
+          <pre key="req" class="req">
+            Loading request…
+          </pre>
+          <div key="att" class="attachments" />
+          <div key="l2" class="lbl">
+            Reply
+          </div>
+          <pre key="rep" class="rep" />
+          <div key="art" class="artifacts" />
+          <div key="diff" class="diff" />
+          {rescue ? (
+            <button key="rescue" class="rescue">
+              Retry download
+            </button>
+          ) : null}
+          {rescue ? <output key="rs" class="rescue-status" /> : null}
+        </div>
+      </div>,
     );
     showPanel();
     hydrateJob(pbody.querySelector(".job"));
@@ -7709,17 +7192,15 @@ export async function mountWorkspaceLegacy({
     beginPanel({ chatImage: image.href });
     panel.classList.add("wide");
     panelRender(
-      h(
-        "div",
-        { class: "pcard" },
-        h("h2", { key: "title" }, String(image.dataset.chatImage)),
-        h("img", {
-          key: "image",
-          class: "chat-image-full",
-          src: image.href,
-          alt: String(image.dataset.chatImage),
-        }),
-      ),
+      <div class="pcard">
+        <h2 key="title">{String(image.dataset.chatImage)}</h2>
+        <img
+          key="image"
+          class="chat-image-full"
+          src={image.href}
+          alt={String(image.dataset.chatImage)}
+        />
+      </div>,
     );
     showPanel();
   });
@@ -7922,51 +7403,50 @@ export async function mountWorkspaceLegacy({
     return loadQuota(true);
   }
   function quotaNode(q, loading, busy, refresh) {
-    const title = h("h2", { key: "title" }, "Subscription usage");
+    const title = <h2 key="title">Subscription usage</h2>;
     if (loading && (!q || q.pending))
-      return h(
-        "div",
-        { class: "pcard usage" },
-        title,
-        h("p", { key: "loading", class: "mute" }, "Loading…"),
+      return (
+        <div class="pcard usage">
+          {title}
+          <p key="loading" class="mute">
+            Loading…
+          </p>
+        </div>
       );
     if (!q || q.error || q.pending)
-      return h(
-        "div",
-        { class: "pcard usage" },
-        title,
-        h(
-          "p",
-          { key: "error" },
-          q?.error || "Could not read the subscription usage.",
-        ),
+      return (
+        <div class="pcard usage">
+          {title}
+          <p key="error">
+            {q?.error || "Could not read the subscription usage."}
+          </p>
+        </div>
       );
     const rows = (q.windows || []).flatMap((w, i) => {
       const p = quotaNow(w);
       return [
-        h("h3", { key: "name:" + i }, w.label),
-        h("div", { key: "used:" + i, class: "big" }, p + "% used"),
-        h(
-          "div",
-          { key: "bar:" + i, class: "ctxbar" },
-          h("i", {
-            key: "fill",
-            style:
+        <h3 key={"name:" + i}>{w.label}</h3>,
+        <div key={"used:" + i} class="big">
+          {p + "% used"}
+        </div>,
+        <div key={"bar:" + i} class="ctxbar">
+          <i
+            key="fill"
+            style={
               "width:" +
               Math.min(100, p) +
               "%;background:var(" +
               (p >= 80 ? "--busy" : "--done") +
-              ")",
-          }),
-        ),
-        h(
-          "p",
-          { key: "reset:" + i, class: "mute" },
-          quotaReset(w.resetsAt) +
+              ")"
+            }
+          />
+        </div>,
+        <p key={"reset:" + i} class="mute">
+          {quotaReset(w.resetsAt) +
             (w.status && w.status !== "allowed"
               ? " · " + w.status.replace(/_/g, " ")
-              : ""),
-        ),
+              : "")}
+        </p>,
       ];
     });
     const extra = q.extraUsage?.inUse
@@ -7981,44 +7461,36 @@ export async function mountWorkspaceLegacy({
       hour: "2-digit",
       minute: "2-digit",
     });
-    return h(
-      "div",
-      { class: "pcard usage" },
-      title,
-      h(
-        "p",
-        { key: "about", class: "mute" },
-        q.provider === "codex"
-          ? "The ChatGPT subscription this chat uses" +
+    return (
+      <div class="pcard usage">
+        {title}
+        <p key="about" class="mute">
+          {q.provider === "codex"
+            ? "The ChatGPT subscription this chat uses" +
               (q.plan ? " (" + q.plan + " plan)." : ".")
-          : "The Claude subscription the agents use now. Every workspace and agent on this board shares these limits.",
-      ),
-      rows,
-      q.provider === "codex" ? null : h("p", { key: "extra" }, extra),
-      h(
-        "p",
-        { key: "at", class: "mute" },
-        q.provider === "codex"
-          ? "Reported by ChatGPT at " + at + "."
-          : "Reported by Claude at " +
+            : "The Claude subscription the agents use now. Every workspace and agent on this board shares these limits."}
+        </p>
+        {rows}
+        {q.provider === "codex" ? null : <p key="extra">{extra}</p>}
+        <p key="at" class="mute">
+          {q.provider === "codex"
+            ? "Reported by ChatGPT at " + at + "."
+            : "Reported by Claude at " +
               at +
-              ". It updates with every agent reply.",
-      ),
-      h(
-        "p",
-        { key: "refresh" },
-        h(
-          "button",
-          {
-            key: "button",
-            type: "button",
-            "data-quota-refresh": "1",
-            disabled: busy,
-            onClick: refresh,
-          },
-          busy ? "Refreshing…" : "Refresh",
-        ),
-      ),
+              ". It updates with every agent reply."}
+        </p>
+        <p key="refresh">
+          <button
+            key="button"
+            type="button"
+            data-quota-refresh="1"
+            disabled={busy}
+            onClick={refresh}
+          >
+            {busy ? "Refreshing…" : "Refresh"}
+          </button>
+        </p>
+      </div>
     );
   }
   quotaButton.onclick = async () => {
@@ -8208,34 +7680,24 @@ export async function mountWorkspaceLegacy({
       scoped.length < 2 ||
       scoped.some((chat) => chat.projectId === selectedProject);
     tradRender(
-      h(
-        Fragment,
-        null,
-        scoped.map((chat) =>
-          h(
-            "button",
-            {
-              key: chat.id,
-              type: "button",
-              "data-agent-chat": chat.id,
-              "aria-pressed": String(chat.id === activeChat),
-              title: chat.title + (chat.busy ? " · Working" : ""),
-            },
-            chat.busy
-              ? h(
-                  "span",
-                  {
-                    key: "busy",
-                    class: "agent-tab-indicator",
-                    "aria-label": "Working",
-                  },
-                  "●",
-                )
-              : null,
-            chat.title,
-          ),
-        ),
-      ),
+      <>
+        {scoped.map((chat) => (
+          <button
+            key={chat.id}
+            type="button"
+            data-agent-chat={chat.id}
+            aria-pressed={String(chat.id === activeChat)}
+            title={chat.title + (chat.busy ? " · Working" : "")}
+          >
+            {chat.busy ? (
+              <span key="busy" class="agent-tab-indicator" aria-label="Working">
+                ●
+              </span>
+            ) : null}
+            {chat.title}
+          </button>
+        ))}
+      </>,
       agentTabs,
     );
     agentTabs.scrollLeft = scroll;
@@ -8604,7 +8066,7 @@ export async function mountWorkspaceLegacy({
       TASK_BOARD && !isParallel ? "Message the planner" : "Message";
     chatText.setAttribute("aria-label", chatText.placeholder);
     tradRender(
-      isParallel ? h("p", { class: "mute" }, "Loading chat…") : null,
+      isParallel ? <p class="mute">Loading chat…</p> : null,
       parallelLog,
     );
     followLog = true;
@@ -8740,13 +8202,11 @@ export async function mountWorkspaceLegacy({
       console.error("Chat load:", error);
       if (request === parallelRequest && !activeChatData) {
         tradRender(
-          h(
-            "p",
-            { class: "mute", role: "status" },
-            error.message === "Could not load this chat."
+          <p class="mute" role="status">
+            {error.message === "Could not load this chat."
               ? error.message
-              : "This chat is taking longer to load. Trying again.",
-          ),
+              : "This chat is taking longer to load. Trying again."}
+          </p>,
           parallelLog,
         );
       }
@@ -8774,7 +8234,7 @@ export async function mountWorkspaceLegacy({
             p = data.preparing?.[project];
           if (!done && el && p && selectedProject === project) {
             el.hidden = false;
-            tradRender(h("span", { class: "working" }, preparingLine(p)), el);
+            tradRender(<span class="working">{preparingLine(p)}</span>, el);
           }
         } catch {}
       }
@@ -8815,7 +8275,7 @@ export async function mountWorkspaceLegacy({
   }
   function agentStateNode(data) {
     if (data.preparing)
-      return h("span", { class: "working" }, preparingLine(data.preparing));
+      return <span class="working">{preparingLine(data.preparing)}</span>;
     const step = runningStep(data);
     if (!step) return null;
     const since = elapsedLabel(step.since);
@@ -8823,20 +8283,18 @@ export async function mountWorkspaceLegacy({
     const m = step.model,
       count = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n));
     const tokens = m ? (m.thinking || 0) + Math.round((m.chars || 0) / 4) : 0;
-    return h(
-      "span",
-      { class: "working" },
-      step.label,
-      since ? " · " : null,
-      since ? h("span", { "data-elapsed": step.since }, since) : null,
-      tokens ? " · " : null,
-      tokens
-        ? h(
-            "span",
-            { key: "live-model", class: "live-model" },
-            count(tokens) + " tokens",
-          )
-        : null,
+    return (
+      <span class="working">
+        {step.label}
+        {since ? " · " : null}
+        {since ? <span data-elapsed={step.since}>{since}</span> : null}
+        {tokens ? " · " : null}
+        {tokens ? (
+          <span key="live-model" class="live-model">
+            {count(tokens) + " tokens"}
+          </span>
+        ) : null}
+      </span>
     );
   }
   setInterval(() => {
@@ -8920,33 +8378,34 @@ export async function mountWorkspaceLegacy({
         : x.ok === false
           ? "Failed"
           : spanMs(x.durationMs);
-    return h(
-      "button",
-      {
-        key,
-        type: "button",
-        class: "trow" + (x.ok === false ? " bad" : ""),
-        "data-read-tool": key,
-        title: label,
-      },
-      h("code", { key: "name" }, tool),
-      label && label !== tool
-        ? h("span", { key: "label", class: "tt" }, label)
-        : gist
-          ? h("span", { key: "gist", class: "tg" }, gist)
-          : null,
-      status
-        ? h(
-            "span",
-            {
-              key: "status",
-              class: "tm2",
-              "data-since":
-                x.ok === null && x.startedAt ? x.startedAt : undefined,
-            },
-            status,
-          )
-        : null,
+    return (
+      <button
+        key={key}
+        type="button"
+        class={"trow" + (x.ok === false ? " bad" : "")}
+        data-read-tool={key}
+        title={label}
+      >
+        <code key="name">{tool}</code>
+        {label && label !== tool ? (
+          <span key="label" class="tt">
+            {label}
+          </span>
+        ) : gist ? (
+          <span key="gist" class="tg">
+            {gist}
+          </span>
+        ) : null}
+        {status ? (
+          <span
+            key="status"
+            class="tm2"
+            data-since={x.ok === null && x.startedAt ? x.startedAt : undefined}
+          >
+            {status}
+          </span>
+        ) : null}
+      </button>
     );
   }
   // Owner 10 Dec: a running turn shows the tree of its steps: what the agent said before each step, then that step's
@@ -8966,50 +8425,48 @@ export async function mountWorkspaceLegacy({
       id = t.activityId || "tools:" + (t.turnId || t.at);
     const rows = steps.map((s) => {
       const list = s.tools.map((x) => toolRowNode(x, registry));
-      return steps.length === 1 && !s.say
-        ? list
-        : h(
-            "div",
-            { key: "step:" + s.index, class: "tstep" },
-            s.hideCounter
-              ? null
-              : h(
-                  "span",
-                  { key: "step-label", class: "mute" },
-                  s.label || "Step " + (s.index + 1),
-                ),
-            s.say ? h("p", { key: "say", class: "tsay" }, s.say) : null,
-            list,
-          );
+      return steps.length === 1 && !s.say ? (
+        list
+      ) : (
+        <div key={"step:" + s.index} class="tstep">
+          {s.hideCounter ? null : (
+            <span key="step-label" class="mute">
+              {s.label || "Step " + (s.index + 1)}
+            </span>
+          )}
+          {s.say ? (
+            <p key="say" class="tsay">
+              {s.say}
+            </p>
+          ) : null}
+          {list}
+        </div>
+      );
     });
-    return h(
-      "section",
-      { key: "tools", class: "tool-activity" },
-      h(
-        "div",
-        { key: "summary" },
-        n + (n === 1 ? " tool" : " tools") + " · ",
-        h("span", { key: "names", class: "tool-names" }, namesLabel),
-        bad
-          ? h(
-              "span",
-              { key: "bad" },
-              " · ",
-              h("span", { class: "bad" }, bad + " failed"),
-            )
-          : null,
-      ),
-      h(
-        "div",
-        {
-          key: "steps",
-          class: "tsteps scroll-pane follow",
-          tabindex: "0",
-          "aria-label": "Tool activity",
-          "data-scroll-key": id,
-        },
-        rows,
-      ),
+    return (
+      <section key="tools" class="tool-activity">
+        <div key="summary">
+          {n + (n === 1 ? " tool" : " tools") + " · "}
+          <span key="names" class="tool-names">
+            {namesLabel}
+          </span>
+          {bad ? (
+            <span key="bad">
+              {" · "}
+              <span class="bad">{bad + " failed"}</span>
+            </span>
+          ) : null}
+        </div>
+        <div
+          key="steps"
+          class="tsteps scroll-pane follow"
+          tabindex="0"
+          aria-label="Tool activity"
+          data-scroll-key={id}
+        >
+          {rows}
+        </div>
+      </section>
     );
   }
   function stoppedAction(data, turn, current) {
@@ -9047,13 +8504,13 @@ export async function mountWorkspaceLegacy({
         "#turn-" +
         latest
       : "#turn-" + latest;
-    return h(
-      "p",
-      { key: "why", class: "mute", "data-resume-note": "" },
-      reason,
-      next || data.feed
-        ? h("a", { href }, next ? " View latest message" : " Open project")
-        : null,
+    return (
+      <p key="why" class="mute" data-resume-note="">
+        {reason}
+        {next || data.feed ? (
+          <a href={href}>{next ? " View latest message" : " Open project"}</a>
+        ) : null}
+      </p>
     );
   }
   function chatTurnNode(data, turn, current) {
@@ -9168,12 +8625,14 @@ export async function mountWorkspaceLegacy({
     ].filter(Boolean);
     const message = (who, html) => {
       const key = "message:" + who + ":" + turn.id;
-      return h("div", {
-        key: who,
-        class: "msg" + (openMessages.has(key) ? " open" : ""),
-        "data-scroll-key": key,
-        ref: rawHtml(html),
-      });
+      return (
+        <div
+          key={who}
+          class={"msg" + (openMessages.has(key) ? " open" : "")}
+          data-scroll-key={key}
+          ref={rawHtml(html)}
+        />
+      );
     };
     const writer = turn.sender || turn.by || "Owner",
       sender = data.feed && turn.title ? turn.title + " · " + writer : writer;
@@ -9203,147 +8662,120 @@ export async function mountWorkspaceLegacy({
           ),
       );
     const start = data.projectId && turn.id === data.projectId;
-    return h(
-      "div",
-      {
-        key: turn.id,
-        class: "ex",
-        id: "turn-" + turn.id,
-        "data-agent-turn": turn.id,
-      },
-      start
-        ? null
-        : h(
-            "div",
-            {
-              key: "asked",
-              class: "turn " + (turn.source ? "board-event" : "owner"),
-            },
-            h(
-              "small",
-              { key: "by", class: "turn-by", "data-no-translate": "" },
-              sender,
-            ),
-            message("owner", incoming()),
-          ),
-      h(
-        "div",
-        { key: "session", class: "turn session" },
-        h(
-          "div",
-          { key: "meta", class: "agent-turn-activity" },
-          access
-            ? h("small", null, [...facts, stamp].filter(Boolean).join(" · "))
-            : h(
-                "button",
-                {
-                  key: "open",
-                  type: "button",
-                  "data-chat-turn": turn.id,
-                  "data-turn-chat": turn.chat,
-                  title: "Open what happened in this turn",
-                },
-                facts.join(" · ") + (facts.length ? " · " : ""),
-                h("time", { datetime: at }, stamp),
-              ),
-          mergedTo
-            ? h(
-                "a",
-                {
-                  key: "commit",
-                  "data-turn-commit": mergedTo,
-                  "data-produced-text":
-                    "Commit " +
-                    mergedTo +
-                    "\nOpen the commit this message made",
-                  href:
-                    "/board/diff?" +
-                    new URLSearchParams({
-                      ray: RAY,
-                      project: data.projectId,
-                      hash: mergedTo,
-                    }).toString(),
-                  onClick: (e) => {
-                    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)
-                      return;
-                    e.preventDefault();
-                    openCommitDiff(e.currentTarget);
-                  },
-                },
-                "commit " + mergedTo.slice(0, 7),
-              )
-            : null,
-          // Owner 11 Dec: Delete sits in a three-dot menu that shows when the pointer is on this row.
-          !live && mayManage() && !data.feed
-            ? h(
-                "details",
-                { key: "menu", class: "row-menu turn-menu" },
-                h(
-                  "summary",
-                  { key: "s", "aria-label": "Message actions" },
-                  "⋯",
-                ),
-                h(
-                  "div",
-                  { key: "d" },
-                  h(
-                    "button",
-                    { type: "button", "data-delete-turn": turn.id },
-                    "Delete message",
-                  ),
-                ),
-              )
-            : null,
-        ),
-        turn.switched
-          ? h(
-              "p",
-              {
-                key: "switched",
-                class: "turn-switched mute",
-                role: "status",
-                "data-model-switched": "",
-              },
-              switchedLine(turn.switched),
-            )
-          : null,
-        tools,
-        turn.answer ? message("reply", reply()) : null,
-        turn.answer && !live && turn.produced?.length
-          ? producedNode(turn.produced)
-          : null,
-        turn.error
-          ? h(
-              "p",
-              canResume
+    return (
+      <div
+        key={turn.id}
+        class="ex"
+        id={"turn-" + turn.id}
+        data-agent-turn={turn.id}
+      >
+        {start ? null : (
+          <div
+            key="asked"
+            class={"turn " + (turn.source ? "board-event" : "owner")}
+          >
+            <small key="by" class="turn-by" data-no-translate="">
+              {sender}
+            </small>
+            {message("owner", incoming())}
+          </div>
+        )}
+        <div key="session" class="turn session">
+          <div key="meta" class="agent-turn-activity">
+            {access ? (
+              <small>{[...facts, stamp].filter(Boolean).join(" · ")}</small>
+            ) : (
+              <button
+                key="open"
+                type="button"
+                data-chat-turn={turn.id}
+                data-turn-chat={turn.chat}
+                title="Open what happened in this turn"
+              >
+                {facts.join(" · ") + (facts.length ? " · " : "")}
+                <time datetime={at}>{stamp}</time>
+              </button>
+            )}
+            {mergedTo ? (
+              <a
+                key="commit"
+                data-turn-commit={mergedTo}
+                data-produced-text={
+                  "Commit " + mergedTo + "\nOpen the commit this message made"
+                }
+                href={
+                  "/board/diff?" +
+                  new URLSearchParams({
+                    ray: RAY,
+                    project: data.projectId,
+                    hash: mergedTo,
+                  }).toString()
+                }
+                onClick={(e) => {
+                  if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+                  e.preventDefault();
+                  openCommitDiff(e.currentTarget);
+                }}
+              >
+                {"commit " + mergedTo.slice(0, 7)}
+              </a>
+            ) : null}
+            {/* Owner 11 Dec: Delete sits in a three-dot menu that shows when the pointer is on this row. */}
+            {!live && mayManage() && !data.feed ? (
+              <details key="menu" class="row-menu turn-menu">
+                <summary key="s" aria-label="Message actions">
+                  ⋯
+                </summary>
+                <div key="d">
+                  <button type="button" data-delete-turn={turn.id}>
+                    Delete message
+                  </button>
+                </div>
+              </details>
+            ) : null}
+          </div>
+          {turn.switched ? (
+            <p
+              key="switched"
+              class="turn-switched mute"
+              role="status"
+              data-model-switched=""
+            >
+              {switchedLine(turn.switched)}
+            </p>
+          ) : null}
+          {tools}
+          {turn.answer ? message("reply", reply()) : null}
+          {turn.answer && !live && turn.produced?.length
+            ? producedNode(turn.produced)
+            : null}
+          {turn.error ? (
+            <p
+              {...(canResume
                 ? { key: "error", class: "bad", role: "status" }
-                : { key: "error", class: "mute" },
-              plainStop(turn.error),
-            )
-          : null,
-        blocked || null,
-        turn.error && canResume
-          ? h(
-              "button",
-              {
-                key: "continue",
-                type: "button",
-                class: "quiet",
-                "data-continue-turn": turn.id,
-                "data-resume-chat": turn.chat || data.id,
-              },
-              toolCount || turn.hasSteps ? "Continue" : "Retry",
-            )
-          : null,
-        turn.error && canResume
-          ? h("output", {
-              key: "continue-out",
-              class: "mute",
-              "aria-live": "polite",
-            })
-          : null,
-        null,
-      ),
+                : { key: "error", class: "mute" })}
+            >
+              {plainStop(turn.error)}
+            </p>
+          ) : null}
+          {blocked || null}
+          {turn.error && canResume ? (
+            <button
+              key="continue"
+              type="button"
+              class="quiet"
+              data-continue-turn={turn.id}
+              data-resume-chat={turn.chat || data.id}
+            >
+              {toolCount || turn.hasSteps ? "Continue" : "Retry"}
+            </button>
+          ) : null}
+          {turn.error && canResume ? (
+            <output key="continue-out" class="mute" aria-live="polite" />
+          ) : null}
+          {null}
+        </div>
+      </div>
     );
   }
   let lastFeed = null;
@@ -9390,33 +8822,27 @@ export async function mountWorkspaceLegacy({
         chatMd(item.text || "") +
         (item.images?.length ? chatImagesHtml(item.images) : ""),
     );
-    return h(
-      "div",
-      {
-        key: "waiting:" + item.id,
-        class: "ex waiting",
-        id: "turn-" + item.id,
-        "data-waiting-turn": item.id,
-      },
-      h(
-        "div",
-        { key: "asked", class: "turn owner" },
-        h(
-          "small",
-          { key: "by", class: "turn-by", "data-no-translate": "" },
-          item.sender || item.by || "Owner",
-        ),
-        h("div", { key: "msg", class: "msg", ref: rawHtml(html) }),
-      ),
-      h(
-        "p",
-        { key: "note", class: "turn-waiting mute" },
-        item.quota
-          ? "Waiting for quota"
-          : data?.restartWait
-            ? "The board is updating. Your message is saved and will start by itself."
-            : "Waiting · answered after the current reply",
-      ),
+    return (
+      <div
+        key={"waiting:" + item.id}
+        class="ex waiting"
+        id={"turn-" + item.id}
+        data-waiting-turn={item.id}
+      >
+        <div key="asked" class="turn owner">
+          <small key="by" class="turn-by" data-no-translate="">
+            {item.sender || item.by || "Owner"}
+          </small>
+          <div key="msg" class="msg" ref={rawHtml(html)} />
+        </div>
+        <p key="note" class="turn-waiting mute">
+          {item.quota
+            ? "Waiting for quota"
+            : data?.restartWait
+              ? "The board is updating. Your message is saved and will start by itself."
+              : "Waiting · answered after the current reply"}
+        </p>
+      </div>
     );
   }
   /** Owner 24 Dec: only when nothing has quota does a message wait; the chat says until when and offers a way out right there. */
@@ -9472,73 +8898,64 @@ export async function mountWorkspaceLegacy({
         (models.find((m) => !held.has(m.id) && !m.unlisted) || models[0]).id,
       );
     };
-    return h(
-      "section",
-      {
-        key: "quota-wait",
-        class: "quota-wait",
-        role: "status",
-        "data-quota-wait": "",
-      },
-      h(
-        "p",
-        { key: "why" },
-        h(
-          "strong",
-          null,
-          wait.reason
-            ? "The subscription could not be used: " + wait.reason
-            : wait.slow
-              ? "The provider is not taking requests for this model right now."
-              : "No connected subscription has quota left.",
-        ),
-        " ",
-        (wait.count === 1 ? "1 message waits" : wait.count + " messages wait") +
-          (wait.guessed
-            ? ". The next try is " + quotaTime(wait.resetsAt) + "."
-            : " until " + quotaTime(wait.resetsAt) + "."),
-      ),
-      choose
-        ? h(
-            "div",
-            { key: "actions", class: "quota-wait-actions" },
-            h("select", {
-              key: "model",
-              "aria-label": "Model for the waiting messages",
-              "data-quota-model": "",
-              ref: fill,
-            }),
-            h(
-              "button",
-              {
-                key: "switch",
-                type: "button",
-                "data-quota-switch": "",
-                onClick: (e) =>
-                  endQuotaWait(e.currentTarget, "/model", {
-                    model:
-                      e.currentTarget.parentElement.querySelector("select")
-                        .value,
-                  }),
-              },
-              "Switch model",
-            ),
-            mayManage()
-              ? h(
-                  "button",
-                  {
-                    key: "stop",
-                    type: "button",
-                    class: "quiet",
-                    "data-quota-stop": "",
-                    onClick: (e) => endQuotaWait(e.currentTarget, "/stop", {}),
-                  },
-                  "Stop",
-                )
-              : null,
-          )
-        : null,
-      h("output", { key: "say", class: "bad", "aria-live": "polite" }),
+    return (
+      <section
+        key="quota-wait"
+        class="quota-wait"
+        role="status"
+        data-quota-wait=""
+      >
+        <p key="why">
+          <strong>
+            {wait.reason
+              ? "The subscription could not be used: " + wait.reason
+              : wait.slow
+                ? "The provider is not taking requests for this model right now."
+                : "No connected subscription has quota left."}
+          </strong>{" "}
+          {(wait.count === 1
+            ? "1 message waits"
+            : wait.count + " messages wait") +
+            (wait.guessed
+              ? ". The next try is " + quotaTime(wait.resetsAt) + "."
+              : " until " + quotaTime(wait.resetsAt) + ".")}
+        </p>
+        {choose ? (
+          <div key="actions" class="quota-wait-actions">
+            <select
+              key="model"
+              aria-label="Model for the waiting messages"
+              data-quota-model=""
+              ref={fill}
+            />
+            <button
+              key="switch"
+              type="button"
+              data-quota-switch=""
+              onClick={(e) =>
+                endQuotaWait(e.currentTarget, "/model", {
+                  model:
+                    e.currentTarget.parentElement.querySelector("select").value,
+                })
+              }
+            >
+              Switch model
+            </button>
+            {mayManage() ? (
+              <button
+                key="stop"
+                type="button"
+                class="quiet"
+                data-quota-stop=""
+                onClick={(e) => endQuotaWait(e.currentTarget, "/stop", {})}
+              >
+                Stop
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        <output key="say" class="bad" aria-live="polite" />
+      </section>
     );
   }
   // Display only: never replace the shared chat, its busy turn, or its navigation targets.
@@ -9577,36 +8994,32 @@ export async function mountWorkspaceLegacy({
     data = feedView(data);
     parallelTools.clear();
     const card = linkedParallelCard(data.card);
-    const brief = !data.card
-      ? null
-      : card
-        ? h(
-            "button",
-            {
-              key: "card",
-              type: "button",
-              "data-open-chat-card": "",
-              onClick: () => openCard(data.card.result, card.index),
-            },
-            data.card.title,
-          )
-        : h("span", { key: "card" }, data.card.title);
+    const brief = !data.card ? null : card ? (
+      <button
+        key="card"
+        type="button"
+        data-open-chat-card=""
+        onClick={() => openCard(data.card.result, card.index)}
+      >
+        {data.card.title}
+      </button>
+    ) : (
+      <span key="card">{data.card.title}</span>
+    );
     // Owner 7 Dec: no Review changes link; the agent merges its own work and the Repo tab lists the commits.
     const where =
-      data.projectId || data.workspace
-        ? null
-        : h(
-            "div",
-            {
-              key: "checkout",
-              class: "checkout-location",
-              tabindex: "0",
-              "aria-label": "Checkout path",
-              "data-scroll-key": "checkout:" + data.id,
-            },
-            "Checkout ",
-            h("code", null, data.checkout),
-          );
+      data.projectId || data.workspace ? null : (
+        <div
+          key="checkout"
+          class="checkout-location"
+          tabindex="0"
+          aria-label="Checkout path"
+          data-scroll-key={"checkout:" + data.id}
+        >
+          {"Checkout "}
+          <code>{data.checkout}</code>
+        </div>
+      );
     const scope = chatAudience(data),
       current = data.turns.at(-1),
       working = data.feed ? data.turns.find((t) => t.busy) : current;
@@ -9618,43 +9031,50 @@ export async function mountWorkspaceLegacy({
         waiting: data.waiting?.filter(scope.show),
       };
     const hiddenWork =
-      scope && data.busy && working && !scope.show(working)
-        ? h(
-            "span",
-            { role: "status" },
-            working.waitUntil
-              ? /asked to wait/.test(working.switchReason || "")
-                ? "Waiting for the provider"
-                : "Waiting for quota"
-              : "Agent working for " +
-                  (working.by ||
-                    (working.source ? "" : working.sender) ||
-                    "Owner") +
-                  "…",
-          )
-        : null;
-    tradRender(h(Fragment, null, hiddenWork, brief, where), parallelMeta);
+      scope && data.busy && working && !scope.show(working) ? (
+        <span role="status">
+          {working.waitUntil
+            ? /asked to wait/.test(working.switchReason || "")
+              ? "Waiting for the provider"
+              : "Waiting for quota"
+            : "Agent working for " +
+              (working.by ||
+                (working.source ? "" : working.sender) ||
+                "Owner") +
+              "…"}
+        </span>
+      ) : null;
+    tradRender(
+      <>
+        {hiddenWork}
+        {brief}
+        {where}
+      </>,
+      parallelMeta,
+    );
     parallelMeta.hidden = !(hiddenWork || brief || where);
     const keptTop = parallelLog.scrollTop,
       keptFollow = followLog;
     drawGuard = performance.now() + 250;
     renderKeepingScroll(
       parallelLog,
-      data.turns.length || data.waiting?.length || data.quotaWait
-        ? h(Fragment, null, [
+      data.turns.length || data.waiting?.length || data.quotaWait ? (
+        <>
+          {[
             ...data.turns.map((turn) => chatTurnNode(data, turn, current)),
             quotaWaitNode(data),
             ...(data.waiting || []).map((item) => waitingTurnNode(item, data)),
-          ])
-        : h(
-            "p",
-            { class: "mute" },
-            data.card
-              ? "Tell the chat how you’d like it to work on this card."
-              : data.feed
-                ? "This is the workspace chat. A message sent here goes to the project it is about, and its reply shows here. Each project keeps its own chat on its page."
-                : "Send a message to start this chat.",
-          ),
+          ]}
+        </>
+      ) : (
+        <p class="mute">
+          {data.card
+            ? "Tell the chat how you’d like it to work on this card."
+            : data.feed
+              ? "This is the workspace chat. A message sent here goes to the project it is about, and its reply shows here. Each project keeps its own chat on its page."
+              : "Send a message to start this chat."}
+        </p>
+      ),
     );
     const linked =
       location.hash.startsWith("#turn-") &&
@@ -9724,37 +9144,36 @@ export async function mountWorkspaceLegacy({
         : ["unchecked", "No longer on the board"]
       : requirementState(task);
     const parts = [
-      h("small", { key: "kind" }, kind),
+      <small key="kind">{kind}</small>,
       " " + start,
-      state
-        ? h(
-            "small",
-            { key: "state", class: "req-state req-" + state[0] },
-            state[1],
-          )
-        : null,
+      state ? (
+        <small key="state" class={"req-state req-" + state[0]}>
+          {state[1]}
+        </small>
+      ) : null,
     ];
     if (gone)
-      return h(
-        "span",
-        { key: "req:" + item.id, class: "produced-gone", title: text },
-        ...parts,
+      return (
+        <span key={"req:" + item.id} class="produced-gone" title={text}>
+          {...parts}
+        </span>
       );
-    return h(
-      "a",
-      {
-        key: "req:" + item.id,
-        "data-produced-card": item.id,
-        "data-produced-text": kind + ": " + text,
-        href:
+    return (
+      <a
+        key={"req:" + item.id}
+        data-produced-card={item.id}
+        data-produced-text={kind + ": " + text}
+        href={
           "/board/p/" +
           encodeURIComponent(RAY) +
           "?project=" +
           encodeURIComponent(task?.project || item.projectId) +
           "&requirement=" +
-          encodeURIComponent(item.id),
-      },
-      ...parts,
+          encodeURIComponent(item.id)
+        }
+      >
+        {...parts}
+      </a>
     );
   }
   let producedStates = "";
@@ -9790,84 +9209,87 @@ export async function mountWorkspaceLegacy({
     if (task) inspectBoardTask(task);
   }
   function producedNode(items) {
-    return h(
-      "nav",
-      {
-        key: "produced",
-        class: "turn-produced",
-        "aria-label": "What this turn produced",
-      },
-      items.map((item, i) => {
-        if (item.kind === "requirement") return producedRequirementNode(item);
-        if (item.kind === "more")
-          return h(
-            "span",
-            { key: "more", class: "turn-produced-more" },
-            item.count + " more",
-          );
-        const kind =
-          item.kind === "decision"
-            ? item.answered
-              ? "Answer read"
-              : "Decision"
-            : item.kind === "message"
-              ? "Sent to"
-              : item.result
-                ? "Result"
-                : { added: "Added", edited: "Edited", deleted: "Deleted" }[
-                    item.change
-                  ] || "Document";
-        // Owner 21 Dec: a document link says whether the turn added, edited or deleted it and keeps the range for History.
-        const attrs =
-          item.kind === "decision"
-            ? {
-                class: "dec",
-                "data-decision": item.id,
-                "data-produced-text": kind + ": " + item.title,
-                href: "?decision=" + encodeURIComponent(item.id),
-              }
-            : item.kind === "message"
-              ? item.href
-                ? {
-                    href: item.href,
-                    "data-produced-message": "1",
-                    "data-produced-text": item.text || "",
-                  }
-                : {
-                    "data-produced-message": "1",
-                    "data-produced-project": item.projectId,
-                    "data-produced-turn": item.turn,
-                    "data-produced-text": item.text || "",
-                    href:
-                      "/board/p/" +
-                      encodeURIComponent(RAY) +
-                      "?project=" +
-                      encodeURIComponent(item.projectId) +
-                      "#turn-" +
-                      item.turn,
-                  }
-              : {
-                  "data-produced-text":
-                    kind + ": " + item.name + (item.ref ? "\n" + item.ref : ""),
-                  "data-produced-doc": item.ref,
-                  "data-produced-change": item.change || "",
-                  "data-produced-from": item.from || "",
-                  "data-produced-to": item.to || "",
-                  class: item.change ? "doc-" + item.change : undefined,
-                  href: "#",
-                };
-        return h(
-          "a",
-          { key: "p" + i, ...attrs },
-          h("small", { key: "kind" }, kind),
-          " " +
-            (item.kind === "decision"
-              ? item.title
+    return (
+      <nav
+        key="produced"
+        class="turn-produced"
+        aria-label="What this turn produced"
+      >
+        {items.map((item, i) => {
+          if (item.kind === "requirement") return producedRequirementNode(item);
+          if (item.kind === "more")
+            return (
+              <span key="more" class="turn-produced-more">
+                {item.count + " more"}
+              </span>
+            );
+          const kind =
+            item.kind === "decision"
+              ? item.answered
+                ? "Answer read"
+                : "Decision"
               : item.kind === "message"
-                ? [item.project, item.selection].filter(Boolean).join(" · ")
-                : item.name),
-        );
-      }),
+                ? "Sent to"
+                : item.result
+                  ? "Result"
+                  : { added: "Added", edited: "Edited", deleted: "Deleted" }[
+                      item.change
+                    ] || "Document";
+          // Owner 21 Dec: a document link says whether the turn added, edited or deleted it and keeps the range for History.
+          const attrs =
+            item.kind === "decision"
+              ? {
+                  class: "dec",
+                  "data-decision": item.id,
+                  "data-produced-text": kind + ": " + item.title,
+                  href: "?decision=" + encodeURIComponent(item.id),
+                }
+              : item.kind === "message"
+                ? item.href
+                  ? {
+                      href: item.href,
+                      "data-produced-message": "1",
+                      "data-produced-text": item.text || "",
+                    }
+                  : {
+                      "data-produced-message": "1",
+                      "data-produced-project": item.projectId,
+                      "data-produced-turn": item.turn,
+                      "data-produced-text": item.text || "",
+                      href:
+                        "/board/p/" +
+                        encodeURIComponent(RAY) +
+                        "?project=" +
+                        encodeURIComponent(item.projectId) +
+                        "#turn-" +
+                        item.turn,
+                    }
+                : {
+                    "data-produced-text":
+                      kind +
+                      ": " +
+                      item.name +
+                      (item.ref ? "\n" + item.ref : ""),
+                    "data-produced-doc": item.ref,
+                    "data-produced-change": item.change || "",
+                    "data-produced-from": item.from || "",
+                    "data-produced-to": item.to || "",
+                    class: item.change ? "doc-" + item.change : undefined,
+                    href: "#",
+                  };
+          return (
+            <a key={"p" + i} {...attrs}>
+              <small key="kind">{kind}</small>
+              {" " +
+                (item.kind === "decision"
+                  ? item.title
+                  : item.kind === "message"
+                    ? [item.project, item.selection].filter(Boolean).join(" · ")
+                    : item.name)}
+            </a>
+          );
+        })}
+      </nav>
     );
   }
   /** Owner 25 Dec: a request sent to another project opens its turn details over this page. Its link names the workspace
@@ -10168,12 +9590,10 @@ export async function mountWorkspaceLegacy({
     } catch (error) {
       if (panelCard !== request) return;
       panelRender(
-        h(
-          "div",
-          { class: "pcard trace" },
-          h("h2", { key: "title" }, title),
-          retryNode(inspectionProblem(error)),
-        ),
+        <div class="pcard trace">
+          <h2 key="title">{title}</h2>
+          {retryNode(inspectionProblem(error))}
+        </div>,
       );
       pbody.querySelector("[data-retry]").onclick = () =>
         openChatInspection(title, url, draw);
@@ -10187,21 +9607,13 @@ export async function mountWorkspaceLegacy({
     return error?.message || "The details could not be loaded.";
   }
   function retryNode(text) {
-    return h(
-      "p",
-      { key: "note", class: "mute", role: "status" },
-      h("span", { key: "text" }, text),
-      " ",
-      h(
-        "button",
-        {
-          key: "retry",
-          type: "button",
-          class: "trace-copy",
-          "data-retry": "1",
-        },
-        "Retry",
-      ),
+    return (
+      <p key="note" class="mute" role="status">
+        <span key="text">{text}</span>{" "}
+        <button key="retry" type="button" class="trace-copy" data-retry="1">
+          Retry
+        </button>
+      </p>
     );
   }
   for (const kind of ["wheel", "touchmove", "keydown", "pointerdown"])
@@ -10240,22 +9652,13 @@ export async function mountWorkspaceLegacy({
     };
     const frame = (note) => {
       panelRender(
-        h(
-          "div",
-          { class: "pcard trace" },
-          h("h2", { key: "title" }, "Turn details"),
-          h(
-            "button",
-            {
-              key: "copy",
-              class: "trace-copy",
-              type: "button",
-              id: "copy-ref",
-            },
-            "Copy reference",
-          ),
-          note,
-        ),
+        <div class="pcard trace">
+          <h2 key="title">Turn details</h2>
+          <button key="copy" class="trace-copy" type="button" id="copy-ref">
+            Copy reference
+          </button>
+          {note}
+        </div>,
       );
       wireCopyReference(ref);
       panel.classList.add("wide");
@@ -10263,7 +9666,9 @@ export async function mountWorkspaceLegacy({
     const load = async (again) => {
       if (again !== true)
         frame(
-          h("p", { key: "note", class: "mute", role: "status" }, "Loading…"),
+          <p key="note" class="mute" role="status">
+            Loading…
+          </p>,
         );
       let data;
       try {
@@ -10278,11 +9683,10 @@ export async function mountWorkspaceLegacy({
       if (data.waiting) {
         if (again !== true)
           frame(
-            h(
-              "p",
-              { key: "note", class: "mute", role: "status" },
-              "Waiting. This request has not started yet; it opens here when it does.",
-            ),
+            <p key="note" class="mute" role="status">
+              Waiting. This request has not started yet; it opens here when it
+              does.
+            </p>,
           );
         setTimeout(() => open() && load(true), 3000);
         return;
@@ -10507,130 +9911,104 @@ export async function mountWorkspaceLegacy({
     const props = schema?.properties || {},
       required = new Set(schema?.required || []),
       names = Object.keys(props);
-    if (!names.length) return h("p", { key, class: "mute" }, "No parameters.");
-    return h(
-      "ul",
-      { key, class: "tool-params" },
-      names.map((name) => {
-        const prop = props[name] || {};
-        return h(
-          "li",
-          { key: "param:" + name },
-          h("code", { key: "name" }, name),
-          " ",
-          h(
-            "span",
-            { key: "type", class: "mute" },
-            [schemaType(prop), required.has(name) ? "required" : ""]
-              .filter(Boolean)
-              .join(" · "),
-          ),
-          prop.description
-            ? h("div", { key: "about" }, String(prop.description))
-            : null,
-          prop.properties ? toolParamsNode(prop, "props") : null,
-        );
-      }),
+    if (!names.length)
+      return (
+        <p key={key} class="mute">
+          No parameters.
+        </p>
+      );
+    return (
+      <ul key={key} class="tool-params">
+        {names.map((name) => {
+          const prop = props[name] || {};
+          return (
+            <li key={"param:" + name}>
+              <code key="name">{name}</code>{" "}
+              <span key="type" class="mute">
+                {[schemaType(prop), required.has(name) ? "required" : ""]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+              {prop.description ? (
+                <div key="about">{String(prop.description)}</div>
+              ) : null}
+              {prop.properties ? toolParamsNode(prop, "props") : null}
+            </li>
+          );
+        })}
+      </ul>
     );
   }
   function requestPartNodes(req) {
     // jsx-ai adds the Claude Code line itself for that login (never for an API key or Codex); the tab shows it as sent.
     // Owner 7 Dec: JSON swaps the readable list for the raw tool schemas, all of them at once.
     return [
-      h(
-        "div",
-        {
-          key: "instructions",
-          "data-request-part": "instructions",
-          hidden: true,
-        },
-        (req.added || []).map((a, i) =>
-          h(
-            "p",
-            { key: "added:" + i, class: "mute" },
-            "Opening line added by jsx-ai for the " + a.reason + ": " + a.text,
-          ),
-        ),
-        h(
-          "pre",
-          {
-            key: "text",
-            class: "request-text",
-            tabindex: "0",
-            "aria-label": "Instructions",
-          },
-          String(req.system ?? ""),
-        ),
-      ),
-      h(
-        "div",
-        { key: "tools", "data-request-part": "tools", hidden: true },
-        h(
-          "label",
-          { key: "switch", class: "sk trace-switch" },
-          "JSON ",
-          h("input", {
-            key: "input",
-            type: "checkbox",
-            role: "switch",
-            "data-tools-json": "1",
-            "aria-label": "Show each tool's JSON definition",
-          }),
-        ),
-        h(
-          "div",
-          {
-            key: "read",
-            class: "ctx-rows tool-defs",
-            "data-tool-view": "read",
-          },
-          req.tools.map((tool, i) =>
-            h(
-              "details",
-              { key: "tool:" + i },
-              h(
-                "summary",
-                { key: "summary" },
-                h("code", { key: "name" }, tool.name),
-                h(
-                  "span",
-                  { key: "line", class: "tool-line" },
-                  String(tool.description || "").split(
-                    String.fromCharCode(10),
-                  )[0],
-                ),
-                h("span", { key: "n", class: "n" }, kTokens1(tool.tokens)),
-              ),
-              h(
-                "div",
-                { key: "body" },
-                h("p", { key: "about" }, String(tool.description || "")),
-                toolParamsNode(tool.schema, "params"),
-              ),
-            ),
-          ),
-          h(
-            "p",
-            { key: "total", class: "tool-total" },
-            h(
-              "span",
-              { key: "count" },
-              req.tools.length + (req.tools.length === 1 ? " tool" : " tools"),
-            ),
-            h("span", { key: "n", class: "n" }, kTokens1(req.tokens.tools)),
-          ),
-        ),
-        h(
-          "pre",
-          {
-            key: "json",
-            class: "request-text",
-            "data-tool-view": "json",
-            tabindex: "0",
-            "aria-label": "Tool definitions as JSON",
-            hidden: true,
-          },
-          JSON.stringify(
+      <div key="instructions" data-request-part="instructions" hidden={true}>
+        {(req.added || []).map((a, i) => (
+          <p key={"added:" + i} class="mute">
+            {"Opening line added by jsx-ai for the " + a.reason + ": " + a.text}
+          </p>
+        ))}
+        <pre
+          key="text"
+          class="request-text"
+          tabindex="0"
+          aria-label="Instructions"
+        >
+          {String(req.system ?? "")}
+        </pre>
+      </div>,
+      <div key="tools" data-request-part="tools" hidden={true}>
+        <label key="switch" class="sk trace-switch">
+          {"JSON "}
+          <input
+            key="input"
+            type="checkbox"
+            role="switch"
+            data-tools-json="1"
+            aria-label="Show each tool's JSON definition"
+          />
+        </label>
+        <div key="read" class="ctx-rows tool-defs" data-tool-view="read">
+          {req.tools.map((tool, i) => (
+            <details key={"tool:" + i}>
+              <summary key="summary">
+                <code key="name">{tool.name}</code>
+                <span key="line" class="tool-line">
+                  {
+                    String(tool.description || "").split(
+                      String.fromCharCode(10),
+                    )[0]
+                  }
+                </span>
+                <span key="n" class="n">
+                  {kTokens1(tool.tokens)}
+                </span>
+              </summary>
+              <div key="body">
+                <p key="about">{String(tool.description || "")}</p>
+                {toolParamsNode(tool.schema, "params")}
+              </div>
+            </details>
+          ))}
+          <p key="total" class="tool-total">
+            <span key="count">
+              {req.tools.length + (req.tools.length === 1 ? " tool" : " tools")}
+            </span>
+            <span key="n" class="n">
+              {kTokens1(req.tokens.tools)}
+            </span>
+          </p>
+        </div>
+        <pre
+          key="json"
+          class="request-text"
+          data-tool-view="json"
+          tabindex="0"
+          aria-label="Tool definitions as JSON"
+          hidden={true}
+        >
+          {JSON.stringify(
             req.tools.map((tool) => ({
               name: tool.name,
               description: tool.description,
@@ -10638,9 +10016,9 @@ export async function mountWorkspaceLegacy({
             })),
             null,
             2,
-          ),
-        ),
-      ),
+          )}
+        </pre>
+      </div>,
     ];
   }
   function wireRequestTabs() {
@@ -10682,14 +10060,10 @@ export async function mountWorkspaceLegacy({
       const req = data.request,
         split = req?.tokens;
       panelRender(
-        h(
-          "div",
-          { class: "pcard trace" },
-          h("h2", { key: "title" }, "Context"),
-          h(
-            "p",
-            { key: "meta", class: "trace-meta" },
-            [
+        <div class="pcard trace">
+          <h2 key="title">Context</h2>
+          <p key="meta" class="trace-meta">
+            {[
               data.model,
               ...(split
                 ? [
@@ -10703,122 +10077,92 @@ export async function mountWorkspaceLegacy({
                       (data.turnRecords === 1 ? " turn" : " turns"),
                     Math.round(data.chars / 1000) + "k characters",
                   ]),
-            ].join(" · "),
-          ),
-          req
-            ? h(
-                "div",
-                {
-                  key: "tabs",
-                  class: "card-tabs",
-                  role: "tablist",
-                  "aria-label": "Request parts",
-                },
-                [
-                  ["context", "Context"],
-                  ["instructions", "Instructions"],
-                  ["tools", "Tools"],
-                ].map(([key, label], i) =>
-                  h(
-                    "button",
-                    {
-                      key,
-                      type: "button",
-                      role: "tab",
-                      "data-request-tab": key,
-                      "aria-selected": String(i === 0),
-                    },
-                    label,
-                  ),
-                ),
-              )
-            : null,
-          h(
-            "div",
-            { key: "context", "data-request-part": "context" },
-            data.accessRule
-              ? h(
-                  "section",
-                  { key: "access", "data-context-access": "1" },
-                  h(
-                    "strong",
-                    { key: "title" },
-                    "Owner access · shared instructions",
-                  ),
-                  h("p", { key: "rule" }, data.accessRule),
-                  h(
-                    "p",
-                    { key: "note", class: "mute" },
-                    "Read-only. Source edits conversation memory only. See Instructions for the next message’s full board instructions.",
-                  ),
-                )
-              : null,
-            h(
-              "label",
-              { key: "switch", class: "sk trace-switch" },
-              "Source ",
-              h("input", {
-                key: "input",
-                type: "checkbox",
-                role: "switch",
-                "data-context-switch": "1",
-                "aria-label": "Show the context file's Markdown source",
-              }),
-            ),
-            h("div", {
-              key: "rendered",
-              class: "trace-said msg context-rendered",
-              "data-context-rendered": "1",
-              ref: rawHtml(contextMd(data.context)),
-            }),
-            h(
-              "form",
-              { key: "form", "data-context-form": "1", hidden: true },
-              h("textarea", {
-                key: "area",
-                name: "context",
-                "aria-label": "Context",
-                spellcheck: "false",
-                maxlength: "400000",
-                readonly: !P?.editEnabled,
-                value: String(data.context ?? ""),
-                style:
-                  "display:block;width:100%;box-sizing:border-box;min-height:52vh;resize:vertical;background:var(--ink);color:var(--text);border:1px solid var(--rule);border-radius:8px;padding:10px 12px;font:13px/1.5 ui-monospace,Consolas,monospace",
-              }),
-              P?.editEnabled
-                ? h(
-                    "div",
-                    { key: "bar", class: "compose-bar" },
-                    h("output", {
-                      key: "out",
-                      class: "mute",
-                      "aria-live": "polite",
-                    }),
-                    h(
-                      "button",
-                      { key: "save", type: "submit", disabled: true },
-                      "Save",
-                    ),
-                  )
-                : null,
-            ),
-            h(
-              "details",
-              { key: "last" },
-              h(
-                "summary",
-                { key: "summary" },
-                last ? "Last request as sent · " + when : "Next request",
-              ),
-              tracePayloadNode(
+            ].join(" · ")}
+          </p>
+          {req ? (
+            <div
+              key="tabs"
+              class="card-tabs"
+              role="tablist"
+              aria-label="Request parts"
+            >
+              {[
+                ["context", "Context"],
+                ["instructions", "Instructions"],
+                ["tools", "Tools"],
+              ].map(([key, label], i) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  data-request-tab={key}
+                  aria-selected={String(i === 0)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <div key="context" data-request-part="context">
+            {data.accessRule ? (
+              <section key="access" data-context-access="1">
+                <strong key="title">Owner access · shared instructions</strong>
+                <p key="rule">{data.accessRule}</p>
+                <p key="note" class="mute">
+                  Read-only. Source edits conversation memory only. See
+                  Instructions for the next message’s full board instructions.
+                </p>
+              </section>
+            ) : null}
+            <label key="switch" class="sk trace-switch">
+              {"Source "}
+              <input
+                key="input"
+                type="checkbox"
+                role="switch"
+                data-context-switch="1"
+                aria-label="Show the context file's Markdown source"
+              />
+            </label>
+            <div
+              key="rendered"
+              class="trace-said msg context-rendered"
+              data-context-rendered="1"
+              ref={rawHtml(contextMd(data.context))}
+            />
+            <form key="form" data-context-form="1" hidden={true}>
+              <textarea
+                key="area"
+                name="context"
+                aria-label="Context"
+                spellcheck="false"
+                maxlength="400000"
+                readonly={!P?.editEnabled}
+                value={String(data.context ?? "")}
+                style="display:block;width:100%;box-sizing:border-box;min-height:52vh;resize:vertical;background:var(--ink);color:var(--text);border:1px solid var(--rule);border-radius:8px;padding:10px 12px;font:13px/1.5 ui-monospace,Consolas,monospace"
+              />
+              {P?.editEnabled ? (
+                <div key="bar" class="compose-bar">
+                  <output key="out" class="mute" aria-live="polite" />
+                  <button key="save" type="submit" disabled={true}>
+                    Save
+                  </button>
+                </div>
+              ) : null}
+            </form>
+            <details key="last">
+              <summary key="summary">
+                {last ? "Last request as sent · " + when : "Next request"}
+              </summary>
+              {tracePayloadNode(
                 "json",
                 "JSON",
                 last ? last.json : JSON.stringify(data.raw, null, 2),
-              ),
-            ),
-          ),
-          req ? requestPartNodes(req) : null,
-        ),
+              )}
+            </details>
+          </div>
+          {req ? requestPartNodes(req) : null}
+        </div>,
       );
       wireRequestTabs();
       const form = pbody.querySelector("[data-context-form]");
@@ -11418,30 +10762,28 @@ export async function mountWorkspaceLegacy({
       (artifact.kind === "file" &&
         /[.](png|jpe?g|gif|webp|md|txt|csv)$/i.test(artifact.filename))
     ) {
-      return h(
-        "li",
-        null,
-        h(
-          "button",
-          { type: "button", "data-open-artifact": artifact.id },
-          title,
-        ),
+      return (
+        <li>
+          <button type="button" data-open-artifact={artifact.id}>
+            {title}
+          </button>
+        </li>
       );
     }
     const href =
       artifact.kind === "link"
         ? artifact.url
         : deliveryUrl + "/" + project.id + "/artifacts/" + artifact.id;
-    return h(
-      "li",
-      null,
-      h(
-        "a",
-        artifact.kind === "link"
-          ? { href, target: "_blank", rel: "noopener noreferrer" }
-          : { href, download: "" },
-        title,
-      ),
+    return (
+      <li>
+        <a
+          {...(artifact.kind === "link"
+            ? { href, target: "_blank", rel: "noopener noreferrer" }
+            : { href, download: "" })}
+        >
+          {title}
+        </a>
+      </li>
     );
   }
   function previewOptions(project) {
@@ -11541,77 +10883,60 @@ export async function mountWorkspaceLegacy({
   function publishedNode(project) {
     const sites = project.published || [];
     if (!sites.length) return null;
-    const site = (item) =>
-      h(
-        "span",
-        { class: "public-site" },
-        h(
-          "a",
-          {
-            href: String(item.url),
-            target: "_blank",
-            rel: "noopener noreferrer",
-          },
-          String(item.host),
-        ),
-        " · " +
+    const site = (item) => (
+      <span class="public-site">
+        <a href={String(item.url)} target="_blank" rel="noopener noreferrer">
+          {String(item.host)}
+        </a>
+        {" · " +
           (item.commit
             ? "live " + String(item.commit).slice(0, 7)
-            : "live version not recorded"),
-        item.state === "behind"
-          ? h(
-              "span",
-              { class: "public-behind" },
-              " · site is behind: " +
-                (item.behindBy || "newer") +
-                (item.behindBy === 1 ? " newer commit" : " newer commits") +
-                " not published",
-            )
-          : item.state === "differs"
-            ? h(
-                "span",
-                { class: "public-behind" },
-                " · site runs a version that is not on main",
-              )
-            : null,
-        (item.state === "behind" || item.state === "differs") &&
-          !item.release &&
-          mayManage()
-          ? h(
-              "button",
-              {
-                type: "button",
-                class: "public-publish",
-                "data-publish-project": project.id,
-                "data-publish-url": String(item.url),
-              },
-              "Publish",
-            )
-          : null,
-      );
-    return h(
-      "div",
-      { key: "brief:public", class: "brief-field public-field" },
-      h("span", { class: "brief-field-label" }, "Public"),
-      h(
-        "span",
-        { class: "public-sites" },
-        ...sites.map(site),
-        h("span", { class: "public-auto" }, "Publishes automatically"),
-        ...sites
-          .filter((item) => item.release?.failed)
-          .map((item) =>
-            h(
-              "span",
-              {
-                class: "public-behind",
-                "data-release-failed": String(item.host),
-              },
-              h("span", null, "Last release failed"),
-              item.release.reason ? " · " + item.release.reason : "",
-            ),
-          ),
-      ),
+            : "live version not recorded")}
+        {item.state === "behind" ? (
+          <span class="public-behind">
+            {" · site is behind: " +
+              (item.behindBy || "newer") +
+              (item.behindBy === 1 ? " newer commit" : " newer commits") +
+              " not published"}
+          </span>
+        ) : item.state === "differs" ? (
+          <span class="public-behind">
+            {" · site runs a version that is not on main"}
+          </span>
+        ) : null}
+        {(item.state === "behind" || item.state === "differs") &&
+        !item.release &&
+        mayManage() ? (
+          <button
+            type="button"
+            class="public-publish"
+            data-publish-project={project.id}
+            data-publish-url={String(item.url)}
+          >
+            Publish
+          </button>
+        ) : null}
+      </span>
+    );
+    return (
+      <div key="brief:public" class="brief-field public-field">
+        <span class="brief-field-label">Public</span>
+        <span class="public-sites">
+          {...sites.map(site)}
+          <span class="public-auto">Publishes automatically</span>
+          {...sites
+            .filter((item) => item.release?.failed)
+            .map((item) => (
+              <span
+                class="public-behind"
+                data-release-failed={String(item.host)}
+              >
+                <span>Last release failed</span>
+                {item.release.reason ? " · " + item.release.reason : ""}
+              </span>
+            ))}
+        </span>
+      </div>
     );
   }
   document.addEventListener("click", async (event) => {
@@ -11639,10 +10964,7 @@ export async function mountWorkspaceLegacy({
   });
   function previewNode(preview, project) {
     if (!preview)
-      return h("section", {
-        class: "delivery-preview",
-        "data-preview-key": "",
-      });
+      return <section class="delivery-preview" data-preview-key="" />;
     const label = String(preview.title ?? ""),
       href = String(preview.href || "");
     const website = /[.]html$/i.test(preview.name),
@@ -11667,97 +10989,87 @@ export async function mountWorkspaceLegacy({
             : summary
               ? " allow-same-origin allow-popups allow-popups-to-escape-sandbox"
               : "");
-    return h(
-      "section",
-      {
-        class: "delivery-preview",
-        "data-preview-key":
+    return (
+      <section
+        class="delivery-preview"
+        data-preview-key={
           String(preview.href || preview.key) +
-          (microphone ? " microphone" : ""),
-        "data-summary": summary ? "1" : undefined,
-      },
-      h(
-        "div",
-        { class: "delivery-artifact-caption" },
-        h(
-          "span",
-          null,
-          preview.key === "live"
-            ? label
-            : summary
-              ? "Result"
-              : String(preview.name),
-        ),
-        // The compact Result shows only Refresh and Expand; editing and the new-tab link are in the expanded view.
-        summary && website
-          ? h(
-              "button",
-              {
-                type: "button",
-                class: "open-tab",
-                "data-refresh-preview": "1",
-                "aria-label": "Refresh the result page",
-                title: "Refresh",
-              },
-              "↻",
-            )
-          : null,
-        summary
-          ? h(
-              "button",
-              {
-                type: "button",
-                class: "open-tab",
-                "data-open-summary": project?.id || "",
-                "aria-label": "Expand the result page",
-                title: "Expand",
-              },
-              "⤢",
-            )
-          : null,
-        !summary && (website || image)
-          ? h(
-              "a",
-              {
-                class: "open-tab",
-                href,
-                target: "_blank",
-                rel: "noopener noreferrer",
-                "aria-label": "Open in a new tab",
-                title: "Open in a new tab",
-              },
-              "↗",
-            )
-          : null,
-      ),
-      website
-        ? h(
-            "div",
-            { class: "delivery-site" },
-            h("iframe", {
-              title: label,
-              sandbox,
-              allow: microphone ? "microphone" : undefined,
-              src: href,
-            }),
-          )
-        : image
-          ? h("img", { alt: label, src: href })
-          : h(
-              "div",
-              {
-                class: "preview-document board-document",
-                "data-document-preview": "1",
-                "data-document-src": href,
-                "data-document-ref":
-                  project && preview.key.startsWith("repo:")
-                    ? "repo:" + project.id + "/" + preview.name
-                    : undefined,
-                tabindex: "0",
-                "aria-label": label,
-              },
-              "Loading preview…",
-            ),
+          (microphone ? " microphone" : "")
+        }
+        data-summary={summary ? "1" : undefined}
+      >
+        <div class="delivery-artifact-caption">
+          <span>
+            {preview.key === "live"
+              ? label
+              : summary
+                ? "Result"
+                : String(preview.name)}
+          </span>
+          {/* The compact Result shows only Refresh and Expand; editing and the new-tab link are in the expanded view. */}
+          {summary && website ? (
+            <button
+              type="button"
+              class="open-tab"
+              data-refresh-preview="1"
+              aria-label="Refresh the result page"
+              title="Refresh"
+            >
+              ↻
+            </button>
+          ) : null}
+          {summary ? (
+            <button
+              type="button"
+              class="open-tab"
+              data-open-summary={project?.id || ""}
+              aria-label="Expand the result page"
+              title="Expand"
+            >
+              ⤢
+            </button>
+          ) : null}
+          {!summary && (website || image) ? (
+            <a
+              class="open-tab"
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open in a new tab"
+              title="Open in a new tab"
+            >
+              ↗
+            </a>
+          ) : null}
+        </div>
+        {website ? (
+          <div class="delivery-site">
+            <iframe
+              title={label}
+              sandbox={sandbox}
+              allow={microphone ? "microphone" : undefined}
+              src={href}
+            />
+          </div>
+        ) : image ? (
+          <img alt={label} src={href} />
+        ) : (
+          <div
+            class="preview-document board-document"
+            data-document-preview="1"
+            data-document-src={href}
+            data-document-ref={
+              project && preview.key.startsWith("repo:")
+                ? "repo:" + project.id + "/" + preview.name
+                : undefined
+            }
+            tabindex="0"
+            aria-label={label}
+          >
+            Loading preview…
+          </div>
+        )}
+      </section>
     );
   }
   /** Refresh on the Result panel: reloads only its frame (the board page stays), disabled until the frame has loaded. */
@@ -11841,30 +11153,28 @@ export async function mountWorkspaceLegacy({
     // Owner 8 Dec: no per-card Write check button, and no words that repeat the lane (an Inbox card has no check). A failing
     // card's line is one muted red line cut with "…"; the whole output is in the card's window.
     const bad = !writing && task.verdict?.exit === 1;
-    return h(
-      "div",
-      {
-        role: "button",
-        tabindex: "0",
-        class: "board-task-card",
-        "data-task-id": task.id,
-        "data-task-project": task.project,
-      },
-      cardMenuNode(
-        { "data-task-ref": task.id, "data-task-project": task.project },
-        task.text,
-      ),
-      h("span", { class: "task-card-title" }, String(task.text)),
-      info
-        ? h(
-            "small",
-            {
-              class: bad ? "bad" : undefined,
-              "data-writing": writing ? "1" : undefined,
-            },
-            String(info),
-          )
-        : null,
+    return (
+      <div
+        role="button"
+        tabindex="0"
+        class="board-task-card"
+        data-task-id={task.id}
+        data-task-project={task.project}
+      >
+        {cardMenuNode(
+          { "data-task-ref": task.id, "data-task-project": task.project },
+          task.text,
+        )}
+        <span class="task-card-title">{String(task.text)}</span>
+        {info ? (
+          <small
+            class={bad ? "bad" : undefined}
+            data-writing={writing ? "1" : undefined}
+          >
+            {String(info)}
+          </small>
+        ) : null}
+      </div>
     );
   }
   const writingChecks = new Set();
@@ -12176,28 +11486,22 @@ export async function mountWorkspaceLegacy({
   }
   function cardMenuNode(attrs, title) {
     if (!mayManage()) return null;
-    return h(
-      "details",
-      { class: "row-menu card-menu" },
-      h("summary", { "aria-label": "Actions for " + title.slice(0, 80) }, "⋯"),
-      h(
-        "div",
-        null,
-        h(
-          "button",
-          {
-            type: "button",
-            "data-card-action": "copy",
-            "data-card-ref": cardReference(attrs["data-task-ref"], title),
-          },
-          "Copy reference",
-        ),
-        h(
-          "button",
-          { type: "button", "data-card-action": "delete", ...attrs },
-          "Delete",
-        ),
-      ),
+    return (
+      <details class="row-menu card-menu">
+        <summary aria-label={"Actions for " + title.slice(0, 80)}>⋯</summary>
+        <div>
+          <button
+            type="button"
+            data-card-action="copy"
+            data-card-ref={cardReference(attrs["data-task-ref"], title)}
+          >
+            Copy reference
+          </button>
+          <button type="button" data-card-action="delete" {...attrs}>
+            Delete
+          </button>
+        </div>
+      </details>
     );
   }
   async function cardAction(button) {
@@ -12245,62 +11549,55 @@ export async function mountWorkspaceLegacy({
     const inbox = laneOf("inbox"),
       failing = laneOf("failing"),
       passing = laneOf("passing");
-    const heading = (title, count, extra = null) =>
-      h(
-        "div",
-        { class: "task-heading" },
-        h("h3", null, title),
-        extra,
-        h("span", { class: "task-count" }, String(count || "")),
-      );
+    const heading = (title, count, extra = null) => (
+      <div class="task-heading">
+        <h3>{title}</h3>
+        {extra}
+        <span class="task-count">{String(count || "")}</span>
+      </div>
+    );
     // Owner 7 Dec: Inbox, Failing and Passing are three columns side by side; an empty lane keeps its heading there (no
     // "None" text) and is left out on a narrow screen, where the lanes stack.
-    const lane = (title, list) =>
-      h(
-        "section",
-        {
-          class:
-            "task-lane " + title.toLowerCase() + (list.length ? "" : " empty"),
-        },
-        heading(title, list.length),
-        h("div", { class: "task-items" }, list),
-      );
+    const lane = (title, list) => (
+      <section
+        class={
+          "task-lane " + title.toLowerCase() + (list.length ? "" : " empty")
+        }
+      >
+        {heading(title, list.length)}
+        <div class="task-items">{list}</div>
+      </section>
+    );
     const error = taskErrors.get(project.id);
     return [
-      h(
-        "section",
-        { class: "task-inbox", "aria-label": "Requirements" },
-        heading("Inbox", inbox.length),
-        mayManage()
-          ? h(
-              "form",
-              { class: "task-add", "data-add-task": project.id },
-              h("textarea", {
-                rows: "1",
-                name: "text",
-                enterkeyhint: "enter",
-                maxlength: "4000",
-                required: true,
-                "aria-label": "New requirement",
-                placeholder: "Describe a requirement…",
-                value: taskDrafts.get(project.id)?.text || "",
-              }),
-              h("button", { type: "submit", class: "task-add-send" }, "Add"),
-            )
-          : null,
-        h(
-          "p",
-          { class: "delivery-error task-add-error", role: "alert" },
-          String(error || ""),
-        ),
-        h("div", { class: "task-items" }, inbox),
-      ),
-      h(
-        "div",
-        { class: "task-lanes" },
-        lane("Failing", failing),
-        lane("Passing", passing),
-      ),
+      <section class="task-inbox" aria-label="Requirements">
+        {heading("Inbox", inbox.length)}
+        {mayManage() ? (
+          <form class="task-add" data-add-task={project.id}>
+            <textarea
+              rows="1"
+              name="text"
+              enterkeyhint="enter"
+              maxlength="4000"
+              required={true}
+              aria-label="New requirement"
+              placeholder="Describe a requirement…"
+              value={taskDrafts.get(project.id)?.text || ""}
+            />
+            <button type="submit" class="task-add-send">
+              Add
+            </button>
+          </form>
+        ) : null}
+        <p class="delivery-error task-add-error" role="alert">
+          {String(error || "")}
+        </p>
+        <div class="task-items">{inbox}</div>
+      </section>,
+      <div class="task-lanes">
+        {lane("Failing", failing)}
+        {lane("Passing", passing)}
+      </div>,
     ];
   }
   /** A check is a bash command (owner 7 Dec): shown and edited with bash highlighting (bash-highlight.ts). */
@@ -12379,76 +11676,60 @@ export async function mountWorkspaceLegacy({
       const scroll = deliveryTabs.querySelector("nav")?.scrollLeft;
       deliveryTabs.replaceChildren(
         ...tradNodes(
-          projects.length
-            ? h(
-                "nav",
-                {
-                  key: "nav",
-                  class: "delivery-project-nav",
-                  "aria-label": "Projects",
-                },
-                projects.map((item) =>
-                  h(
-                    "button",
-                    {
-                      key: item.id,
-                      type: "button",
-                      title: item.title,
-                      "data-board-project": item.id,
-                      "aria-pressed": String(item.id === project?.id),
-                    },
-                    working(item)
-                      ? h("span", {
-                          class: "dot running",
-                          title: "Agent working",
-                          "aria-label": "Agent working",
-                          style: "margin-right:5px",
-                        })
-                      : null,
-                    String(item.title),
-                  ),
-                ),
-              )
-            : null,
-          projects.length
-            ? h(
-                "select",
-                {
-                  key: "select",
-                  class: "delivery-project-select",
-                  "aria-label": "Project",
-                  id: "delivery-project-select",
-                },
-                projects.map((item) =>
-                  h(
-                    "option",
-                    {
-                      key: item.id,
-                      value: item.id,
-                      "data-picked": item.id === project?.id ? "1" : undefined,
-                    },
-                    (working(item) ? "● " : "") + String(item.title),
-                  ),
-                ),
-              )
-            : null,
-          h(
-            "div",
-            { key: "actions", class: "delivery-nav-actions" },
-            P?.editEnabled ||
-              (window.__arpehMe?.guest && !window.__arpehMe.projectId)
-              ? h(
-                  "button",
-                  {
-                    type: "button",
-                    "data-new-delivery": "1",
-                    "aria-label": "New project",
-                    title: "New project",
-                  },
-                  "New project",
-                )
-              : null,
-          ),
+          projects.length ? (
+            <nav key="nav" class="delivery-project-nav" aria-label="Projects">
+              {projects.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={item.title}
+                  data-board-project={item.id}
+                  aria-pressed={String(item.id === project?.id)}
+                >
+                  {working(item) ? (
+                    <span
+                      class="dot running"
+                      title="Agent working"
+                      aria-label="Agent working"
+                      style="margin-right:5px"
+                    />
+                  ) : null}
+                  {String(item.title)}
+                </button>
+              ))}
+            </nav>
+          ) : null,
+          projects.length ? (
+            <select
+              key="select"
+              class="delivery-project-select"
+              aria-label="Project"
+              id="delivery-project-select"
+            >
+              {projects.map((item) => (
+                <option
+                  key={item.id}
+                  value={item.id}
+                  data-picked={item.id === project?.id ? "1" : undefined}
+                >
+                  {(working(item) ? "● " : "") + String(item.title)}
+                </option>
+              ))}
+            </select>
+          ) : null,
+          <div key="actions" class="delivery-nav-actions">
+            {P?.editEnabled ||
+            (window.__arpehMe?.guest && !window.__arpehMe.projectId) ? (
+              <button
+                type="button"
+                data-new-delivery="1"
+                aria-label="New project"
+                title="New project"
+              >
+                New project
+              </button>
+            ) : null}
+          </div>,
         ),
       );
       const projectSelect = deliveryTabs.querySelector("select");
@@ -12485,16 +11766,12 @@ export async function mountWorkspaceLegacy({
     if (workspaceView) {
       const grid = document.createElement("div");
       tradRender(
-        h(
-          "section",
-          { class: "delivery-board ws-board" },
-          h(
-            "p",
-            { class: "delivery-error", role: "alert" },
-            String(deliveryError || ""),
-          ),
-          workspaceGridNode(projects),
-        ),
+        <section class="delivery-board ws-board">
+          <p class="delivery-error" role="alert">
+            {String(deliveryError || "")}
+          </p>
+          {workspaceGridNode(projects)}
+        </section>,
         grid,
       );
       rpm.replaceChildren(...grid.childNodes);
@@ -12502,66 +11779,48 @@ export async function mountWorkspaceLegacy({
     }
 
     const preview = project && projectPreview(project);
-    const context = project
-      ? h(
-          "div",
-          { class: "project-context" },
-          briefFieldNode(
-            "Objective",
-            "expectations",
-            project.expectations.join(String.fromCharCode(10)),
-          ),
-          briefFieldNode("Purpose", "purpose", project.purpose),
-          publishedNode(project),
-        )
-      : null;
+    const context = project ? (
+      <div class="project-context">
+        {briefFieldNode(
+          "Objective",
+          "expectations",
+          project.expectations.join(String.fromCharCode(10)),
+        )}
+        {briefFieldNode("Purpose", "purpose", project.purpose)}
+        {publishedNode(project)}
+      </div>
+    ) : null;
     // Owner 7 Dec: the brief and the summary page share the top row, each its own column; the requirement lanes
     // (Inbox, Failing, Passing) fill three columns under it, each list in full.
-    const selected = project
-      ? h(
-          "article",
-          { class: "delivery-project", id: "delivery-" + project.id },
-          h(
-            "div",
-            { class: "project-lead" },
-            h(
-              "div",
-              { class: "project-brief" },
-              h(
-                "div",
-                { class: "delivery-heading" },
-                h(
-                  "h1",
-                  null,
-                  inlineBriefNode("Edit project name", "title", project.title),
-                ),
-              ),
-              context,
-            ),
-            previewNode(preview, project),
-          ),
-          h("div", { class: "project-work" }, projectTasksNodes(project)),
-        )
-      : data
-        ? h(
-            "p",
-            { class: "delivery-empty" },
-            "Create a project to add its first requirement.",
-          )
-        : null;
+    const selected = project ? (
+      <article class="delivery-project" id={"delivery-" + project.id}>
+        <div class="project-lead">
+          <div class="project-brief">
+            <div class="delivery-heading">
+              <h1>
+                {inlineBriefNode("Edit project name", "title", project.title)}
+              </h1>
+            </div>
+            {context}
+          </div>
+          {previewNode(preview, project)}
+        </div>
+        <div class="project-work">{projectTasksNodes(project)}</div>
+      </article>
+    ) : data ? (
+      <p class="delivery-empty">
+        Create a project to add its first requirement.
+      </p>
+    ) : null;
     // The board is drawn aside first; only the parts that changed are swapped in, so an open menu or a box being typed in stays.
     const next = document.createElement("div");
     tradRender(
-      h(
-        "section",
-        { class: "delivery-board" },
-        h(
-          "p",
-          { class: "delivery-error", role: "alert" },
-          String(deliveryError || ""),
-        ),
-        selected,
-      ),
+      <section class="delivery-board">
+        <p class="delivery-error" role="alert">
+          {String(deliveryError || "")}
+        </p>
+        {selected}
+      </section>,
       next,
     );
     if (
@@ -12835,38 +12094,38 @@ export async function mountWorkspaceLegacy({
     attrs = {},
   ) {
     if (!editable) return String(value ?? "");
-    return h(
-      "span",
-      { class: "inline-brief" },
-      h(
-        "button",
-        {
-          key: "value",
-          type: "button",
-          ...attrs,
-          "data-brief-field": field,
-          "data-value": String(value ?? ""),
-          class: "inline-value",
-          "aria-label": label,
-          "data-empty": value ? undefined : "1",
-        },
-        String(caption ?? ""),
-      ),
-      h("output", { key: "note", class: "bad", role: "status" }),
+    return (
+      <span class="inline-brief">
+        <button
+          key="value"
+          type="button"
+          {...attrs}
+          data-brief-field={field}
+          data-value={String(value ?? "")}
+          class="inline-value"
+          aria-label={label}
+          data-empty={value ? undefined : "1"}
+        >
+          {String(caption ?? "")}
+        </button>
+        <output key="note" class="bad" role="status" />
+      </span>
     );
   }
   function briefFieldNode(label, field, value) {
     if (!value && !mayManage()) return null;
-    return h(
-      "div",
-      { key: "brief:" + field, class: "brief-field" },
-      h("span", { key: "label", class: "brief-field-label" }, label),
-      inlineBriefNode(
-        "Edit " + label.toLowerCase(),
-        field,
-        value,
-        value || "Add " + label.toLowerCase(),
-      ),
+    return (
+      <div key={"brief:" + field} class="brief-field">
+        <span key="label" class="brief-field-label">
+          {label}
+        </span>
+        {inlineBriefNode(
+          "Edit " + label.toLowerCase(),
+          field,
+          value,
+          value || "Add " + label.toLowerCase(),
+        )}
+      </div>
     );
   }
   function briefField(label, field, value) {
@@ -13184,37 +12443,31 @@ export async function mountWorkspaceLegacy({
     at = "",
   ) {
     const meta = [
-      Number.isInteger(exit)
-        ? h("span", { class: exit === 0 ? undefined : "fail" }, "Exit " + exit)
-        : null,
+      Number.isInteger(exit) ? (
+        <span class={exit === 0 ? undefined : "fail"}>{"Exit " + exit}</span>
+      ) : null,
       String(checkDuration(ms) || ""),
       String(runAge(at) || ""),
     ].filter(Boolean);
     const text = plainCheckOutput(output);
     return [
-      h(
-        "div",
-        { key: "run", class: "check-run" },
-        h("h3", { key: "h" }, String(heading)),
-        meta.length
-          ? h(
-              "span",
-              { key: "meta", class: "check-run-meta" },
-              meta.flatMap((part, i) => (i ? [" · ", part] : [part])),
-            )
-          : null,
-      ),
-      h(
-        "pre",
-        {
-          key: "log",
-          class: "check-log",
-          tabindex: "0",
-          "data-scroll-key": key,
-          "aria-label": String(heading),
-        },
-        String(text || "No output"),
-      ),
+      <div key="run" class="check-run">
+        <h3 key="h">{String(heading)}</h3>
+        {meta.length ? (
+          <span key="meta" class="check-run-meta">
+            {meta.flatMap((part, i) => (i ? [" · ", part] : [part]))}
+          </span>
+        ) : null}
+      </div>,
+      <pre
+        key="log"
+        class="check-log"
+        tabindex="0"
+        data-scroll-key={key}
+        aria-label={String(heading)}
+      >
+        {String(text || "No output")}
+      </pre>,
     ];
   }
   function taskRuns(task) {
@@ -13248,33 +12501,25 @@ export async function mountWorkspaceLegacy({
     return runs
       .map((run, index) => ({ run, index }))
       .reverse()
-      .map(({ run, index }) =>
-        h(
-          "button",
-          {
-            key: "run:" + index,
-            type: "button",
-            class: "check-run-row",
-            "data-run-index": String(index),
-            "aria-pressed": String(index === selected),
-          },
-          h(
-            "span",
-            { key: "word", class: run.exit === 0 ? "pass" : "fail" },
-            runWord(run.exit),
-          ),
-          h(
-            "span",
-            { key: "ms", class: "mute" },
-            String(checkDuration(run.ms) || ""),
-          ),
-          h(
-            "time",
-            { key: "at", datetime: String(run.at || "") },
-            String(plainTime(run.at)),
-          ),
-        ),
-      );
+      .map(({ run, index }) => (
+        <button
+          key={"run:" + index}
+          type="button"
+          class="check-run-row"
+          data-run-index={String(index)}
+          aria-pressed={String(index === selected)}
+        >
+          <span key="word" class={run.exit === 0 ? "pass" : "fail"}>
+            {runWord(run.exit)}
+          </span>
+          <span key="ms" class="mute">
+            {String(checkDuration(run.ms) || "")}
+          </span>
+          <time key="at" datetime={String(run.at || "")}>
+            {String(plainTime(run.at))}
+          </time>
+        </button>
+      ));
   }
   function inspectBoardTask(task, reopen = false) {
     if (!reopen) beginPanel({ boardTask: task.id, project: task.project });
@@ -13310,187 +12555,146 @@ export async function mountWorkspaceLegacy({
               : taskWord(task) || "Inbox";
     // Owner 8 Dec ("Workspace checkout / Ran at 636184c - dont need to say that"): the state word alone; the run's age is in
     // its output heading.
-    const result = h(
-      "div",
-      { key: "result", class: "task-result" },
-      h(
-        "strong",
-        {
-          class: verdict
-            ? status.toLowerCase()
-            : task.error && !task.question
-              ? "failing"
-              : undefined,
-        },
-        status,
-      ),
+    const result = (
+      <div key="result" class="task-result">
+        <strong
+          class={
+            verdict
+              ? status.toLowerCase()
+              : task.error && !task.question
+                ? "failing"
+                : undefined
+          }
+        >
+          {status}
+        </strong>
+      </div>
     );
     const rerun =
-      P?.editEnabled && (task.script || (task.error && !task.question))
-        ? h(
-            "button",
-            {
-              type: "button",
-              "data-rerun-board-task": "1",
-              disabled: task.checking ? true : undefined,
-            },
-            task.checking ? "Checking…" : task.script ? "Run check" : "Retry",
-          )
-        : null;
+      P?.editEnabled && (task.script || (task.error && !task.question)) ? (
+        <button
+          type="button"
+          data-rerun-board-task="1"
+          disabled={task.checking ? true : undefined}
+        >
+          {task.checking ? "Checking…" : task.script ? "Run check" : "Retry"}
+        </button>
+      ) : null;
     // The check writer could not guess what to measure: its one question and a box for the answer, never a wall of text.
     // Owner 21 Dec: a card never asks the owner a question; a requirement whose meaning is unclear goes to Decisions.
     const needsDetail = null;
     const scriptActions =
-      P?.editEnabled && !task.checking
-        ? h(
-            "span",
-            { key: "actions", class: "task-detail-actions" },
-            task.script
-              ? h(
-                  "button",
-                  {
-                    key: "edit",
-                    type: "button",
-                    class: "quiet",
-                    "data-edit-check": "1",
-                  },
-                  "Edit",
-                )
-              : null,
-            h(
-              "button",
-              {
-                key: "regen",
-                type: "button",
-                class: "quiet",
-                "data-regenerate-check": "1",
-              },
-              task.script ? "Regenerate" : "Write check",
-            ),
-          )
-        : null;
+      P?.editEnabled && !task.checking ? (
+        <span key="actions" class="task-detail-actions">
+          {task.script ? (
+            <button key="edit" type="button" class="quiet" data-edit-check="1">
+              Edit
+            </button>
+          ) : null}
+          <button
+            key="regen"
+            type="button"
+            class="quiet"
+            data-regenerate-check="1"
+          >
+            {task.script ? "Regenerate" : "Write check"}
+          </button>
+        </span>
+      ) : null;
     const run = runs[session.run];
     // Owner 8 Dec: while a check is written the Check column stays in place and says so, so the output column never moves.
     const writingCheck = task.checking && !task.script;
     const scriptColumn =
-      task.script || scriptActions || task.checking
-        ? h(
-            "div",
-            { key: "script", class: "check-col" },
-            h(
-              "div",
-              { key: "head", class: "task-heading" },
-              h("h3", { key: "h" }, "Check"),
-              scriptActions,
-            ),
-            task.script
-              ? h(
-                  "pre",
-                  {
-                    key: "cmd",
-                    class: "check-log",
-                    tabindex: "0",
-                    "data-scroll-key": "task-script",
-                    "aria-label": "Check command",
-                  },
-                  String(task.script),
-                )
-              : writingCheck
-                ? h(
-                    "pre",
-                    {
-                      key: "cmd",
-                      class: "check-log mute",
-                      "aria-label": "Check command",
-                    },
-                    "Writing check…",
-                  )
-                : null,
-          )
-        : null;
+      task.script || scriptActions || task.checking ? (
+        <div key="script" class="check-col">
+          <div key="head" class="task-heading">
+            <h3 key="h">Check</h3>
+            {scriptActions}
+          </div>
+          {task.script ? (
+            <pre
+              key="cmd"
+              class="check-log"
+              tabindex="0"
+              data-scroll-key="task-script"
+              aria-label="Check command"
+            >
+              {String(task.script)}
+            </pre>
+          ) : writingCheck ? (
+            <pre key="cmd" class="check-log mute" aria-label="Check command">
+              Writing check…
+            </pre>
+          ) : null}
+        </div>
+      ) : null;
     const outputLabel = (index) =>
       index === runs.length - 1
         ? "Latest output"
         : "Output of " + plainTime(runs[index].at);
-    const outputColumn = run
-      ? h(
-          "div",
-          { key: "output", class: "check-col", "data-run-output": "1" },
-          checkOutputNodes(
-            run.output,
-            run.exit,
-            run.ms,
-            outputLabel(session.run),
-            undefined,
-            run.at,
-          ),
-        )
-      : null;
+    const outputColumn = run ? (
+      <div key="output" class="check-col" data-run-output="1">
+        {checkOutputNodes(
+          run.output,
+          run.exit,
+          run.ms,
+          outputLabel(session.run),
+          undefined,
+          run.at,
+        )}
+      </div>
+    ) : null;
     replaceScrollNodes(
       pbody,
-      h(
-        "div",
-        { class: "pcard task-detail" },
-        project
-          ? h("p", { key: "project", class: "mute" }, String(project.title))
-          : null,
-        h(
-          "h2",
-          { key: "title" },
-          inlineBriefNode(
+      <div class="pcard task-detail">
+        {project ? (
+          <p key="project" class="mute">
+            {String(project.title)}
+          </p>
+        ) : null}
+        <h2 key="title">
+          {inlineBriefNode(
             "Edit task",
             "title",
             task.text,
             task.text,
             P?.editEnabled && !task.checking,
             { "data-brief-task": task.id, "data-brief-project": task.project },
-          ),
-        ),
-        task.details
-          ? h(
-              "p",
-              { key: "details", class: "task-details" },
-              String(task.details),
-            )
-          : null,
-        result,
-        h(
-          "div",
-          { key: "rerun", class: "task-detail-actions" },
-          rerun,
-          h(
-            "button",
-            { type: "button", class: "quiet", "data-copy-task-ref": "1" },
-            "Copy reference",
-          ),
-        ),
-        h(
-          "output",
-          {
-            key: "error",
-            class: "delivery-error task-error-line",
-            role: "status",
-          },
-          errorLine(task.error),
-        ),
-        needsDetail,
-        scriptColumn || outputColumn
-          ? h(
-              "div",
-              { key: "grid", class: "check-grid" },
-              scriptColumn,
-              outputColumn,
-            )
-          : null,
-        runs.length > 1 ? h("h3", { key: "runs-title" }, "Runs") : null,
-        runs.length > 1
-          ? h(
-              "div",
-              { key: "runs", class: "check-runs" },
-              runRowNodes(runs, session.run),
-            )
-          : null,
-      ),
+          )}
+        </h2>
+        {task.details ? (
+          <p key="details" class="task-details">
+            {String(task.details)}
+          </p>
+        ) : null}
+        {result}
+        <div key="rerun" class="task-detail-actions">
+          {rerun}
+          <button type="button" class="quiet" data-copy-task-ref="1">
+            Copy reference
+          </button>
+        </div>
+        <output
+          key="error"
+          class="delivery-error task-error-line"
+          role="status"
+        >
+          {errorLine(task.error)}
+        </output>
+        {needsDetail}
+        {scriptColumn || outputColumn ? (
+          <div key="grid" class="check-grid">
+            {scriptColumn}
+            {outputColumn}
+          </div>
+        ) : null}
+        {runs.length > 1 ? <h3 key="runs-title">Runs</h3> : null}
+        {runs.length > 1 ? (
+          <div key="runs" class="check-runs">
+            {runRowNodes(runs, session.run)}
+          </div>
+        ) : null}
+      </div>,
     );
     highlightBash(pbody.querySelector('[data-scroll-key="task-script"]'));
     pbody
@@ -13555,31 +12759,24 @@ export async function mountWorkspaceLegacy({
       form.className = "task-edit";
       form.replaceChildren(
         ...tradNodes(
-          h("textarea", {
-            key: "box",
-            name: "script",
-            rows: "3",
-            maxlength: "24000",
-            required: true,
-            "aria-label": "Check command",
-            spellcheck: "false",
-            class: "check-editor",
-          }),
-          h(
-            "div",
-            { key: "actions", class: "task-detail-actions" },
-            h("button", { key: "save", type: "submit" }, "Save and run"),
-            h(
-              "button",
-              {
-                key: "cancel",
-                type: "button",
-                class: "quiet",
-                "data-cancel": "1",
-              },
-              "Cancel",
-            ),
-          ),
+          <textarea
+            key="box"
+            name="script"
+            rows="3"
+            maxlength="24000"
+            required={true}
+            aria-label="Check command"
+            spellcheck="false"
+            class="check-editor"
+          />,
+          <div key="actions" class="task-detail-actions">
+            <button key="save" type="submit">
+              Save and run
+            </button>
+            <button key="cancel" type="button" class="quiet" data-cancel="1">
+              Cancel
+            </button>
+          </div>,
         ),
       );
       pre.replaceWith(form);
@@ -13829,67 +13026,55 @@ export async function mountWorkspaceLegacy({
     };
     const rows = projectDecisions(project)
       .sort((a, b) => Number(decisionOpen(b)) - Number(decisionOpen(a)))
-      .map((item) =>
-        h(
-          "div",
-          { class: "decision-entry" },
-          h(
-            "button",
-            {
-              type: "button",
-              class: "decision-row",
-              "data-project-decision": item.id,
-            },
-            h(
-              "span",
-              { class: "decision-title" },
-              String(item.decision?.title || "Unavailable decision"),
-            ),
-            h(
-              "span",
-              {
-                class: "decision-choice",
-                "data-pending": decisionOpen(item) ? "1" : undefined,
-              },
-              String(choice(item)),
-            ),
-          ),
-          P?.editEnabled && decisionOpen(item) && !item.answer
-            ? h(
-                "button",
-                {
-                  type: "button",
-                  class: "quiet",
-                  "data-project-share": item.id,
-                  "aria-label": "Share " + item.decision.title,
-                },
-                "Share",
-              )
-            : null,
-          P?.decisionEnabled !== false &&
-            item.decision &&
-            item.answer &&
-            !decisionOpen(item)
-            ? h(
-                "button",
-                {
-                  type: "button",
-                  class: "quiet",
-                  "data-project-change": item.id,
-                  "aria-label": "Change answer: " + item.decision.title,
-                },
-                "Change answer",
-              )
-            : null,
-        ),
-      );
+      .map((item) => (
+        <div class="decision-entry">
+          <button
+            type="button"
+            class="decision-row"
+            data-project-decision={item.id}
+          >
+            <span class="decision-title">
+              {String(item.decision?.title || "Unavailable decision")}
+            </span>
+            <span
+              class="decision-choice"
+              data-pending={decisionOpen(item) ? "1" : undefined}
+            >
+              {String(choice(item))}
+            </span>
+          </button>
+          {P?.editEnabled && decisionOpen(item) && !item.answer ? (
+            <button
+              type="button"
+              class="quiet"
+              data-project-share={item.id}
+              aria-label={"Share " + item.decision.title}
+            >
+              Share
+            </button>
+          ) : null}
+          {P?.decisionEnabled !== false &&
+          item.decision &&
+          item.answer &&
+          !decisionOpen(item) ? (
+            <button
+              type="button"
+              class="quiet"
+              data-project-change={item.id}
+              aria-label={"Change answer: " + item.decision.title}
+            >
+              Change answer
+            </button>
+          ) : null}
+        </div>
+      ));
     return [
       projectDetailActionNode("decision", "New decision"),
-      rows.length
-        ? h("div", { class: "project-records" }, rows)
-        : P?.editEnabled
-          ? null
-          : h("p", { class: "mute" }, "No decisions yet."),
+      rows.length ? (
+        <div class="project-records">{rows}</div>
+      ) : P?.editEnabled ? null : (
+        <p class="mute">No decisions yet.</p>
+      ),
     ];
   }
   function projectDocuments(project) {
@@ -13933,13 +13118,13 @@ export async function mountWorkspaceLegacy({
     return documents;
   }
   function projectDetailActionNode(kind, title) {
-    return P?.editEnabled
-      ? h(
-          "div",
-          { class: "project-detail-actions" },
-          h("button", { type: "button", "data-project-create": kind }, title),
-        )
-      : null;
+    return P?.editEnabled ? (
+      <div class="project-detail-actions">
+        <button type="button" data-project-create={kind}>
+          {title}
+        </button>
+      </div>
+    ) : null;
   }
   function projectDocumentsNodes(project) {
     // Owner 13 Dec: the project's Documents tab sorts like the workspace list (same remembered choice) and shows date and size.
@@ -13961,60 +13146,47 @@ export async function mountWorkspaceLegacy({
       ]
         .filter(Boolean)
         .join(" · ");
-    const rows = documents.map((doc) =>
-      h(
-        "button",
-        {
-          type: "button",
-          class: "project-document-row",
-          "data-project-document": doc.key,
-          "data-document-source": String(doc.href ?? ""),
-        },
-        h("strong", null, String(documentTitle(doc))),
-        meta(doc) ? h("time", null, meta(doc)) : null,
-        h(
-          "span",
-          { class: "project-document-excerpt" },
-          doc.text === undefined ? "" : excerpt(doc.text),
-        ),
-      ),
-    );
+    const rows = documents.map((doc) => (
+      <button
+        type="button"
+        class="project-document-row"
+        data-project-document={doc.key}
+        data-document-source={String(doc.href ?? "")}
+      >
+        <strong>{String(documentTitle(doc))}</strong>
+        {meta(doc) ? <time>{meta(doc)}</time> : null}
+        <span class="project-document-excerpt">
+          {doc.text === undefined ? "" : excerpt(doc.text)}
+        </span>
+      </button>
+    ));
     const tools =
-      listed.length > 1 && listed.some((doc) => doc.size != null || doc.mtime)
-        ? h(
-            "div",
-            {
-              class: "library-tools",
-              role: "group",
-              "aria-label": "Sort documents",
-            },
-            ["date", "size"].map((key) =>
-              h(
-                "button",
-                {
-                  type: "button",
-                  "data-docs-sort": key,
-                  "aria-pressed": String(docsSort === key),
-                },
-                key === "date" ? "Newest" : "Largest",
-              ),
-            ),
-          )
-        : null;
+      listed.length > 1 &&
+      listed.some((doc) => doc.size != null || doc.mtime) ? (
+        <div class="library-tools" role="group" aria-label="Sort documents">
+          {["date", "size"].map((key) => (
+            <button
+              type="button"
+              data-docs-sort={key}
+              aria-pressed={String(docsSort === key)}
+            >
+              {key === "date" ? "Newest" : "Largest"}
+            </button>
+          ))}
+        </div>
+      ) : null;
     return [
       projectDetailActionNode("note", "Add note"),
       tools,
       ...rows,
-      files.length
-        ? h(
-            "ul",
-            { class: "delivery-artifacts" },
-            files.map((file) => artifactNode(project, file)),
-          )
-        : null,
-      !documents.length && !files.length && !P?.editEnabled
-        ? h("p", { class: "mute" }, "No documents yet.")
-        : null,
+      files.length ? (
+        <ul class="delivery-artifacts">
+          {files.map((file) => artifactNode(project, file))}
+        </ul>
+      ) : null,
+      !documents.length && !files.length && !P?.editEnabled ? (
+        <p class="mute">No documents yet.</p>
+      ) : null,
     ];
   }
   // A document row is titled by its own H1, else its file name without folders or extension (never a path).
@@ -14224,7 +13396,7 @@ export async function mountWorkspaceLegacy({
   async function openSummaryEditor(projectId, session, area, showPreview) {
     if (!P?.editEnabled) return;
     const url = deliveryUrl + "/" + encodeURIComponent(projectId) + "/summary";
-    tradRender(h("p", { class: "mute" }, "Loading source…"), area);
+    tradRender(<p class="mute">Loading source…</p>, area);
     try {
       const read = async (source) => {
         const response = await fetch(
@@ -14247,42 +13419,35 @@ export async function mountWorkspaceLegacy({
       form.className = "task-edit document-edit";
       form.append(
         ...tradNodes(
-          h(
-            "label",
-            { key: "source" },
-            "Source ",
-            h(
-              "select",
-              { key: "select", name: "source" },
-              h("option", { key: "tsx", value: "tsx" }, "index.tsx"),
-              h("option", { key: "html", value: "html" }, "index.html"),
-            ),
-          ),
-          h("textarea", {
-            key: "text",
-            name: "text",
-            rows: "24",
-            wrap: "soft",
-            spellcheck: "false",
-            "aria-label": "Result source",
-            class: "check-editor",
-          }),
-          h(
-            "div",
-            { key: "actions", class: "task-detail-actions" },
-            h("button", { key: "save", type: "submit" }, "Save"),
-            h(
-              "button",
-              {
-                key: "cancel",
-                type: "button",
-                class: "quiet",
-                "data-cancel": "1",
-              },
-              "Cancel",
-            ),
-          ),
-          h("output", { key: "out", class: "bad", role: "status" }),
+          <label key="source">
+            {"Source "}
+            <select key="select" name="source">
+              <option key="tsx" value="tsx">
+                index.tsx
+              </option>
+              <option key="html" value="html">
+                index.html
+              </option>
+            </select>
+          </label>,
+          <textarea
+            key="text"
+            name="text"
+            rows="24"
+            wrap="soft"
+            spellcheck="false"
+            aria-label="Result source"
+            class="check-editor"
+          />,
+          <div key="actions" class="task-detail-actions">
+            <button key="save" type="submit">
+              Save
+            </button>
+            <button key="cancel" type="button" class="quiet" data-cancel="1">
+              Cancel
+            </button>
+          </div>,
+          <output key="out" class="bad" role="status" />,
         ),
       );
       const input = form.elements.text,
@@ -14351,63 +13516,53 @@ export async function mountWorkspaceLegacy({
       deliveryData?.projects.find((item) => item.id === projectId)?.title ||
       "Result";
     panelRender(
-      h(
-        "div",
-        { class: "pcard summary-reader" },
-        h("h2", { key: "title" }, title),
-        h(
-          "div",
-          {
-            key: "actions",
-            class: "workspace-folder-tabs summary-tabs",
-            role: "tablist",
-            "aria-label": "Result",
-          },
-          h(
-            "button",
-            {
-              key: "preview",
-              id: "result-preview-tab",
-              type: "button",
-              role: "tab",
-              "aria-controls": "result-panel-content",
-              "aria-selected": "true",
-            },
-            "Preview",
-          ),
-          P?.editEnabled
-            ? h(
-                "button",
-                {
-                  key: "edit",
-                  id: "result-edit-tab",
-                  type: "button",
-                  role: "tab",
-                  "aria-controls": "result-panel-content",
-                  "aria-selected": "false",
-                  tabindex: "-1",
-                },
-                "Edit",
-              )
-            : null,
-          h(
-            "a",
-            {
-              key: "open",
-              href: frame.src,
-              target: "_blank",
-              rel: "noopener noreferrer",
-            },
-            "Open in new tab",
-          ),
-        ),
-        h("div", {
-          key: "content",
-          id: "result-panel-content",
-          role: "tabpanel",
-          "aria-labelledby": "result-preview-tab",
-        }),
-      ),
+      <div class="pcard summary-reader">
+        <h2 key="title">{title}</h2>
+        <div
+          key="actions"
+          class="workspace-folder-tabs summary-tabs"
+          role="tablist"
+          aria-label="Result"
+        >
+          <button
+            key="preview"
+            id="result-preview-tab"
+            type="button"
+            role="tab"
+            aria-controls="result-panel-content"
+            aria-selected="true"
+          >
+            Preview
+          </button>
+          {P?.editEnabled ? (
+            <button
+              key="edit"
+              id="result-edit-tab"
+              type="button"
+              role="tab"
+              aria-controls="result-panel-content"
+              aria-selected="false"
+              tabindex="-1"
+            >
+              Edit
+            </button>
+          ) : null}
+          <a
+            key="open"
+            href={frame.src}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open in new tab
+          </a>
+        </div>
+        <div
+          key="content"
+          id="result-panel-content"
+          role="tabpanel"
+          aria-labelledby="result-preview-tab"
+        />
+      </div>,
     );
     const area = pbody.querySelector("#result-panel-content"),
       preview = pbody.querySelector("#result-preview-tab"),
@@ -14423,11 +13578,11 @@ export async function mountWorkspaceLegacy({
       selectTab(preview);
       area.replaceChildren(
         ...tradNodes(
-          h("iframe", {
-            title,
-            src: frame.src,
-            sandbox: frame.getAttribute("sandbox") || "",
-          }),
+          <iframe
+            title={title}
+            src={frame.src}
+            sandbox={frame.getAttribute("sandbox") || ""}
+          />,
         ),
       );
     }
@@ -14563,8 +13718,7 @@ export async function mountWorkspaceLegacy({
     }
   }
   function projectCodeNodes(project, repo) {
-    if (!repo)
-      return [h("p", { class: "mute" }, "No repository for this project.")];
+    if (!repo) return [<p class="mute">No repository for this project.</p>];
     // The Repo tab (owner 6 Dec): where the repository is, its remote, branch, last commit and uncommitted changes.
     const last = repo.commits[0];
     const sync = repo.sync,
@@ -14576,160 +13730,130 @@ export async function mountWorkspaceLegacy({
           ]
             .filter(Boolean)
             .join(" · ") || "up to date at the last pull";
-    const fact = (label, value) =>
-      h(
-        "div",
-        { class: "repo-fact" },
-        h("span", null, label),
-        h("code", { title: String(value) }, String(value)),
-      );
+    const fact = (label, value) => (
+      <div class="repo-fact">
+        <span>{label}</span>
+        <code title={String(value)}>{String(value)}</code>
+      </div>
+    );
     return [
-      h(
-        "div",
-        { class: "repo-facts" },
-        fact("Folder", repo.path),
-        h(
-          "div",
-          { class: "repo-fact" },
-          h("span", null, "Remote"),
-          h(
-            "div",
-            { class: "repo-branch" },
-            // Owner 17 Dec: the remote opens the repository's page, and Pull brings in its newer commits.
-            !repo.remote
-              ? h("span", { class: "mute" }, "No remote configured")
-              : repo.remoteWeb
-                ? h(
-                    "a",
-                    {
-                      href: repo.remoteWeb,
-                      target: "_blank",
-                      rel: "noopener noreferrer",
-                      title: "Open the repository",
-                      "data-no-translate": "",
-                    },
-                    String(repo.remote) + " ↗",
-                  )
-                : h(
-                    "code",
-                    { title: String(repo.remote) },
-                    String(repo.remote),
-                  ),
-            repo.remote && syncText
-              ? h("small", { class: "mute" }, syncText)
-              : null,
-            P?.editEnabled && repo.remote
-              ? h(
-                  "button",
-                  {
-                    type: "button",
-                    class: "quiet",
-                    "data-project-pull": project.id,
-                    disabled: !!repo.pulling,
-                  },
-                  repo.pulling === "pull" ? "Pulling…" : "Pull",
-                )
-              : null,
-            P?.editEnabled && repo.remote
-              ? h(
-                  "button",
-                  {
-                    type: "button",
-                    class: "quiet",
-                    "data-project-push": project.id,
-                    disabled: !!repo.pulling,
-                  },
-                  repo.pulling === "push" ? "Pushing…" : "Push",
-                )
-              : null,
-            repo.pullNote
-              ? h("small", { role: "status" }, String(repo.pullNote))
-              : null,
-          ),
-        ),
-        h(
-          "div",
-          { class: "repo-fact" },
-          h("span", null, "Branch"),
-          h(
-            "div",
-            { class: "repo-branch" },
-            h(
-              "code",
-              { title: String(repo.mainBranch || repo.branch || "") },
-              String(repo.mainBranch || repo.branch || "None"),
-            ),
-            repo.mainBranch && repo.branch && repo.mainBranch !== repo.branch
-              ? h("small", { class: "mute" }, "the folder is on " + repo.branch)
-              : null,
-            // Owner 11 Dec: the branch and its switch share one row; the choice is made in a window.
-            P?.editEnabled &&
-              (repo.branches?.length || repo.remoteBranches?.length)
-              ? h(
-                  "button",
-                  {
-                    type: "button",
-                    class: "quiet",
-                    "data-project-branch-switch": project.id,
-                    title: "Switch branch",
-                    "aria-label": "Switch branch",
-                  },
-                  "⇄",
-                )
-              : null,
-          ),
-        ),
-        last
+      <div class="repo-facts">
+        {fact("Folder", repo.path)}
+        <div class="repo-fact">
+          <span>Remote</span>
+          <div class="repo-branch">
+            {/* Owner 17 Dec: the remote opens the repository's page, and Pull brings in its newer commits. */}
+            {!repo.remote ? (
+              <span class="mute">No remote configured</span>
+            ) : repo.remoteWeb ? (
+              <a
+                href={repo.remoteWeb}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Open the repository"
+                data-no-translate=""
+              >
+                {String(repo.remote) + " ↗"}
+              </a>
+            ) : (
+              <code title={String(repo.remote)}>{String(repo.remote)}</code>
+            )}
+            {repo.remote && syncText ? (
+              <small class="mute">{syncText}</small>
+            ) : null}
+            {P?.editEnabled && repo.remote ? (
+              <button
+                type="button"
+                class="quiet"
+                data-project-pull={project.id}
+                disabled={!!repo.pulling}
+              >
+                {repo.pulling === "pull" ? "Pulling…" : "Pull"}
+              </button>
+            ) : null}
+            {P?.editEnabled && repo.remote ? (
+              <button
+                type="button"
+                class="quiet"
+                data-project-push={project.id}
+                disabled={!!repo.pulling}
+              >
+                {repo.pulling === "push" ? "Pushing…" : "Push"}
+              </button>
+            ) : null}
+            {repo.pullNote ? (
+              <small role="status">{String(repo.pullNote)}</small>
+            ) : null}
+          </div>
+        </div>
+        <div class="repo-fact">
+          <span>Branch</span>
+          <div class="repo-branch">
+            <code title={String(repo.mainBranch || repo.branch || "")}>
+              {String(repo.mainBranch || repo.branch || "None")}
+            </code>
+            {repo.mainBranch &&
+            repo.branch &&
+            repo.mainBranch !== repo.branch ? (
+              <small class="mute">{"the folder is on " + repo.branch}</small>
+            ) : null}
+            {/* Owner 11 Dec: the branch and its switch share one row; the choice is made in a window. */}
+            {P?.editEnabled &&
+            (repo.branches?.length || repo.remoteBranches?.length) ? (
+              <button
+                type="button"
+                class="quiet"
+                data-project-branch-switch={project.id}
+                title="Switch branch"
+                aria-label="Switch branch"
+              >
+                ⇄
+              </button>
+            ) : null}
+          </div>
+        </div>
+        {last
           ? fact("Last commit", last.subject + " · " + shortDate(last.at))
-          : null,
-        fact(
+          : null}
+        {fact(
           "Changes",
           repo.dirty
             ? repo.dirty + " uncommitted file" + (repo.dirty === 1 ? "" : "s")
             : "None uncommitted",
-        ),
+        )}
+      </div>,
+      repo.error ? <p class="bad">{String(repo.error)}</p> : null,
+      repo.commits.length ? (
+        <ul class="detail-list">
+          {repo.commits.map((commit) => (
+            <li class="detail-row">
+              <a
+                data-project-commit="1"
+                title={commit.hash}
+                href={
+                  "/board/diff?" +
+                  new URLSearchParams({
+                    ray: RAY,
+                    project: project.id,
+                    hash: commit.hash,
+                  }).toString()
+                }
+              >
+                {String(commit.subject)}
+              </a>
+              <small title={commit.hash}>{String(shortDate(commit.at))}</small>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p class="mute">No commits yet.</p>
       ),
-      repo.error ? h("p", { class: "bad" }, String(repo.error)) : null,
-      repo.commits.length
-        ? h(
-            "ul",
-            { class: "detail-list" },
-            repo.commits.map((commit) =>
-              h(
-                "li",
-                { class: "detail-row" },
-                h(
-                  "a",
-                  {
-                    "data-project-commit": "1",
-                    title: commit.hash,
-                    href:
-                      "/board/diff?" +
-                      new URLSearchParams({
-                        ray: RAY,
-                        project: project.id,
-                        hash: commit.hash,
-                      }).toString(),
-                  },
-                  String(commit.subject),
-                ),
-                h(
-                  "small",
-                  { title: commit.hash },
-                  String(shortDate(commit.at)),
-                ),
-              ),
-            ),
-          )
-        : h("p", { class: "mute" }, "No commits yet."),
       // Owner 7 Dec: the whole history, 50 commits at a time.
-      repo.commits.length && repo.more
-        ? h(
-            "button",
-            { type: "button", class: "quiet", "data-more-commits": "1" },
-            repo.loading ? "Loading…" : "Load more",
-          )
-        : null,
+      repo.commits.length && repo.more ? (
+        <button type="button" class="quiet" data-more-commits="1">
+          {repo.loading ? "Loading…" : "Load more"}
+        </button>
+      ) : null,
     ];
   }
   function projectSkillsNodes(skills) {
@@ -14738,56 +13862,38 @@ export async function mountWorkspaceLegacy({
     const edit = !!P?.editEnabled;
     return [
       edit ? projectDetailActionNode("skill", "Add skill") : null,
-      h(
-        "div",
-        { class: "skill-rows" },
-        (skills || []).map((skill) =>
-          h(
-            "div",
-            { class: "lrow sk skill-row", "data-skill-row": skill.name },
-            h(
-              "button",
-              { type: "button", class: "t", "data-project-skill": skill.name },
-              String(skill.name),
-              h("small", null, String(skill.description ?? "")),
-            ),
-            h("input", {
-              type: "checkbox",
-              "data-skill-switch": skill.name,
-              checked: skill.on ? true : undefined,
-              disabled: edit && !skill.local ? undefined : true,
-              "aria-label": skill.name + " for this project",
-            }),
-            edit
-              ? h(
-                  "details",
-                  { class: "row-menu" },
-                  h(
-                    "summary",
-                    { "aria-label": "Actions for " + skill.name },
-                    "⋯",
-                  ),
-                  h(
-                    "div",
-                    null,
-                    h(
-                      "button",
-                      { type: "button", "data-skill-archive": skill.name },
-                      "Archive",
-                    ),
-                    h(
-                      "button",
-                      { type: "button", "data-skill-delete": skill.name },
-                      "Delete",
-                    ),
-                    h("output", null),
-                  ),
-                )
-              : null,
-          ),
-        ),
-      ),
-      h("p", { class: "bad", id: "project-skills-error", role: "status" }),
+      <div class="skill-rows">
+        {(skills || []).map((skill) => (
+          <div class="lrow sk skill-row" data-skill-row={skill.name}>
+            <button type="button" class="t" data-project-skill={skill.name}>
+              {String(skill.name)}
+              <small>{String(skill.description ?? "")}</small>
+            </button>
+            <input
+              type="checkbox"
+              data-skill-switch={skill.name}
+              checked={skill.on ? true : undefined}
+              disabled={edit && !skill.local ? undefined : true}
+              aria-label={skill.name + " for this project"}
+            />
+            {edit ? (
+              <details class="row-menu">
+                <summary aria-label={"Actions for " + skill.name}>⋯</summary>
+                <div>
+                  <button type="button" data-skill-archive={skill.name}>
+                    Archive
+                  </button>
+                  <button type="button" data-skill-delete={skill.name}>
+                    Delete
+                  </button>
+                  <output />
+                </div>
+              </details>
+            ) : null}
+          </div>
+        ))}
+      </div>,
+      <p class="bad" id="project-skills-error" role="status" />,
     ];
   }
   function renderProjectDetails() {
@@ -14838,14 +13944,12 @@ export async function mountWorkspaceLegacy({
               : projectDetail === "documents"
                 ? projectDocumentsNodes(project)
                 : !data
-                  ? [h("p", { class: "mute" }, "Loading…")]
+                  ? [<p class="mute">Loading…</p>]
                   : data.error
                     ? [
-                        h(
-                          "p",
-                          { class: "bad", role: "status" },
-                          String(data.error),
-                        ),
+                        <p class="bad" role="status">
+                          {String(data.error)}
+                        </p>,
                       ]
                     : projectDetail === "code"
                       ? projectCodeNodes(project, data.repo)
@@ -15210,56 +14314,46 @@ export async function mountWorkspaceLegacy({
         lock(false);
       }
     };
-    const option = (value, label, note) =>
-      h(
-        "button",
-        {
-          key: "branch:" + note + ":" + value,
-          type: "button",
-          class: "branch-option",
-          "data-branch": value,
-          "aria-pressed": String(value === current),
-          onClick: () => pick(value),
-        },
-        h("span", null, label),
-        note ? h("small", { class: "mute" }, note) : null,
-      );
+    const option = (value, label, note) => (
+      <button
+        key={"branch:" + note + ":" + value}
+        type="button"
+        class="branch-option"
+        data-branch={value}
+        aria-pressed={String(value === current)}
+        onClick={() => pick(value)}
+      >
+        <span>{label}</span>
+        {note ? <small class="mute">{note}</small> : null}
+      </button>
+    );
     tradRender(
-      h(
-        "div",
-        { class: "branch-dialog" },
-        h("h2", { key: "title" }, "Switch branch"),
-        h(
-          "p",
-          { key: "hint", class: "mute" },
-          "The project's work and comparisons use this branch. The branch checked out in the folder stays as it is.",
-        ),
-        h(
-          "div",
-          { key: "options", class: "branch-options" },
-          option(
+      <div class="branch-dialog">
+        <h2 key="title">Switch branch</h2>
+        <p key="hint" class="mute">
+          The project's work and comparisons use this branch. The branch checked
+          out in the folder stays as it is.
+        </p>
+        <div key="options" class="branch-options">
+          {option(
             "",
             "Follow the folder",
             repo.branch ? "now " + repo.branch : "",
-          ),
-          (repo.branches || []).map((branch) =>
+          )}
+          {(repo.branches || []).map((branch) =>
             option(branch, branch, branch === repo.branch ? "checked out" : ""),
-          ),
-          (repo.remoteBranches || []).map((branch) =>
+          )}
+          {(repo.remoteBranches || []).map((branch) =>
             option(branch, branch, "only on the remote"),
-          ),
-        ),
-        h("output", { key: "note", class: "bad", role: "status" }),
-        h(
-          "p",
-          { key: "actions" },
-          h(
-            "button",
-            { type: "button", class: "quiet", onClick: () => dialog.close() },
-            "Cancel",
-          ),
-        ),
-      ),
+          )}
+        </div>
+        <output key="note" class="bad" role="status" />
+        <p key="actions">
+          <button type="button" class="quiet" onClick={() => dialog.close()}>
+            Cancel
+          </button>
+        </p>
+      </div>,
       dialog,
     );
     dialog.showModal();
@@ -15359,50 +14453,44 @@ export async function mountWorkspaceLegacy({
     beginPanel(session);
     panel.classList.add("wide");
     panelRender(
-      h(
-        "div",
-        { class: "pcard" },
-        h(
-          "form",
-          { key: "form", class: "note-form" },
-          h("input", {
-            key: "title",
-            name: "title",
-            class: "note-title",
-            maxlength: "160",
-            required: true,
-            placeholder: "Title",
-            "aria-label": "Title",
-          }),
-          h("textarea", {
-            key: "text",
-            name: "text",
-            rows: "16",
-            maxlength: String(NOTE_MAX),
-            required: true,
-            placeholder: "Markdown",
-            "aria-label": "Note",
-          }),
-          h(
-            "div",
-            { key: "actions", class: "note-actions" },
-            h(
-              "label",
-              { key: "import", class: "note-import" },
-              "Import files",
-              h("input", {
-                type: "file",
-                accept: ".md,.markdown,.txt,text/markdown,text/plain",
-                multiple: true,
-                hidden: true,
-                "data-note-import": "1",
-              }),
-            ),
-            h("output", { key: "out", role: "status" }),
-            h("button", { key: "save", type: "submit" }, "Save"),
-          ),
-        ),
-      ),
+      <div class="pcard">
+        <form key="form" class="note-form">
+          <input
+            key="title"
+            name="title"
+            class="note-title"
+            maxlength="160"
+            required={true}
+            placeholder="Title"
+            aria-label="Title"
+          />
+          <textarea
+            key="text"
+            name="text"
+            rows="16"
+            maxlength={String(NOTE_MAX)}
+            required={true}
+            placeholder="Markdown"
+            aria-label="Note"
+          />
+          <div key="actions" class="note-actions">
+            <label key="import" class="note-import">
+              Import files
+              <input
+                type="file"
+                accept=".md,.markdown,.txt,text/markdown,text/plain"
+                multiple={true}
+                hidden={true}
+                data-note-import="1"
+              />
+            </label>
+            <output key="out" role="status" />
+            <button key="save" type="submit">
+              Save
+            </button>
+          </div>
+        </form>
+      </div>,
     );
     showPanel();
     const form = pbody.querySelector("form"),
@@ -15483,40 +14571,40 @@ export async function mountWorkspaceLegacy({
     const session = { project, kind };
     beginPanel(session);
     panelRender(
-      h(
-        "div",
-        { class: "pcard" },
-        h("h2", { key: "title" }, spec.title),
-        h(
-          "form",
-          { key: "form", class: "task-edit" },
-          spec.fields.flatMap(([name, label, max, rows]) => [
-            h("label", { key: "label:" + name, for: "record-" + name }, label),
-            rows
-              ? h("textarea", {
-                  key: "field:" + name,
-                  id: "record-" + name,
-                  name,
-                  rows: String(rows),
-                  maxlength: String(max),
-                  required: true,
-                })
-              : h("input", {
-                  key: "field:" + name,
-                  id: "record-" + name,
-                  name,
-                  maxlength: String(max),
-                  required: true,
-                }),
-          ]),
-          h(
-            "div",
-            { key: "actions", class: "task-detail-actions" },
-            h("button", { key: "save", type: "submit" }, "Save"),
-          ),
-          h("output", { key: "out", class: "bad", role: "status" }),
-        ),
-      ),
+      <div class="pcard">
+        <h2 key="title">{spec.title}</h2>
+        <form key="form" class="task-edit">
+          {spec.fields.flatMap(([name, label, max, rows]) => [
+            <label key={"label:" + name} for={"record-" + name}>
+              {label}
+            </label>,
+            rows ? (
+              <textarea
+                key={"field:" + name}
+                id={"record-" + name}
+                name={name}
+                rows={String(rows)}
+                maxlength={String(max)}
+                required={true}
+              />
+            ) : (
+              <input
+                key={"field:" + name}
+                id={"record-" + name}
+                name={name}
+                maxlength={String(max)}
+                required={true}
+              />
+            ),
+          ])}
+          <div key="actions" class="task-detail-actions">
+            <button key="save" type="submit">
+              Save
+            </button>
+          </div>
+          <output key="out" class="bad" role="status" />
+        </form>
+      </div>,
     );
     showPanel();
     const form = pbody.querySelector("form");
@@ -16339,27 +15427,21 @@ export async function mountWorkspaceLegacy({
       groups.get(key).services.push(service);
     }
     const nodes = [
-      h(
-        "div",
-        { class: "services-refresh" },
-        h(
-          "button",
-          {
-            type: "button",
-            "data-services-refresh": "1",
-            disabled: servicesLoading,
-          },
-          servicesLoading ? "Checking…" : "Refresh status",
-        ),
-      ),
+      <div class="services-refresh">
+        <button
+          type="button"
+          data-services-refresh="1"
+          disabled={servicesLoading}
+        >
+          {servicesLoading ? "Checking…" : "Refresh status"}
+        </button>
+      </div>,
     ];
     if (boardServicesError || serverError)
       nodes.push(
-        h(
-          "p",
-          { class: "bad" },
-          [boardServicesError, serverError].filter(Boolean).join(" "),
-        ),
+        <p class="bad">
+          {[boardServicesError, serverError].filter(Boolean).join(" ")}
+        </p>,
       );
     if (
       groups.size ||
@@ -16419,23 +15501,17 @@ export async function mountWorkspaceLegacy({
         total = new Set(lists.flatMap((s) => s.models.map((m) => m.id))).size;
       box.hidden = !lists.length;
       tradRender(
-        h(
-          Fragment,
-          null,
-          lists.flatMap((s, i) => [
-            h(
-              "dt",
-              { key: "t" + i, "data-no-translate": "" },
-              s.provider + " · " + s.label,
-            ),
-            h(
-              "dd",
-              { key: "d" + i, "data-no-translate": "" },
-              s.models.map((m) => m.name).join(", ") ||
-                "No models could be read",
-            ),
-          ]),
-        ),
+        <>
+          {lists.flatMap((s, i) => [
+            <dt key={"t" + i} data-no-translate="">
+              {s.provider + " · " + s.label}
+            </dt>,
+            <dd key={"d" + i} data-no-translate="">
+              {s.models.map((m) => m.name).join(", ") ||
+                "No models could be read"}
+            </dd>,
+          ])}
+        </>,
         box,
       );
       output.textContent =
@@ -16484,23 +15560,25 @@ export async function mountWorkspaceLegacy({
       const modelSelect = form.querySelector(`[name=${provider}-model]`),
         effortSelect = form.querySelector(`[name=${provider}-effort]`);
       tradRender(
-        h(
-          Fragment,
-          null,
-          models.map((m) => h("option", { key: m.id, value: m.id }, m.name)),
-        ),
+        <>
+          {models.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </>,
         modelSelect,
       );
       modelSelect.value = pick.model;
       const efforts = models.find((m) => m.id === pick.model)?.efforts || [];
       tradRender(
-        h(
-          Fragment,
-          null,
-          ["", ...efforts].map((e) =>
-            h("option", { key: e || "default", value: e }, effortName(e)),
-          ),
-        ),
+        <>
+          {["", ...efforts].map((e) => (
+            <option key={e || "default"} value={e}>
+              {effortName(e)}
+            </option>
+          ))}
+        </>,
         effortSelect,
       );
       effortSelect.value = efforts.includes(pick.effort) ? pick.effort : "";
