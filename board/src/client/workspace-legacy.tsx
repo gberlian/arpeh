@@ -3414,9 +3414,9 @@ export async function mountWorkspaceLegacy({
   };
   // Owner 10 Dec: the board's pages draw with the TradJS renderer (h builds a node, tradRender patches a container).
 
-  const markdownItModule = await import("/board/vendor/markdown-it.js").catch(
-    () => null,
-  );
+  const markdownItModule = await import(
+    new URL("/board/vendor/markdown-it.js", location.href).href
+  ).catch(() => null);
   const chatMd = markdownItModule
     ? createChatMarkdown(markdownItModule.default, {
         imageSources: chatImageSources,
