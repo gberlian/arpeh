@@ -1110,6 +1110,7 @@ if (import.meta.main) {
       message,
       heading,
       history,
+      onNoToolCalls,
       model,
       effort,
       provider,
@@ -1118,6 +1119,7 @@ if (import.meta.main) {
       attachments,
       record,
       recordTrace,
+      recordStep,
       live,
       stop,
     }) => {
@@ -1449,6 +1451,14 @@ if (import.meta.main) {
           ...next,
         };
       };
+      const captureRequest = (body: object) => {
+        if (!asked) return;
+        const entry = trace.steps[asked.step]!;
+        entry.responsesApi = true;
+        entry.capture = { runtimeRequest: true };
+        capturePayload(entry.capture, "request", body);
+        recordStep(trace, asked.step);
+      };
       const meteredSteps = new Set<number>();
       try {
         const result = await runAgent({
@@ -1462,15 +1472,20 @@ if (import.meta.main) {
                 ) as NonNullable<typeof given>,
                 prompt = asked?.refit ?? built;
               if (isCustomId(profile.id))
-                return callCustomUrl(profile.id, prompt, o, (p) =>
-                  liveOutput.note("model", {
-                    tail: p.text.slice(-6000),
-                    thinking: p.thinkingTokens,
-                    chars: p.chars,
-                  }),
+                return callCustomUrl(
+                  profile.id,
+                  prompt,
+                  o,
+                  (p) =>
+                    liveOutput.note("model", {
+                      tail: p.text.slice(-6000),
+                      thinking: p.thinkingTokens,
+                      chars: p.chars,
+                    }),
+                  captureRequest,
                 );
               if (profile.auth === "chatgpt-plan")
-                return createChatGPTPlanCall()(prompt, o);
+                return createChatGPTPlanCall({}, captureRequest)(prompt, o);
               if (profile.auth === "apikey" || profile.id === "relay")
                 return callLLM(prompt, o);
               subscriptionEnv(want.provider, profile.id, process.env);
@@ -1494,6 +1509,7 @@ if (import.meta.main) {
               return callLLM(prompt, o);
             }, signal),
           history,
+          onNoToolCalls,
           signal,
           buildPrompt: (messages, { step }) => {
             const before = stepBoundary;
@@ -1664,6 +1680,7 @@ if (import.meta.main) {
               });
               if (response.usage)
                 entry.modelTokens = { thinkingTokens: 0, ...response.usage };
+              recordStep(trace, step);
               if (active.provider === "codex" && !usesChatGPTPlan(active))
                 recordCodexItems(response.raw, step, record);
             }

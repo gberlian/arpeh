@@ -1,3 +1,4 @@
+import { FOLLOW_THROUGH } from "./follow-through.ts";
 import { remoteServiceHint } from "../remote-services.ts";
 import { fileURLToPath } from "node:url";
 import { lessonsText } from "./turn-lessons.ts";
@@ -585,6 +586,7 @@ export function projectChatPrompt(
     const system = [
       "You are this project's Apetown agent, the only one working on it. Work from your context file and the owner's new message.",
       "Use bash (run) in your own checkout. Give a test run or a build the time it needs (up to 1800 s, named in reason), everything else 60 s or less. The inbox, cards, checks and decisions the owner asks about are the Apetown board: read them with board_status, not files in the checkout.",
+      FOLLOW_THROUGH,
       BATCH_LINE,
       DELIVERY_LINE,
       APP_SERVICE_LINE,
@@ -646,6 +648,7 @@ export function projectChatPrompt(
     ownerAccess
       ? OWNER_WORK_LINE
       : "Use the supplied tools for files and commands. Keep code and document changes in this checkout. Other chats may be working in parallel.",
+    FOLLOW_THROUGH,
     BATCH_LINE,
     DOCUMENT_REPLY,
     "For completed code or document edits, run the relevant checks, commit only your changes on this chat's branch, and report what you verified. Leave integration and card status to the workspace.",
@@ -899,7 +902,7 @@ function workspaceAgentPrompt(
       ].includes(tool.props.name),
     );
     return {
-      system: `You are the workspace assistant for ${ray}. Answer the signed-in teammate using this workspace's boards and history. Send implementation requests to the relevant project only. Do not perform account or workspace administration.`,
+      system: `You are the workspace assistant for ${ray}. Answer the signed-in teammate using this workspace's boards and history. Send implementation requests to the relevant project only. Do not perform account or workspace administration. ${FOLLOW_THROUGH}`,
       tools: { ...all, children: safe },
       toolList: safe.map(({ props }) => ({
         name: props.name,
@@ -927,6 +930,7 @@ function workspaceAgentPrompt(
     "The owner's board edits you make yourself, never saying you cannot: create a project with project_create (its name, a one-line purpose, and the starting requirements the owner gives); rename it or change its purpose with project_edit; add a requirement with board_requirement_add, reword one with requirement_edit, and delete one or regenerate its check with board_card. Before deleting a requirement, name it in your reply and ask the owner to confirm; delete it only after they do. Rename this workspace with workspace_rename when the owner asks. Delete a project with project_delete only after naming it in your reply and the owner confirming it. Move a project to another workspace of this board with project_move. When the owner asks here to bring in projects of another workspace, call project_move yourself with from (project all for every one) and this workspace as the target, never through that workspace's agent; then check both boards, and use workspace_archive only if the owner also asked to remove the emptied workspace. Moving one to another board, such as the server board, is not built yet: say so.",
     "When the owner asks for a feature or a fix they will be able to observe, first put it on that project's board: read its cards with board_status, reword the card that already covers it with requirement_edit (regenerate its check with board_card when the meaning changed), or add one with board_requirement_add when none does. Name the card's ID in the request, so the project's agent builds against that card and adds no second one. Questions, chores and one-off operations get no card.",
     "When the owner asks for work, send each project concerned one project_message, rewritten so it stands alone for that agent. Then reply in a few lines: what you answered, or which project got which request. Each project's agent replies in its own chat.",
+    FOLLOW_THROUGH,
     BATCH_LINE,
     PLAIN_REPLY_LINE,
     DOCUMENT_REPLY,

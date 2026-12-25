@@ -1,3 +1,5 @@
+import { traceText, traceValue, safePayload } from "./trace-privacy.ts";
+import { followThrough } from "./follow-through.ts";
 import { workerChannel } from "./interactive.ts";
 import { messageSender } from "./message-sender.ts";
 import { createHash } from "node:crypto";
@@ -185,6 +187,8 @@ export type ChatTrace = Pick<TurnRecord, "provider" | "auth" | "model"> & {
     modelMs?: number;
     responseText?: string;
     capture: RuntimeCapture;
+    rawVersion?: string;
+    responsesApi?: boolean;
     /** The model response's own usage, for the step's token line and cost (owner 7 Dec). */
     modelTokens?: TurnRecord["usage"];
     model?: string;
@@ -266,6 +270,9 @@ function traceFacts(dir: string, id: string): TraceFacts | undefined {
 type TraceSteps = Omit<ChatTrace, "steps"> & {
   steps: Omit<ChatTrace["steps"][number], "capture">[];
 };
+// A running worker replaces one sanitized capture and the small index, never the whole growing trace.
+const runningCapture = (dir: string, id: string, index: number) =>
+  path.join(dir, "turns", id + ".capture-" + index + ".json");
 const stepsFile = (dir: string, id: string) =>
   path.join(dir, "turns", id + ".steps.json");
 const stepsOf = (trace: ChatTrace): TraceSteps => ({
@@ -1726,7 +1733,7 @@ export async function projectChatContext(
       .filter(Boolean)
       .at(-1);
     if (json) {
-      lastRequest = { at: turn.at, json };
+      lastRequest = { at: turn.at, json: safePayload(json)! };
       break;
     }
   }
@@ -1783,12 +1790,26 @@ export function projectChatTurnDetails(
   ray: string,
   id: string,
   turnId: string,
-  want: { from?: number; raw?: number } = {},
+  want: {
+    from?: number;
+    raw?: number;
+    revision?: string;
+    member?: boolean;
+  } = {},
 ) {
   const chat = getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
   const turn = CHAT_ID.test(turnId) && readTurn(dir, turnId);
   if (!turn) throw new ChatError("Turn not found.", 404);
+  const revision = [
+    busy(turn),
+    ...[eventFile, stepsFile, turnFile].map((file) => {
+      const s = statSync(file(dir, turnId), { throwIfNoEntry: false });
+      return s && [s.ino, s.size, s.mtimeMs].join(":");
+    }),
+  ].join("/");
+  if (want.revision === revision) return { unchanged: true };
+  const restricted = !!want.member && !!turn.ownerAccess;
   const trace = traceSteps(dir, turnId);
   const events = readEvents(dir, turnId);
   const order = [
@@ -1798,10 +1819,26 @@ export function projectChatTurnDetails(
     ]),
   ].sort((a, b) => a - b);
   if (want.raw !== undefined) {
-    const capture = read<ChatTrace>(traceFile(dir, turnId))?.steps.find(
-      (step) => step.index === order[want.raw!],
-    )?.capture;
-    return { step: want.raw, capture: capture ?? null };
+    const index = order[want.raw];
+    if (restricted || index === undefined)
+      return { step: want.raw, capture: null };
+    const capture =
+      read<RuntimeCapture>(runningCapture(dir, turnId, index)) ??
+      read<ChatTrace>(traceFile(dir, turnId))?.steps.find(
+        (step) => step.index === index,
+      )?.capture;
+    return {
+      step: want.raw,
+      capture: capture
+        ? {
+            request: safePayload(capture.request),
+            response: safePayload(capture.response),
+            runtimeRequest: capture.runtimeRequest,
+            requestOmitted: capture.requestOmitted,
+            responseOmitted: capture.responseOmitted,
+          }
+        : null,
+    };
   }
   const page = new Set(
     want.from === undefined
@@ -1814,6 +1851,7 @@ export function projectChatTurnDetails(
   type Step = {
     index: number;
     ms?: number;
+    responseText?: string;
     tools: TurnRecord["steps"][number]["tools"];
   };
   const steps = new Map<number, Step>(
@@ -1824,17 +1862,18 @@ export function projectChatTurnDetails(
     const index = e.step ?? 0;
     const step: Step = steps.get(index) ?? { index, tools: [] };
     const end = ends.get(e.id);
+    const title =
+      e.title && e.name !== "task_check"
+        ? e.title
+        : taskToolTitle(root, ray, chat.projectId, e.name, e.input, e.title);
     step.tools.push({
       name: e.name,
-      title:
-        e.title && e.name !== "task_check"
-          ? e.title
-          : taskToolTitle(root, ray, chat.projectId, e.name, e.input, e.title),
+      title: title && traceText(title),
       args:
         typeof e.input === "string"
-          ? e.input
-          : JSON.stringify(e.input, null, 2),
-      out: end?.output,
+          ? traceText(e.input)
+          : JSON.stringify(e.input, traceValue, 2),
+      out: end?.output == null ? undefined : traceText(end.output),
       error: end?.failed,
       images: page.has(index) ? toolImages(root, ray, id, e, end) : undefined,
       startedMs: e.at ? Date.parse(e.at) - Date.parse(turn.at) : undefined,
@@ -1853,9 +1892,9 @@ export function projectChatTurnDetails(
       auth: trace?.auth ?? turn.auth,
       ms: trace?.ms,
       usage: trace?.usage,
-      message: turn.text,
-      answer: turn.answer ?? "",
-      error: turn.error,
+      message: traceText(turn.text),
+      answer: traceText(turn.answer ?? ""),
+      error: turn.error && traceText(turn.error),
       steps: recorded.map((step) => ({ ...step, ms: step.ms ?? 0 })),
     },
     [],
@@ -1870,8 +1909,10 @@ export function projectChatTurnDetails(
   const traced = new Set((trace?.steps ?? []).map((step) => step.index));
   const light = details.steps.map((step, i) => ({
     ...step,
+    responseText: step.responseText && traceText(step.responseText),
     pending: step.tools.length > 0,
-    rawPending: traced.has(recorded[i]!.index),
+    rawPending: !restricted && traced.has(recorded[i]!.index),
+    restricted,
     tools: step.tools.map((tool) => ({
       name: tool.name,
       title:
@@ -1886,7 +1927,9 @@ export function projectChatTurnDetails(
   }));
   return {
     ...details,
-    terminalAvailable: !!turn.ownerAccess && !!turn.pid && busy(turn),
+    revision,
+    terminalAvailable:
+      !want.member && !!turn.ownerAccess && !!turn.pid && busy(turn),
     ...(trace?.estimate !== undefined ? { estimate: trace.estimate } : {}),
     switched: turn.switched,
     switchReason: turn.switchReason,
@@ -2704,6 +2747,8 @@ export async function runProjectChatTurn(
     turnStarted: number;
     attachments: readonly MessageAttachment[];
     record: (event: ChatEvent) => void;
+    onNoToolCalls?: ReturnType<typeof followThrough>;
+    recordStep: (trace: ChatTrace, index: number) => void;
     recordTrace: (trace: ChatTrace) => void;
     /** Saves the running commands' last output lines for the chat view; an empty map removes them. */
     live: (map: Record<string, { tail: string; at: string }>) => void;
@@ -2765,7 +2810,13 @@ export async function runProjectChatTurn(
       outsideCommitsSection(outside) +
       request +
       chatFileNote(root, ray, turn.images);
+    const earlier = getTurns(dir).filter((t) => t.id !== turnId);
     let answer = await reply({
+      onNoToolCalls: followThrough(
+        turn,
+        earlier,
+        readWorkspaceSettings(path.join(root, ray)).maxSteps,
+      ),
       ownerAccess: turn.ownerAccess === true && !turn.by,
       context,
       message,
@@ -2778,9 +2829,7 @@ export async function runProjectChatTurn(
           ? turn.provider
           : undefined,
       auth: turn.auth,
-      previous: getTurns(dir)
-        .filter((t) => t.id !== turnId)
-        .at(-1),
+      previous: earlier.at(-1),
       route: (state) => {
         Object.assign(turn!, state);
         save(file, turn!);
@@ -2790,11 +2839,24 @@ export async function runProjectChatTurn(
       stop: stop.signal,
       record: (event) =>
         appendFileSync(eventFile(dir, turnId), JSON.stringify(event) + "\n"),
+      recordStep: (trace, index) => {
+        try {
+          const entry = trace.steps[index]!;
+          save(runningCapture(dir, turnId, index), entry.capture);
+          entry.rawVersion = randomUUID();
+          save(stepsFile(dir, turnId), stepsOf(trace));
+        } catch {
+          console.warn("Could not save live step", index);
+        }
+      },
       recordTrace: (trace) => {
         traced = trace;
         save(factsFile(dir, turnId), factsOf(trace));
-        save(stepsFile(dir, turnId), stepsOf(trace));
         save(traceFile(dir, turnId), trace);
+        save(stepsFile(dir, turnId), stepsOf(trace));
+        for (const step of trace.steps)
+          if (step.rawVersion)
+            rmSync(runningCapture(dir, turnId, step.index), { force: true });
       },
       live: (map) => {
         if (Object.keys(map).length) save(liveFile(dir, turnId), map);

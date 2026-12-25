@@ -38,7 +38,12 @@ export async function remoteTurn(
       board,
       workspace,
       chats + "/chats/" + encodeURIComponent(target.chat) + "/turns/" + turn,
-      { from: index(input?.from), raw: index(input?.raw) },
+      {
+        from: index(input?.from),
+        raw: index(input?.raw),
+        revision:
+          typeof input?.revision === "string" ? input.revision : undefined,
+      },
     );
     // Pictures in the steps are served by the other board.
     const text = JSON.stringify(details).replaceAll(

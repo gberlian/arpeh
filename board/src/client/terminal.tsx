@@ -6,6 +6,7 @@ export function watchTerminal(
   send: (request: object) => Promise<Response>,
 ) {
   const host = document.createElement("section");
+  host.dataset.terminalHost = "1";
   render(null, host);
   main.querySelector("h2")!.after(host);
   let session = "",

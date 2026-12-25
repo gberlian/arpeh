@@ -4419,7 +4419,8 @@ export async function mountWorkspaceLegacy({
     return reason;
   }
   function turnTraceNode(t, only) {
-    const direct = t.auth === "chatgpt-plan";
+    const direct =
+      t.auth === "chatgpt-plan" || t.steps?.some((s) => s.responsesApi);
     const native = t.provider === "codex" && !direct;
     const diagnostics = t.error && t.errorSummary && t.error !== t.errorSummary;
     const money = (v) => "$" + v.toFixed(v < 0.01 ? 4 : 3);
@@ -4471,6 +4472,10 @@ export async function mountWorkspaceLegacy({
       .filter((tool) => tool.name === "context_fold").length;
     const chapters = [];
     const steps = all.map((step, i) => {
+      const direct =
+        step.responsesApi ??
+        (step.provider !== "claude" && t.auth === "chatgpt-plan");
+      const native = (step.provider ?? t.provider) === "codex" && !direct;
       const runs = (step.tools || []).filter(
         (t) => !["context_fold", "no_progress"].includes(t.name),
       );
@@ -4542,7 +4547,11 @@ export async function mountWorkspaceLegacy({
               ) : null}
               <small key="meta">
                 {[
-                  tool.error ? "Failed" : "",
+                  tool.error
+                    ? "Failed"
+                    : !step.pending && tool.out == null && t.busy
+                      ? "Running"
+                      : "",
                   direct && tool.startedMs != null
                     ? "+" + spanMs(tool.startedMs)
                     : "",
@@ -4562,7 +4571,12 @@ export async function mountWorkspaceLegacy({
                 </div>
                 <div key="out">
                   <h5 key="label">Output</h5>
-                  <pre key="text">{String(tool.out ?? "Unavailable")}</pre>
+                  <pre key="text">
+                    {String(
+                      tool.out ??
+                        (t.busy ? "Waiting for output…" : "Unavailable"),
+                    )}
+                  </pre>
                 </div>
               </div>
             )}
@@ -4667,22 +4681,6 @@ export async function mountWorkspaceLegacy({
             </p>
           ))}
           {count && !native ? reply : null}
-          {tools.length ? (
-            <div key="groups" class="trace-groups" data-trace-formatted="1">
-              {tools}
-            </div>
-          ) : null}
-          {step.pending ? (
-            <p
-              key="pending"
-              class="mute"
-              data-trace-formatted="1"
-              data-lazy-note="1"
-            >
-              Loading…
-            </p>
-          ) : null}
-          {!count || native ? reply : null}
           <div
             key="raw"
             class="trace-pair"
@@ -4704,7 +4702,11 @@ export async function mountWorkspaceLegacy({
                 ? "Loading…"
                 : capture?.requestOmitted
                   ? "Capture exceeded the size limit or could not be serialized."
-                  : "Input was not captured.",
+                  : step.restricted
+                    ? "Private request."
+                    : t.busy
+                      ? "Waiting for request…"
+                      : "Request unavailable.",
             )}
             {tracePayloadNode(
               "response",
@@ -4718,9 +4720,24 @@ export async function mountWorkspaceLegacy({
                 ? "Loading…"
                 : capture?.responseOmitted
                   ? "Capture exceeded the size limit or could not be serialized."
-                  : "Output was not captured.",
+                  : step.restricted
+                    ? "Private response."
+                    : t.busy
+                      ? "Waiting for response…"
+                      : "Response unavailable.",
             )}
           </div>
+          {tools.length ? (
+            <div key="groups" class="trace-groups">
+              {tools}
+            </div>
+          ) : null}
+          {step.pending ? (
+            <p key="pending" class="mute" data-lazy-note="1">
+              Loading…
+            </p>
+          ) : null}
+          {!count || native ? reply : null}
         </section>
       );
     });
@@ -4910,14 +4927,15 @@ export async function mountWorkspaceLegacy({
     (button.closest("#panel") || document.body).append(view);
     view.showModal();
   });
-  function wireTraceChapters() {
+  function wireTraceChapters(selected) {
     if (traceSpy) panel.removeEventListener("scroll", traceSpy);
     traceSpy = null;
     const nav = pbody.querySelector(".trace-chapters");
     panel.classList.toggle("wide", !!nav);
     if (!nav) return;
     const items = [...nav.querySelectorAll("li[data-chapter]")];
-    let pinned = null;
+    let pinned =
+      items.find((item) => item.dataset.chapter === selected) ?? null;
     const mark = (current) => {
       // The list follows the reader only when the current step changes, so it never moves away under the cursor while steps load.
       const moved = !!current && !current.hasAttribute("aria-current");
@@ -4969,17 +4987,26 @@ export async function mountWorkspaceLegacy({
       mark(current);
     };
     panel.addEventListener("scroll", traceSpy, { passive: true });
-    traceSpy();
+    if (pinned) mark(pinned);
+    else traceSpy();
   }
-  function wireCopyReference(ref) {
-    wireTraceChapters();
+  function wireCopyReference(ref, selected) {
+    wireTraceChapters(selected);
     const raw = pbody.querySelector("[data-trace-switch]");
     if (raw)
       raw.onchange = () => {
+        const chapter = pbody.querySelector("[data-chapter][aria-current]")
+          ?.dataset.chapter;
+        const anchor = document.getElementById(chapter);
+        const top = anchor?.getBoundingClientRect().top;
         for (const part of pbody.querySelectorAll("[data-trace-raw]"))
           part.hidden = !raw.checked;
         for (const part of pbody.querySelectorAll("[data-trace-formatted]"))
           part.hidden = raw.checked;
+        if (anchor) {
+          panel.scrollTop += anchor.getBoundingClientRect().top - top;
+          wireTraceChapters(chapter);
+        }
       };
     pbody.querySelector("#copy-ref").onclick = async (ev) => {
       try {
@@ -9697,11 +9724,50 @@ export async function mountWorkspaceLegacy({
       }
       draw(data);
     };
-    const draw = (data) => {
+    let generation = 0;
+    const draw = (data, prior) => {
+      const current = ++generation;
+      const active = () => open() && current === generation;
+      const selected = pbody.querySelector("[data-chapter][aria-current]")
+        ?.dataset.chapter;
+      const navTop = pbody.querySelector(".trace-chapters")?.scrollTop;
+      const top = panel.scrollTop;
+      const raw = !!pbody.querySelector("[data-trace-switch]")?.checked;
+      const terminal = pbody.querySelector("[data-terminal-host]");
+      const scroll = [...pbody.querySelectorAll(".trace-step pre")].map(
+        (el) => [
+          el.closest(".trace-step").id,
+          el.getAttribute("aria-label"),
+          el.scrollTop,
+          el.scrollLeft,
+        ],
+      );
+      // Keep already loaded pages only if their tool summaries and snapshot versions still match.
+      const summary = data.steps.map((s) => JSON.stringify(s.tools));
+      data.steps.forEach((step, i) => {
+        const old = prior?.steps[i];
+        if (!old || old.index !== step.index) return;
+        if (!old.pending && summary[i] === prior.summary[i]) {
+          step.tools = old.tools;
+          step.pending = false;
+        }
+        if (
+          old.capture &&
+          step.rawVersion &&
+          old.rawVersion === step.rawVersion &&
+          !step.restricted
+        ) {
+          step.capture = old.capture;
+          step.rawPending = false;
+        }
+      });
+      data.summary = summary;
       // Deleting works on the open chat only.
       if (sent || id !== activeChat) data.deletable = false;
       panelRender(turnTraceNode(data));
-      if (!sent && data.terminalAvailable)
+      if (terminal && data.terminalAvailable)
+        pbody.querySelector(".trace-main h2").after(terminal);
+      else if (!sent && data.terminalAvailable)
         watchTerminal(pbody.querySelector(".trace-main"), open, (terminal) =>
           withPageToken(
             url,
@@ -9709,7 +9775,28 @@ export async function mountWorkspaceLegacy({
             AbortSignal.timeout(4000),
           ),
         );
-      wireCopyReference(ref);
+      wireCopyReference(ref, selected);
+      const toggle = pbody.querySelector("[data-trace-switch]");
+      if (raw && toggle) {
+        toggle.checked = true;
+        toggle.onchange();
+      }
+      if (prior) {
+        panel.scrollTop = top;
+        const nav = pbody.querySelector(".trace-chapters");
+        if (nav) nav.scrollTop = navTop || 0;
+        for (const [id, label, y, x] of scroll)
+          if (label) {
+            const pre = document
+              .getElementById(id)
+              ?.querySelector('pre[aria-label="' + label + '"]');
+            if (pre) {
+              pre.scrollTop = y;
+              pre.scrollLeft = x;
+            }
+          }
+        wireTraceChapters(selected);
+      }
       const del = pbody.querySelector("#delete-turn");
       if (del)
         del.onclick = async () => {
@@ -9760,7 +9847,7 @@ export async function mountWorkspaceLegacy({
         asked.add(key);
         try {
           const part = await ask(isRaw ? { raw: i } : { from });
-          if (!open()) return;
+          if (!active()) return;
           if (isRaw) {
             data.steps[i] = {
               ...data.steps[i],
@@ -9779,7 +9866,7 @@ export async function mountWorkspaceLegacy({
           });
           place(part.steps.map((_, n) => from + n));
         } catch (error) {
-          if (!open()) return;
+          if (!active()) return;
           // Every step of the page that failed says so; one Retry loads them all.
           const failed = isRaw
             ? [pbody.querySelector('[data-lazy-raw="' + i + '"]')]
@@ -9792,7 +9879,6 @@ export async function mountWorkspaceLegacy({
             note.dataset.lazyNote = "1";
             if (isRaw) part.replaceChildren(note);
             else {
-              note.dataset.traceFormatted = "1";
               note.hidden = !!old?.hidden;
               old ? old.replaceWith(note) : part.append(note);
             }
@@ -9808,8 +9894,14 @@ export async function mountWorkspaceLegacy({
       };
       const seen = new IntersectionObserver(
         (rows) => {
-          if (!open()) return seen.disconnect();
-          for (const row of rows) if (row.isIntersecting) want(row.target);
+          if (!active()) return seen.disconnect();
+          for (const row of rows)
+            if (
+              row.isIntersecting &&
+              row.target.isConnected &&
+              !row.target.hidden
+            )
+              want(row.target);
         },
         { root: panel, rootMargin: "400px 0px" },
       );
@@ -9820,6 +9912,37 @@ export async function mountWorkspaceLegacy({
           seen.observe(el);
       };
       watch();
+      if (data.busy) {
+        const refresh = async () => {
+          if (!active()) return seen.disconnect();
+          try {
+            if (
+              !document.hidden &&
+              !pbody.querySelector("[data-terminal-host] :focus")
+            ) {
+              const next = await ask({ revision: data.revision });
+              if (!active()) return seen.disconnect();
+              pbody.querySelector("[data-refresh-error]")?.remove();
+              if (!next.unchanged && !next.waiting) {
+                seen.disconnect();
+                return draw(next, data);
+              }
+            }
+          } catch (error) {
+            if (!active()) return seen.disconnect();
+            if (!pbody.querySelector("[data-refresh-error]"))
+              pbody.querySelector(".trace-main h2")?.after(
+                tradNodes(
+                  <p data-refresh-error="1" class="bad" role="status">
+                    {inspectionProblem(error)} Retrying…
+                  </p>,
+                )[0],
+              );
+          }
+          setTimeout(refresh, 1500);
+        };
+        setTimeout(refresh, 1500);
+      }
     };
     beginPanel(request);
     panel.style.overflowAnchor = "none";

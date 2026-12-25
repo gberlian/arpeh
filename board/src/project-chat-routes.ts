@@ -132,6 +132,9 @@ export async function handleProjectChats(
         projectChatTurnDetails(root, ray, id, turnId, {
           from: at(asked?.from),
           raw: at(asked?.raw),
+          member: !!memberName(req),
+          revision:
+            typeof asked?.revision === "string" ? asked.revision : undefined,
         }),
       );
     }

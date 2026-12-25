@@ -127,6 +127,14 @@ Near the model's context limit, tool output from earlier steps is replaced by on
 
 ![[../../board/src/harness/context-fold.ts#shouldFold]]
 
+## Following up on unfinished work
+
+![[../../board/src/harness/follow-through.ts#FOLLOW_THROUGH]]
+
+In a chat, a short follow-up from the same sender can trigger one review of a draft that puts off an available diagnostic. It uses the current turn’s remaining steps and tools; the board never runs a command or approves a retry on the sender’s behalf.
+
+![[../../board/src/harness/follow-through.ts#followThrough]]
+
 ## Turn details
 
 Every step shows its comment, its tools, each tool's command and output, with nothing folded.
@@ -136,6 +144,12 @@ On the left, a chapter list names each step (its number, tool count and the firs
 ![[../../board/src/client/workspace-legacy.tsx#wireTraceChapters]]
 
 Copy reference works as soon as the window opens. The summary and the step list come first; a step's commands, output and pictures load five steps at a time as they are reached, and its raw request and response only when Raw shows that step. A load that fails says why and offers Retry.
+
+Raw shows the sanitized Responses request while the model is answering, then the response and tool activity. Each running step has a private snapshot until the finished trace takes over. The open window checks for changes every 1.5 seconds. Waiting, unavailable and over-limit payloads have distinct messages. Teammates do not get raw payloads of owner turns.
+
+![[../../board/src/harness/project-chats.ts#projectChatTurnDetails]]
+
+![[../../board/src/harness/trace-privacy.ts#traceValue]]
 
 ![[../../board/src/client/workspace-legacy.tsx#openTurnDetails]]
 
