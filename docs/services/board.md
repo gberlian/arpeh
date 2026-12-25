@@ -456,6 +456,14 @@ On phones one row of tabs sits under the header on every tab: **Board**, **Chat*
 
 ![[../../board/src/client/workspace-legacy.tsx#chatAudience]]
 
+### Reconnecting during a turn
+
+![[../../board/src/client/workspace-legacy.tsx#loadParallelChat]]
+
+![[../../board/src/client/workspace-legacy.tsx#drawAgentState]]
+
+![[../../board/src/harness/project-chats.ts#resumeInterruptedTurns]]
+
 The chat picker groups Claude and GPT and offers the newest revision of each family that any signed-in subscription this workspace may use lists, also when its quota is used up. A sign-in check that does not answer keeps its last result. **Refresh models** rebuilds the list. An older selection stays visible in its chat; refreshing never rewrites a chat, a thinking level or a past turn. Choosing a model changes this chat only; a model sent with an agent request applies only to that request. Queued requests with overrides or different authors stay separate.
 
 ![[../../board/src/harness/chat-models.ts#chatModels]]

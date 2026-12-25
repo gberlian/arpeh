@@ -8181,6 +8181,7 @@ export async function mountWorkspaceLegacy({
     cancelChatDictation();
     composerState().text = chatText.value;
     activeChat = id;
+    reconnectingChat = "";
     activeChatData = null;
     drawAgentState(null);
     if (!TASK_BOARD) rowMenu.close(agentMenuTrigger);
@@ -8242,12 +8243,14 @@ export async function mountWorkspaceLegacy({
 
   let lastRelease;
   // The poll waits for a load still under way instead of starting another that would replace it.
+  let reconnectingChat = "";
   let parallelLoading = 0;
   async function loadParallelChat() {
     const id = activeChat;
     if (!id) return;
     const request = ++parallelRequest;
     parallelLoading = request;
+    let received = false;
     try {
       const response = access
         ? { ok: true, data: await access.chat() }
@@ -8257,6 +8260,8 @@ export async function mountWorkspaceLegacy({
           );
       if (!response.ok) throw Error("Could not load this chat.");
       if (request !== parallelRequest) return;
+      received = true;
+      reconnectingChat = "";
       const data = withSentMessage(response.data, id);
       const completed = activeChatData?.busy && !data.busy;
       if (quotaProvider !== (data.provider || "")) {
@@ -8339,6 +8344,10 @@ export async function mountWorkspaceLegacy({
       revealAgentTurn();
     } catch (error) {
       console.error("Chat load:", error);
+      if (request === parallelRequest && activeChatData && !received) {
+        reconnectingChat = id;
+        drawAgentState(activeChatData);
+      }
       if (request === parallelRequest && !activeChatData) {
         tradRender(
           <p class="mute" role="status">
@@ -8448,7 +8457,13 @@ export async function mountWorkspaceLegacy({
   function drawAgentState(data) {
     const el = agentStateEl();
     if (!el) return;
-    const node = TASK_BOARD || !data ? null : agentStateNode(data);
+    const offline = reconnectingChat && reconnectingChat === activeChat;
+    const node =
+      TASK_BOARD || !data ? null : offline ? (
+        <span role="status">Reconnecting… The board may be restarting.</span>
+      ) : (
+        agentStateNode(data)
+      );
     tradRender(node, el);
     el.hidden = !node;
     // Stop shows only while a turn runs (not while its working copy is prepared); it reads Stopping… until it ended.
@@ -8456,7 +8471,11 @@ export async function mountWorkspaceLegacy({
       !!data?.turns?.at(-1)?.stopping ||
       stopTurnButton.dataset.chat === activeChat;
     stopTurnButton.hidden =
-      TASK_BOARD || !data?.busy || !!data.preparing || !mayManage();
+      TASK_BOARD ||
+      !!offline ||
+      !data?.busy ||
+      !!data.preparing ||
+      !mayManage();
     stopTurnButton.disabled = stopping;
     stopTurnButton.textContent = stopping ? "Stopping…" : "Stop";
     const label =
@@ -9279,6 +9298,7 @@ export async function mountWorkspaceLegacy({
           <code>{data.checkout}</code>
         </div>
       );
+    const hasHistory = data.turns.length || data.waiting?.length;
     const scope = chatAudience(data),
       current = data.turns.at(-1),
       working = data.feed ? data.turns.find((t) => t.busy) : current;
@@ -9289,6 +9309,8 @@ export async function mountWorkspaceLegacy({
         turns: data.turns.filter(scope.show),
         waiting: data.waiting?.filter(scope.show),
       };
+    const hiddenResume =
+      scope && current?.source === "restart" && !scope.show(current);
     const hiddenWork =
       scope && data.busy && working && !scope.show(working) ? (
         <span role="status">
@@ -9305,13 +9327,16 @@ export async function mountWorkspaceLegacy({
       ) : null;
     tradRender(
       <>
+        {hiddenResume ? (
+          <span role="status">The board restarted; the agent continued. </span>
+        ) : null}
         {hiddenWork}
         {brief}
         {where}
       </>,
       parallelMeta,
     );
-    parallelMeta.hidden = !(hiddenWork || brief || where);
+    parallelMeta.hidden = !(hiddenResume || hiddenWork || brief || where);
     const keptTop = parallelLog.scrollTop,
       keptFollow = followLog;
     drawGuard = performance.now() + 250;
@@ -9327,11 +9352,15 @@ export async function mountWorkspaceLegacy({
         </>
       ) : (
         <p class="mute">
-          {data.card
-            ? "Tell the chat how you’d like it to work on this card."
-            : data.feed
-              ? "This is the workspace chat. A message sent here goes to the project it is about, and its reply shows here. Each project keeps its own chat on its page."
-              : "Send a message to start this chat."}
+          {hasHistory
+            ? "Mine hides messages from others. Choose Everyone in personal settings to see them."
+            : data.busy || data.preparing
+              ? "The agent is working…"
+              : data.card
+                ? "Tell the chat how you’d like it to work on this card."
+                : data.feed
+                  ? "This is the workspace chat. A message sent here goes to the project it is about, and its reply shows here. Each project keeps its own chat on its page."
+                  : "Send a message to start this chat."}
         </p>
       ),
     );
@@ -9869,7 +9898,7 @@ export async function mountWorkspaceLegacy({
   function agentEventHtml(turn) {
     // Owner 7 Dec: a turn cut off by a board restart is continued by itself when the board is back.
     if (turn.source === "restart")
-      return '<div class="agent-event"><small>Resumed after a board restart</small></div>';
+      return '<div class="agent-event"><small>The board restarted; the agent continued.</small></div>';
     return (
       '<div class="agent-event"><small>Board event</small>' +
       "<p>" +

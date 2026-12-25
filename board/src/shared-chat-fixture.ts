@@ -62,7 +62,8 @@ export async function withTeam(
     claude: string;
     post: (route: string, body: object) => Promise<Response>;
     loginAs: (session: Session) => void;
-    restart: () => Promise<void>;
+    serverPid: number;
+    restart: (downtimeMs?: number) => Promise<void>;
   }) => Promise<void>,
   options: {
     claude?: string[];
@@ -186,9 +187,10 @@ echo '{"type":"result","is_error":false,"result":"answered","structured_output":
       await Bun.sleep(50);
     }
   };
-  const restart = async () => {
+  const restart = async (downtimeMs = 0) => {
     child.kill();
     await child.exited;
+    if (downtimeMs) await Bun.sleep(downtimeMs);
     child = start();
     await up();
   };
@@ -349,6 +351,7 @@ echo '{"type":"result","is_error":false,"result":"answered","structured_output":
         loginAs: (session: typeof ann) => {
           cookie = session.cookie;
         },
+        serverPid: child.pid,
         restart,
       });
     } finally {
