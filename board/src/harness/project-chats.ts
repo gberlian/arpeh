@@ -3395,10 +3395,24 @@ export function linkedChat(root: string, ray: string, turn: string) {
   for (const id of entries(chatRoot(root, ray))) {
     if (!CHAT_ID.test(id)) continue;
     const dir = directory(root, ray, id);
-    if (!existsSync(turnFile(dir, turn))) continue;
+    // A request that has not started yet is still in the chat's queue.
+    const waiting = !existsSync(turnFile(dir, turn));
+    if (
+      waiting &&
+      !entries(queuedDir(dir)).some(
+        (file) =>
+          file.endsWith(".json") &&
+          read<Waiting>(path.join(queuedDir(dir), file))?.id === turn,
+      )
+    )
+      continue;
     const chat = read<ProjectChat>(path.join(dir, "chat.json"));
     if (chat?.projectId || chat?.workspace)
-      return { chat: id, projectId: chat.projectId };
+      return {
+        chat: id,
+        projectId: chat.projectId,
+        ...(waiting ? { waiting: true as const } : {}),
+      };
   }
   return null;
 }

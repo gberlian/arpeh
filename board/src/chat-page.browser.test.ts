@@ -2317,6 +2317,7 @@ test("a reply lists the documents its turn changed and the requests it sent to o
       expect(links[1].href).toContain(
         "project=" + target?.id + "#turn-" + sent,
       );
+      const here = await page.evaluate("location.href");
       await page.evaluate(
         'document.querySelector("#parallel-log .ex:last-child .turn-produced a[data-produced-doc]").click()',
       );
@@ -2337,12 +2338,12 @@ test("a reply lists the documents its turn changed and the requests it sent to o
       await page.evaluate(
         'document.querySelector("#parallel-log .ex:last-child .turn-produced a[data-produced-turn]").click()',
       );
-      await sleep(300);
-      const where = (await page.evaluate(
-        "({ search:location.search, hash:location.hash })",
-      )) as any;
-      expect(where.search).toContain("project=" + target?.id);
-      expect(where.hash).toBe("#turn-" + sent);
+      // The details open over this page; this made-up turn does not exist, and the window says so.
+      await page.waitForFunction(
+        'document.getElementById("pbody").textContent.includes("This request is no longer there.")',
+        { timeout: 15000 },
+      );
+      expect(await page.evaluate("location.href")).toBe(here);
     });
   } finally {
     intercept = null;

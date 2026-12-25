@@ -5151,6 +5151,13 @@ export async function mountWorkspaceLegacy({
               }),
             )
           : null,
+        t.busy && steps.length
+          ? h(
+              "p",
+              { key: "running", class: "trace-meta", role: "status" },
+              "Still running. These are the steps so far.",
+            )
+          : null,
         t.switchReason
           ? h(
               "p",
@@ -9821,8 +9828,13 @@ export async function mountWorkspaceLegacy({
               }
             : item.kind === "message"
               ? item.href
-                ? { href: item.href, "data-produced-text": item.text || "" }
+                ? {
+                    href: item.href,
+                    "data-produced-message": "1",
+                    "data-produced-text": item.text || "",
+                  }
                 : {
+                    "data-produced-message": "1",
                     "data-produced-project": item.projectId,
                     "data-produced-turn": item.turn,
                     "data-produced-text": item.text || "",
@@ -9858,32 +9870,81 @@ export async function mountWorkspaceLegacy({
       }),
     );
   }
-  function openProducedTurn(projectId, turnId) {
+  /** Owner 25 Dec: a request sent to another project opens its turn details over this page. Its link names the workspace
+   * and the turn; the board finds the chat. A turn this board cannot read keeps its normal link. */
+  function openSentTurn(link) {
     clearTimeout(sentHoverTimer);
     hideSentHover();
-    if (TASK_BOARD || access) {
-      location.href =
-        "/board/p/" +
-        encodeURIComponent(RAY) +
-        "?project=" +
-        encodeURIComponent(projectId) +
-        "#turn-" +
-        turnId;
-      return;
-    }
-    linkedTurnShown = "";
-    const here = !workspaceView && selectedProject === projectId;
-    if (!here) setWorkspaceView(false, projectId);
-    // A switch has already added its own history entry; within one chat the link adds it, so Back returns either way.
-    history[here ? "pushState" : "replaceState"](
-      history.state,
-      "",
-      location.pathname + location.search + "#turn-" + turnId,
-    );
-    if (here) {
-      chatSignature = "";
-      void loadParallelChat();
-    }
+    const href = link.href,
+      at = new URL(href),
+      turn = at.hash.slice("#turn-".length);
+    let ray = at.pathname.split("/")[3],
+      target = null;
+    const leave = () => {
+      location.replace(href);
+      return new Promise(() => {});
+    };
+    const refused = () => Error("You do not have access to this request.");
+    const gone = () =>
+      Error("This request is no longer there. It may have been deleted.");
+    const answer = async (response) => {
+      const data = await response.json();
+      if (response.status === 403) throw refused();
+      if (!response.ok)
+        throw Error(data.error || "The details could not be loaded.");
+      return data;
+    };
+    const find = async () => {
+      const response = await fetch(
+        "/api/rays/" + encodeURIComponent(ray) + "/feed?turn=" + turn,
+        { cache: "no-store", signal: AbortSignal.timeout(20000) },
+      );
+      return response.status === 404 ? null : (await answer(response)).target;
+    };
+    const here = async (body) => {
+      if (!target || target.waiting) {
+        target = await find();
+        if (!target) {
+          // The page address of a moved project or a renamed workspace forwards to the new one.
+          const page = await fetch(at.pathname + at.search, {
+            signal: AbortSignal.timeout(20000),
+          });
+          const now = new URL(page.url).pathname.split("/")[3];
+          if (!page.redirected || !now || now === ray) throw gone();
+          ray = now;
+          target = await find();
+        }
+        if (!target) throw gone();
+        if (target.waiting) return { waiting: true };
+      }
+      return answer(
+        await withPageToken(
+          "/api/rays/" +
+            encodeURIComponent(ray) +
+            "/chats/" +
+            encodeURIComponent(target.chat) +
+            "/turns/" +
+            turn,
+          JSON.stringify(body),
+          AbortSignal.timeout(20000),
+        ),
+      );
+    };
+    const elsewhere = async (body) => {
+      const response = await withPageToken(
+        "/api/board/remote-turn",
+        JSON.stringify({ ...body, link: href }),
+        AbortSignal.timeout(30000),
+      );
+      if (response.status === 404) return leave();
+      const data = await answer(response);
+      if (!data.target) throw gone();
+      return data.target.waiting ? { waiting: true } : data.details;
+    };
+    openTurnDetails(null, turn, {
+      href,
+      ask: at.origin === location.origin ? here : elsewhere,
+    });
   }
   function linkAskedDecisions(html, turn) {
     const ends = new Map(
@@ -9950,9 +10011,10 @@ export async function mountWorkspaceLegacy({
       }
       return;
     }
-    if (link.dataset.producedTurn) {
+    if (link.dataset.producedMessage) {
+      if (access) return;
       event.preventDefault();
-      openProducedTurn(link.dataset.producedProject, link.dataset.producedTurn);
+      openSentTurn(link);
       return;
     }
     if (openChatDocument(event, link) || !link.dataset.decision) return;
@@ -10153,14 +10215,19 @@ export async function mountWorkspaceLegacy({
     );
   // Owner 23 Dec: Copy reference works at once (the turn is already known), the summary comes first, and a step's commands,
   // output and raw data load when that step is reached. A failed load says so plainly and offers Retry.
-  function openTurnDetails(id, turn) {
+  // With sent, the turn belongs to another chat: sent.ask reads it and sent.href is its own link.
+  function openTurnDetails(id, turn, sent) {
     delete panel.dataset.traceJump;
-    const url = thisChatUrl(id) + "/turns/" + encodeURIComponent(turn);
+    const url = sent
+      ? sent.href
+      : thisChatUrl(id) + "/turns/" + encodeURIComponent(turn);
     const ref =
+      sent?.href ??
       location.origin + location.pathname + location.search + "#turn-" + turn;
     const request = { inspection: url },
       open = () => panelCard === request;
     const ask = async (body) => {
+      if (sent) return sent.ask(body);
       const response = await withPageToken(
         url,
         JSON.stringify(body),
@@ -10193,8 +10260,11 @@ export async function mountWorkspaceLegacy({
       wireCopyReference(ref);
       panel.classList.add("wide");
     };
-    const load = async () => {
-      frame(h("p", { key: "note", class: "mute", role: "status" }, "Loading…"));
+    const load = async (again) => {
+      if (again !== true)
+        frame(
+          h("p", { key: "note", class: "mute", role: "status" }, "Loading…"),
+        );
       let data;
       try {
         data = await ask({});
@@ -10204,9 +10274,24 @@ export async function mountWorkspaceLegacy({
         pbody.querySelector("[data-retry]").onclick = load;
         return;
       }
-      if (open()) draw(data);
+      if (!open()) return;
+      if (data.waiting) {
+        if (again !== true)
+          frame(
+            h(
+              "p",
+              { key: "note", class: "mute", role: "status" },
+              "Waiting. This request has not started yet; it opens here when it does.",
+            ),
+          );
+        setTimeout(() => open() && load(true), 3000);
+        return;
+      }
+      draw(data);
     };
     const draw = (data) => {
+      // Deleting works on the open chat only.
+      if (sent || id !== activeChat) data.deletable = false;
       panelRender(turnTraceNode(data));
       wireCopyReference(ref);
       const del = pbody.querySelector("#delete-turn");

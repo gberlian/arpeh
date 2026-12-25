@@ -139,6 +139,14 @@ Copy reference works as soon as the window opens. The summary and the step list 
 
 ![[../../board/src/client/workspace-legacy.js#openTurnDetails]]
 
+A Sent to link under a reply opens the same window for the turn its request started, over the current page. A request that has not started yet says so and opens when it does.
+
+![[../../board/src/client/workspace-legacy.js#openSentTurn]]
+
+A turn on a connected board is read through this board; a board that is not connected keeps the normal link.
+
+![[../../board/src/remote-turn.ts#remoteTurn]]
+
 ![[../../board/src/harness/project-chats.ts#projectChatTurnDetails]]
 
 ## Tool arguments that do not parse
