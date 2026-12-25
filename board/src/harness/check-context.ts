@@ -15,7 +15,7 @@ export const CHECK_GUIDE = `Import only the helpers you use from "${CHECK_LIB}" 
 - await runTests("bun test", { cwd }) runs the whole suite, only for a requirement that the tests pass.
 - await waitForPage(url, { contains: "expected text", timeout: 5000 }) verifies a reachable page.
 - await browser(url, { width: 390, height: 844 }).evaluate(() => document.documentElement.scrollWidth <= innerWidth) returns a browser assertion result for expect().
-- Browser checks can chain click(selector), type(text), press(key), waitFor(selector), or wait(ms) before evaluate(), text(), or screenshot(file). Each terminal call opens a fresh page and replays the steps.
+- Browser checks can chain click(selector), hover(selector), clickAt(x, y), type(text), press(key), waitFor(selector), or wait(ms) before evaluate(), text(), or screenshot(file). Each terminal call opens a fresh page and replays the steps.
 - await serviceRunning(name) gives the verified service pid and port. projectPort() gives the workspace default.
 Other helpers include pageText, expectTimeNear, linkAnswers, readSupplied, outsideReport, and judge.`;
 
