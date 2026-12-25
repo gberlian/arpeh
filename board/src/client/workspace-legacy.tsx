@@ -625,6 +625,22 @@ export async function mountWorkspaceLegacy({
       form.dataset.over = over ? "1" : "";
       button.disabled = !!over || !!form.dataset.sending;
       output.textContent = over;
+      // A wrapped warning can make the sticky bar taller than the panel's scroll padding.
+      const field = document.activeElement;
+      if (
+        over &&
+        field instanceof HTMLTextAreaElement &&
+        form.contains(field)
+      ) {
+        const panel = form.closest("aside.panel");
+        const bar = output.closest(".dec-bar");
+        if (panel && bar) {
+          const overlap =
+            field.getBoundingClientRect().bottom -
+            bar.getBoundingClientRect().top;
+          if (overlap > 0) panel.scrollTop += Math.ceil(overlap) + 8;
+        }
+      }
     }
     return over;
   }

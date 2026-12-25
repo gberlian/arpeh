@@ -1286,6 +1286,7 @@ test("the Repo and Services tabs are in the sidebar and Settings opens only on t
         "chat",
         "decisions",
         "documents",
+        "files",
         "code",
         "services",
         "skills",
@@ -1431,10 +1432,26 @@ test("a finished message keeps Delete in a three-dot menu on its row, hidden unt
       '!!document.querySelector("#parallel-log .agent-turn-activity")',
       { timeout: 15000 },
     );
-    const r = (await page.evaluate(
-      '(() => { const m = document.querySelector("#parallel-log .agent-turn-activity details.turn-menu"); return { menu:!!m, del:!!(m && m.querySelector("[data-delete-turn]")), loose:document.querySelectorAll("#parallel-log .turn.session > [data-delete-turn]").length, opacity:m ? getComputedStyle(m.querySelector("summary")).opacity : "" }; })()',
-    )) as any;
-    expect(r).toEqual({ menu: true, del: true, loose: 0, opacity: "0" });
+    const menu = "#parallel-log .agent-turn-activity details.turn-menu";
+    const summary = menu + " summary";
+    const remove = menu + " [data-delete-turn]";
+    await page.mouse.move(1, 1);
+    const hover = await page.evaluate(
+      () => matchMedia("(hover: hover)").matches,
+    );
+    const opacity = () =>
+      page.$eval(summary, (el: Element) => getComputedStyle(el).opacity);
+    expect(
+      await page.$("#parallel-log .turn.session > [data-delete-turn]"),
+    ).toBeNull();
+    // On devices without hover the menu must stay discoverable.
+    expect(await opacity()).toBe(hover ? "0" : "1");
+    await page.hover(summary);
+    expect(await opacity()).toBe("1");
+    await page.click(summary);
+    await page.waitForSelector(remove, { visible: true, timeout: 3000 });
+    await page.mouse.move(1, 1);
+    expect(await opacity()).toBe("1");
   });
 }, 60000);
 

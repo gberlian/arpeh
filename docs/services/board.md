@@ -710,6 +710,8 @@ One limit covers the text of a whole answer, on the board, on a shared link and 
 
 ![[../../board/src/decision-limits.ts#overAnswerLimit]]
 
+![[../../board/src/client/workspace-legacy.tsx#checkAnswerLength]]
+
 **Change answer** opens the same form with the current answer in it. The replaced answers stay in the answer's own file under `earlier`.
 
 ![[../../board/src/decisions.ts#record]]
