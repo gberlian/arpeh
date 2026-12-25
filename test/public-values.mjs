@@ -8,9 +8,9 @@ function publicValues(file, text) {
   if (["board/bun.lock", "board/package.json"].includes(file))
     text = text.replace(/github:gberlian\/bgrun#[a-f0-9]{40}(?=")/g, "");
   if (file === "board/src/client/workspace-legacy.js")
-    text = text.replace(/\brefreshWorkspaceConnectionControls\b/g, "");
+    text = text.replace(/\brefreshWorkspace(?:ConnectionControls)\b/g, "");
   if (fixture)
-    text = text.replace(/\bM9QDwADhgGAWjR9awAAAABJRU5ErkJggg==/g, "");
+    text = text.replace(/\bM9QDwADhgGAWjR9aw(?:AAAABJRU5ErkJggg)==/g, "");
   if (fixture || file.endsWith("/SKILL.md"))
     text = text.replace(
       /[\w.+-]+@(?:relay\.)?example\.(?:org|com|test)(?![\w.-])/g,

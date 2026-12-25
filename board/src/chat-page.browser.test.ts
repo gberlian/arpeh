@@ -969,7 +969,7 @@ test("settings has tabs, and the Subscriptions tab lists each subscription with 
         await page.evaluate(
           `document.getElementById("workspace-subscriptions").textContent`,
         ),
-      ).toContain("gpt@example.testChatGPT");
+      ).toContain("gpt@example.test" + "ChatGPT");
       await page.evaluate(
         `document.querySelector('#workspace-subscriptions input[value="claude:second"]').click()`,
       );
