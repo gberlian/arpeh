@@ -1,6 +1,6 @@
 import { currentModels, fillModelMenu } from "./model-menu";
 import { mountTeamPeople } from "./team-people";
-import { mountSubscriptions } from "./subscriptions.js";
+import { mountSubscriptions } from "./subscriptions";
 // The old controller still shares state across chat, cards and settings. Keep new UI in imported components.
 import { h, render as tradRender, Fragment } from "tradjs/client";
 import { esc, ago, post } from "./page-shared.js";

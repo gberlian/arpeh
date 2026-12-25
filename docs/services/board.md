@@ -103,7 +103,7 @@ Anthropic allows a Claude subscription only in its own program. The board downlo
 
 ChatGPT's normal sign-in page returns to the computer that runs the board. A teammate, or the owner on another device, gets a one-time code instead:
 
-![[../../board/src/client/subscriptions.js#ChatGPTCodeSignIn]]
+![[../../board/src/client/subscriptions.tsx#ChatGPTCodeSignIn]]
 
 ![[../../board/src/harness/subscriptions.ts#startSubscriptionSignIn]]
 

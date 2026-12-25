@@ -16,4 +16,6 @@ With PowerShell 7, also run `pwsh -NoProfile -File test/clean-install.ps1`,
 
 Do not copy real conversations, private instructions, private product names, local paths, credentials, customer data, or internal incident records into examples or documentation. Check every new string, filename, screenshot, and archive before proposing publication. Add generic patterns to `test/deny-list.txt`, not private identifiers. The deny-list file is excluded from its own literal scan by design; the scanner still inspects all files with the structural patterns.
 
+Write the board's browser interface (`board/src/client`) in `.tsx` files with tags, never with hand-written `h()` calls.
+
 Code changes need an executable test. Documentation changes need a clear command or linked official reference. The checked-in demo must stay network-free, dependency-free, and usable without an AI account.
