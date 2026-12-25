@@ -177,10 +177,27 @@ export function readZip(zipPath) {
   return normalizeFiles(files);
 }
 
+// Repositories already read in this scan: starting git is slow on Windows, so shared facts are read once per scan.
+const current = new Set();
+function replyTips(repo) {
+  const tips = new Map();
+  const format = '--format=%(refname)%00%(objectname)%00%(parent)%00%(contents:subject)';
+  for (const line of git(repo, ['for-each-ref', format, 'refs/heads/reply/']).text.split('\n')) {
+    const [ref, commit, parents, subject] = line.split('\0');
+    if (commit) tips.set(ref, { commit, parent: parents.split(' ')[0], subject });
+  }
+  return tips;
+}
 function repoInfo(repo) {
+  if (current.has(repo)) return cache.get(repo);
   const head = git(repo, ['rev-parse', 'HEAD']).text.trim();
+  const tips = replyTips(repo);
   const cached = cache.get(repo);
-  if (cached?.head === head) return cached;
+  if (cached?.head === head) {
+    Object.assign(cached, { tips, index: null });
+    current.add(repo);
+    return cached;
+  }
   const byBase = new Map(), dirs = new Set(), dirPaths = new Set(), modes = new Map(), names = new Set();
   const raw = git(repo, ['ls-tree', '-r', '-z', 'HEAD']).out;
   for (const entry of raw.toString('utf8').split('\0')) {
@@ -200,8 +217,9 @@ function repoInfo(repo) {
       dirPaths.add(pieces.slice(0, j).join('/'));
     }
   }
-  const value = { repo, head, byBase, dirs, dirPaths, modes, names };
+  const value = { repo, head, byBase, dirs, dirPaths, modes, names, tips, index: null };
   cache.set(repo, value);
+  current.add(repo);
   return value;
 }
 
@@ -326,16 +344,12 @@ function buildBranch(repo, job, files, target, dry) {
     if (!meta(name)) hasher.update('\0').update(name).update('\0').update(body);
   }
   const digest = hasher.digest('hex').slice(0, 16);
-  const found = git(repo, ['rev-parse', '--verify', '-q', ref], { allowFailure: true });
-  const oldTip = found.code === 0 ? found.text.trim() : '';
-  if (oldTip && !generatedTip(repo, oldTip)) {
+  const tip = info.tips.get(ref), oldTip = tip?.commit ?? '';
+  if (oldTip && !tip.subject.startsWith(`${MARK} ${VERSION} `)) {
     return { branch, base: branchBase(repo, oldTip), compare: oldTip,
       state: 'kept', note: 'Human commits on the reply branch were preserved.' };
   }
-  const parent = oldTip
-    ? git(repo, ['rev-parse', `${oldTip}^`], { allowFailure: true }).text.trim() : '';
-  if (!dry && oldTip && parent === head &&
-      git(repo, ['log', '-1', '--format=%s', oldTip]).text.includes(`digest=${digest}`)) {
+  if (!dry && oldTip && tip.parent === head && tip.subject.includes(`digest=${digest}`)) {
     return { branch, base: head, compare: oldTip, state: 'fresh', note: '' };
   }
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'diamond-index-'));
@@ -348,7 +362,11 @@ function buildBranch(repo, job, files, target, dry) {
       env.GIT_OBJECT_DIRECTORY = objects;
       env.GIT_ALTERNATE_OBJECT_DIRECTORIES = path.resolve(repo, objectPath);
     }
-    git(repo, ['read-tree', head], { env });
+    if (info.index) fs.writeFileSync(env.GIT_INDEX_FILE, info.index);
+    else {
+      git(repo, ['read-tree', head], { env });
+      info.index = fs.readFileSync(env.GIT_INDEX_FILE);
+    }
     const seen = new Set();
     let applied = 0;
     for (const [name, body] of files) {
@@ -489,6 +507,7 @@ function writeIndex(filename, results) {
 
 /** A single scan; dry-run hashes into a disposable object directory only. */
 export function scan({ inbox, repos, out, dry = false, maxAgeHours = 6 }) {
+  current.clear();
   inbox = path.resolve(inbox);
   if (!fs.statSync(inbox).isDirectory()) throw new Error('Inbox is not a directory');
   const candidates = listRepos(repos);
