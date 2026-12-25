@@ -15,7 +15,7 @@ Follow the README for a managed install. The default install creates `~/rays/dem
 
 Use `--root` and `--port` at installation to set the project folder and board port. The environment variables `RAYS_ROOT` and `RAY_BOARD_PORT` set the same defaults. Select the agent with `--agent claude-code`, `--agent codex`, or `--agent claude-desktop`. PowerShell uses `-Root`, `-Port`, and `-Agent`. At launch, `RAY_AGENT_BIN` overrides the agent executable and `RAY_NO_BROWSER=1` prints the board URL without launching a browser. For offline development, `RAY_RUNTIME=node` explicitly selects Node.js 22.13 or newer.
 
-To uninstall, run `bash install.sh --uninstall` or `.\install.ps1 -Uninstall` in the checkout. The default uninstall preserves your projects. The explicit `--purge` or `-Purge` option permanently deletes the installer-created project folder, including your work.
+To uninstall, run `bash install.sh --uninstall` or `.\install.ps1 -Uninstall` in the checkout. The default uninstall preserves your projects. It also removes the skills the board added to your skills folder, except any you changed. The explicit `--purge` or `-Purge` option permanently deletes the installer-created project folder, including your work.
 
 The npm package is `arpeh`: `bunx arpeh` installs and starts the board, and running it again after a release upgrades it. The release notes describe publication. The portability notes cover runtime and platform differences.
 

@@ -759,3 +759,15 @@ Owner agents see the assignment before acting. `board_status` reads the current 
 ![[../../board/src/remote-services.ts#remoteServiceHint]]
 
 ![[../../board/src/remote-services.ts#remoteStatusText]]
+
+## Uninstalling
+
+The board records the skills it copied and takes back only those that are unchanged.
+
+![[../../board/src/seeded-skills.ts#noteSeededSkills]]
+
+![[../../board/src/seeded-skills.ts#removeSeededSkills]]
+
+It then leaves the service manager's list, and removes that program's folder only when it was created for this board and lists nothing else.
+
+![[../../board/src/service.ts#forgetBoard]]
