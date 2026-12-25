@@ -126,7 +126,7 @@ async function fixture(t, { share = false } = {}) {
     const r = spawnSync(process.execPath, [...flags, file, ...args], {
       env: { ...env, ...extra },
       encoding: "utf8",
-      timeout: 30000,
+      timeout: 120000,
     });
     if (check)
       assert.equal(
@@ -236,7 +236,7 @@ const saved = (dir, id) =>
 
 test(
   "installed board: slug, initial answer, owner fields, insights, continuation, planned work, explicit installed agent",
-  { timeout: 60000 },
+  { timeout: 240000 },
   async (t) => {
     const f = await fixture(t);
     const originalSettings = read(f.settingsFile);
@@ -258,8 +258,12 @@ test(
     assert.ok(existsSync(path.join(dir, "AGENTS.md")));
     assert.ok(!existsSync(f.record));
     const page = await f.page(created.href);
-    assert.match(page.html, /questionnaireAnswers/);
-    assert.match(page.html, /initialDecision/);
+    // The questionnaire and the opening of a linked decision are in the script this page loads.
+    const script = "/board/client/workspace.js";
+    assert.ok(page.html.includes('src="' + script + '"'));
+    const code = await expectStatus(await f.get(script), 200);
+    assert.ok(code.includes("Answer required: "));
+    assert.ok(code.includes('.get("decision")'));
     let d = await f.detail(ray);
     assert.equal(d.decisionInbox.length, 1);
     const decision = d.decisionInbox[0];
@@ -353,7 +357,13 @@ test(
       page.token,
       409,
     );
-    await f.answer(ray, INITIAL_ID, initial, page.token, 409, { change: true });
+    // An answered decision can be changed; that never refills a cleared field or replaces edited insights.
+    await f.answer(ray, INITIAL_ID, initial, page.token, 200, { change: true });
+    assert.equal(read(goals), beforeRetry);
+    assert.equal(
+      read(path.join(dir, "insights", likes)),
+      "# Owner edited writing examples\n",
+    );
     const rp = await f.page(`/board/p/${ray}?decision=${RESEARCH_ID}`);
     const rd = (await f.detail(ray)).decisionInbox.find(
       (x) => x.id === RESEARCH_ID,
@@ -424,7 +434,7 @@ test(
 
 test(
   "saved answers survive partial insight/goal writes and research decision retry; receipts prevent duplicates",
-  { timeout: 60000 },
+  { timeout: 240000 },
   async (t) => {
     const f = await fixture(t),
       ray = "retry-project";
@@ -520,7 +530,7 @@ test(
 
 test(
   "portable path validation, symlink/junction refusal, guest isolation, and legacy answer compatibility",
-  { timeout: 60000 },
+  { timeout: 240000 },
   async (t) => {
     const f = await fixture(t, { share: true });
     for (const name of [

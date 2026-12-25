@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
   closeSync,
+  existsSync,
   openSync,
   mkdirSync,
   readFileSync,
@@ -127,6 +128,42 @@ function startUnderBgrun(s: Settings, dir: string): boolean {
     true,
   );
 }
+function lastLines(file: string): string {
+  try {
+    const lines = readFileSync(file, "utf8").trim().split("\n").slice(-20);
+    return "\n" + lines.join("\n");
+  } catch {
+    return "";
+  }
+}
+/** After uninstalling, the board leaves bgrun's list. A bgrun folder made for this board goes too when nothing else is listed. */
+export function forgetBoard(s: Settings) {
+  const store = path.join(home(), ".bgr");
+  if (process.env.APETOWN_NO_BGRUN || !existsSync(store)) return;
+  const name = boardProcessName(s);
+  bgrun(["--delete", name], true);
+  if (!s.ownsBgrun) return;
+  const bun = process.versions.bun ? process.execPath : "bun";
+  for (const [cmd, args] of [
+    ["bgrun", ["--json"]],
+    [bun, ["x", "bgrun", "--json"]],
+  ] as [string, string[]][]) {
+    const listed = spawnSync(cmd, args, {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 60_000,
+    });
+    if (listed.error || listed.status !== 0) continue;
+    try {
+      const rows = JSON.parse(listed.stdout) as { name: string }[];
+      if (Array.isArray(rows) && rows.every((row) => row.name === name))
+        rmSync(store, { recursive: true, force: true, maxRetries: 5 });
+    } catch {
+      /* An unreadable list is never taken as empty. */
+    }
+    return;
+  }
+}
 export async function startBoard(s: Settings) {
   const state = await health(s);
   if (state === "owned") return;
@@ -186,7 +223,10 @@ export async function startBoard(s: Settings) {
   await killRecorded();
   throw (
     failure ??
-    new Error(`Board did not start; see ${path.join(dir, "board.log")}`)
+    new Error(
+      `Board did not start; see ${path.join(dir, "board.log")}` +
+        lastLines(path.join(dir, "board.log")),
+    )
   );
 }
 export async function stopBoard(s: Settings) {

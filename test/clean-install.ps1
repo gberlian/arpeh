@@ -28,7 +28,7 @@ try {
   $jsxPkg = Join-Path $boardDir 'node_modules/jsx-ai/package.json'
   if (-not (Test-Path -LiteralPath $jsxPkg)) { throw 'jsx-ai not installed next to the board' }
   $jsxVersion = (Get-Content -Raw -LiteralPath $jsxPkg | ConvertFrom-Json).version
-  if ($jsxVersion -notmatch '^0\.22\.') { throw "Unexpected jsx-ai version $jsxVersion" }
+  if ($jsxVersion -notmatch '^0\.23\.') { throw "Unexpected jsx-ai version $jsxVersion" }
   $settingsJson = Get-Content -Raw -LiteralPath (Join-Path $env:HOME '.arpe/settings.json') | ConvertFrom-Json
   Push-Location $boardDir
   try { $loaded = & $settingsJson.runtime @($settingsJson.runtimeArgs) -e "const m=await import('./src/harness/runner.tsx'); console.log(typeof m.runTurn)" } finally { Pop-Location }

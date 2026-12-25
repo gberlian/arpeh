@@ -19,6 +19,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install the board's libraries
+        working-directory: board
+        run: bun install --frozen-lockfile
       - name: Node test suite
         run: node --test test/index.js test/arpe-demo-example.test.mjs test/npx-install.test.mjs test/sharing.test.mjs
       - name: Clean installation and disclosure scan (Bash)

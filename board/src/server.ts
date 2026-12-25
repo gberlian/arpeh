@@ -162,8 +162,14 @@ const readingFonts = new Map(
     readFileSync(new URL("./vendor/fonts/" + name, import.meta.url)),
   ]),
 );
-import { seedBundledSkills } from "./harness/skills.ts";
-if (process.env.NODE_ENV !== "test") seedBundledSkills();
+import { seedBundledSkills, skillsRoot } from "./harness/skills.ts";
+import { noteSeededSkills } from "./seeded-skills.ts";
+if (process.env.NODE_ENV !== "test")
+  noteSeededSkills(
+    path.join(installDir(), "seeded-skills.json"),
+    skillsRoot(),
+    seedBundledSkills(),
+  );
 const s = settings();
 process.env.APETOWN_WORKSPACE_ROOT = s.root;
 // Owner 7 Dec: GOALS.md plan lines are requirement cards, synced whenever GOALS.md changes (a backup is kept first).
