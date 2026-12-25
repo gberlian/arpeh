@@ -683,28 +683,58 @@ aside.panel:has(.dec-bar) { scroll-padding-bottom:90px; }
 }
 `;
 
-export function projectsPage(token = ""): string {
-  return `${HEAD("Workspaces")}<body>
+export function projectsPage(
+  token = "",
+  starter: ReturnType<typeof import("./welcome").welcomeState> = null,
+): string {
+  return `${HEAD("Home")}<body>
 ${boardNav("workspaces", '<button id="new" hidden>New workspace</button>')}
 <style>${SUBSCRIPTIONS_CSS}
-.home-section { max-width:1400px; margin:0 auto; }
-.home-section > h2 { margin:26px 18px 8px; font-size:calc(18px * var(--font-scale)); font-weight:600; }
-.home-section > .home-note { margin:0 18px 10px; color:var(--mute); }
-#home-settings .settings-page { max-width:640px; margin:0; padding:0 18px; }
-#home-subscriptions { padding-bottom:48px; }
-#home-subscriptions > :is(div, output) { display:block; max-width:604px; margin:0 18px; }
+.home-section{max-width:960px;margin:22px auto;padding:0 18px;box-sizing:border-box}
+.home-section h2,.home-section summary{font-size:16px;font-weight:600;cursor:pointer;margin:12px 0}
+#home-workspaces .list{max-height:42vh;overflow:auto}
+#home-workspaces .prow{padding:10px 0;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto}
+#home-workspaces .name{font-size:15px}
+#home-setup{display:grid;grid-template-columns:1fr 1.6fr;gap:18px;margin-top:clamp(18px,6vh,64px)}
+#home-setup>div:first-child>*:not(h1){width:100%;box-sizing:border-box}#home-setup>div:first-child{counter-reset:step}#home-setup>div:first-child>:not(h1):before{counter-increment:step;content:counter(step) "  ·  "}#home-setup>div:first-child>[data-done=true]:not(h1):before{content:"✓  "}#home-setup>*{min-width:0}#home-setup h1{font-size:25px;margin:0 0 14px;letter-spacing:-.6px}
+#home-setup p{margin:0 0 14px;line-height:1.55}
+#home-setup :is(button,a),#home-connect{font:inherit;display:block;white-space:normal;text-align:left;padding:10px 12px;border:1px solid var(--rule);background:transparent;color:var(--text);border-radius:9px;cursor:pointer;text-decoration:none;margin:6px 0}
+#home-setup :is(button,a):hover{background:var(--hover)}
+#home-setup [data-done=true]:before{content:'✓ ';color:#199369}
+#home-setup .start-card{padding:20px;border-radius:14px;border:1px solid var(--rule);box-shadow:0 6px 22px #18275509}
+#home-setup #welcome-example{color:var(--text);background:var(--hover);font-size:14px}
+#home-setup textarea{width:100%;box-sizing:border-box;background:var(--ink);color:var(--text);border:1px solid var(--rule);border-radius:9px;padding:12px;resize:vertical;font:inherit;font-size:16px;margin-top:10px}
+#home-setup #welcome-send{background:var(--text);color:var(--ink);margin-left:auto}
+#home-setup small{color:var(--mute)}
+#home-subscriptions{margin:auto;background:var(--ink);color:var(--text);border:1px solid var(--rule);border-radius:14px;width:min(560px,94vw);padding:20px;max-height:88dvh;overflow:auto}
+#home-subscriptions::backdrop{background:#15244455}
+#home-settings .settings-page{max-width:640px;margin:0}
+@media(max-width:680px){#home-setup{grid-template-columns:1fr;gap:10px}#home-setup .start-card{padding:14px}#home-setup h1{font-size:21px;margin-bottom:6px}#home-setup :is(button,a){padding:7px 10px}#home-workspaces .prow{grid-template-columns:1fr auto}#home-workspaces .vision{display:none}}
 #home-subscriptions .subscription-signin input { background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; padding:5px; font:inherit; }
 #board-subscriptions-status { color:var(--mute); margin-top:6px; }
 .subscription-usage { display:block; color:var(--mute); }
 </style>
-<section class="home-section" id="home-workspaces"><h2>Workspaces</h2>
+${
+  starter
+    ? `<section class="home-section" id="home-setup" data-id="${esc(starter.id)}">
+<div><h1>Welcome to Arpeh</h1>
+<button id="home-connect">Connect a subscription</button><button id="home-try" data-done="${starter.tried}">Try chat</button><a id="home-create" data-done="${starter.created}" href="/board/p/personal?new=1">Create your own project</a></div>
+<div class="start-card"><p>Each project has its own chat, files and goals. Tell your agent what you want to build. It can make changes, check its work and ask you for decisions.</p>
+<button id="welcome-example">Show me how to start my first project.</button>
+<textarea id="welcome-draft" rows="2" maxlength="16000" aria-label="Message your agent" placeholder="What would you like to build?"></textarea>
+<small id="welcome-hint" role="status">Connect ChatGPT, Claude or a Custom URL to send. Keep keys out of chat.</small><button id="welcome-send">Connect to send</button>
+<a id="welcome-open" href="/board/p/personal?project=${esc(starter.id)}&amp;pane=chat" ${starter.tried ? "" : "hidden"}>Continue chat →</a></div></section>`
+    : ""
+}
+<section class="home-section" id="home-workspaces"><h2>Recent workspaces</h2>
 <main class="list" id="list"></main>
 <div style="padding:0 18px" id="connected-companies"></div></section>
-<section class="home-section" id="home-settings"><h2>Board settings</h2><p class="home-note">These apply to every workspace on this computer.</p>
-<section id="settings" class="settings-page"><form id="floor-form"><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label hidden>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label hidden>Workspaces folder <input type="text" name="raysRoot" spellcheck="false" required><output id="workspace-folder-status" aria-live="polite"></output></label><label hidden>New project repositories <input type="text" name="codeRoot" spellcheck="false" required></label></div></form></section></section>
-<section class="home-section" id="home-subscriptions"><h2>Default subscriptions</h2><p class="home-note">Every workspace sends its requests through the one marked Board default, unless it picked its own in its settings.</p>
+<section class="home-section"><button id="manage-connections">${starter ? "Subscriptions" : "Connect a subscription"}</button></section>
+<details class="home-section" id="home-settings"><summary>Board settings</summary><p class="home-note">These apply to every workspace on this computer.</p>
+<section id="settings" class="settings-page"><form id="floor-form"><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label hidden>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label hidden>Workspaces folder <input type="text" name="raysRoot" spellcheck="false" required><output id="workspace-folder-status" aria-live="polite"></output></label><label hidden>New project repositories <input type="text" name="codeRoot" spellcheck="false" required></label></div></form></section></details>
+<dialog class="home-section" id="home-subscriptions"><button style="float:right" id="close-connect">Close</button><h2>Connect a subscription</h2><p>ChatGPT · Claude · Custom URL</p><p class="home-note">Every workspace sends its requests through the one marked Board default, unless it picked its own in its settings.</p>
 <div id="board-subscriptions"></div>
-<output id="board-subscriptions-status" role="status"></output></section>
+<output id="board-subscriptions-status" role="status"></output></dialog>
 <section class="new-workspace-inline" id="onb" hidden></section>
 ${clientEntry("home", { token })}</body></html>`;
 }

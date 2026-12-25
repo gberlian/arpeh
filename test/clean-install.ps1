@@ -22,7 +22,7 @@ try {
   Install-Run @()
   $bin = Join-Path $env:HOME '.arpe/bin'; if (([Environment]::GetEnvironmentVariable('Path','User') -split ';') -notcontains $bin) { throw 'User PATH entry missing' }; $env:Path = "$bin;$oldPath"
   $arpe = (Get-Command arpe.cmd -ErrorAction Stop).Source
-  if (@(& $arpe list | Where-Object { $_ }).Count -ne 0 -or $LASTEXITCODE -ne 0) { throw 'Installer made a project nobody asked for' }
+  if (((& $arpe list) -join ',') -ne 'personal' -or $LASTEXITCODE -ne 0) { throw 'Expected only the personal workspace' }
   & $arpe new demo 'A small demo of the RPM board'; if ($LASTEXITCODE -ne 0) { throw 'arpe new demo failed' }
   $boardDir = Join-Path $env:HOME '.arpe/board'
   $jsxPkg = Join-Path $boardDir 'node_modules/jsx-ai/package.json'
@@ -48,7 +48,7 @@ try {
   $numeric = Invoke-WebRequest -UseBasicParsing ("http://" + (@(127,0,0,1) -join '.') + ":$env:RAY_BOARD_PORT/board")
   if ($numeric.StatusCode -ne 200) { throw 'Board does not answer on the numeric loopback address' }
   $data = Invoke-RestMethod "$base/api/board/projects"
-  if ((($data.projects.ray | Sort-Object) -join ',') -ne 'demo,demo2') { throw 'Unexpected projects' }
+  if ((($data.projects.ray | Sort-Object) -join ',') -ne 'demo,demo2,personal') { throw 'Unexpected projects' }
   foreach ($name in @('demo','demo2')) {
     if ((Invoke-WebRequest -UseBasicParsing "$base/board/p/$name").StatusCode -ne 200) { throw 'Project page failed' }
     $p = Invoke-RestMethod "$base/api/board/project/$name"

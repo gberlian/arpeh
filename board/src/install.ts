@@ -215,6 +215,8 @@ async function install(args: string[]) {
   );
   writeFileSync(file, JSON.stringify(s, null, 2) + "\n", { mode: 0o600 });
   mkdirSync(root, { recursive: true });
+  if (!old && !extra.length && !readdirSync(root).length)
+    writeFileSync(path.join(dir, "welcome.pending"), "", { flag: "wx" });
   copyMissing(path.join(source, "templates"), path.join(root, "templates"));
   mkdirSync(path.join(root, "tools"), { recursive: true });
   for (const n of [
@@ -233,7 +235,6 @@ async function install(args: string[]) {
       path.join(root, "README.md"),
       '# Rays\n\nOpen the shared board with `arpe board`. Create a project with `arpe new NAME "Mission"`. The active list is rays.txt; project GOALS.md files are the source of truth. Edit those files and keep each resume note current.\n',
     );
-  // No demo project: a project without an agent swallowed a stranger's messages (1 Dec). Projects come from + New project.
   for (const name of [...new Set(extra)])
     if (!existsSync(path.join(root, name, "GOALS.md")))
       newRay(s, name, `Improve ${name}`);

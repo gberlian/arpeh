@@ -2,7 +2,8 @@
 set -euo pipefail
 REPO=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 TMP=$(mktemp -d); export HOME="$TMP/home with spaces"; mkdir -p "$HOME"
-unset RAYS_ROOT RAY_BOARD_PORT BUN_INSTALL
+unset RAYS_ROOT RAY_BOARD_PORT BUN_INSTALL APETOWN_TEST_DIR APETOWN_HOME APETOWN_WORKSPACE_ROOT APETOWN_PIN_SUBSCRIPTIONS APETOWN_CLAUDE_SUBSCRIPTION
+export npm_config_cache="$TMP/npm-cache"
 export RAY_NO_BROWSER=1 RAY_RESTORE_MANUAL=1 BUN_RUNTIME_TRANSPILER_CACHE_PATH="$TMP/bun-transpiler-cache"
 export BUN_INSTALL_CACHE_DIR="${BUN_INSTALL_CACHE_DIR:-$TMP/bun-install-cache}"
 # A free port avoids interfering with a developer's running board.
@@ -23,7 +24,8 @@ bash "$REPO/install.sh"
 source "$HOME/.profile"
 command -v apetown
 command -v arpe
-[[ -z $(apetown list) ]]
+apetown list | grep -Fx personal
+curl -fsS "http://localhost:$RAY_BOARD_PORT/api/rays/personal/projects" | node -e 'const p=JSON.parse(require("fs").readFileSync(0)).projects;console.log(p.map(x=>x.title));if(p.length!==1||p[0].title!=="Welcome to Arpeh")process.exit(1)'
 apetown new demo 'A small demo of the RPM board'
 arpe list | grep -Fx demo
 ray list >"$TMP/alias-out" 2>"$TMP/alias-err"
@@ -46,7 +48,7 @@ import { Script } from 'node:vm';
 const base=process.argv[2];
 const r=await fetch(base+'/board');assert.equal(r.status,200);const html=await r.text();
 for(const n of ['demo','demo2']) assert.ok(html.includes('/board/w/'+n+'"'));
-const j=await (await fetch(base+'/api/board/projects')).json();assert.deepEqual(j.projects.map(x=>x.ray).sort(),['demo','demo2']);
+const j=await (await fetch(base+'/api/board/projects')).json();assert.deepEqual(j.projects.map(x=>x.ray).sort(),['demo','demo2','personal']);
 for(const n of ['demo','demo2']) {const page=await fetch(base+'/board/p/'+n);assert.equal(page.status,200);for(const script of (await page.text()).matchAll(/<script>([\s\S]*?)<\/script>/g))new Script(script[1]);const p=await (await fetch(base+'/api/board/project/'+n)).json();assert.equal(p.results[0].cards.length,3);assert.equal(p.results[0].cards[0].must,true);assert.match(p.results[0].check,/resume note/i);const doc=await fetch(base+'/api/board/project/'+n+'/doc?path='+n+'/plans/resume.md');assert.equal(doc.status,200);assert.match(await doc.text(),/Project created/);}
 const run=await fetch(base+'/api/checks/run?ray=demo&goal=1',{method:'POST',headers:{origin:base}});
 assert.equal(run.status,200);
@@ -69,8 +71,10 @@ console.log('PASS sharing: owner page HTTP 200; share listener /api/board HTTP 4
 JS
 # Reinstall in place; preserve project contents, token, and sharing settings.
 old_settings=$(cat "$HOME/.arpe/settings.json")
+mv "$HOME/rays/personal" "$TMP/removed-personal"
 cp "$HOME/rays/demo2/GOALS.md" "$TMP/goals-before"
 bash "$REPO/install.sh"
+[[ ! -e "$HOME/rays/personal" ]]
 cmp "$TMP/goals-before" "$HOME/rays/demo2/GOALS.md"
 node -e 'const a=JSON.parse(process.argv[1]),b=require(process.argv[2]);for(const k of ["root","port","token","sharePort"])require("node:assert/strict").equal(a[k],b[k])' "$old_settings" "$HOME/.arpe/settings.json"
 echo 'PASS upgrade: existing project, token, root, board and share ports preserved'

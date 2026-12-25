@@ -10678,6 +10678,11 @@ export async function mountWorkspaceLegacy({
   } catch {}
   // Owner 18 Dec: the workspace page opens a project with ?project=<id>.
   const askedProject = new URLSearchParams(location.search).get("project");
+  if (
+    askedProject &&
+    new URLSearchParams(location.search).get("pane") === "chat"
+  )
+    queueMicrotask(() => setMobilePane("agents"));
   if (askedProject) {
     selectedProject = askedProject;
     try {

@@ -1,4 +1,5 @@
 /** @jsxImportSource tradjs/client */
+import { mountWelcome } from "./welcome";
 import { mountSubscriptions } from "./subscriptions";
 import { mountNewWorkspaceInline, openNewWorkspace } from "./new-workspace";
 import { render as tradRender } from "tradjs/client";
@@ -38,19 +39,21 @@ export function mountHome({ token }: { token: string }) {
     onb.hidden = true;
     tradRender(
       <>
-        {d.projects.map((p) => (
-          <a
-            class="prow"
-            key={p.ray}
-            href={"/board/w/" + encodeURIComponent(p.ray)}
-          >
-            <span class="name">{p.ray}</span>
-            <span class="vision" title={p.vision}>
-              {p.vision}
-            </span>
-            <span class="ago">{ago(p.lastActivity)}</span>
-          </a>
-        ))}
+        {d.projects
+          .sort((a, b) => Number(b.lastActivity) - Number(a.lastActivity))
+          .map((p) => (
+            <a
+              class="prow"
+              key={p.ray}
+              href={"/board/w/" + encodeURIComponent(p.ray)}
+            >
+              <span class="name">{p.ray}</span>
+              <span class="vision" title={p.vision}>
+                {p.vision}
+              </span>
+              <span class="ago">{ago(p.lastActivity)}</span>
+            </a>
+          ))}
       </>,
       list,
     );
@@ -79,6 +82,7 @@ export function mountHome({ token }: { token: string }) {
     });
   }
 
+  mountWelcome(withPageToken);
   const subscriptionManager = mountSubscriptions({ withPageToken });
 
   const floorForm = byId<HTMLFormElement>("floor-form"),

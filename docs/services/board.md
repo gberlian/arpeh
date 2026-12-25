@@ -1,5 +1,15 @@
 # Board
 
+## Home
+
+A clean installation opens the Welcome to Arpeh project on Home. The example fills the draft without sending it. Connect a subscription, review the message and choose Send to continue in the project. Existing installations go straight to recent workspaces.
+
+![[../../board/src/welcome.ts#startWelcome]]
+
+![[../../board/src/welcome.ts#welcomeState]]
+
+![[../../board/src/client/welcome.ts#mountWelcome]]
+
 ## Workspace view
 
 `/board/p/<workspace>` without a project opens the workspace view (`/board/w/<workspace>` redirects there): the project page's own layout, project cards on the left, the same chat on the right. A card slides into its project in place (the address gets `?project=`); the top bar's All projects link and the browser's Back slide out again.

@@ -170,8 +170,10 @@ if (process.env.NODE_ENV !== "test")
     skillsRoot(),
     seedBundledSkills(),
   );
+import { startWelcome, welcomeState } from "./welcome";
 const s = settings();
 process.env.APETOWN_WORKSPACE_ROOT = s.root;
+await startWelcome(installDir(), s.root);
 // Owner 7 Dec: GOALS.md plan lines are requirement cards, synced whenever GOALS.md changes (a backup is kept first).
 {
   const moved = syncAllPlanCards(s.root, projectNames(s.root));
@@ -1630,7 +1632,10 @@ async function serveBoard(
         )
         .join("");
       r = html(
-        projectsPage(decisions.issueToken()).replace(
+        projectsPage(
+          decisions.issueToken(),
+          member ? null : welcomeState(installDir(), s.root),
+        ).replace(
           '<main class="list" id="list"></main>',
           () => `<main class="list" id="list">${initial}</main>`,
         ),
