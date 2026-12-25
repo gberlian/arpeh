@@ -71,10 +71,17 @@ async function running(): Promise<Running[] | null> {
 }
 
 const started = Date.now();
-let last = "";
+let last = "",
+  misses = 0;
 for (;;) {
   const turns = await running();
+  // A busy machine can miss one reading; only five in a row give up the restart.
+  misses = turns ? 0 : misses + 1;
   if (!turns && hold) {
+    if (misses < 5) {
+      await Bun.sleep(3000);
+      continue;
+    }
     console.error("Cannot confirm idle; refusing restart.");
     process.exit(2);
   }
@@ -90,7 +97,7 @@ for (;;) {
       const confirmed = await running();
       if (!confirmed || confirmed.length) {
         release();
-        if (!confirmed || Date.now() - started >= timeoutMs) process.exit(1);
+        if (Date.now() - started >= timeoutMs) process.exit(1);
         await Bun.sleep(500);
         continue;
       }

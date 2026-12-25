@@ -550,7 +550,9 @@ async function serveBoard(
     }
     const selfOrigin = team || tailnet ? `https://${host}` : `http://${host}`;
     const sameOrigin = req.headers.origin === selfOrigin;
-    if (!team && p.startsWith("/join/")) {
+    // The server board's installer finds this line and `const member` below by their exact text.
+    // prettier-ignore
+    if(!team&&p.startsWith('/join/')) {
       await send(
         res,
         new Response(
@@ -598,10 +600,8 @@ async function serveBoard(
         )
       : undefined;
     // A login opened to further workspaces acts there as a whole-workspace teammate.
-    const member =
-      signed && asked
-        ? { ...signed, workspace: asked, fullAccess: false }
-        : signed;
+    // prettier-ignore
+    const member=signed&&asked?{ ...signed, workspace: asked, fullAccess: false }:signed;
     const fullAccess =
       member?.fullAccess === true && !member.projectId && !member.also?.length;
     const stillFull = () => {

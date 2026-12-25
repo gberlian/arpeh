@@ -441,14 +441,9 @@ export class ScopedProject {
     } catch {
       return forbidden();
     }
-    if (safe && boardAssets.has(url.pathname) && client)
-      return new Response(client, {
-        headers: {
-          "content-type": url.pathname.endsWith(".woff2")
-            ? "font/woff2"
-            : "text/javascript; charset=utf-8",
-        },
-      });
+    // The installer adds its own lines after this one, so it stays one statement.
+    // prettier-ignore
+    if (safe && boardAssets.has(url.pathname) && client) return new Response(client, { headers: { "content-type": url.pathname.endsWith(".woff2") ? "font/woff2" : "text/javascript; charset=utf-8", }, });
     if (safe && url.pathname === page) {
       const wanted = url.searchParams.get("doc") ?? "",
         prefix = `repo:${grant.projectId}/`;
@@ -458,16 +453,9 @@ export class ScopedProject {
         origin && origin !== url.origin && new URL(origin).host !== url.host
           ? origin
           : undefined;
-      const access = {
-        api: SCOPED_API,
-        projectId: grant.projectId,
-        title: project.title,
-        account: grant.id,
-        name: member.name,
-        staging: !!this.target(grant),
-        source: !!this.target(grant) && !!this.staging?.source,
-        result,
-      };
+      // The server board's installer finds this line by its exact text.
+      // prettier-ignore
+      const access = { api: SCOPED_API, projectId: grant.projectId, title: project.title, account: grant.id, name: member.name, staging: !!this.target(grant), source: !!this.target(grant) && !!this.staging?.source, result };
       // Same shell, theme, locale, personal sidebar and workspace bundle. Never issue an owner token.
       const shell = projectPage(
         grant.workspace,

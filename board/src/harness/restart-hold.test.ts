@@ -279,3 +279,38 @@ test("an idle chat starts while a long turn in another workspace delays the upda
     rmSync(root, { recursive: true, force: true });
   }
 }, 20000);
+
+test("one missed status reading does not cancel the restart", async () => {
+  const { root } = workspace();
+  let asked = 0;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () =>
+      asked++ === 0
+        ? new Response("busy", { status: 503 })
+        : Response.json({ turns: [] }),
+  });
+  try {
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        fileURLToPath(new URL("../wait-idle.ts", import.meta.url)),
+        "--port",
+        String(server.port),
+        "--root",
+        root,
+        "--hold",
+        "--timeout",
+        "30",
+      ],
+      { stdout: "ignore", stderr: "ignore" },
+    );
+    expect(await child.exited).toBe(0);
+    expect(asked).toBeGreaterThan(2);
+    expect(restartHold(root)).toBeTruthy();
+  } finally {
+    server.stop(true);
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30_000);
