@@ -241,8 +241,10 @@ async function run(p: Plan) {
             "--root",
             p.root,
           ])
-        )
+        ) {
+          unlock(); // a rollout that gives up must not block the next one while it reports
           throw Error("turns were still running after two hours.");
+        }
 
         if (
           await get("/api/board/running-turns")
@@ -255,6 +257,7 @@ async function run(p: Plan) {
           return;
         await release();
       }
+      unlock();
       throw Error("the board never confirmed that no turn was running.");
     },
     async restart() {

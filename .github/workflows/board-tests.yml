@@ -26,6 +26,6 @@ jobs:
         working-directory: board
         run: |
           git config --global user.name 'Board tests'
-          git config --global user.email 'tests@example.test'
+          git config --global user.email 'tests@localhost'
           google-chrome --version
           bun test
