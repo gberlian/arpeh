@@ -1,53 +1,108 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { applyBoardVerdict, boardTasks, isBoardTaskChecking, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
+import {
+  applyBoardVerdict,
+  assertCheckAllowed,
+  boardTasks,
+  isBoardTaskChecking,
+  runBoardValidation,
+  saveBoardTask,
+  taskCheckRefusal,
+  withTaskCheck,
+  type BoardTask,
+} from "./board-tasks.ts";
 import { getBoardProject, projectCodeRepository } from "./delivery-projects.ts";
-import { callOptions, readConfig, usesChatGPTPlan, usesClaudeCode } from "./harness/provider.ts";
+import {
+  callOptions,
+  readConfig,
+  usesChatGPTPlan,
+  usesClaudeCode,
+} from "./harness/provider.ts";
 import { modelCall } from "./harness/model-call.ts";
 
 /** A draft that takes longer than this fails with a plain error instead of holding its task (and its workspace) forever. */
 export const DRAFT_TIMEOUT_MS = 150_000;
 
-type Draft = (root: string, ray: string, task: BoardTask) => Promise<{ script: string }>;
+type Draft = (
+  root: string,
+  ray: string,
+  task: BoardTask,
+) => Promise<{ script: string }>;
 
 /** The check writer could not guess what to measure: its one-line question goes to the owner (owner 7 Dec). */
 export class NeedsDetail extends Error {}
 
 // The checks being written or waiting for a writer (owner 8 Dec: a new requirement gets its check at once, from the
 // board's own check writer, never from a project chat turn). Kept in memory: the board serves every project.
-const running = new Map<string, { ray: string; project: string; id: string; at: number }>();
+const running = new Map<
+  string,
+  { ray: string; project: string; id: string; at: number }
+>();
 const key = (ray: string, id: string) => ray + "/" + id;
 /** At most this many checks are written at the same time; the rest wait their turn (Write missing checks). */
 export const WRITERS = 3;
 let writing = 0;
 const waiting: (() => void)[] = [];
 async function writerSlot<T>(work: () => Promise<T>) {
-  if (writing >= WRITERS) await new Promise<void>(resolve => waiting.push(resolve));
+  if (writing >= WRITERS)
+    await new Promise<void>((resolve) => waiting.push(resolve));
   writing++;
-  try { return await work(); } finally { writing--; waiting.shift()?.(); }
+  try {
+    return await work();
+  } finally {
+    writing--;
+    waiting.shift()?.();
+  }
 }
 
 /** The check writer's model (owner 8 Dec: "cheap and fast"): Claude Haiku on a Claude account, the account's own model
  * on Codex; BOARD_CHECK_MODEL overrides both. */
-export function checkWriterModel(cfg: { provider: string; model?: string }, fallback: string) {
-  return process.env.BOARD_CHECK_MODEL || (cfg.provider === "claude" ? "claude-haiku-5-5" : fallback);
+export function checkWriterModel(
+  cfg: { provider: string; model?: string },
+  fallback: string,
+) {
+  return (
+    process.env.BOARD_CHECK_MODEL ||
+    (cfg.provider === "claude" ? "claude-haiku-5-5" : fallback)
+  );
 }
 
-export function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+export function withTimeout<T>(
+  work: Promise<T>,
+  ms: number,
+  message: string,
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); });
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
   return Promise.race([work, limit]).finally(() => clearTimeout(timer));
 }
 
-export async function draftBoardValidator(root: string, ray: string, task: BoardTask) {
+export async function draftBoardValidator(
+  root: string,
+  ray: string,
+  task: BoardTask,
+) {
   const cfg = readConfig(root, ray);
-  if (!cfg) throw new Error("Connect an AI account for this workspace before preparing a validation.");
+  if (!cfg)
+    throw new Error(
+      "Connect an AI account for this workspace before preparing a validation.",
+    );
   const project = getBoardProject(root, ray, task.project);
-  const cwd = projectCodeRepository(root, ray, task.project) || path.join(root, ray);
-  const files = readdirSync(cwd).filter(n => !n.startsWith(".") && n !== "node_modules").slice(0, 60);
+  const cwd =
+    projectCodeRepository(root, ray, task.project) || path.join(root, ray);
+  const files = readdirSync(cwd)
+    .filter((n) => !n.startsWith(".") && n !== "node_modules")
+    .slice(0, 60);
   // The package's name and scripts tell a fast model how the project runs, without reading its code.
   let pkg: { name?: unknown; scripts?: unknown; bin?: unknown } | undefined;
-  try { const json = JSON.parse(readFileSync(path.join(cwd, "package.json"), "utf8")); pkg = { name: json.name, scripts: json.scripts, bin: json.bin }; } catch {}
+  try {
+    const json = JSON.parse(
+      readFileSync(path.join(cwd, "package.json"), "utf8"),
+    );
+    pkg = { name: json.name, scripts: json.scripts, bin: json.bin };
+  } catch {}
   const { jsx } = await import("jsx-ai/jsx-runtime");
   const instructions = [
     `You write acceptance checks for Apetown task inbox. Output only a JSON object: {"script": "..."}. Never ask which file, command or API to use: the owner does not choose those (owner 21 Dec).`,
@@ -57,33 +112,74 @@ export async function draftBoardValidator(root: string, ray: string, task: Board
     `It always prints one readable line saying what it found, when it passes and when it fails: never end on a bare grep -q, test or curl -f; add || { echo "<what was found instead>"; exit 1; } so a failing card says why.`,
     // Owner 22 Dec: launchseeds.xyz failed 4 checks after it was live, because this Mac still cached the old address.
     "A public https site is resolved through public DNS (curl -s --doh-url https://dns.google/dns-query https://<site>/), and a failure also prints the address the local DNS gives (dig +short <site>), so the card says when only the local DNS is stale.",
-    // Owner 7 Dec: a check is plain and inline, easy to verify; bun test only for an "all tests pass" requirement.
-    "The command must show on its face what it proves, readable on the card: run the real behaviour inline (the project's CLI, curl -s <url> piped into an assertion on its output (jq is not installed), or a short bun -e '...' that imports the package's public API and asserts one thing, exiting 1 when it does not hold). Use bun test (the whole suite) only when the requirement is that all tests pass. Name a test file only when the behaviour truly needs fakes (recorded streams, a fake server), and then with -t \"<test name>\". Examples: bun -e 'import { renderContextFile } from \"./src/index\"; if (renderContextFile({ memory: \"m\" }).startsWith(\"# Brief\")) process.exit(1)'; curl -s https://example.com/health | grep -qx ok; test \"$(node -p \"require('./package.json').version\")\" = \"$(npm view <package> version)\"; bun test.",
+    // Owner 7 Dec: a check is plain and inline, easy to verify; the suite only for a requirement about the tests passing (25 Dec: never a test file or a name filter).
+    'The command must show on its face what it proves, readable on the card: run the real behaviour inline (the project\'s CLI, curl -s <url> piped into an assertion on its output (jq is not installed), or a short bun -e \'...\' that imports the package\'s public API and asserts one thing, exiting 1 when it does not hold). The board refuses a check that runs a test file, a test runner (also with a name filter), a package test script or a script file. Only when the requirement itself is that the tests pass is the check the whole suite: bun test. Examples: bun -e \'import { renderContextFile } from "./src/index"; if (renderContextFile({ memory: "m" }).startsWith("# Brief")) process.exit(1)\'; curl -s https://example.com/health | grep -qx ok; test "$(node -p "require(\'./package.json\').version")" = "$(npm view <package> version)"; bun test.',
     "You only write the check: never change the project, and never shape the check so it passes; a new check is expected to fail until the work is done.",
     "No wrapper scripts, no child_process, no comments, no keyword grep of the source: a file existing or containing a word proves nothing. It must finish within 40 seconds. Avoid changing the workspace, installing packages, or publishing anything.",
     "Prefer a reasonable check over refusing: when the task is loose, pick the most likely reading and check that. The task's details, when present, are the owner's own answers; follow them.",
     `Only when the meaning of the requirement itself is ambiguous (two readings that lead to different products), also add "meaning": one short question for the owner, and still write the check for the likelier reading. Never emit an unconditional passing check.`,
   ].join("\n");
-  const prompt = jsx("prompt", { children: [
-    jsx("system", { children: instructions }),
-    jsx("message", { role: "user", children: JSON.stringify({ project: project.title, purpose: project.purpose, expectations: project.expectations, task: task.text, ...(task.details ? { details: task.details } : {}), files, ...(pkg ? { package: pkg } : {}) }) }),
-  ] });
+  const prompt = jsx("prompt", {
+    children: [
+      jsx("system", { children: instructions }),
+      jsx("message", {
+        role: "user",
+        children: JSON.stringify({
+          project: project.title,
+          purpose: project.purpose,
+          expectations: project.expectations,
+          task: task.text,
+          ...(task.details ? { details: task.details } : {}),
+          files,
+          ...(pkg ? { package: pkg } : {}),
+        }),
+      }),
+    ],
+  });
   const options = callOptions(cfg);
   const call = modelCall(cfg, ray);
   const response = await call(prompt, {
-    ...options, model: checkWriterModel(cfg, String(options.model)), timeoutMs: 120_000,
+    ...options,
+    model: checkWriterModel(cfg, String(options.model)),
+    timeoutMs: 120_000,
     codex: { workingDirectory: cwd, sandboxMode: "read-only" },
   });
-  const text = response.text?.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "") ?? "";
+  const text =
+    response.text
+      ?.trim()
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/, "") ?? "";
   const script = checkFromAnswer(text);
   // Owner 21 Dec: a truly ambiguous meaning goes to the owner as a decision, never into the card.
   let meaning = "";
-  try { const m = JSON.parse(text)?.meaning; meaning = typeof m === "string" ? oneLineQuestion(m) : ""; } catch {}
-  if (meaning) try {
-    const { ask } = await import("./decisions.ts");
-    ask(path.join(root, ray), "What this requirement means", "", [], true, undefined, undefined,
-      [{ key: "meaning", question: meaning + " Requirement: " + task.text.slice(0, 600), text: true }], undefined, task.project);
-  } catch (error) { console.error("Asking about a requirement meaning:", error); }
+  try {
+    const m = JSON.parse(text)?.meaning;
+    meaning = typeof m === "string" ? oneLineQuestion(m) : "";
+  } catch {}
+  if (meaning)
+    try {
+      const { ask } = await import("./decisions.ts");
+      ask(
+        path.join(root, ray),
+        "What this requirement means",
+        "",
+        [],
+        true,
+        undefined,
+        undefined,
+        [
+          {
+            key: "meaning",
+            question: meaning + " Requirement: " + task.text.slice(0, 600),
+            text: true,
+          },
+        ],
+        undefined,
+        task.project,
+      );
+    } catch (error) {
+      console.error("Asking about a requirement meaning:", error);
+    }
   return { script };
 }
 
@@ -91,8 +187,19 @@ export async function draftBoardValidator(root: string, ray: string, task: Board
  * error that Write check retries. */
 export function checkFromAnswer(text: string): string {
   let answer: { script?: unknown };
-  try { answer = JSON.parse(text); } catch { throw new Error("The model did not return a usable check."); }
-  if (typeof answer?.script !== "string" || !answer.script.trim() || answer.script.length > 24_000) throw new Error("The check writer returned no check; Write check tries again.");
+  try {
+    answer = JSON.parse(text);
+  } catch {
+    throw new Error("The model did not return a usable check.");
+  }
+  if (
+    typeof answer?.script !== "string" ||
+    !answer.script.trim() ||
+    answer.script.length > 24_000
+  )
+    throw new Error(
+      "The check writer returned no check; Write check tries again.",
+    );
   return answer.script.trim();
 }
 
@@ -100,54 +207,117 @@ export function checkFromAnswer(text: string): string {
 export function oneLineQuestion(text: string) {
   const plain = text.replace(/\s+/g, " ").trim();
   if (!plain) return "What should be true when this is done?";
-  const question = plain.match(/[^.?!]*\?/g)?.map(part => part.trim()).find(part => part.length > 8);
+  const question = plain
+    .match(/[^.?!]*\?/g)
+    ?.map((part) => part.trim())
+    .find((part) => part.length > 8);
   const line = question || plain.split(/(?<=[.!])\s/)[0]!;
   return line.length > 160 ? line.slice(0, 157).trimEnd() + "…" : line;
 }
 
 /** Writes and runs a task's check. `force` (the Write check / Retry button) also retries a task whose draft failed. */
-export async function prepareBoardTask(root: string, ray: string, project: string, id: string, draft: Draft = draftBoardValidator,
-  { force = false, timeoutMs = DRAFT_TIMEOUT_MS }: { force?: boolean; timeoutMs?: number } = {}) {
-  return withTaskCheck(root, ray, project, id, async task => {
+export async function prepareBoardTask(
+  root: string,
+  ray: string,
+  project: string,
+  id: string,
+  draft: Draft = draftBoardValidator,
+  {
+    force = false,
+    timeoutMs = DRAFT_TIMEOUT_MS,
+  }: { force?: boolean; timeoutMs?: number } = {},
+) {
+  return withTaskCheck(root, ray, project, id, async (task) => {
     if (task.verdict || (task.error && !force)) return task;
     const mine = !running.has(key(ray, id));
     if (mine) running.set(key(ray, id), { ray, project, id, at: Date.now() });
     try {
-      const generated = await withTimeout(draft(root, ray, { ...task, error: undefined }), timeoutMs,
-        "Writing the check took longer than " + Math.round(timeoutMs / 1000) + " s; the model did not answer.");
-      const cwd = projectCodeRepository(root, ray, project) || path.join(root, ray);
+      const write = (details = task.details) =>
+        withTimeout(
+          draft(root, ray, { ...task, details, error: undefined }),
+          timeoutMs,
+          "Writing the check took longer than " +
+            Math.round(timeoutMs / 1000) +
+            " s; the model did not answer.",
+        );
+      let generated = await write();
+      // A refused draft is written once more with the reason; a second refusal is the card's error.
+      const refused = taskCheckRefusal(root, ray, task, generated.script);
+      if (refused)
+        generated = await write(
+          [task.details, "The previous check was not accepted. " + refused]
+            .filter(Boolean)
+            .join("\n"),
+        );
+      assertCheckAllowed(root, ray, task, generated.script);
+      const cwd =
+        projectCodeRepository(root, ray, project) || path.join(root, ray);
       const script = generated.script.trim();
-      const next = applyBoardVerdict({ ...task, script, reason: undefined, question: undefined, error: undefined },
-        await runBoardValidation(script, cwd));
+      const next = applyBoardVerdict(
+        {
+          ...task,
+          script,
+          reason: undefined,
+          question: undefined,
+          error: undefined,
+        },
+        await runBoardValidation(script, cwd),
+      );
       return saveBoardTask(root, ray, next);
     } catch (error) {
       const message = (error as Error).message || "Writing the check failed.";
       const next = { ...task, error: message, question: undefined };
       saveBoardTask(root, ray, next);
       return next;
-    } finally { if (mine) running.delete(key(ray, id)); }
+    } finally {
+      if (mine) running.delete(key(ray, id));
+    }
   });
 }
 
 /** Starts the board's check writer for one card and returns at once (the board polls): on a new requirement, Regenerate,
  * the owner's detail, and Write missing checks. The card counts as being written from now until its check has run. */
-export function writeBoardCheck(root: string, ray: string, project: string, id: string, draft: Draft = draftBoardValidator) {
-  if (running.has(key(ray, id)) || isBoardTaskChecking(root, ray, project, id)) return false;
+export function writeBoardCheck(
+  root: string,
+  ray: string,
+  project: string,
+  id: string,
+  draft: Draft = draftBoardValidator,
+) {
+  if (running.has(key(ray, id)) || isBoardTaskChecking(root, ray, project, id))
+    return false;
   running.set(key(ray, id), { ray, project, id, at: Date.now() });
-  void writerSlot(() => prepareBoardTask(root, ray, project, id, draft, { force: true }))
-    .catch(error => console.error("Writing board check:", error))
+  void writerSlot(() =>
+    prepareBoardTask(root, ray, project, id, draft, { force: true }),
+  )
+    .catch((error) => console.error("Writing board check:", error))
     .finally(() => running.delete(key(ray, id)));
   return true;
 }
 
 /** Write missing checks (owner 8 Dec): the check writer for every Inbox card without a check, a few at a time. */
-export function writeMissingBoardChecks(root: string, ray: string, project: string, draft: Draft = draftBoardValidator) {
-  const missing = boardTasks(root, ray, project).filter(task => !task.archived && !task.script);
-  return missing.filter(task => writeBoardCheck(root, ray, project, task.id, draft)).length;
+export function writeMissingBoardChecks(
+  root: string,
+  ray: string,
+  project: string,
+  draft: Draft = draftBoardValidator,
+) {
+  const missing = boardTasks(root, ray, project).filter(
+    (task) => !task.archived && !task.script,
+  );
+  return missing.filter((task) =>
+    writeBoardCheck(root, ray, project, task.id, draft),
+  ).length;
 }
 
 /** Whether the check writer holds this card (writing it, or waiting for a free writer). */
-export const isCheckBeingWritten = (ray: string, id: string) => running.has(key(ray, id));
+export const isCheckBeingWritten = (ray: string, id: string) =>
+  running.has(key(ray, id));
 
 /** The checks being written for one workspace right now, for the project list's signature (their cards say "Writing check…"). */
-export const checksBeingWritten = (ray: string) => [...running.values()].filter(item => item.ray === ray).map(item => item.id).sort().join(",");
+export const checksBeingWritten = (ray: string) =>
+  [...running.values()]
+    .filter((item) => item.ray === ray)
+    .map((item) => item.id)
+    .sort()
+    .join(",");

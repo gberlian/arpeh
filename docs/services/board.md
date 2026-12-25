@@ -478,6 +478,23 @@ In a turn the owner started, a project's agent sends another project of the work
 ![[../../board/src/harness/project-chat-prompt.ts#PASS_ON_LINE]]
 ![[../../board/src/harness/project-chat-prompt.ts#DECIDED_LINE]]
 
+## What a check may run
+
+| Requirement | Check |
+|---|---|
+| A feature | The action and its expected result, written in the command |
+| The tests pass | The whole suite, without a file or a name filter |
+
+Test files, test runners, package test scripts and script files are refused before they run, whoever saves the check: the owner, an agent, the check writer or a plan line. A refused draft goes back to the check writer once with the reason. A check saved before the rule keeps running until it is replaced.
+
+`apetown check validate '<command>' --requirement '<text>'` gives the same answer without saving.
+
+![[../../board/src/check-rule.ts#checkRefusal]]
+
+![[../../board/src/check-rule.ts#isAboutTestsPassing]]
+
+![[../../board/src/board-tasks.ts#saveBoardTask]]
+
 ## A check always says what it found
 
 The check writer ends every check with a readable line, on a pass and on a failure; a run that printed nothing is recorded with a line saying so and its exit code.

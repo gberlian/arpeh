@@ -1,14 +1,42 @@
+import { checkRefusal } from "./check-rule.ts";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
-import { DELIVERY_ID, DeliveryError, deliveryProjectFolder, deliveryStore, getBoardProject } from "./delivery-projects.ts";
+import {
+  DELIVERY_ID,
+  DeliveryError,
+  deliveryProjectFolder,
+  deliveryStore,
+  getBoardProject,
+  projectCodeRepository,
+} from "./delivery-projects.ts";
 import { atomicWrite, spawnAsync } from "./harness/tasks.ts";
 import { laneTitle, taskLane } from "./card-lane.ts";
 
-export type TaskVerdict = { at: string; exit: number; output: string; agent?: string; commit?: string; ms?: number };
+export type TaskVerdict = {
+  at: string;
+  exit: number;
+  output: string;
+  agent?: string;
+  commit?: string;
+  ms?: number;
+};
 export type BoardTask = {
-  id: string; project: string; text: string; at: string;
-  script?: string; reason?: string; verdict?: TaskVerdict; error?: string;
+  id: string;
+  project: string;
+  text: string;
+  at: string;
+  script?: string;
+  reason?: string;
+  verdict?: TaskVerdict;
+  error?: string;
   /** Detail the owner added when the check writer asked for it; the writer reads it with the task's words. */
   details?: string;
   /** The check writer's one-line question when it could not guess what to measure. */
@@ -25,95 +53,192 @@ export type TaskRun = { at: string; exit: number; ms?: number; output: string };
 /** Runs kept per task. */
 export const TASK_RUNS = 15;
 /** Owner 21 Dec: a check that printed nothing still tells the owner something. */
-const silentLine = (exit: number) => exit ? "The check failed (exit " + exit + ") without printing what it found." : "The check passed without printing what it found.";
+const silentLine = (exit: number) =>
+  exit
+    ? "The check failed (exit " + exit + ") without printing what it found."
+    : "The check passed without printing what it found.";
 const withRun = (task: BoardTask, verdict: TaskVerdict): TaskRun[] =>
-  [...(task.runs ?? []), { at: verdict.at, exit: verdict.exit, ...(verdict.ms == null ? {} : { ms: verdict.ms }), output: verdict.output.trim() ? verdict.output : silentLine(verdict.exit) }].slice(-TASK_RUNS);
+  [
+    ...(task.runs ?? []),
+    {
+      at: verdict.at,
+      exit: verdict.exit,
+      ...(verdict.ms == null ? {} : { ms: verdict.ms }),
+      output: verdict.output.trim() ? verdict.output : silentLine(verdict.exit),
+    },
+  ].slice(-TASK_RUNS);
 
-const dirFor = (root: string, ray: string, project: string) => path.join(deliveryProjectFolder(root, ray, project), "tasks");
-const fileFor = (root: string, ray: string, project: string, id: string) => path.join(dirFor(root, ray, project), id + ".json");
+const dirFor = (root: string, ray: string, project: string) =>
+  path.join(deliveryProjectFolder(root, ray, project), "tasks");
+const fileFor = (root: string, ray: string, project: string, id: string) =>
+  path.join(dirFor(root, ray, project), id + ".json");
 function read<T>(file: string): T | undefined {
-  try { return JSON.parse(readFileSync(file, "utf8")); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
 }
-export function boardTask(root: string, ray: string, project: string, id: string): BoardTask {
+export function boardTask(
+  root: string,
+  ray: string,
+  project: string,
+  id: string,
+): BoardTask {
   getBoardProject(root, ray, project);
-  const task = DELIVERY_ID.test(id) && read<BoardTask>(fileFor(root, ray, project, id));
+  const task =
+    DELIVERY_ID.test(id) && read<BoardTask>(fileFor(root, ray, project, id));
   if (!task) throw new DeliveryError("Task not found.", 404);
   return task;
 }
 /** The project's tasks, oldest first; archived ones only when asked for (the board's Archived filter). */
-export function boardTasks(root: string, ray: string, project: string, archived = false) {
+export function boardTasks(
+  root: string,
+  ray: string,
+  project: string,
+  archived = false,
+) {
   const dir = dirFor(root, ray, project);
   if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter(file => file.endsWith(".json") && DELIVERY_ID.test(file.slice(0, -5)))
-    .flatMap(file => read<BoardTask>(path.join(dir, file)) ?? [])
-    .filter(task => archived || !task.archived)
+  return readdirSync(dir)
+    .filter(
+      (file) => file.endsWith(".json") && DELIVERY_ID.test(file.slice(0, -5)),
+    )
+    .flatMap((file) => read<BoardTask>(path.join(dir, file)) ?? [])
+    .filter((task) => archived || !task.archived)
     .sort((a, b) => a.at.localeCompare(b.at));
 }
 
 /** Delete a card (owner 7 Dec): the task file holds its check and its run history, so both go with it. A check that is
  * running right now refuses the delete. */
-export async function deleteBoardTask(root: string, ray: string, project: string, id: string) {
-  return withTaskCheck(root, ray, project, id, async task => {
+export async function deleteBoardTask(
+  root: string,
+  ray: string,
+  project: string,
+  id: string,
+) {
+  return withTaskCheck(root, ray, project, id, async (task) => {
     rmSync(fileFor(root, ray, project, id), { force: true });
     return { id: task.id, deleted: true };
   });
 }
 
 /** Archive or restore a card (owner 7 Dec): the card and its check stay; it only leaves the lanes. */
-export async function archiveBoardTask(root: string, ray: string, project: string, id: string, archived: boolean) {
-  return withTaskCheck(root, ray, project, id, async task => {
-    const next: BoardTask = { ...task, archived: archived ? new Date().toISOString() : undefined };
+export async function archiveBoardTask(
+  root: string,
+  ray: string,
+  project: string,
+  id: string,
+  archived: boolean,
+) {
+  return withTaskCheck(root, ray, project, id, async (task) => {
+    const next: BoardTask = {
+      ...task,
+      archived: archived ? new Date().toISOString() : undefined,
+    };
     atomicWrite(fileFor(root, ray, project, id), JSON.stringify(next));
     return next;
   });
 }
 
 /** A card named by its ID or by the start of its text (the agent's board_card tool); archived ones included. */
-export function findBoardTask(root: string, ray: string, project: string, card: string) {
+export function findBoardTask(
+  root: string,
+  ray: string,
+  project: string,
+  card: string,
+) {
   const key = card.trim();
-  if (!key) throw new DeliveryError("Name the card by its ID or the start of its text.");
+  if (!key)
+    throw new DeliveryError(
+      "Name the card by its ID or the start of its text.",
+    );
   const tasks = boardTasks(root, ray, project, true);
-  const byId = tasks.find(task => task.id === key);
+  const byId = tasks.find((task) => task.id === key);
   if (byId) return byId;
-  const found = tasks.filter(task => task.text.startsWith(key));
-  if (found.length !== 1) throw new DeliveryError(found.length ? "Several cards start with these words; give more of the text." : "No card starts with these words.", found.length ? 409 : 404);
+  const found = tasks.filter((task) => task.text.startsWith(key));
+  if (found.length !== 1)
+    throw new DeliveryError(
+      found.length
+        ? "Several cards start with these words; give more of the text."
+        : "No card starts with these words.",
+      found.length ? 409 : 404,
+    );
   return found[0]!;
 }
 
-export function taskToolTitle(root: string, ray: string, project: string | undefined, name: string, input: unknown, description?: string) {
-  const title = (text: string) => text.trim().replace(/\s+/g, " ").slice(0, 120) || undefined;
-  if (typeof input !== "object" || !input) return description && title(description);
+export function taskToolTitle(
+  root: string,
+  ray: string,
+  project: string | undefined,
+  name: string,
+  input: unknown,
+  description?: string,
+) {
+  const title = (text: string) =>
+    text.trim().replace(/\s+/g, " ").slice(0, 120) || undefined;
+  if (typeof input !== "object" || !input)
+    return description && title(description);
   const { text, card, task } = input as Record<string, unknown>;
-  if (name === "board_requirement_add" && typeof text === "string") return title(text);
+  if (name === "board_requirement_add" && typeof text === "string")
+    return title(text);
   if (name === "task_check" && project && typeof task === "string") {
-    try { return title(boardTask(root, ray, project, task).text); } catch {}
+    try {
+      return title(boardTask(root, ray, project, task).text);
+    } catch {}
   }
   if (name === "check_save" && !description && typeof card === "string") {
-    try { if (project) return title("Update check · " + findBoardTask(root, ray, project, card).text); } catch {}
+    try {
+      if (project)
+        return title(
+          "Update check · " + findBoardTask(root, ray, project, card).text,
+        );
+    } catch {}
     return title("Update check");
   }
   return description && title(description);
 }
 
-export function addBoardTask(root: string, ray: string, project: string, body: Record<string, unknown>) {
+export function addBoardTask(
+  root: string,
+  ray: string,
+  project: string,
+  body: Record<string, unknown>,
+) {
   getBoardProject(root, ray, project);
-  const { id } = body, text = taskText(body.text);
-  if (typeof id !== "string" || !DELIVERY_ID.test(id)) throw new DeliveryError("Invalid task ID.");
-  const file = fileFor(root, ray, project, id), existing = read<BoardTask>(file);
+  const { id } = body,
+    text = taskText(body.text);
+  if (typeof id !== "string" || !DELIVERY_ID.test(id))
+    throw new DeliveryError("Invalid task ID.");
+  const file = fileFor(root, ray, project, id),
+    existing = read<BoardTask>(file);
   if (existing?.text === text) return existing;
   if (existing) throw new DeliveryError("This task ID already exists.", 409);
-  const task: BoardTask = { id, project, text, at: new Date().toISOString(), failures: [] };
+  const task: BoardTask = {
+    id,
+    project,
+    text,
+    at: new Date().toISOString(),
+    failures: [],
+  };
   mkdirSync(path.dirname(file), { recursive: true });
-  try { writeFileSync(path.join(deliveryStore(path.join(root, ray)), ".gitignore"), "*\n", { flag: "wx" }); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+  try {
+    writeFileSync(
+      path.join(deliveryStore(path.join(root, ray)), ".gitignore"),
+      "*\n",
+      { flag: "wx" },
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
   atomicWrite(file, JSON.stringify(task));
   return task;
 }
 
 function taskText(value: unknown) {
   const text = typeof value === "string" ? value.trim() : "";
-  if (!text || text.length > 4000 || text.includes("\0")) throw new DeliveryError("Enter a task of up to 4,000 characters.");
+  if (!text || text.length > 4000 || text.includes("\0"))
+    throw new DeliveryError("Enter a task of up to 4,000 characters.");
   return text;
 }
 
@@ -123,16 +248,35 @@ function taskText(value: unknown) {
 export function reviseInboxTask(task: BoardTask, value: unknown): BoardTask {
   const text = taskText(value);
   if (text === task.text) return task;
-  return task.script ? { ...task, text } : { ...task, text, error: undefined, question: undefined, reason: undefined };
+  return task.script
+    ? { ...task, text }
+    : {
+        ...task,
+        text,
+        error: undefined,
+        question: undefined,
+        reason: undefined,
+      };
 }
 
 /** The owner's answer to the check writer's question: appended to the task's details, and the check is written again. */
 export function addTaskDetail(task: BoardTask, value: unknown): BoardTask {
   const detail = typeof value === "string" ? value.trim() : "";
-  if (!detail || detail.length > 2000 || detail.includes("\0")) throw new DeliveryError("Enter a detail of up to 2,000 characters.");
+  if (!detail || detail.length > 2000 || detail.includes("\0"))
+    throw new DeliveryError("Enter a detail of up to 2,000 characters.");
   const details = [task.details, detail].filter(Boolean).join("\n");
-  if (details.length > 8000) throw new DeliveryError("This task has too much detail; edit its title instead.");
-  return { ...task, details, error: undefined, question: undefined, script: undefined, reason: undefined };
+  if (details.length > 8000)
+    throw new DeliveryError(
+      "This task has too much detail; edit its title instead.",
+    );
+  return {
+    ...task,
+    details,
+    error: undefined,
+    question: undefined,
+    script: undefined,
+    reason: undefined,
+  };
 }
 
 export function taskColumn(task: BoardTask) {
@@ -140,79 +284,219 @@ export function taskColumn(task: BoardTask) {
 }
 
 function alive(pid: number) {
-  try { process.kill(pid, 0); return true; }
-  catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
-}
-export function isBoardTaskChecking(root: string, ray: string, project: string, id: string) {
   try {
-    const pid = Number(readFileSync(fileFor(root, ray, project, id) + ".lock", "utf8"));
-    return Number.isInteger(pid) && pid > 0 && alive(pid);
-  } catch { return false; }
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
 }
-export async function withTaskCheck<T>(root: string, ray: string, project: string, id: string, action: (task: BoardTask) => Promise<T>) {
+export function isBoardTaskChecking(
+  root: string,
+  ray: string,
+  project: string,
+  id: string,
+) {
+  try {
+    const pid = Number(
+      readFileSync(fileFor(root, ray, project, id) + ".lock", "utf8"),
+    );
+    return Number.isInteger(pid) && pid > 0 && alive(pid);
+  } catch {
+    return false;
+  }
+}
+export async function withTaskCheck<T>(
+  root: string,
+  ray: string,
+  project: string,
+  id: string,
+  action: (task: BoardTask) => Promise<T>,
+) {
   const task = boardTask(root, ray, project, id);
-  const file = fileFor(root, ray, project, id), lock = file + ".lock";
+  const file = fileFor(root, ray, project, id),
+    lock = file + ".lock";
   // The exclusive file covers checks started by different chat processes.
   const take = () => writeFileSync(lock, String(process.pid), { flag: "wx" });
-  try { take(); } catch (error) {
+  try {
+    take();
+  } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     let owner = 0;
-    try { owner = Number(readFileSync(lock, "utf8")); }
-    catch (readError) { if ((readError as NodeJS.ErrnoException).code !== "ENOENT") throw readError; }
-    if (owner && alive(owner)) throw new DeliveryError("This task's check is already running.", 409);
+    try {
+      owner = Number(readFileSync(lock, "utf8"));
+    } catch (readError) {
+      if ((readError as NodeJS.ErrnoException).code !== "ENOENT")
+        throw readError;
+    }
+    if (owner && alive(owner))
+      throw new DeliveryError("This task's check is already running.", 409);
     rmSync(lock, { force: true });
     take();
   }
-  try { return await action(read<BoardTask>(file) ?? task); }
-  finally { rmSync(lock, { force: true }); }
+  try {
+    return await action(read<BoardTask>(file) ?? task);
+  } finally {
+    rmSync(lock, { force: true });
+  }
+}
+
+/** Owner 25 Dec: why the board refuses this check for this card, or undefined (check-rule.ts). */
+export function taskCheckRefusal(
+  root: string,
+  ray: string,
+  task: Pick<BoardTask, "project" | "text">,
+  script: string,
+) {
+  return checkRefusal(
+    script,
+    task.text,
+    projectCodeRepository(root, ray, task.project) || path.join(root, ray),
+  );
+}
+export function assertCheckAllowed(
+  root: string,
+  ray: string,
+  task: Pick<BoardTask, "project" | "text">,
+  script: string,
+) {
+  const refused = taskCheckRefusal(root, ray, task, script);
+  if (refused) throw new DeliveryError(refused);
 }
 
 export function saveBoardTask(root: string, ray: string, task: BoardTask) {
   // Cards saved before 7 Dec may carry requirementCommit, a leftover of the old review flow; it is dropped on save.
-  const { requirementCommit: _, ...next } = task as BoardTask & { requirementCommit?: string };
+  const { requirementCommit: _, ...next } = task as BoardTask & {
+    requirementCommit?: string;
+  };
+  if (next.script) {
+    const before = read<BoardTask>(fileFor(root, ray, task.project, task.id));
+    if (before?.script !== next.script || before.text !== next.text) {
+      // A check saved before the rule keeps running until it is replaced; its card can still be reworded.
+      const old =
+        before?.script === next.script &&
+        taskCheckRefusal(root, ray, before, before.script!);
+      if (!old) assertCheckAllowed(root, ray, next, next.script);
+    }
+  }
   atomicWrite(fileFor(root, ray, task.project, task.id), JSON.stringify(next));
   return next as BoardTask;
 }
 
 /** The shell a check runs in: Git Bash on Windows (owner 7 Dec: a check is a plain bash command), bash elsewhere. */
-export const CHECK_SHELL = process.env.BOARD_CHECK_SHELL || (process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash");
+export const CHECK_SHELL =
+  process.env.BOARD_CHECK_SHELL ||
+  (process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash");
 /** A check gets this long, then it counts as could not run. */
 export const CHECK_TIMEOUT_MS = 40_000;
 
-/** A card's check is a bash command (owner 7 Dec: "bun test" is the check that all unit tests pass). It runs in the
+/** A card's check is a bash command (owner 7 Dec; only a requirement about the tests passing runs a suite). It runs in the
  * project's repository; exit 0 passes, any other exit fails, and its output is kept as is. Exit 2 in the verdict means
  * the command could not run at all (no shell, or it ran out of time): the board keeps the last real verdict then. */
-export async function runBoardValidation(script: string, cwd: string, agent?: string): Promise<TaskVerdict> {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(JSX_AI_|.*(?:_API_KEY|_TOKEN|_SECRET)$)/i.test(key)));
+export async function runBoardValidation(
+  script: string,
+  cwd: string,
+  agent?: string,
+): Promise<TaskVerdict> {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) => !/^(JSX_AI_|.*(?:_API_KEY|_TOKEN|_SECRET)$)/i.test(key),
+    ),
+  );
   const started = Date.now();
   // The whole output is read (a test run prints its summary last) and its last 8,000 characters are kept.
-  const result = await spawnAsync(CHECK_SHELL, ["-c", script], { cwd, timeout: CHECK_TIMEOUT_MS, env, max: 4 * 1024 * 1024 });
+  const result = await spawnAsync(CHECK_SHELL, ["-c", script], {
+    cwd,
+    timeout: CHECK_TIMEOUT_MS,
+    env,
+    max: 4 * 1024 * 1024,
+  });
   const ms = Date.now() - started;
-  const why = result.error && (/ timed out$/.test(result.error.message) ? "The check ran longer than " + CHECK_TIMEOUT_MS / 1000 + " s and was stopped." : result.error.message);
-  const output = [result.stdout.trimEnd(), result.stderr.trimEnd(), why].filter(Boolean).join("\n").trim().slice(-8000);
-  const exit = result.error || result.status == null ? 2 : result.status === 0 ? 0 : 1;
+  const why =
+    result.error &&
+    (/ timed out$/.test(result.error.message)
+      ? "The check ran longer than " +
+        CHECK_TIMEOUT_MS / 1000 +
+        " s and was stopped."
+      : result.error.message);
+  const output = [result.stdout.trimEnd(), result.stderr.trimEnd(), why]
+    .filter(Boolean)
+    .join("\n")
+    .trim()
+    .slice(-8000);
+  const exit =
+    result.error || result.status == null ? 2 : result.status === 0 ? 0 : 1;
   if (exit === 0 && agent) {
-    const status = await spawnAsync("git", ["status", "--porcelain"], { cwd, timeout: 4000, max: 2000 });
+    const status = await spawnAsync("git", ["status", "--porcelain"], {
+      cwd,
+      timeout: 4000,
+      max: 2000,
+    });
     if (status.status !== 0 || status.stdout.trim()) {
-      return { at: new Date().toISOString(), exit: 2, output: "The check passed. Commit the verified checkout changes and rerun it.", agent, ms };
+      return {
+        at: new Date().toISOString(),
+        exit: 2,
+        output:
+          "The check passed. Commit the verified checkout changes and rerun it.",
+        agent,
+        ms,
+      };
     }
   }
-  const git = await spawnAsync("git", ["rev-parse", "HEAD"], { cwd, timeout: 4000, max: 1000 });
-  return { at: new Date().toISOString(), exit, output, agent, ms, commit: git.status === 0 ? git.stdout.trim() : undefined };
+  const git = await spawnAsync("git", ["rev-parse", "HEAD"], {
+    cwd,
+    timeout: 4000,
+    max: 1000,
+  });
+  return {
+    at: new Date().toISOString(),
+    exit,
+    output,
+    agent,
+    ms,
+    commit: git.status === 0 ? git.stdout.trim() : undefined,
+  };
 }
 
-export function applyBoardVerdict(task: BoardTask, verdict: TaskVerdict): BoardTask {
+export function applyBoardVerdict(
+  task: BoardTask,
+  verdict: TaskVerdict,
+): BoardTask {
   // A failing run from another checkout (another agent, or the board's own run) cannot revoke a passing agent's commit.
-  if (task.verdict?.exit === 0 && verdict.agent !== task.verdict.agent && verdict.exit !== 0) return task;
+  if (
+    task.verdict?.exit === 0 &&
+    verdict.agent !== task.verdict.agent &&
+    verdict.exit !== 0
+  )
+    return task;
   const runs = withRun(task, verdict);
   if (![0, 1].includes(verdict.exit)) {
     // Owner 8 Dec ("very long red message which is not even inside of any container"): the error is one line, why it
     // could not run (the run's last line: the time limit, the missing shell); the whole output stays in the run.
     const why = verdict.output?.trim().split(/\r?\n/).at(-1)?.trim() ?? "";
-    return { ...task, runs, error: why ? (why.length > 160 ? why.slice(0, 159) + "…" : why) : "Validation did not report a verdict. Retry the check." };
+    return {
+      ...task,
+      runs,
+      error: why
+        ? why.length > 160
+          ? why.slice(0, 159) + "…"
+          : why
+        : "Validation did not report a verdict. Retry the check.",
+    };
   }
-  const failures = verdict.exit === 1 && task.verdict?.exit !== 1
-    ? [...task.failures, { id: randomUUID(), at: verdict.at, output: verdict.output }]
-    : task.failures;
-  return { ...task, verdict, failures, runs, error: undefined, question: undefined };
+  const failures =
+    verdict.exit === 1 && task.verdict?.exit !== 1
+      ? [
+          ...task.failures,
+          { id: randomUUID(), at: verdict.at, output: verdict.output },
+        ]
+      : task.failures;
+  return {
+    ...task,
+    verdict,
+    failures,
+    runs,
+    error: undefined,
+    question: undefined,
+  };
 }
