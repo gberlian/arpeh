@@ -535,7 +535,7 @@ export function HarnessTools() {
       </tool>
       <tool
         name="run"
-        description="Run bash from the selected checkout or an allowed directory. Returns the exit code, the elapsed time and the output tail. The owner watches each command run. A probe that may fail (a curl to a site that may be down) goes in its own call or ends with || echo 'what failed', so one failed probe does not mark a whole command failed."
+        description="Run bash from the selected checkout or an allowed directory. Returns the exit code, the elapsed time and the output tail. The owner watches each command run. Commands expected to take over a minute must print progress (for ffmpeg, print the source duration and use -progress pipe:1 -nostats). A probe that may fail (a curl to a site that may be down) goes in its own call or ends with || echo 'what failed', so one failed probe does not mark a whole command failed."
       >
         <param name="description" type="string" required>
           {DESCRIBE}

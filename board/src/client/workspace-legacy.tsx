@@ -1,5 +1,6 @@
 /** @jsxImportSource tradjs/client */
 // @ts-nocheck Not typed yet: parts move from here into typed modules one at a time.
+import { clock, silent, watchCommand, showOutput } from "./live-command";
 import { watchAssignments, assignPicker } from "./assignments";
 import { showUploads } from "./uploads";
 import { watchSent } from "./sent-status";
@@ -3601,20 +3602,23 @@ export async function mountWorkspaceLegacy({
       }
     }
     // The chat carries one short row per step; the step's input and output load when it is opened.
+    let toolUrl;
     if (tool.turn) {
       const request = button.dataset.readTool;
       pbody.textContent = "Loading tool details…";
       panel.classList.toggle("wide", true);
       showPanel();
       try {
-        const r = await fetch(
+        toolUrl =
           thisChatUrl(tool.chat) +
-            "/turns/" +
-            encodeURIComponent(tool.turn) +
-            "?" +
-            new URLSearchParams({ tool: tool.id }),
-          { cache: "no-store", signal: AbortSignal.timeout(15000) },
-        );
+          "/turns/" +
+          encodeURIComponent(tool.turn) +
+          "?" +
+          new URLSearchParams({ tool: tool.id });
+        const r = await fetch(toolUrl, {
+          cache: "no-store",
+          signal: AbortSignal.timeout(15000),
+        });
         const full = await r.json();
         if (!r.ok) throw Error(full.error || "HTTP " + r.status);
         if (panel.hidden || panelCard?.tool !== request) return;
@@ -3651,18 +3655,35 @@ export async function mountWorkspaceLegacy({
           <code>
             {String(tool.tool || tool.location?.tool || tool.name || "Unknown")}
           </code>
-          {status ? " · " + status : null}
+          {tool.runningCommand ? (
+            <span>
+              {" "}
+              ·{" "}
+              <span data-clock="1">
+                {clock(Date.parse(tool.startedAt), tool.input)}
+              </span>
+            </span>
+          ) : status ? (
+            " · " + status
+          ) : null}
         </p>
         <h3 key="in">Input</h3>
         {toolInputBlocks(tool.input)}
         <h3 key="out">Output</h3>
-        <pre key="result" class="codeblock">
+        <pre
+          key="result"
+          class="codeblock"
+          data-output="1"
+          style="max-height:45vh;overflow:auto"
+        >
           <code>
             {String(
-              tool.result ??
-                (tool.ok === null
-                  ? "Waiting for output"
-                  : "No output recorded"),
+              tool.runningCommand
+                ? tool.liveOutput || silent
+                : (tool.result ??
+                    (tool.ok === null
+                      ? "Waiting for output"
+                      : "No output recorded")),
             )}
           </code>
         </pre>
@@ -3673,6 +3694,16 @@ export async function mountWorkspaceLegacy({
     );
     panel.classList.toggle("wide", true);
     showPanel();
+    if (tool.runningCommand && toolUrl) {
+      const current = panelCard;
+      watchCommand(
+        toolUrl,
+        tool,
+        pbody.querySelector("[data-clock]"),
+        pbody.querySelector("pre[data-output]"),
+        () => panelCard === current && !panel.hidden,
+      );
+    }
   });
   // Owner 27 Nov 16:40: at most two sentences show; the rest opens in the modal, "Read +N words" on the same line.
   function plainTime(iso) {
@@ -4589,6 +4620,13 @@ export async function mountWorkspaceLegacy({
       ) : null;
       const toolNode = (tool, n) => {
         const shell = typeof tool.command === "string";
+        const running = t.busy && tool.liveId;
+        let limit = {};
+        if (running)
+          try {
+            limit = JSON.parse(tool.args);
+          } catch {}
+        const start = Date.parse(t.at) + (tool.startedMs || 0);
         return (
           <div
             key={"tool:" + n}
@@ -4605,20 +4643,30 @@ export async function mountWorkspaceLegacy({
                   )}
                 </span>
               ) : null}
-              <small key="meta">
-                {[
-                  tool.error
-                    ? "Failed"
-                    : !step.pending && tool.out == null && t.busy
-                      ? "Running"
-                      : "",
-                  direct && tool.startedMs != null
-                    ? "+" + spanMs(tool.startedMs)
-                    : "",
-                  tool.ms != null ? spanMs(tool.ms) : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+              <small
+                key="meta"
+                data-start={running ? start : undefined}
+                data-limit={
+                  running
+                    ? (limit.timeout_seconds ?? (limit.timeout_ms / 1000 || 60))
+                    : undefined
+                }
+              >
+                {running
+                  ? clock(start, limit)
+                  : [
+                      tool.error
+                        ? "Failed"
+                        : !step.pending && tool.out == null && t.busy
+                          ? "Running"
+                          : "",
+                      direct && tool.startedMs != null
+                        ? "+" + spanMs(tool.startedMs)
+                        : "",
+                      tool.ms != null ? spanMs(tool.ms) : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
               </small>
             </div>
             {step.pending ? null : (
@@ -4631,10 +4679,12 @@ export async function mountWorkspaceLegacy({
                 </div>
                 <div key="out">
                   <h5 key="label">Output</h5>
-                  <pre key="text">
+                  <pre key="text" data-live-id={running || undefined}>
                     {String(
-                      tool.out ??
-                        (t.busy ? "Waiting for output…" : "Unavailable"),
+                      running
+                        ? t.liveCommandsById?.[running] || silent
+                        : (tool.out ??
+                            (t.busy ? "Waiting for output…" : "Unavailable")),
                     )}
                   </pre>
                 </div>
@@ -10059,6 +10109,8 @@ export async function mountWorkspaceLegacy({
           for (const part of fresh.querySelectorAll("[data-trace-formatted]"))
             part.hidden = raw;
           old.replaceWith(fresh);
+          for (const pre of fresh.querySelectorAll("pre[data-live-id]"))
+            pre.scrollTop = pre.scrollHeight;
         }
         // A step just jumped to stays at the top while the steps around it load.
         const jumped =
@@ -10145,6 +10197,13 @@ export async function mountWorkspaceLegacy({
       };
       watch();
       if (data.busy) {
+        const tick = setInterval(() => {
+          if (!active()) return clearInterval(tick);
+          for (const label of pbody.querySelectorAll("small[data-start]"))
+            label.textContent = clock(+label.dataset.start, {
+              timeout_seconds: +label.dataset.limit,
+            });
+        }, 1000);
         const refresh = async () => {
           if (!active()) return seen.disconnect();
           try {
@@ -10152,6 +10211,14 @@ export async function mountWorkspaceLegacy({
               const next = await ask({ revision: data.revision });
               if (!active()) return seen.disconnect();
               pbody.querySelector("[data-refresh-error]")?.remove();
+              if (next.unchanged) {
+                data.liveCommandsById = next.liveCommandsById;
+                for (const pre of pbody.querySelectorAll("pre[data-live-id]"))
+                  showOutput(
+                    pre,
+                    next.liveCommandsById?.[pre.dataset.liveId] || silent,
+                  );
+              }
               if (!next.unchanged && !next.waiting) {
                 seen.disconnect();
                 return draw(next, data);
@@ -10168,9 +10235,9 @@ export async function mountWorkspaceLegacy({
                 )[0],
               );
           }
-          setTimeout(refresh, 1500);
+          setTimeout(refresh, 1000);
         };
-        setTimeout(refresh, 1500);
+        setTimeout(refresh, 1000);
       }
     };
     beginPanel(request);

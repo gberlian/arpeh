@@ -674,7 +674,13 @@ A turn's model, time and token use are kept in a small file beside its trace, so
 
 ![[../../board/src/harness/project-chats.ts#traceFacts]]
 
-Opening a step loads its input and output:
+Opening a running command shows its elapsed time, time limit and last 400 lines (up to 32,000 characters). The chat keeps only a short preview. The output follows new lines unless you scroll up. The final result replaces it when the command ends.
+
+![[../../board/src/harness/turn-progress.ts#LiveOutput]]
+
+![[../../board/src/harness/project-chats.ts#saveProgress]]
+
+![[../../board/src/client/live-command.ts#watchCommand]]
 
 ![[../../board/src/harness/project-chats.ts#projectChatTool]]
 

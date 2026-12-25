@@ -447,6 +447,31 @@ function toolImages(
 /** The running commands' last output lines while the turn works (turn-progress.ts LiveOutput; owner 7 Dec). */
 const liveFile = (dir: string, id: string) =>
   path.join(dir, "turns", id + ".live.json");
+const outputFile = (dir: string, id: string) =>
+  path.join(dir, "turns", id + ".output.json");
+export function saveProgress(
+  dir: string,
+  id: string,
+  map: import("./turn-progress").LiveMap,
+) {
+  const brief: typeof map = {},
+    output: Record<string, string> = {};
+  for (const [key, { detail, ...entry }] of Object.entries(map)) {
+    brief[key] = entry;
+    if (detail) output[key] = detail;
+  }
+  for (const [file, data] of [
+    [liveFile, brief],
+    [outputFile, output],
+  ] as const) {
+    if (Object.keys(data).length) save(file(dir, id), data);
+    else rmSync(file(dir, id), { force: true });
+  }
+}
+function liveCommands(dir: string, id: string) {
+  return read<Record<string, string>>(outputFile(dir, id)) ?? {};
+}
+
 /** A request to stop a running turn; the turn's process acknowledges it by adding `ack` (owner 7 Dec). */
 const stopFile = (dir: string, id: string) =>
   path.join(dir, "turns", id + ".stop.json");
@@ -1449,11 +1474,19 @@ export function projectChatTool(
   if (start?.kind !== "start")
     throw new ChatError("This step is not recorded.", 404);
   return {
-    input: start.input,
+    input:
+      start.input == null
+        ? start.input
+        : JSON.parse(JSON.stringify(start.input, traceValue)),
     startedAt: start.at,
+    runningCommand: !end && start.name === "run" && busy(readTurn(dir, turnId)),
+    liveOutput:
+      !end && start.name === "run"
+        ? liveCommands(dir, turnId)[tool]
+        : undefined,
     ...(end?.kind === "end"
       ? {
-          result: end.output,
+          result: end.output == null ? undefined : traceText(end.output),
           ok: !end.failed,
           endedAt: end.at,
           durationMs: end.durationMs,
@@ -1832,7 +1865,8 @@ export function projectChatTurnDetails(
       return s && [s.ino, s.size, s.mtimeMs].join(":");
     }),
   ].join("/");
-  if (want.revision === revision) return { unchanged: true };
+  const liveCommandsById = busy(turn) ? liveCommands(dir, turnId) : {};
+  if (want.revision === revision) return { unchanged: true, liveCommandsById };
   const restricted = !!want.member && !!turn.ownerAccess;
   const trace = traceSteps(dir, turnId);
   const events = readEvents(dir, turnId);
@@ -1892,6 +1926,7 @@ export function projectChatTurnDetails(
         : taskToolTitle(root, ray, chat.projectId, e.name, e.input, e.title);
     step.tools.push({
       name: e.name,
+      ...(!end && e.name === "run" ? { liveId: e.id } : {}),
       title: title && traceText(title),
       args:
         typeof e.input === "string"
@@ -1951,6 +1986,7 @@ export function projectChatTurnDetails(
   }));
   return {
     ...details,
+    liveCommandsById,
     revision,
     terminalAvailable:
       !want.member && !!turn.ownerAccess && !!turn.pid && busy(turn),
@@ -2962,8 +2998,7 @@ export async function runProjectChatTurn(
             rmSync(runningCapture(dir, turnId, step.index), { force: true });
       },
       live: (map) => {
-        if (Object.keys(map).length) save(liveFile(dir, turnId), map);
-        else rmSync(liveFile(dir, turnId), { force: true });
+        saveProgress(dir, turnId, map);
       },
     });
     clearInterval(stopTimer);
@@ -2998,7 +3033,7 @@ export async function runProjectChatTurn(
           ? parkForQuota(root, ray, id, turn!, error)
           : undefined;
       if (parked === null) {
-        rmSync(liveFile(dir, turnId), { force: true });
+        saveProgress(dir, turnId, {});
         try {
           startQueuedTurn(root, ray, id);
         } catch (error) {
@@ -3014,7 +3049,7 @@ export async function runProjectChatTurn(
     }
   }
   if (turn) delete turn.waitUntil;
-  rmSync(liveFile(dir, turnId), { force: true });
+  saveProgress(dir, turnId, {});
   // Fold the finished turn into the context file before the board sees it finished, so the next turn reads it.
   try {
     foldChatTurn(
