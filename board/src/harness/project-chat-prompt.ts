@@ -263,6 +263,27 @@ export const workspaceCreateTool = () =>
   }) as ToolNode;
 
 /** Owner 20 Dec: this workspace by default; another one only when the request concerns it. */
+const interactiveTool = () =>
+  jsx("tool", {
+    name: "interactive",
+    description:
+      "Run an interactive bash script in this checkout. One session per owner turn, ten minutes max. Read returns recognized prompt/status phrases, revision and exit. On control=true tell the owner to open Turn details for private login, then keep reading with wait_ms 20000 until done. Never put URLs, codes or secrets in arguments, use run for login, or inspect other terminals. Ending the turn stops the script.",
+    children: Object.entries({
+      description: "Short step title",
+      action: "start, read, send or interrupt",
+      command: "Only for start: public command",
+      session: "ID returned by start, required to send or interrupt",
+      input: "One ordinary line for send; empty for Enter",
+      wait_ms: "Wait for new output on read, up to 20000 ms",
+    }).map(([name, children]) =>
+      jsx("param", {
+        name,
+        type: name === "wait_ms" ? "number" : "string",
+        required: ["action", "description"].includes(name),
+        children,
+      }),
+    ),
+  }) as ToolNode;
 const workspaceDirectoryTool = () =>
   jsx("tool", {
     name: "workspace_directory",
@@ -547,7 +568,7 @@ export function projectChatPrompt(
           tool.type === "tool" && allowed.has(tool.props.name),
       ),
     );
-  if (ownerAccess) children.push(workspaceDirectoryTool());
+  if (ownerAccess) children.push(workspaceDirectoryTool(), interactiveTool());
   if (projectId)
     children.push(boardStatusTool(), projectCreateTool(), serviceControlTool());
   if (projectId && ownerAccess)
@@ -848,7 +869,7 @@ function workspaceAgentPrompt(
         tool.props.name === "view_image" ||
         tool.props.name === "skill_read"),
   );
-  if (ownerAccess) children.push(workspaceDirectoryTool());
+  if (ownerAccess) children.push(workspaceDirectoryTool(), interactiveTool());
   children.push(
     boardStatusTool(),
     projectMessageTool(),

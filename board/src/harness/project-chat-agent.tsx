@@ -1,4 +1,5 @@
 // @jsxImportSource jsx-ai
+import { terminalTool, sessionPath } from "./interactive.ts";
 import { requirementLines } from "./requirement-changes.ts";
 import { remoteStatusText, serviceBindings } from "../remote-services.ts";
 import { publishedStatusText } from "../published-services.ts";
@@ -193,6 +194,14 @@ export function projectChatTools(
     ) => Promise<{ ray: string; model: string }>;
   } = {},
 ) {
+  const terminal =
+    deps.ownerAccess === true && chat && deps.turnId
+      ? terminalTool(
+          sessionPath(root, ray, chat.id, deps.turnId),
+          checkout,
+          signal,
+        )
+      : null;
   // Authority comes from the persisted turn, never model arguments or chat history.
   const directory =
     deps.ownerAccess === true
@@ -328,6 +337,13 @@ export function projectChatTools(
         content: "Only the owner can use this workspace action.",
         isError: true,
       };
+    if (call.name === "interactive")
+      return terminal
+        ? terminal.call(call.args)
+        : {
+            content: "Only direct owner turns can use a terminal.",
+            isError: true,
+          };
     const allowed = chat?.workspace
       ? WORKSPACE_TOOLS
       : projectId
@@ -1183,11 +1199,19 @@ if (import.meta.main) {
         cfg.provider,
         options.model || cfg.model,
       );
-      const execute = projectChatTools(root, ray, checkout, signal, chat, {
-        ownerAccess,
-        turnId,
-        context: opening,
-      });
+      const ended = new AbortController();
+      const execute = projectChatTools(
+        root,
+        ray,
+        checkout,
+        AbortSignal.any([signal, ended.signal]),
+        chat,
+        {
+          ownerAccess,
+          turnId,
+          context: opening,
+        },
+      );
       // The opening message (context file + new message) stays fixed for the whole turn, so the provider can cache the
       // request prefix (owner 6 Dec): a checkpoint rewrites the file now and takes effect from the next turn. One
       // exception: when the next request would come near the model's context window, the board folds mid-turn as a last
@@ -1691,6 +1715,7 @@ if (import.meta.main) {
         }
         return last.text.trim();
       } finally {
+        ended.abort();
         trace.ms = Date.now() - started;
         if (new Set(trace.steps.flatMap((step) => step?.model ?? [])).size > 1)
           trace.estimate = mixedEstimate(trace.steps);

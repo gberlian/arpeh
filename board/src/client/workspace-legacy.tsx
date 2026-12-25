@@ -1,5 +1,6 @@
 /** @jsxImportSource tradjs/client */
 // @ts-nocheck Not typed yet: parts move from here into typed modules one at a time.
+import { watchTerminal } from "./terminal";
 import { currentModels, fillModelMenu } from "./model-menu";
 import { mountTeamPeople } from "./team-people";
 import { mountSubscriptions } from "./subscriptions";
@@ -8692,6 +8693,9 @@ export async function mountWorkspaceLegacy({
                 data-turn-chat={turn.chat}
                 title="Open what happened in this turn"
               >
+                {live && turn.events?.some((e) => e.name === "interactive")
+                  ? "Open terminal · "
+                  : ""}
                 {facts.join(" · ") + (facts.length ? " · " : "")}
                 <time datetime={at}>{stamp}</time>
               </button>
@@ -9697,6 +9701,14 @@ export async function mountWorkspaceLegacy({
       // Deleting works on the open chat only.
       if (sent || id !== activeChat) data.deletable = false;
       panelRender(turnTraceNode(data));
+      if (!sent && data.terminalAvailable)
+        watchTerminal(pbody.querySelector(".trace-main"), open, (terminal) =>
+          withPageToken(
+            url,
+            JSON.stringify({ terminal }),
+            AbortSignal.timeout(4000),
+          ),
+        );
       wireCopyReference(ref);
       const del = pbody.querySelector("#delete-turn");
       if (del)

@@ -771,3 +771,15 @@ The board records the skills it copied and takes back only those that are unchan
 It then leaves the service manager's list, and removes that program's folder only when it was created for this board and lists nothing else.
 
 ![[../../board/src/service.ts#forgetBoard]]
+
+## Interactive scripts
+
+In a direct owner chat, click **Open terminal** in the running turn. Closing Turn details does not stop the script. Reopen it to see the latest 16,384 characters. **Take over** blocks agent input. Verify the script and site before using the displayed URL in your browser or sending an OTP. **Return to agent** clears the visible output. **Cancel script** interrupts the process. Sessions stop after ten minutes or when the turn ends.
+
+Only line-oriented scripts are supported, not full-screen terminal apps or externally started shells. The board records the public command, ordinary agent inputs and recognized status phrases, not private input or the raw stream. This does not prevent a script itself from saving what it receives. Only run trusted scripts. Processes sharing the board's OS account are not sandboxed.
+
+![[../../board/src/harness/interactive.ts#runInteractiveSession]]
+
+![[../../board/src/harness/interactive.ts#terminalTool]]
+
+![[../../board/src/client/terminal.tsx#watchTerminal]]

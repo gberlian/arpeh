@@ -1,3 +1,4 @@
+import { workerChannel } from "./interactive.ts";
 import { messageSender } from "./message-sender.ts";
 import { createHash } from "node:crypto";
 import { randomUUID } from "node:crypto";
@@ -1768,6 +1769,15 @@ export async function projectChatContext(
 const DETAIL_PAGE = 5;
 /** The summary of a turn: its numbers, and each step with its text and tool titles. `from` answers the tools of one page of
  * steps with input, output and pictures; `raw` answers one step's captured request and response. */
+export function activeOwnerTerminal(
+  root: string,
+  ray: string,
+  chat: string,
+  turn: string,
+) {
+  const record = readTurn(directory(root, ray, chat), turn);
+  return !!record?.ownerAccess && !record.by && !!record.pid && busy(record);
+}
 export function projectChatTurnDetails(
   root: string,
   ray: string,
@@ -1876,6 +1886,7 @@ export function projectChatTurnDetails(
   }));
   return {
     ...details,
+    terminalAvailable: !!turn.ownerAccess && !!turn.pid && busy(turn),
     ...(trace?.estimate !== undefined ? { estimate: trace.estimate } : {}),
     switched: turn.switched,
     switchReason: turn.switchReason,
@@ -2141,6 +2152,7 @@ export function queueProjectChat(
         env: applySubscriptionEnv(
           {
             ...process.env,
+            ...workerChannel(),
             APETOWN_PIN_SUBSCRIPTIONS: "1",
             APETOWN_CLAUDE_SUBSCRIPTION: subscriptionInUse("claude", ray),
           },
