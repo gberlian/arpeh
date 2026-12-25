@@ -28,6 +28,13 @@ export async function remoteTurn(
     );
   try {
     const chats = "/api/rays/" + workspace;
+    if (input?.state === true) {
+      const { state } = await remoteJson(
+        board.url,
+        chats + "/feed?turn=" + turn + "&state=1",
+      );
+      return Response.json({ state });
+    }
     const { target } = await remoteJson(
       board.url,
       chats + "/feed?turn=" + turn,

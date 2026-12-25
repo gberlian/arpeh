@@ -1,5 +1,6 @@
 /** @jsxImportSource tradjs/client */
 // @ts-nocheck Not typed yet: parts move from here into typed modules one at a time.
+import { watchSent } from "./sent-status";
 import { watchTerminal } from "./terminal";
 import { currentModels, fillModelMenu } from "./model-menu";
 import { mountTeamPeople } from "./team-people";
@@ -4426,7 +4427,7 @@ export async function mountWorkspaceLegacy({
       return "Every subscription that can run this model was out of quota, so the turn waited for the reset.";
     return reason;
   }
-  function turnTraceNode(t, only) {
+  function turnTraceNode(t, only, jump) {
     const direct =
       t.auth === "chatgpt-plan" || t.steps?.some((s) => s.responsesApi);
     const native = t.provider === "codex" && !direct;
@@ -4802,6 +4803,7 @@ export async function mountWorkspaceLegacy({
           <button key="copy" class="trace-copy" type="button" id="copy-ref">
             Copy reference
           </button>
+          {jump}
           {t.deletable ? (
             <button
               key="delete"
@@ -9134,7 +9136,10 @@ export async function mountWorkspaceLegacy({
       location.hash.startsWith("#turn-") &&
       data.turns.find((t) => "#turn-" + t.id === location.hash);
     const everyone = me?.audience?.() === "all";
-    return { show: (item) => everyone || item === linked || mine(item) };
+    return {
+      show: (item) =>
+        everyone || item === linked || item.id === turnHash() || mine(item),
+    };
   }
   // Owner 23 Dec: Mine or Everyone is chosen in the sidebar settings, not in a row of the chat.
   window.addEventListener("arpeh-chat-audience", () => {
@@ -9232,11 +9237,21 @@ export async function mountWorkspaceLegacy({
     const linked =
       location.hash.startsWith("#turn-") &&
       document.getElementById(location.hash.slice(1));
+    parallelLog
+      .querySelectorAll("[data-highlight]")
+      .forEach((el) => el.removeAttribute("data-highlight"));
+    linked &&
+      linked.querySelector(".owner")?.setAttribute("data-highlight", "");
     if (linked && linkedTurnShown !== location.hash) {
       linkedTurnShown = location.hash;
       if (!TASK_BOARD && phoneLayout.matches) {
         if (projectDetail !== "chat") showProjectDetails("chat");
         else setMobilePane("agents");
+      }
+      const request = linked.querySelector(".owner .msg");
+      if (request) {
+        request.classList.add("open");
+        openMessages.add(request.dataset.scrollKey);
       }
       const reply = linked.querySelector(".turn.session .msg");
       if (reply) {
@@ -9439,6 +9454,14 @@ export async function mountWorkspaceLegacy({
                   : item.kind === "message"
                     ? [item.project, item.selection].filter(Boolean).join(" · ")
                     : item.name)}
+              {item.kind === "message" ? (
+                <span
+                  data-sent-status=""
+                  style="font-size:0.9em;font-weight:500"
+                >
+                  …
+                </span>
+              ) : null}
             </a>
           );
         })}
@@ -9447,6 +9470,27 @@ export async function mountWorkspaceLegacy({
   }
   /** Owner 25 Dec: a request sent to another project opens its turn details over this page. Its link names the workspace
    * and the turn; the board finds the chat. A turn this board cannot read keeps its normal link. */
+  if (!access)
+    watchSent(async (at) => {
+      if (!boardTurn(at)) return null;
+      const local = at.origin === location.origin;
+      if (!local && window.__arpehMe?.guest) return null;
+      const signal = AbortSignal.timeout(8000);
+      const r = local
+        ? await fetch(
+            "/api/rays/" +
+              encodeURIComponent(at.pathname.split("/")[3]) +
+              "/feed?state=1&turn=" +
+              at.hash.slice(6),
+            { cache: "no-store", signal },
+          )
+        : await withPageToken(
+            "/api/board/remote-turn",
+            JSON.stringify({ link: at.href, state: true }),
+            signal,
+          );
+      if (r.ok) return (await r.json()).state;
+    });
   function openSentTurn(link) {
     clearTimeout(sentHoverTimer);
     hideSentHover();
@@ -9456,7 +9500,7 @@ export async function mountWorkspaceLegacy({
     let ray = at.pathname.split("/")[3],
       target = null;
     const leave = () => {
-      location.replace(href);
+      location.assign(href);
       return new Promise(() => {});
     };
     const refused = () => Error("You do not have access to this request.");
@@ -9593,6 +9637,7 @@ export async function mountWorkspaceLegacy({
       if (access) return;
       // Another board must resolve the project and authorize the viewer itself.
       if (
+        !link.dataset.producedMessage &&
         !window.__arpehMe?.guest &&
         !sameBoard(destination, new URL(location.href))
       )
@@ -9812,13 +9857,30 @@ export async function mountWorkspaceLegacy({
         throw Error(data.error || "The details could not be loaded.");
       return data;
     };
-    const frame = (note) => {
+    const jump = () =>
+      sent && boardTurn(new URL(ref)) ? (
+        <button
+          class="trace-copy quiet"
+          key="go"
+          type="button"
+          style="margin-left:8px"
+          data-go-message="1"
+          onClick={() => {
+            document.getElementById("pclose").click();
+            location.assign(ref);
+          }}
+        >
+          Go to message
+        </button>
+      ) : null;
+    const frame = (note, waiting = false) => {
       panelRender(
         <div class="pcard trace">
           <h2 key="title">Turn details</h2>
           <button key="copy" class="trace-copy" type="button" id="copy-ref">
             Copy reference
           </button>
+          {waiting && jump()}
           {note}
         </div>,
       );
@@ -9849,6 +9911,7 @@ export async function mountWorkspaceLegacy({
               Waiting. This request has not started yet; it opens here when it
               does.
             </p>,
+            true,
           );
         setTimeout(() => open() && load(true), 3000);
         return;
@@ -9894,7 +9957,7 @@ export async function mountWorkspaceLegacy({
       data.summary = summary;
       // Deleting works on the open chat only.
       if (sent || id !== activeChat) data.deletable = false;
-      panelRender(turnTraceNode(data));
+      panelRender(turnTraceNode(data, undefined, jump()));
       wireCopyReference(ref, selected);
       const toggle = pbody.querySelector("[data-trace-switch]");
       if (raw && toggle) {

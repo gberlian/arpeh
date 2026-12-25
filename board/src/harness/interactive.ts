@@ -170,7 +170,11 @@ export function terminalTool(
         if (body.length > 4096) throw Error();
       }
       if (!current || closed || req.method !== "POST") throw Error();
-      res.end(JSON.stringify(current.act(JSON.parse(body), true)));
+      const action = JSON.parse(body);
+      if (action.action === "waiting") {
+        const { control, result } = current.act({ action: "read" }, true);
+        res.end(JSON.stringify({ waiting: control && !result }));
+      } else res.end(JSON.stringify(current.act(action, true)));
     } catch {
       res.writeHead(409).end("{}");
     }

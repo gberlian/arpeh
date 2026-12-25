@@ -3570,6 +3570,31 @@ export function linkedChat(root: string, ray: string, turn: string) {
   return null;
 }
 
+/** Status is about one request, never the recipient's busy flag. */
+export async function linkedState(root: string, ray: string, turn: string) {
+  const target = linkedChat(root, ray, turn);
+  if (!target) return "Unavailable";
+  if (target.waiting) return "Queued";
+  const t = readTurn(directory(root, ray, target.chat), turn);
+  if (!t) return "Unavailable";
+  if (t.stopped || t.error?.includes("stopped before it replied"))
+    return "Stopped";
+  if (t.error) return "Failed";
+  if (t.answer !== undefined) return "Replied";
+  if (t.ownerAccess && !t.by && t.pid) {
+    const { sessionPath, ownerTerminal } = await import("./interactive.ts");
+    const socket = sessionPath(root, ray, target.chat, turn);
+    if (process.platform === "win32" || existsSync(socket)) {
+      const r = await ownerTerminal(socket, { action: "waiting" });
+      if (r.ok) {
+        const terminal = await r.json();
+        if (terminal.waiting) return "Waiting for input";
+      }
+    }
+  }
+  return "Working";
+}
+
 /** Owner 19 Dec: the workspace page's own agent has one fixed chat per workspace. */
 export function workspaceAgentId(ray: string) {
   const h = createHash("sha256")

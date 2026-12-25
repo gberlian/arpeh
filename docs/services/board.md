@@ -216,6 +216,14 @@ Under a reply, links name what its turn produced: decisions asked or read, docum
 
 ![[../../board/src/harness/turn-produced.ts#turnProduced]]
 
+Sent to shows the state of the request, not the recipient. Replied means an answer arrived, not that a release went live. Go to message follows the request’s own board link.
+
+![[../../board/src/harness/project-chats.ts#linkedState]]
+
+![[../../board/src/client/sent-status.ts#watchSent]]
+
+![[../../board/src/client/workspace-legacy.tsx#openSentTurn]]
+
 ![[../../board/src/client/workspace-legacy.tsx#producedNode]]
 
 Requirements the turn added, reworded, deleted or gave another check are listed too, one link per card. The chat carries only the card and what happened to it; its status is read from the board's own list each time that list changes, and a click opens the card's window in the same tab, also for another project's card.
