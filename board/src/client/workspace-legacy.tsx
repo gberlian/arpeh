@@ -32,6 +32,7 @@ import {
   MAX_CHAT_FILE_BYTES,
 } from "../chat-image-limits.ts";
 import {
+  boardDecision,
   boardTurn,
   sameBoard,
   createChatMarkdown,
@@ -348,7 +349,7 @@ export async function mountWorkspaceLegacy({
         </div>
       );
     const ray = c.decisionRay || RAY,
-      locked = typeof P !== "undefined" && P?.decisionEnabled === false;
+      locked = decisionLocked(c);
     const title = <h3>{String(d.title)}</h3>,
       question = d.question ? <p>{String(d.question)}</p> : null;
     const current = changing && !locked ? x.answer : null;
@@ -842,8 +843,12 @@ export async function mountWorkspaceLegacy({
       </div>
     );
   }
+  function decisionLocked(c) {
+    if (c?.decisionRay && c.decisionRay !== RAY) return !c.canAnswer;
+    return typeof P !== "undefined" && P?.decisionEnabled === false;
+  }
   function decisionSharingNode(c) {
-    if (!c.decisionItem?.decision || P?.decisionEnabled === false) return null;
+    if (!c.decisionItem?.decision || decisionLocked(c)) return null;
     return (
       <section class="decision-sharing">
         <div class="decision-share-actions">
@@ -2519,12 +2524,7 @@ export async function mountWorkspaceLegacy({
     form.noValidate = false; // a dismissal that failed must not turn the next answer into one
     const r = P?.results.find((r) => r.id === panelCard?.id),
       c = panelCard?.c || r?.cards.find((c) => c.index === panelCard?.i);
-    if (
-      P?.decisionEnabled === false ||
-      !c?.decisionItem ||
-      form.dataset.sending
-    )
-      return;
+    if (decisionLocked(c) || !c?.decisionItem || form.dataset.sending) return;
     if (!dismissed && checkAnswerLength(form)) return;
     cancelAnswerDictation();
     const data = new FormData(form),
@@ -2565,7 +2565,7 @@ export async function mountWorkspaceLegacy({
               "). Your text is still here; try again.",
         );
       if (form.dataset.questionnaire) clearQuestionnaireDraft(ray, c.decision);
-      if (form.dataset.questionnaire && !change) {
+      if (form.dataset.questionnaire && !change && !c.fromChat) {
         const decision = encodeURIComponent(result.next || c.decision);
         location.href =
           VIEW === "decisions" && ray === RAY
@@ -2575,7 +2575,8 @@ export async function mountWorkspaceLegacy({
       }
       c.decisionItem.answer = result.answer;
       c.decisionItem.state = "answered";
-      const inboxItem = P?.decisionInbox?.find((x) => x.id === c.decision);
+      const inboxItem =
+        ray === RAY && P?.decisionInbox?.find((x) => x.id === c.decision);
       if (inboxItem) Object.assign(inboxItem, c.decisionItem);
       drawDecisionCount();
       if (change && form.isConnected)
@@ -3136,19 +3137,27 @@ export async function mountWorkspaceLegacy({
   /** A decision with no card on this project (or another project's): same modal, decision only. */
   // Owner 1 Dec "clicking on decision still doesn't work": the click did nothing while the project data was still
   // loading (or the decision was not in it). The window now opens at once and the one decision is fetched by itself.
-  async function openDecision(ray, id, shareNow = false, changing = false) {
+  async function openDecision(
+    ray,
+    id,
+    shareNow = false,
+    changing = false,
+    fromChat = false,
+  ) {
     const local =
       ray === RAY && P
         ? (P.decisionInbox || []).find((x) => x.id === id) ||
           P.results.flatMap((r) => r.cards).find((c) => c.decision === id)
             ?.decisionItem
         : null;
-    const show = (x) => {
+    const show = (x, canAnswer = false) => {
       const c = {
+        canAnswer,
         text: x.decision.title,
         decision: id,
         decisionItem: x,
         decisionRay: ray,
+        fromChat,
         jobs: [],
       };
       if (panelCard?.decisionLoading === id) panelCard = { c };
@@ -3167,7 +3176,7 @@ export async function mountWorkspaceLegacy({
       showPanel();
     };
     if (local?.decision) return show(local);
-    if (P?.decisionEnabled === false) return;
+    if (ray === RAY && P?.decisionEnabled === false) return;
     beginPanel({ decisionLoading: id });
     const request = docRequest;
     panelRender(
@@ -3176,7 +3185,8 @@ export async function mountWorkspaceLegacy({
       </div>,
     );
     showPanel();
-    let x = null;
+    let x = null,
+      canAnswer = false;
     try {
       const r = await fetch(
         "/api/board/project/" +
@@ -3185,7 +3195,10 @@ export async function mountWorkspaceLegacy({
           encodeURIComponent(id),
         { cache: "no-store" },
       );
-      if (r.ok) x = await r.json();
+      if (r.ok) {
+        x = await r.json();
+        canAnswer = r.headers.has("x-decision-token");
+      }
     } catch {}
     if (request !== docRequest || panelCard?.decisionLoading !== id) return;
     if (!x?.decision) {
@@ -3196,7 +3209,7 @@ export async function mountWorkspaceLegacy({
       );
       return;
     }
-    show(x);
+    show(x, canAnswer);
   }
   window.__openDecision = openDecision;
   // Decision ids in the chat open the decision window in place instead of reloading the page.
@@ -3211,10 +3224,7 @@ export async function mountWorkspaceLegacy({
       e.altKey
     )
       return;
-    if (openChatDocument(e, d) || !d.dataset.decision) return;
-    e.preventDefault();
-    e.stopPropagation();
-    openDecision(RAY, d.dataset.decision);
+    openChatLink(e, d);
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !panel.hidden) {
@@ -9646,9 +9656,7 @@ export async function mountWorkspaceLegacy({
       openSentTurn(link);
       return;
     }
-    if (openChatDocument(event, link) || !link.dataset.decision) return;
-    event.preventDefault();
-    openDecision(RAY, link.dataset.decision);
+    openChatLink(event, link);
   });
   // A copied reference is a link to the message (#turn-<id>); opening it scrolls the chat to that message once.
   let linkedTurnShown = "";
@@ -13605,6 +13613,13 @@ export async function mountWorkspaceLegacy({
     url.searchParams.set("doc", ref);
     if (TASK_BOARD) url.searchParams.set("tasks", "1");
     return url;
+  }
+  function openChatLink(event, link) {
+    const target = boardDecision(new URL(link.href), new URL(location.href));
+    if (!target) return openChatDocument(event, link);
+    event.preventDefault();
+    event.stopPropagation();
+    void openDecision(target.ray, target.id, false, false, true);
   }
   function openChatDocument(event, link) {
     // Owner 10 Dec: a reply's link to a file of the project (docs/launch.md) opens in the document window, not a new tab.

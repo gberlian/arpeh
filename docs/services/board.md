@@ -702,6 +702,10 @@ The chat box and every answer field in the decision window use one microphone, s
 
 ## Answering and changing a decision
 
+A decision linked in chat opens over that chat. The linked workspace controls access, receives the answer and keeps the questionnaire draft. Links to other boards use normal browser navigation.
+
+![[../../board/src/session-chat-render.ts#boardDecision]]
+
 One limit covers the text of a whole answer, on the board, on a shared link and on the server. Text over it stays in the field and holds the button.
 
 ![[../../board/src/decision-limits.ts#overAnswerLimit]]

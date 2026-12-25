@@ -14,6 +14,18 @@ export function sameBoard(a: URL, b: URL) {
       a.protocol === b.protocol)
   );
 }
+export function boardDecision(url: URL, page: URL) {
+  if (!sameBoard(url, page)) return null;
+  const path = /^\/board\/[pw]\/([^/]+)\/?$/.exec(url.pathname);
+  const id = url.searchParams.get("decision");
+  if (!path || !id || !/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(id)) return null;
+  try {
+    const ray = decodeURIComponent(path[1]!);
+    return /^[a-z0-9][a-z0-9._-]{0,99}$/i.test(ray) ? { ray, id } : null;
+  } catch {
+    return null;
+  }
+}
 /** The chat uses the same Markdown parser as the document viewer. */
 /** imageSources: the addresses a picture's file may be served from, tried in order by the page (data-fallback). */
 export function createChatMarkdown(
