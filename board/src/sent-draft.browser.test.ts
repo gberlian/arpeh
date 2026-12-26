@@ -33,6 +33,20 @@ test(
             () => true,
             () => false,
           );
+      /** The text comes back once the chat has loaded, which takes longer on a busy machine. */
+      const shows = (page: Tab, text: string) =>
+        page
+          .waitForFunction(
+            (text) =>
+              (document.querySelector("#chat-text") as HTMLTextAreaElement)
+                .value === text,
+            {},
+            text,
+          )
+          .then(
+            () => true,
+            () => false,
+          );
       const send = async (page: Tab, text: string) => {
         await page.focus("#chat-text");
         await page.keyboard.type(text);
@@ -86,12 +100,34 @@ test(
       await Bun.sleep(400);
       await lost.close();
       const afterLost = await open();
-      expect(await box(afterLost)).toBe("never delivered");
+      expect(await shows(afterLost, "never delivered")).toBe(true);
       await afterLost.focus("#chat-text");
       await afterLost.keyboard.press("Enter");
       expect(await arrived("never delivered")).toBe(1);
       expect(await emptied(afterLost)).toBe(true);
       await afterLost.close();
+
+      // A page can open while another one is clearing its confirmed message, after the first of the two removals.
+      const halfway = await open();
+      await halfway.evaluate(() => {
+        const remove = Storage.prototype.removeItem,
+          seen = window as unknown as { removed: number };
+        seen.removed = 0;
+        Storage.prototype.removeItem = function (key) {
+          if (!key.startsWith("apetown-draft") || !seen.removed++)
+            remove.call(this, key);
+        };
+      });
+      await send(halfway, "read halfway");
+      expect(await arrived("read halfway")).toBe(1);
+      await halfway.waitForFunction(
+        () => (window as unknown as { removed: number }).removed > 0,
+      );
+      await Bun.sleep(400);
+      await halfway.close();
+      const afterHalfway = await open();
+      expect(await emptied(afterHalfway)).toBe(true);
+      await afterHalfway.close();
 
       const slow = await open();
       await network(slow, "slow");
@@ -132,7 +168,7 @@ test(
       await Bun.sleep(2500);
       await first.close();
       const afterFirst = await openCard();
-      expect(await box(afterFirst)).toBe("first words");
+      expect(await shows(afterFirst, "first words")).toBe(true);
       await afterFirst.focus("#chat-text");
       await afterFirst.keyboard.press("Enter");
       expect(await emptied(afterFirst)).toBe(true);

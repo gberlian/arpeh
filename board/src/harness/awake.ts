@@ -17,6 +17,8 @@ export const clock = {
   /** How long the computer stays awake before a lost step is asked again. A closed Mac wakes for about a minute every
    * 15 minutes: asking then would lose the answer again and spend quota on it. */
   settledMs: 90_000,
+  /** When the computer last woke, on the awake clock. Kept here so a test that simulates sleep puts it back too. */
+  wokeAt: -Infinity,
 };
 /** A smaller difference between the clocks is a clock correction, not sleep. */
 const NAP = 5_000;
@@ -46,14 +48,13 @@ export function awakeTimeout(run: () => void, ms: number, unref = false) {
 
 const listeners = new Set<(ms: number) => void>();
 let seen = 0,
-  wokeAt = -Infinity,
   ticking: ReturnType<typeof setInterval> | undefined;
 function look() {
   const now = offset(),
     ms = now - seen;
   seen = now;
   if (ms < NAP) return;
-  wokeAt = clock.awake();
+  clock.wokeAt = clock.awake();
   for (const tell of [...listeners]) tell(ms);
 }
 /** Notices sleep until the returned function is called, and tells how long each one was. */
@@ -73,7 +74,7 @@ export function watchSleep(onSleep: (ms: number) => void = () => {}) {
 /** When the computer last woke, on the awake clock. */
 function lastWake() {
   if (listeners.size) look();
-  return wokeAt;
+  return clock.wokeAt;
 }
 /** Waits until the computer has stayed awake long enough to ask a model again; at once when it did not just sleep. */
 export async function settled(signal?: AbortSignal, waiting?: () => void) {

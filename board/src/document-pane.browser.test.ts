@@ -53,6 +53,13 @@ test("a document opens beside the chat on a wide screen and over the page on a n
       {},
       wide.panel.right,
     );
+    // The document follows the divider before the next picture is drawn.
+    await page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        ),
+    );
     const dragged = await look();
     expect(dragged.panel.right).toBeLessThanOrEqual(dragged.chat.left + 1);
     // Unsaved changes to a document are never dropped without asking.
@@ -150,5 +157,51 @@ test("a document clicked in the Documents tab opens beside the chat, and closing
         tab.getAttribute("data-project-detail"),
       ),
     ).toBe("documents");
+  });
+}, 60_000);
+
+// 26 Dec: a document that finished loading took the keyboard: the rest of a message was lost and Escape closed the document.
+test("a document that finishes loading leaves the keyboard with someone typing in the chat", async () => {
+  await withTeam(async ({ owner, browser, dir }) => {
+    const docs = dir + "/workspaces/team/docs/";
+    mkdirSync(docs, { recursive: true });
+    writeFileSync(docs + "guide.md", "# Guide");
+    const page = await browser.newPage();
+    page.setDefaultTimeout(9000);
+    await page.setViewport({ width: 1440, height: 900 });
+    const release = Promise.withResolvers<void>();
+    let held = 0;
+    await page.setRequestInterception(true);
+    page.on("request", (request) => {
+      const go = () => void request.continue().catch(() => {});
+      if (
+        request.resourceType() === "document" ||
+        !request.url().includes("guide.md")
+      )
+        return go();
+      held++;
+      void release.promise.then(go);
+    });
+    await page.goto(owner + "/board/p/team?doc=rays%3Ateam%2Fdocs%2Fguide.md", {
+      waitUntil: "domcontentloaded",
+    });
+    await page.waitForSelector("#chat-text", { visible: true });
+    for (let i = 0; i < 90 && !held; i++) await Bun.sleep(100);
+    expect(held).toBeGreaterThan(0);
+    await page.focus("#chat-text");
+    await page.keyboard.type("a ques");
+    release.resolve();
+    await page.waitForSelector(".document-reader", { visible: true });
+    await Bun.sleep(500);
+    await page.keyboard.type("tion");
+    await page.keyboard.press("Escape");
+    expect(
+      await page.evaluate(() => ({
+        text: (document.querySelector("#chat-text") as HTMLTextAreaElement)
+          .value,
+        focus: document.activeElement?.id,
+        closed: document.getElementById("panel")!.hidden,
+      })),
+    ).toEqual({ text: "a question", focus: "chat-text", closed: false });
   });
 }, 60_000);

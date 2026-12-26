@@ -8366,8 +8366,9 @@ export async function mountWorkspaceLegacy({
   function draftArrived(state, text) {
     try {
       const key = "apetown-draft:" + state.ray + ":" + state.id;
-      localStorage.removeItem(sentDraftKey(state.id, state.ray));
+      // The text goes first: a page opening between the two still finds the note and asks the chat.
       if (localStorage.getItem(key) === text) localStorage.removeItem(key);
+      localStorage.removeItem(sentDraftKey(state.id, state.ray));
     } catch {}
   }
   /** The chat has the message: its draft goes. It never arrived: its text is back in the box, sent again under the same ID. */
