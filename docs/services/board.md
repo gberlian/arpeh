@@ -10,11 +10,47 @@ A clean installation opens the Welcome to Arpeh project on Home. The example fil
 
 ![[../../board/src/client/welcome.ts#mountWelcome]]
 
-## Workspace view
+## The tree and the pane
 
-`/board/p/<workspace>` without a project opens the workspace view (`/board/w/<workspace>` redirects there): the project page's own layout, project cards on the left, the same chat on the right. A card slides into its project in place (the address gets `?project=`); the top bar's All projects link and the browser's Back slide out again.
+On the left, one tree lists the workspaces the signed-in person can open, their projects and each project's requirement cards with their status. A light marks a row whose agent is working. A click opens that item's own chat on the right without loading the page again, in another workspace too. On a phone, ☰ opens the tree as a drawer.
 
-![[../../board/src/client/workspace-legacy.tsx#setWorkspaceView]]
+| Selected | Tabs |
+|---|---|
+| Workspace | Chat, Overview, Decisions, Documents, Files, Repo, Services |
+| Project | Chat, Overview, Decisions, Documents, Files, Repo, Services, Skills |
+| Requirement card | Chat, Check, Decisions, Documents |
+
+![[../../board/src/client/workspace-legacy.tsx#paneFits]]
+
+The tree has its own small list. A workspace is read again only when one of its files changed.
+
+![[../../board/src/board-tree.ts#boardTree]]
+
+![[../../board/src/board-tree.ts#buildBranch]]
+
+![[../../board/src/client/board-tree.tsx#treeRows]]
+
+One function opens every item. What was read before is drawn from memory and then refreshed, an answer for the workspace just left is dropped, and an unsent message stays with the item it was typed in.
+
+![[../../board/src/client/workspace-legacy.tsx#openPlace]]
+
+![[../../board/src/client/workspace-legacy.tsx#changeWorkspace]]
+
+Resting the cursor on a row reads what it opens.
+
+![[../../board/src/client/workspace-legacy.tsx#prefetch]]
+
+Looking at a card creates nothing. The first message about it makes its topic.
+
+![[../../board/src/client/workspace-legacy.tsx#sendFirstCardMessage]]
+
+The Check tab shows the card's script and the output of its runs.
+
+![[../../board/src/client/workspace-legacy.tsx#drawCheckTab]]
+
+## Workspace
+
+`/board/p/<workspace>` without a project opens the workspace (`/board/w/<workspace>` redirects there). Its Overview holds the project cards.
 
 ![[../../board/src/client/workspace-legacy.tsx#workspaceGridNode]]
 
@@ -332,7 +368,7 @@ The workspace agent renames its workspace once its own turn has ended, deletes a
 
 ## One login, one workspace
 
-A teammate login belongs to one workspace. A host name under publicBoard.hosts is tied to one workspace: only that workspace's logins sign in there, and a teammate sees no workspace switcher.
+A teammate login belongs to one workspace. A host name under publicBoard.hosts is tied to one workspace: only that workspace's logins sign in there, and a teammate's tree lists only that workspace.
 
 ![[../../board/src/team-routes.ts#teamAccess]]
 
@@ -468,17 +504,15 @@ Choosing one in a workspace keeps the current model when the address offers it:
 
 ![[../../board/src/project-repository.ts#workspaceFolderName]]
 
-## Page switches
+## Interface language
 
-Opening a project from the workspace page, or going back, only swaps the main area inside a 150 ms crossfade; the chat and the Repo and Services panels load once it ends. The language switch translates only what changed, and nothing while the page is in English.
-
-![[../../board/src/client/workspace-legacy.tsx#setWorkspaceView]]
+The language switch translates only what changed, and nothing while the page is in English.
 
 ## A workspace theme reaches open pages
 
 Every open page of a workspace reads its shared theme every 4 s, and when it comes back into view, and takes up a change someone else made without a reload.
 
-![[../../board/src/theme-client.js#L13-L30]]
+![[../../board/src/theme-client.js#L152-L185]]
 
 ## Shared chats and models
 
@@ -666,7 +700,7 @@ An agent has four history tools, one job each. message_search finds words in ear
 
 ## New workspace dialog
 
-The workspace switcher, the home page button and the old link /board/projects?new=1 open one dialog over the current page. Cancel, Escape and Back close it and leave the chat, scroll position and draft as they were. A board without workspaces shows the same form on the page itself.
+**+ New workspace** under the tree, the home page button and the old link /board/projects?new=1 open one dialog over the current page. Cancel, Escape and Back close it and leave the chat, scroll position and draft as they were. A board without workspaces shows the same form on the page itself.
 
 ![[../../board/src/client/new-workspace.tsx#openNewWorkspace]]
 

@@ -1,3 +1,4 @@
+import { cleanEnv } from "./lib/clean-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -38,7 +39,7 @@ async function fixture(t) {
     sharePort = await free(loop),
     token = "owner-test";
   const env = {
-    ...process.env,
+    ...cleanEnv(),
     HOME: home,
     USERPROFILE: home,
     RAY_NO_BROWSER: "1",

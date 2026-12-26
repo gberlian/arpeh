@@ -1,0 +1,355 @@
+/** @jsxImportSource tradjs/client */
+import { render } from "tradjs/client";
+import type { TreeCard, TreeWorkspace } from "../board-tree-types.ts";
+
+/** Owner 26 Dec: one tree on the left: workspaces, their projects and their requirement cards. A row opens its own chat. */
+export type Place = { ray: string; project: string; card: string };
+type Row = {
+  key: string;
+  level: number;
+  label: string;
+  place?: Place;
+  open?: boolean;
+  lane?: TreeCard["lane"];
+  working?: boolean;
+  failing?: number;
+};
+const LANE = { failing: "Failing", inbox: "Inbox", passing: "Passing" };
+const OPEN = "arpeh-tree-open";
+/** A longer list of passing cards is folded into one row, so the cards that need work stay in sight. */
+const FOLD = 10;
+
+export function placeUrl(place: Place, extra: Record<string, string> = {}) {
+  const query = new URLSearchParams();
+  if (place.project) query.set("project", place.project);
+  if (place.project && place.card) query.set("card", place.card);
+  for (const [key, value] of Object.entries(extra))
+    if (value) query.set(key, value);
+  const text = query.toString();
+  return "/board/p/" + encodeURIComponent(place.ray) + (text ? "?" + text : "");
+}
+export function placeOf(url: URL): Place | null {
+  const ray = /^\/board\/[pw]\/([^/]+)\/?$/.exec(url.pathname)?.[1];
+  if (!ray) return null;
+  const project = url.searchParams.get("project") || "";
+  return {
+    ray: decodeURIComponent(ray),
+    project,
+    card: project ? url.searchParams.get("card") || "" : "",
+  };
+}
+const keyOf = (place: Place) =>
+  [place.ray, place.project, place.card].filter(Boolean).join("/");
+
+/** The rows in sight. A search shows every match with the project and workspace it is in. */
+export function treeRows(
+  list: TreeWorkspace[],
+  open: Set<string>,
+  find = "",
+): Row[] {
+  const words = find.trim().toLowerCase(),
+    hit = (text: string) => text.toLowerCase().includes(words);
+  const rows: Row[] = [];
+  for (const { ray, name, working, projects } of list) {
+    const inside = projects
+      .map((project) => ({
+        project,
+        cards: words
+          ? project.cards.filter((card) => hit(card.text))
+          : project.cards,
+      }))
+      .filter(
+        ({ project, cards }) =>
+          !words || cards.length || hit(project.title) || hit(name),
+      );
+    if (words && !hit(name) && !inside.length) continue;
+    const wide = words ? inside.length > 0 : open.has(ray);
+    rows.push({
+      key: ray,
+      level: 1,
+      label: name,
+      place: { ray, project: "", card: "" },
+      open: projects.length ? wide : undefined,
+      working,
+    });
+    if (!wide) continue;
+    for (const { project, cards } of inside) {
+      const key = ray + "/" + project.id,
+        shown = words ? cards.length > 0 : open.has(key);
+      rows.push({
+        key,
+        level: 2,
+        label: project.title,
+        place: { ray, project: project.id, card: "" },
+        open: project.cards.length ? shown : undefined,
+        working: project.working,
+        failing: project.cards.filter((card) => card.lane === "failing").length,
+      });
+      if (!shown) continue;
+      const row = (card: TreeCard): Row => ({
+        key: key + "/" + card.id,
+        level: 3,
+        label: card.text,
+        place: { ray, project: project.id, card: card.id },
+        lane: card.lane,
+        working: card.working,
+      });
+      const lane = (name: TreeCard["lane"]) =>
+        cards.filter((card) => card.lane === name);
+      rows.push(...[...lane("failing"), ...lane("inbox")].map(row));
+      const passing = lane("passing"),
+        fold = key + "/passing";
+      if (words || passing.length <= FOLD) rows.push(...passing.map(row));
+      else {
+        rows.push({
+          key: fold,
+          level: 3,
+          label: passing.length + " passing",
+          open: open.has(fold),
+          working: passing.some((card) => card.working),
+        });
+        if (open.has(fold)) rows.push(...passing.map(row));
+      }
+    }
+  }
+  return rows;
+}
+
+function saved(key: string) {
+  try {
+    return localStorage.getItem(key) || "";
+  } catch {
+    return "";
+  }
+}
+function save(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+}
+const CLOSED = "arpeh-tree-closed";
+
+export function mountTree(options: {
+  host: HTMLElement;
+  shell: HTMLElement;
+  toggle: HTMLElement;
+  place: () => Place;
+  canCreate: () => boolean;
+  go: (place: Place) => void;
+  near: (place: Place) => void;
+}) {
+  const { host, shell, toggle, place } = options;
+  const phone = matchMedia("(max-width:900px)"),
+    open = new Set(saved(OPEN).split(" ").filter(Boolean)),
+    rank = new Map<string, number>();
+  let list: TreeWorkspace[] = [],
+    find = "",
+    drawn = "",
+    top = 0,
+    waiting = true,
+    nearTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Rows keep their place while the page is open, so nothing moves under the cursor; something new comes first. */
+  function settle<T>(items: T[], id: (item: T) => string) {
+    const first = !items.some((item) => rank.has(id(item)));
+    items.forEach((item, i) => {
+      if (!rank.has(id(item))) rank.set(id(item), first ? i : --top);
+    });
+    return [...items].sort((a, b) => rank.get(id(a))! - rank.get(id(b))!);
+  }
+  const isOpen = () =>
+    phone.matches
+      ? shell.classList.contains("tree-open")
+      : !shell.classList.contains("tree-closed");
+  const paintToggle = () =>
+    toggle.setAttribute("aria-expanded", String(isOpen()));
+  function show(on: boolean) {
+    if (phone.matches) shell.classList.toggle("tree-open", on);
+    else {
+      shell.classList.toggle("tree-closed", !on);
+      save(CLOSED, on ? "" : "1");
+    }
+    paintToggle();
+  }
+  function flip(key: string) {
+    if (open.has(key)) open.delete(key);
+    else open.add(key);
+    save(OPEN, [...open].join(" "));
+    paint();
+  }
+  function rowNode(row: Row, at: string) {
+    const on = row.key === at;
+    return (
+      <div
+        key={row.key}
+        class={"tree-row tree-level-" + row.level + (on ? " on" : "")}
+      >
+        {row.open === undefined ? (
+          <span class="tree-gap" />
+        ) : (
+          <button
+            type="button"
+            class="tree-arrow"
+            data-tree-toggle={row.key}
+            aria-expanded={String(row.open)}
+            aria-label={(row.open ? "Close " : "Open ") + row.label}
+          >
+            {row.open ? "▾" : "▸"}
+          </button>
+        )}
+        {row.place ? (
+          <a
+            href={placeUrl(row.place)}
+            data-tree={row.key}
+            title={row.label}
+            aria-current={on ? "page" : undefined}
+          >
+            {row.lane ? (
+              <span
+                class={"tree-lane " + row.lane}
+                role="img"
+                aria-label={LANE[row.lane]}
+              />
+            ) : null}
+            <span class="tree-name">{row.label}</span>
+            {row.failing ? (
+              <small class="bad" title={row.failing + " failing"}>
+                {String(row.failing)}
+              </small>
+            ) : null}
+            {row.working ? (
+              <span class="dot running" role="img" aria-label="Agent working" />
+            ) : null}
+          </a>
+        ) : (
+          <button type="button" class="tree-fold" data-tree-toggle={row.key}>
+            {row.label}
+          </button>
+        )}
+      </div>
+    );
+  }
+  function paint() {
+    const at = keyOf(place()),
+      rows = treeRows(list, open, find),
+      sign = JSON.stringify([rows, at, find, options.canCreate()]);
+    if (sign === drawn) return;
+    drawn = sign;
+    render(
+      <>
+        <input
+          key="find"
+          type="search"
+          class="tree-find"
+          placeholder="Find"
+          aria-label="Find a workspace, project or requirement"
+        />
+        <nav key="list" class="tree-list" aria-label="Workspaces">
+          {rows.map((row) => rowNode(row, at))}
+          {find && !rows.length ? <p class="mute">Nothing found</p> : null}
+        </nav>
+        {options.canCreate() ? (
+          <a
+            key="new"
+            class="tree-new"
+            href="/board/projects?new=1"
+            data-new-workspace=""
+          >
+            + New workspace
+          </a>
+        ) : null}
+      </>,
+      host,
+    );
+  }
+  /** Opens the branches of the selected item and brings its row into sight. */
+  function reveal() {
+    const at = place(),
+      cards = list
+        .find((item) => item.ray === at.ray)
+        ?.projects.find((item) => item.id === at.project)?.cards;
+    open.add(at.ray);
+    if (at.project) open.add(at.ray + "/" + at.project);
+    if (cards?.find((card) => card.id === at.card)?.lane === "passing")
+      open.add(at.ray + "/" + at.project + "/passing");
+    save(OPEN, [...open].join(" "));
+    paint();
+    host.querySelector(".tree-row.on")?.scrollIntoView({ block: "nearest" });
+  }
+  const placeAt = (target: EventTarget | null) => {
+    const link = (target as Element | null)?.closest?.<HTMLAnchorElement>(
+      "a[data-tree]",
+    );
+    return link ? placeOf(new URL(link.href)) : null;
+  };
+  host.addEventListener("click", (e) => {
+    const key = (e.target as Element).closest<HTMLElement>("[data-tree-toggle]")
+      ?.dataset.treeToggle;
+    if (key) return flip(key);
+    const next = placeAt(e.target);
+    if (!next || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button)
+      return;
+    e.preventDefault();
+    if (phone.matches) show(false);
+    options.go(next);
+  });
+  // Resting on a row fetches what it opens, so the click itself has nothing to wait for.
+  host.addEventListener("pointerover", (e) => {
+    clearTimeout(nearTimer);
+    const next = placeAt(e.target);
+    if (next) nearTimer = setTimeout(() => options.near(next), 70);
+  });
+  host.addEventListener("input", (e) => {
+    find = (e.target as HTMLInputElement).value;
+    paint();
+  });
+  host.addEventListener("keydown", (e) => {
+    const rows = [
+        ...host.querySelectorAll<HTMLElement>("a[data-tree],.tree-fold"),
+      ],
+      i = rows.indexOf(e.target as HTMLElement),
+      step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (step) {
+      e.preventDefault();
+      rows[i + step]?.focus();
+      return;
+    }
+    const arrow =
+        rows[i]?.parentElement?.querySelector<HTMLElement>(".tree-arrow"),
+      wide = arrow?.getAttribute("aria-expanded") === "true";
+    if (
+      arrow &&
+      (e.key === "ArrowRight" ? !wide : e.key === "ArrowLeft" && wide)
+    ) {
+      e.preventDefault();
+      flip(arrow.dataset.treeToggle!);
+    }
+  });
+  toggle.addEventListener("click", () => show(!isOpen()));
+  shell
+    .querySelector(".tree-veil")
+    ?.addEventListener("click", () => show(false));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && phone.matches && isOpen()) show(false);
+  });
+  phone.addEventListener("change", paintToggle);
+  shell.classList.toggle("tree-closed", saved(CLOSED) === "1");
+  paintToggle();
+  return {
+    paint,
+    reveal,
+    data(next: TreeWorkspace[]) {
+      list = settle(next, (item) => item.ray).map((item) => ({
+        ...item,
+        projects: settle(
+          item.projects,
+          (project) => item.ray + "/" + project.id,
+        ),
+      }));
+      if (waiting) {
+        waiting = false;
+        reveal();
+      } else paint();
+    },
+  };
+}

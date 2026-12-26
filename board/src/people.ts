@@ -74,6 +74,7 @@ export function memberMay(
         "/board/icon.svg",
         "/api/board/themes",
         "/api/board/projects",
+        "/api/board/tree",
       ].includes(p)
     )
       return true;

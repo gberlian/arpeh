@@ -741,6 +741,8 @@ globalThis.fetch=async (url, options)=>{
           await submit();
           expect(tab.url()).toBe(origin + page);
           await tab.waitForSelector("#chat-text", { visible: true });
+          await tab.waitForSelector("[data-project-board]", { visible: true });
+          await tab.click("[data-project-board]");
           await tab.waitForSelector(".delivery-project");
           expect(
             await tab.$$eval("[data-board-project]", (els) =>
@@ -768,6 +770,7 @@ globalThis.fetch=async (url, options)=>{
           expect(
             await tab.evaluate(() => document.body.innerText),
           ).not.toContain("Production");
+          await tab.click("[data-project-detail=chat]");
           await tab.waitForSelector("#parallel-model:not(:disabled)", {
             visible: true,
           });
@@ -785,13 +788,19 @@ globalThis.fetch=async (url, options)=>{
           ).toBeGreaterThan(0);
           const ownerActions =
             "#open-workspace-settings,#workspace-location,.task-add,[data-new-delivery],.card-menu,#project-connect,[data-project-detail=code],[data-project-detail=skills],#reset-project-chat,#result-edit-tab,.gear";
-          expect(
-            await tab.$$eval(ownerActions, (nodes) =>
-              nodes
-                .filter((el) => el.getClientRects().length)
-                .map((el) => el.outerHTML),
-            ),
-          ).toEqual([]);
+          for (const pane of [
+            "[data-project-detail=chat]",
+            "[data-project-board]",
+          ]) {
+            await tab.click(pane);
+            expect(
+              await tab.$$eval(ownerActions, (nodes) =>
+                nodes
+                  .filter((el) => el.getClientRects().length)
+                  .map((el) => el.outerHTML),
+              ),
+            ).toEqual([]);
+          }
           await tab.click(".passing .board-task-card");
           await tab.waitForSelector(".task-detail");
           expect(
@@ -835,6 +844,7 @@ globalThis.fetch=async (url, options)=>{
               .querySelector("#parallel-log .owner")
               ?.textContent?.includes("Change Start"),
           );
+          await tab.click("[data-project-board]");
           for (let i = 0; i < 30; i++) {
             if (
               await tab
@@ -866,6 +876,10 @@ globalThis.fetch=async (url, options)=>{
           await Promise.all([tab.waitForNavigation(), tab.click(".ps-out")]);
           expect(tab.url()).toBe(origin + "/sign-in");
           await login(password);
+          await tab.waitForSelector("[data-project-detail=chat]", {
+            visible: true,
+          });
+          await tab.click("[data-project-detail=chat]");
           await tab.waitForSelector("#parallel-log .session .msg");
           expect(
             await tab.$eval("#parallel-log", (el) => el.textContent),
@@ -881,7 +895,7 @@ globalThis.fetch=async (url, options)=>{
                 .filter((e) => e.getClientRects().length)
                 .map((e) => e.firstChild!.textContent),
             ),
-          ).toEqual(["Board", "Chat", "Documents", "Files"]);
+          ).toEqual(["Chat", "Overview", "Documents", "Files"]);
           await tab.click("[data-project-board]");
           await tab.waitForSelector(".main-pane", { visible: true });
           await tab.click("[data-project-detail=chat]");

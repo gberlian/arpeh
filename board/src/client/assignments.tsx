@@ -103,17 +103,20 @@ export function watchAssignments(ray: string, open: (id: string) => void) {
   async function poll() {
     if (busy) return;
     busy = true;
+    const at = ray;
     try {
       const r = await fetch(url(ray), {
         cache: "no-store",
         signal: AbortSignal.timeout(8000),
       });
+      if (at !== ray) return;
       if (!r.ok) {
         host.hidden = true;
         return;
       }
-      const next: State = await r.json(),
-        mine = next.items.filter((x) => x.to === next.me);
+      const next: State = await r.json();
+      if (at !== ray) return;
+      const mine = next.items.filter((x) => x.to === next.me);
       if (previous && next.me === state?.me)
         for (const x of mine)
           if (!previous.has(x.event)) chime(key(ray, next.me), x.event);
@@ -123,6 +126,7 @@ export function watchAssignments(ray: string, open: (id: string) => void) {
     } catch {
     } finally {
       busy = false;
+      if (at !== ray) void poll();
     }
   }
   const unlock = () => {
@@ -135,6 +139,16 @@ export function watchAssignments(ray: string, open: (id: string) => void) {
   window.addEventListener("assignment-changed", poll);
   void poll();
   setInterval(poll, 2500);
+  return {
+    /** The page opened another workspace in place. */
+    follow(next: string) {
+      ray = next;
+      previous = undefined;
+      state = undefined;
+      host.hidden = true;
+      void poll();
+    },
+  };
 }
 export function assignPicker(
   parent: HTMLElement,

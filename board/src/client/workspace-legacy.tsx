@@ -69,6 +69,7 @@ import { openNewWorkspace } from "./new-workspace";
 import { createDictation, showDictation } from "./dictation";
 import { overAnswerLimit } from "../decision-limits.ts";
 import { enterAddsLine } from "./touch";
+import { mountTree, placeOf, placeUrl } from "./board-tree";
 export async function mountWorkspaceLegacy({
   ray: RAY,
   token,
@@ -84,7 +85,7 @@ export async function mountWorkspaceLegacy({
   const dictationLanguage =
     document.getElementById("chat-dictation-language") ||
     document.createElement("select");
-  const dictationLanguageKey = "apetown-dictation-language:" + RAY;
+  let dictationLanguageKey = "apetown-dictation-language:" + RAY;
   try {
     const saved = localStorage.getItem(dictationLanguageKey);
     if (
@@ -111,12 +112,21 @@ export async function mountWorkspaceLegacy({
 
   let P = null,
     panelCard = null;
+  // Owner 26 Dec: the page stays loaded while another workspace is opened. What was read of each one is kept and drawn
+  // at once; an answer that arrives after a switch is dropped, because it belongs to the workspace it was asked for.
+  const shelves = new Map();
+  const shelf = (ray = RAY) => {
+    if (!shelves.has(ray)) shelves.set(ray, {});
+    return shelves.get(ray);
+  };
+  let tree = null,
+    treeList = [];
   let initialCard = typeof location !== "undefined" ? cardHash() : null;
   let initialDecision =
     typeof location !== "undefined"
       ? new URLSearchParams(location.search).get("decision")
       : null;
-  const API = "/api/board/project/" + encodeURIComponent(RAY);
+  let API = "/api/board/project/" + encodeURIComponent(RAY);
   const rpm = document.getElementById("rpm");
   const editing = () =>
     document.activeElement && document.activeElement.isContentEditable;
@@ -1215,8 +1225,10 @@ export async function mountWorkspaceLegacy({
     )
       return;
     loading = true;
+    const at = RAY;
     try {
       const next = await (await fetch(API, { cache: "no-store" })).json();
+      if (at !== RAY) return;
       const getRows = async (url, key) => {
         try {
           const r = await fetch(url, { cache: "no-store" });
@@ -1240,8 +1252,9 @@ export async function mountWorkspaceLegacy({
         (!force && document.activeElement?.closest("#floor-form"))
       )
         return;
-      P = next;
+      P = shelf().board = next;
       if (window.__arpehMe?.guest) P.editEnabled = false;
+      tree?.paint();
       render();
       if (TASK_BOARD && P.editEnabled && typeof ensureModel === "function")
         setTimeout(ensureModel, 1500);
@@ -1282,7 +1295,7 @@ export async function mountWorkspaceLegacy({
       }
     } catch {
     } finally {
-      loading = false;
+      if (at === RAY) loading = false;
     }
   }
   async function edit(body) {
@@ -1296,7 +1309,20 @@ export async function mountWorkspaceLegacy({
   const pickBtn = document.getElementById("pick-btn"),
     pickMenu = document.getElementById("pick-menu");
   document.getElementById("pick-name").textContent = RAY;
+  const treeHost = document.getElementById("board-tree");
+  async function loadTree() {
+    const r = await pollJson("/api/board/tree");
+    if (!r.ok || !tree) return;
+    if (r.changed || !treeList.length) {
+      treeList = r.data.workspaces;
+      tree.data(treeList);
+    }
+    document.getElementById("pick-dot").className =
+      "dot" +
+      (treeList.find((item) => item.ray === RAY)?.working ? " running" : "");
+  }
   async function tabs() {
+    if (treeHost) return loadTree();
     // Owner 21 Dec: a teammate's login belongs to one workspace: no switcher.
     if (window.__arpehMe?.guest) {
       pickBtn.disabled = true;
@@ -1342,7 +1368,7 @@ export async function mountWorkspaceLegacy({
     );
   }
   // Owner 23 Dec: New workspace opens over this chat; Cmd-click still opens its own page in a new tab.
-  pickMenu.addEventListener("click", (e) => {
+  (pickMenu || treeHost).addEventListener("click", (e) => {
     if (
       !e.target.closest("[data-new-workspace]") ||
       e.ctrlKey ||
@@ -1353,18 +1379,21 @@ export async function mountWorkspaceLegacy({
     )
       return;
     e.preventDefault();
-    pickMenu.hidden = true;
-    pickBtn.setAttribute("aria-expanded", "false");
-    pickBtn.focus({ preventScroll: true });
+    if (pickMenu) {
+      pickMenu.hidden = true;
+      pickBtn.setAttribute("aria-expanded", "false");
+      pickBtn.focus({ preventScroll: true });
+    }
     openNewWorkspace(withPageToken);
   });
-  pickBtn.onclick = (e) => {
-    e.stopPropagation();
-    pickMenu.hidden = !pickMenu.hidden;
-    pickBtn.setAttribute("aria-expanded", String(!pickMenu.hidden));
-  };
+  if (pickMenu)
+    pickBtn.onclick = (e) => {
+      e.stopPropagation();
+      pickMenu.hidden = !pickMenu.hidden;
+      pickBtn.setAttribute("aria-expanded", String(!pickMenu.hidden));
+    };
   document.addEventListener("click", (e) => {
-    if (!pickMenu.hidden && !e.target.closest(".pick")) {
+    if (pickMenu && !pickMenu.hidden && !e.target.closest(".pick")) {
       pickMenu.hidden = true;
       pickBtn.setAttribute("aria-expanded", "false");
     }
@@ -3396,6 +3425,8 @@ export async function mountWorkspaceLegacy({
           images,
           workspaceView && !access ? { via: "workspace" } : undefined,
         );
+      } else if (!TASK_BOARD && selectedCard) {
+        await sendFirstCardMessage(selectedCard, project, text, state, images);
       } else if (!TASK_BOARD) {
         await sendFirstProjectMessage(
           project,
@@ -3462,7 +3493,7 @@ export async function mountWorkspaceLegacy({
       state.retry = null;
       clearSentImages(state, images);
       if (state.text === text) state.text = "";
-      keepDraft(state.id, state.text);
+      keepDraft(state.id, state.text, state.ray);
       if (activeChat === id && chatText.value === text) chatText.value = "";
     } catch (err) {
       if (id && activeChat === id && !chatText.value.trim())
@@ -5551,9 +5582,11 @@ export async function mountWorkspaceLegacy({
     if (!place || place === "project" || sharedBusy[place]) return;
     sharedBusy[place] = true;
     try {
+      const at = RAY;
       const r = await pollJson(
         "/api/board/shared/" + place + "?project=" + encodeURIComponent(RAY),
       );
+      if (at !== RAY) return;
       const d = r.data || {};
       if (!r.ok) throw Error(d.error || "Not available");
       SHARED[place] = d;
@@ -6586,11 +6619,13 @@ export async function mountWorkspaceLegacy({
   async function loadDocs() {
     if (docsBusy) return;
     docsBusy = true;
+    const at = RAY;
     try {
       const r = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/docs", {
         cache: "no-store",
       });
       const d = await r.json();
+      if (at !== RAY) return;
       if (!r.ok) throw Error(d.error || "Documents unavailable");
       DOCS = d.items || [];
     } catch (e) {
@@ -7441,7 +7476,7 @@ export async function mountWorkspaceLegacy({
       clearTimeout(timer);
     }
   }
-  const chatListUrl = "/api/rays/" + encodeURIComponent(RAY) + "/chats";
+  let chatListUrl = "/api/rays/" + encodeURIComponent(RAY) + "/chats";
   const chatPicker = document.getElementById("workspace-chats");
   const agentTabs = document.getElementById("agent-tabs");
   const workspaceLayout = document.getElementById("project-layout");
@@ -7522,7 +7557,8 @@ export async function mountWorkspaceLegacy({
   async function loadQuota(refresh) {
     if (access || window.__arpehMe?.guest) return;
     try {
-      const asked = quotaProvider;
+      const asked = quotaProvider,
+        at = RAY;
       const response = await fetch(
         "/api/board/subscription-usage?workspace=" +
           encodeURIComponent(RAY) +
@@ -7531,7 +7567,7 @@ export async function mountWorkspaceLegacy({
         { cache: "no-store" },
       );
       const data = await response.json();
-      if (asked !== quotaProvider) return quotaData;
+      if (asked !== quotaProvider || at !== RAY) return quotaData;
       quotaData = data;
     } catch {
       if (quotaData && quotaData.pending) {
@@ -7777,20 +7813,36 @@ export async function mountWorkspaceLegacy({
   let scopedChatProject = "";
   // The topic the address, a link or the picker asks for, until the chat list has it.
   let askedTopic = new URLSearchParams(location.search).get("topic") || "";
-  var workspaceAgentChat = "";
+  let pendingStart = "";
+  // null until the board has said which chat is the workspace's own agent; empty when it has none.
+  var workspaceAgentChat = TASK_BOARD || access ? "" : null;
+  // True while another item is being opened: the message box was already put away.
+  let composerKept = false;
+  const held = (url) => pollJson.held?.get(url)?.data ?? null;
   let workspaceModels,
     workspaceCatalog,
     inheritedModel = "";
   const chatModelValue = (model) =>
     model && model !== "default" ? model : inheritedModel;
   const modelPlaceholder = () => new Option("Model…", "");
-  const pendingModelKey = () => "apetown-model:" + RAY + ":" + selectedProject;
+  const pendingModelKey = () =>
+    "apetown-model:" +
+    RAY +
+    ":" +
+    selectedProject +
+    (selectedCard ? ":" + selectedCard : "");
   const thisChatUrl = (id) => chatListUrl + "/" + encodeURIComponent(id);
   if (TASK_BOARD) {
     workspaceLayout.classList.remove("delivery-layout");
     document.getElementById("workspace-services").hidden = true;
   } else {
     sidebarProjectHeading.append(agentMenuTrigger);
+    document
+      .querySelector(".project-top")
+      .insertBefore(
+        sidebarProjectHeading,
+        document.getElementById("workspace-location"),
+      );
     // Owner 7 Dec: the agent's state and Context (with its size) sit in a small bar right above the message box, and
     // stay when another tab is open.
     const agentBar = document.createElement("div");
@@ -7803,26 +7855,64 @@ export async function mountWorkspaceLegacy({
     compose.before(agentBar);
   }
   // Phone width: the board or the chat side fills the screen; the last one chosen comes back on the next visit.
-  const MOBILE_PANE_KEY = "apetown-pane:" + RAY;
+  let MOBILE_PANE_KEY = "apetown-pane:" + RAY;
+  const paneName = () =>
+    workspaceLayout.classList.contains("agents-view")
+      ? projectDetail
+      : "overview";
+  /** The open tab comes back after a reload, with Back, and on the next visit. */
+  function keepPane() {
+    history.replaceState({ ...history.state, pane: paneName() }, "");
+    try {
+      localStorage.setItem(
+        MOBILE_PANE_KEY,
+        paneName() === "overview" ? "board" : "agents",
+      );
+    } catch {}
+  }
   function setMobilePane(pane) {
     if (TASK_BOARD) return;
     if (pane !== "agents") cancelChatDictation();
     workspaceLayout.classList.toggle("agents-view", pane === "agents");
+    if (pane !== "agents") renderDeliveryBoard();
     paintProjectTabs();
-    try {
-      localStorage.setItem(MOBILE_PANE_KEY, pane);
-    } catch {}
+    keepPane();
   }
   // The tabs below are not set up yet here; they are painted with the first draw of the project.
-  try {
-    if (!TASK_BOARD && localStorage.getItem(MOBILE_PANE_KEY) === "agents")
-      workspaceLayout.classList.add("agents-view");
-  } catch {}
+  if (!TASK_BOARD) {
+    let last = history.state?.pane || "";
+    // A link to a card, a topic or a message opens its chat, whatever tab was open last.
+    const linked =
+      /[?&](card|topic)=/.test(location.search) ||
+      location.hash.startsWith("#turn-");
+    try {
+      if (!last && !linked && localStorage.getItem(MOBILE_PANE_KEY) === "board")
+        last = "overview";
+    } catch {}
+    workspaceLayout.classList.toggle("agents-view", last !== "overview");
+  }
   // Owner 25 Dec: a project's chat has topics; the row above it picks one, shows what the others do and starts a new one.
+  /** The tree already names the open card, so its chat needs the topic row only with several topics or one named otherwise. */
+  function topicRowNeeded(chats) {
+    if (!selectedCard) return true;
+    const topic = chats.find((chat) => chat.id === activeChat),
+      plain = (text) =>
+        String(text || "")
+          .replace(/\s+/g, " ")
+          .replace(/…$/, "")
+          .trim();
+    return (
+      !!topic &&
+      !!openTask() &&
+      (chats.filter((chat) => chat.topic?.card === selectedCard).length > 1 ||
+        !plain(openTask().text).startsWith(plain(topic.title)))
+    );
+  }
   function renderAgentTabs() {
     if (TASK_BOARD) return;
     const chats = projectChatOptionsForBoard();
-    agentTabs.hidden = !!access || workspaceView || !chats.length;
+    agentTabs.hidden =
+      !!access || workspaceView || !chats.length || !topicRowNeeded(chats);
     if (agentTabs.hidden) return;
     tradRender(
       topicBar({
@@ -7835,8 +7925,10 @@ export async function mountWorkspaceLegacy({
         mayChange: canTalk(),
         attach: attachTopicCard,
         openCard: (id) => {
-          const task = projectCards().find((item) => item.id === id);
-          if (task) inspectBoardTask(task);
+          openPlace(
+            { ray: RAY, project: selectedProject, card: id },
+            { pane: "check", topic: activeChat },
+          );
         },
       }),
       agentTabs,
@@ -7857,13 +7949,17 @@ export async function mountWorkspaceLegacy({
   }
   function syncProjectChat() {
     if (TASK_BOARD) return;
+    const spot = () =>
+      [RAY, workspaceView ? "" : selectedProject, selectedCard].join("/");
     // Owner 19 Dec: on the workspace view the chat is the workspace's own agent.
-    if (workspaceView && workspaceAgentChat) {
-      scopedChatProject = "";
+    if (workspaceView && workspaceAgentChat !== "") {
+      scopedChatProject = spot();
       chatTitle.textContent = "Workspace agent";
-      if (activeChat !== workspaceAgentChat)
-        selectWorkspaceChat(workspaceAgentChat);
+      if (activeChat !== (workspaceAgentChat || ""))
+        selectWorkspaceChat(workspaceAgentChat || "");
       else {
+        // What was typed elsewhere stays there: this chat starts with its own draft.
+        if (composerKept && !activeChat) chatText.value = composerState().text;
         paintComposer();
         renderAgentTabs();
       }
@@ -7874,24 +7970,45 @@ export async function mountWorkspaceLegacy({
     );
     const choices = projectChatOptionsForBoard();
     const primary = choices.find((chat) => !chat.topic);
-    const changed = scopedChatProject !== selectedProject;
+    const changed = scopedChatProject !== spot();
     const retained = !changed && choices.find((chat) => chat.id === activeChat);
     const asked = askedTopic && choices.find((chat) => chat.id === askedTopic);
     const missing = !!askedTopic && !asked && choices.length > 0;
     if (choices.length) askedTopic = "";
-    const selected = asked || retained || primary || choices[0];
-    scopedChatProject = selectedProject;
+    const selected =
+      asked ||
+      retained ||
+      (selectedCard ? cardTopic(selectedCard) : primary || choices[0]);
+    // The tree shows the card of the topic that is open.
+    if (selected) selectedCard = selected.topic?.card || "";
+    scopedChatProject = spot();
     chatTitle.textContent =
-      primary && selected !== primary ? selected.title : "Agent";
+      primary && selected && selected !== primary ? selected.title : "Agent";
     noProjectAgent.querySelector("p").textContent = project
       ? "This workspace needs an AI connection."
       : "Select a project to start a chat.";
     projectConnect.hidden = !project || !P?.editEnabled;
+    // The first message about a card goes to General's model, so that is the one shown before it.
+    const start = selectedCard
+      ? JSON.stringify([primary?.model, primary?.effort])
+      : "";
+    if (!selected && !activeChat && (changed || start !== pendingStart))
+      showPendingModel();
+    pendingStart = start;
     if (changed && !activeChat) {
-      chatText.value = composerState().text;
+      // Words typed while the page was still opening are kept.
+      if (composerKept || access || !chatText.value)
+        chatText.value = composerState().text;
       chatText.placeholder = "Message";
       chatText.setAttribute("aria-label", chatText.placeholder);
-      if (!selected) showPendingModel();
+      if (!selected) {
+        tradRender(
+          openTask() ? (
+            <p class="card-lead">{String(openTask().text)}</p>
+          ) : null,
+          parallelLog,
+        );
+      }
     }
     if ((selected?.id || "") !== activeChat)
       selectWorkspaceChat(selected?.id || "");
@@ -7900,24 +8017,39 @@ export async function mountWorkspaceLegacy({
       renderAgentTabs();
     }
     if (selected) topicAddress(selected);
+    tree?.paint();
     if (missing) {
       composerState().status =
         "That topic is not in this project any more. This is General.";
       paintComposer();
     }
   }
-  /** The address names the open topic, so a reload or a shared link opens it again. */
-  function topicAddress(chat, push = false) {
+  /** The address names the open card and topic, so a reload or a shared link opens them again. */
+  function topicAddress(chat) {
     if (access || TASK_BOARD || workspaceView) return;
     const url = new URL(location.href),
-      topic = chat.topic ? chat.id : "";
-    if ((url.searchParams.get("topic") || "") === topic) return;
-    if (topic) {
-      url.searchParams.set("project", chat.projectId);
-      url.searchParams.set("topic", topic);
-    } else url.searchParams.delete("topic");
-    if (push) url.hash = "";
-    history[push ? "pushState" : "replaceState"](history.state, "", url);
+      wanted = { card: selectedCard, topic: chat.topic ? chat.id : "" };
+    if (
+      Object.entries(wanted).every(
+        ([key, value]) => (url.searchParams.get(key) || "") === value,
+      )
+    )
+      return;
+    url.searchParams.set("project", chat.projectId);
+    for (const [key, value] of Object.entries(wanted))
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    history.replaceState(history.state, "", url);
+  }
+  const place = () => ({
+    ray: RAY,
+    project: workspaceView ? "" : selectedProject,
+    card: workspaceView ? "" : selectedCard,
+  });
+  function openTask() {
+    return selectedCard && !workspaceView
+      ? projectCards().find((task) => task.id === selectedCard)
+      : undefined;
   }
   // Owner 26 Dec: topics are structured around the project's requirement cards.
   function projectCards() {
@@ -7955,7 +8087,7 @@ export async function mountWorkspaceLegacy({
     await loadParallelChats();
     renderAgentTabs();
   }
-  /** Opens a topic that was just made or belongs to a card, once the chat list has it. */
+  /** Opens a topic that was just made, once the chat list has it. */
   async function showTopic(id, project) {
     const listed = () => parallelChats.some((chat) => chat.id === id);
     for (let i = 0; i < 12 && !listed(); i++) {
@@ -7964,51 +8096,21 @@ export async function mountWorkspaceLegacy({
     }
     if (selectedProject !== project || workspaceView) return;
     pickTopic(id);
-    if (projectDetail !== "chat") showProjectDetails("chat");
-    else if (phoneLayout.matches) setMobilePane("agents");
     chatText.focus();
   }
-  /** Discuss on a card: its own topic, made the first time. */
-  async function discussCard(button, card, project) {
-    const label = button.textContent;
-    let said = label;
-    button.disabled = true;
-    button.textContent = "Opening…";
-    try {
-      const topic =
-        cardTopic(card) ||
-        (await projectAction(deliveryUrl + "/" + project + "/topics", {
-          card,
-        }));
-      if (workspaceView || selectedProject !== project) {
-        location.href = topicHref(RAY, project, topic.id);
-        return;
-      }
-      button.closest("details")?.removeAttribute("open");
-      if (!panel.hidden) {
-        // Closing the window steps back in the history; the topic's own address comes after that.
-        const back =
-          history.state?.boardModal &&
-          new Promise((done) =>
-            window.addEventListener("popstate", done, { once: true }),
-          );
-        closePanel();
-        await back;
-      }
-      await showTopic(topic.id, project);
-    } catch (error) {
-      said = error.message;
-    } finally {
-      button.disabled = false;
-      button.textContent = said;
-    }
+  /** Discuss on a card opens the card's own chat. */
+  function discussCard(button, card, project) {
+    button.closest("details")?.removeAttribute("open");
+    openPlace({ ray: RAY, project, card });
+    chatText.focus();
   }
   function pickTopic(id) {
     const chat = parallelChats.find((item) => item.id === id);
-    if (!chat) return;
-    topicAddress(chat, true);
-    askedTopic = id;
-    syncProjectChat();
+    if (chat)
+      openPlace(
+        { ray: RAY, project: chat.projectId, card: chat.topic?.card || "" },
+        { topic: chat.topic ? id : "" },
+      );
   }
   function startTopic(turn) {
     const project = selectedProject;
@@ -8086,17 +8188,29 @@ export async function mountWorkspaceLegacy({
       (item) => item.id === (state.model || inheritedModel),
     );
     if (!entry) return {};
+    // A card's topic starts on General's model; only a choice made for the card itself is sent.
+    if (state.id.startsWith("card:"))
+      return state.model
+        ? {
+            model: entry.id,
+            effort: entry.efforts?.includes(state.effort) ? state.effort : "",
+          }
+        : {};
     const model = entry.id !== inheritedModel ? entry.id : "";
     const effort = entry.efforts?.includes(state.effort) ? state.effort : "";
     return model || effort ? { model: model || "default", effort } : {};
   }
   function clearPendingChoice(state, project) {
     state.model = state.effort = undefined;
+    const key =
+      "apetown-model:" +
+      state.ray +
+      ":" +
+      project +
+      (state.id.startsWith("card:") ? state.id.slice(4) : "");
     try {
-      sessionStorage.removeItem("apetown-model:" + RAY + ":" + project);
-      sessionStorage.removeItem(
-        "apetown-model:" + RAY + ":" + project + ":effort",
-      );
+      sessionStorage.removeItem(key);
+      sessionStorage.removeItem(key + ":effort");
     } catch {}
   }
   async function populateChatModels(select, model, isCurrent = () => true) {
@@ -8185,27 +8299,36 @@ export async function mountWorkspaceLegacy({
       return "";
     }
   }
-  function keepDraft(id, text) {
+  function keepDraft(id, text, ray = RAY) {
     if (access) return;
     try {
-      if (text) localStorage.setItem(draftKey(id), text);
-      else localStorage.removeItem(draftKey(id));
+      const key = "apetown-draft:" + ray + ":" + id;
+      if (text) localStorage.setItem(key, text);
+      else localStorage.removeItem(key);
     } catch {}
   }
   function composerState(
     id = activeChat ||
-      (!TASK_BOARD && selectedProject ? "project:" + selectedProject : ""),
+      (TASK_BOARD ||
+      !selectedProject ||
+      (workspaceView && workspaceAgentChat !== "")
+        ? ""
+        : selectedCard
+          ? "card:" + selectedCard
+          : "project:" + selectedProject),
   ) {
-    if (!composerStates.has(id))
-      composerStates.set(id, {
+    const key = RAY + " " + id;
+    if (!composerStates.has(key))
+      composerStates.set(key, {
         id,
+        ray: RAY,
         text: savedDraft(id),
         status: "",
         error: false,
         sending: false,
         retry: null,
       });
-    return composerStates.get(id);
+    return composerStates.get(key);
   }
   function paintComposer() {
     const state = composerState();
@@ -8216,13 +8339,15 @@ export async function mountWorkspaceLegacy({
     // Owner 7 Dec: one composer for a new chat and an existing one; the model select is always there.
     parallelModelLabel.hidden = TASK_BOARD && !activeChat;
     if (!TASK_BOARD) {
-      const ready =
-        !!activeChat || (!!selectedProject && !!deliveryData?.connected);
+      const finding = workspaceView && workspaceAgentChat === null,
+        ready =
+          !!activeChat ||
+          (!finding && !!selectedProject && !!deliveryData?.connected);
       compose.hidden =
-        !(access || P?.editEnabled || window.__arpehMe?.guest) || !ready;
-      noProjectAgent.hidden = ready;
+        !(access || !P || P.editEnabled || window.__arpehMe?.guest) || !ready;
+      noProjectAgent.hidden = ready || finding || !deliveryData;
       // Owner 6 Dec: the message box stays at the bottom of an empty chat, and Context is there before the first message.
-      parallelLog.hidden = !activeChat && !ready;
+      parallelLog.hidden = !activeChat && !ready && !!deliveryData && !finding;
       contextButton.hidden = !activeChat && !ready;
       agentMenuTrigger.hidden = !activeChatData;
     }
@@ -8247,8 +8372,9 @@ export async function mountWorkspaceLegacy({
   async function loadParallelChats() {
     if (access) return;
     try {
-      const response = await pollJson(chatListUrl);
-      if (!response.ok) return;
+      const at = RAY,
+        response = await pollJson(chatListUrl);
+      if (!response.ok || at !== RAY) return;
       const data = response.data;
       legacyChatAttachments = !!data.enabled;
       const activeCards = (chats) =>
@@ -8298,7 +8424,15 @@ export async function mountWorkspaceLegacy({
   // Before a project's first message: the model it will use (the workspace's, or the one picked for it).
   function showPendingModel() {
     const state = composerState(),
-      project = selectedProject;
+      project = selectedProject,
+      card = selectedCard,
+      general = card
+        ? parallelChats.find(
+            (chat) => chat.projectId === project && !chat.topic,
+          )
+        : undefined,
+      current = () =>
+        !activeChat && selectedProject === project && selectedCard === card;
     try {
       state.model ??= sessionStorage.getItem(pendingModelKey()) || undefined;
       state.effort ??=
@@ -8307,13 +8441,17 @@ export async function mountWorkspaceLegacy({
     parallelModel.disabled = true;
     void populateChatModels(
       parallelModel,
-      state.model,
-      () => !activeChat && selectedProject === project,
+      state.model || general?.model,
+      current,
     )
       .then(() => {
-        if (!activeChat && selectedProject === project) {
+        if (current()) {
           parallelModel.disabled = false;
-          modelEfforts(parallelEffort, parallelModel.value, state.effort);
+          modelEfforts(
+            parallelEffort,
+            parallelModel.value,
+            state.effort || general?.effort,
+          );
         }
       })
       .catch(() => {});
@@ -8321,11 +8459,28 @@ export async function mountWorkspaceLegacy({
   function selectWorkspaceChat(id) {
     if (id && id === activeChat && activeChatData) return;
     cancelChatDictation();
-    composerState().text = chatText.value;
+    const left = composerState();
+    if (!composerKept) left.text = chatText.value;
+    // Typed before the chat list arrived: those words belong to the chat that opens now.
+    const carry =
+      !TASK_BOARD && !composerKept && !activeChat && !!id && !left.sending;
     activeChat = id;
+    if (carry && (left.text.trim() || left.images?.length)) {
+      const state = composerState(id);
+      if (!state.text) {
+        state.text = left.text;
+        keepDraft(id, left.text);
+      }
+      state.images ??= left.images;
+      left.text = "";
+      left.images = undefined;
+      keepDraft(left.id, "", left.ray);
+    }
     reconnectingChat = "";
-    activeChatData = null;
-    drawAgentState(null);
+    // A chat read before is drawn from memory at once and refreshed right after.
+    const kept = id && !access ? held(thisChatUrl(id)) : null;
+    activeChatData = kept ? withSentMessage(kept, id) : null;
+    drawAgentState(activeChatData);
     if (!TASK_BOARD) rowMenu.close(agentMenuTrigger);
     chatSignature = "";
     parallelRequest++;
@@ -8348,13 +8503,21 @@ export async function mountWorkspaceLegacy({
       TASK_BOARD && !isParallel ? "Message the planner" : "Message";
     chatText.setAttribute("aria-label", chatText.placeholder);
     tradRender(
-      isParallel ? <p class="mute">Loading chat…</p> : null,
+      activeChatData ? null : isParallel ? (
+        <p class="mute">Loading chat…</p>
+      ) : openTask() ? (
+        <p class="card-lead">{String(openTask().text)}</p>
+      ) : null,
       parallelLog,
     );
     followLog = true;
     jumpLatest.hidden = true;
     tradRender(null, parallelMeta);
     parallelTools.clear();
+    if (activeChatData) {
+      chatSignature = JSON.stringify(feedView(activeChatData));
+      drawParallelChat(activeChatData);
+    }
     try {
       sessionStorage.setItem("workspace-chat-" + RAY, id);
     } catch {}
@@ -9551,7 +9714,7 @@ export async function mountWorkspaceLegacy({
       linked.querySelector(".owner")?.setAttribute("data-highlight", "");
     if (linked && linkedTurnShown !== location.hash) {
       linkedTurnShown = location.hash;
-      if (!TASK_BOARD && phoneLayout.matches) {
+      if (!TASK_BOARD) {
         if (projectDetail !== "chat") showProjectDetails("chat");
         else setMobilePane("agents");
       }
@@ -9978,9 +10141,11 @@ export async function mountWorkspaceLegacy({
         return;
       }
       if (target?.projectId && url.href === location.href) {
-        url.searchParams.delete("topic");
+        url.searchParams.delete("card");
         url.searchParams.set("project", target.projectId);
-        location.replace(url.href);
+        url.searchParams.set("topic", target.chat);
+        history.replaceState(history.state, "", url);
+        openPlace(placeOf(url), { push: false, topic: target.chat });
       }
     } catch {
       /* The workspace feed can still open a recent turn offline from the lookup. */
@@ -10180,6 +10345,7 @@ export async function mountWorkspaceLegacy({
           style="margin-left:8px"
           data-go-message="1"
           onClick={() => {
+            if (openBoardLink(ref)) return;
             document.getElementById("pclose").click();
             location.assign(ref);
           }}
@@ -11017,7 +11183,14 @@ export async function mountWorkspaceLegacy({
     if (withSentMessage.sent?.chat === id) withSentMessage.sent = null;
     chatSignature = "";
   }
-  async function sendParallelMessage(id, text, state, images, settings) {
+  async function sendParallelMessage(
+    id,
+    text,
+    state,
+    images,
+    settings,
+    url = thisChatUrl(id),
+  ) {
     if (access) {
       const message = images?.length
         ? await chatMessageFor(state, text, images)
@@ -11055,7 +11228,7 @@ export async function mountWorkspaceLegacy({
     let response, data;
     try {
       response = await withPageToken(
-        thisChatUrl(id),
+        url,
         JSON.stringify(message),
         AbortSignal.timeout(images?.length ? 180000 : 15000),
       );
@@ -11085,13 +11258,46 @@ export async function mountWorkspaceLegacy({
     }
     void loadParallelChats();
   }
+  /** A card's topic is made by the first message about it, so looking through cards leaves nothing behind. */
+  async function sendFirstCardMessage(card, project, text, state, images) {
+    const chats = chatListUrl,
+      topic =
+        cardTopic(card) ||
+        (await projectAction(deliveryUrl + "/" + project + "/topics", {
+          card,
+        })),
+      url = chats + "/" + encodeURIComponent(topic.id),
+      choice = pendingChatChoice(state);
+    if (choice.model) {
+      const set = await withPageToken(
+        url + "/model",
+        JSON.stringify(choice),
+        AbortSignal.timeout(15000),
+      );
+      if (!set.ok) throw Error("Could not set the model. Nothing was sent.");
+    }
+    clearPendingChoice(state, project);
+    if (selectedCard === card && !activeChat && chatText.value === text)
+      chatText.value = "";
+    if (chats === chatListUrl) await loadParallelChats();
+    try {
+      await sendParallelMessage(topic.id, text, state, images, undefined, url);
+    } catch (error) {
+      if (activeChat !== topic.id) throw error;
+      const next = composerState(topic.id);
+      Object.assign(next, { text, images, status: error.message, error: true });
+      chatText.value = text;
+      paintComposer();
+    }
+  }
   async function sendFirstProjectMessage(project, text, state, images, extra) {
+    const url = deliveryUrl;
     const message = await chatMessageFor(state, text, images, {
       ...pendingChatChoice(state),
       ...extra,
     });
     const sent = await whilePreparing(project, () =>
-      projectAction(deliveryUrl + "/" + project + "/chat", message),
+      projectAction(url + "/" + project + "/chat", message),
     );
     state.retry = null;
     clearPendingChoice(state, project);
@@ -11114,7 +11320,7 @@ export async function mountWorkspaceLegacy({
     else selectWorkspaceChat("");
   }
 
-  const deliveryUrl = "/api/rays/" + encodeURIComponent(RAY) + "/projects";
+  let deliveryUrl = "/api/rays/" + encodeURIComponent(RAY) + "/projects";
   const deliveryDialog = document.getElementById("delivery-dialog");
   const deliveryForm = deliveryDialog.querySelector("form");
   const repoFolderDialog = document.getElementById("repo-folder-dialog");
@@ -11157,7 +11363,8 @@ export async function mountWorkspaceLegacy({
     deliveryLoading = null,
     deliveryDraft,
     deliverySignature = "";
-  let selectedProject = "";
+  let selectedProject = "",
+    selectedCard = "";
   try {
     selectedProject = sessionStorage.getItem("board-project-" + RAY) || "";
   } catch {}
@@ -11170,6 +11377,8 @@ export async function mountWorkspaceLegacy({
     queueMicrotask(() => setMobilePane("agents"));
   if (askedProject) {
     selectedProject = askedProject;
+    if (!TASK_BOARD && !access)
+      selectedCard = new URLSearchParams(location.search).get("card") || "";
     try {
       sessionStorage.setItem("board-project-" + RAY, askedProject);
     } catch {}
@@ -11185,26 +11394,31 @@ export async function mountWorkspaceLegacy({
     "in-project",
     !TASK_BOARD && !access && !workspaceView,
   );
-  if (!TASK_BOARD && !access)
-    fetch("/api/rays/" + encodeURIComponent(RAY) + "/agent", {
+  function loadWorkspaceAgent() {
+    const at = RAY;
+    return fetch("/api/rays/" + encodeURIComponent(at) + "/agent", {
       cache: "no-store",
     })
       .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
       .then((d) => {
-        if (!d?.id) return;
-        workspaceAgentChat = d.id;
+        shelf(at).agent = d?.id || "";
+        if (at !== RAY) return;
+        workspaceAgentChat = d?.id || "";
         if (workspaceView) {
           syncProjectChat();
           paintWorkspaceTarget(deliveryData?.projects || []);
         }
-      })
-      .catch(() => {});
+      });
+  }
+  if (!TASK_BOARD && !access) void loadWorkspaceAgent();
   const taskDrafts = new Map();
   const taskErrors = new Map();
   function selectBoardProject(id) {
     if (selectedProject !== id) cancelChatDictation();
     if (selectedProject !== id && !activeChat)
       composerState().text = chatText.value;
+    if (selectedProject !== id) selectedCard = "";
     selectedProject = id;
     try {
       sessionStorage.setItem("board-project-" + RAY, id);
@@ -12426,6 +12640,13 @@ export async function mountWorkspaceLegacy({
     const editing =
       rpm.contains(active) && active.matches(".task-add textarea");
     paintWorkspaceTarget(projects);
+    const lanes = JSON.stringify(topicCards());
+    if (lanes !== deliveryTabs.lanes) {
+      deliveryTabs.lanes = lanes;
+      renderAgentTabs();
+    }
+    // The overview is drawn when its tab is open, so moving between chats never waits for it.
+    if (paneName() !== "overview") return;
     const signature = JSON.stringify([
       data,
       project?.id,
@@ -12550,11 +12771,14 @@ export async function mountWorkspaceLegacy({
     return deliveryLoading;
   }
   async function fetchDeliveryBoard() {
+    const at = RAY;
     try {
       const response = access
         ? { ok: true, data: await access.board() }
         : await pollJson(deliveryUrl);
+      if (at !== RAY) return;
       if (!response.ok) throw Error("Could not load projects.");
+      if (response.changed && tree) void loadTree().catch(() => {});
       deliveryData = response.data;
       deliveryError = "";
       if (
@@ -12566,7 +12790,7 @@ export async function mountWorkspaceLegacy({
       refreshProducedRequirements();
       openLinkedRequirement();
     } catch (error) {
-      deliveryError = error.message;
+      if (at === RAY) deliveryError = error.message;
     } finally {
       renderDeliveryBoard();
       void loadProjectDetail();
@@ -12612,85 +12836,250 @@ export async function mountWorkspaceLegacy({
     e.preventDefault();
     e.target.form.requestSubmit();
   });
-  function setWorkspaceView(on, id, push = true) {
-    if (TASK_BOARD || access) return;
-    const change = () => {
-      workspaceView = on;
-      document.body.classList.toggle("workspace-view", on);
-      document.body.classList.toggle("in-project", !on);
-      if (on && projectDetail === "skills") projectDetail = "chat";
-      if (!on && id) changeDeliveryProject(id, true);
-      else {
-        if (VIEW !== "project") showView("project", false);
-        deliverySignature = "";
-        renderDeliveryBoard();
-        rpm.parentElement.scrollTop = 0;
-      }
-      if (on) syncProjectChat();
-    };
-    // Owner 21 Dec: the switch itself only swaps the main pane; the chat and the heavy panels load once the crossfade ends.
-    const after = () => {
-      chatSignature = "";
-      void loadParallelChat();
-      if (!on || projectDetail === "code" || projectDetail === "services")
-        void loadProjectDetail(true);
-    };
-    if (push)
-      history.pushState(
-        { ...history.state, wsView: on },
-        "",
-        "/board/p/" +
-          encodeURIComponent(RAY) +
-          (on ? "" : "?project=" + encodeURIComponent(id)),
-      );
-    document.documentElement.dataset.slide = on ? "back" : "in";
-    if (
-      document.startViewTransition &&
-      !matchMedia("(prefers-reduced-motion: reduce)").matches
-    )
-      document.startViewTransition(change).finished.then(after, after);
-    else {
-      change();
-      after();
+  const storedSet = (key) => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(key) || "[]"));
+    } catch {
+      return new Set();
     }
+  };
+  const refill = (map, rows = []) => {
+    map.clear();
+    for (const [key, value] of rows) map.set(key, value);
+  };
+  /** Puts one workspace's data away and takes out another's. The caller then draws the item that was chosen. */
+  function changeWorkspace(ray) {
+    Object.assign(shelf(), {
+      tasks: [...taskDrafts],
+      details: [...detailCache],
+    });
+    RAY = ray;
+    const base = "/api/rays/" + encodeURIComponent(ray),
+      kept = shelf(),
+      row = treeList.find((item) => item.ray === ray);
+    API = "/api/board/project/" + encodeURIComponent(ray);
+    chatListUrl = base + "/chats";
+    deliveryUrl = base + "/projects";
+    workspaceApi = base;
+    MOBILE_PANE_KEY = "apetown-pane:" + ray;
+    dictationLanguageKey = "apetown-dictation-language:" + ray;
+    if (row?.author)
+      Object.assign(window.__arpehMe, { author: row.author, workspace: ray });
+    P = kept.board || null;
+    workspaceAgentChat = kept.agent ?? null;
+    workspaceModels = workspaceCatalog = undefined;
+    inheritedModel = "";
+    deliveryData = held(deliveryUrl);
+    deliveryError = deliverySignature = chatPickerSignature = "";
+    deliveryLoading = null;
+    parallelChats = (held(chatListUrl)?.chats || [])
+      .filter((chat) => !!chat.projectId)
+      .sort((a, b) =>
+        String(a.createdAt || "").localeCompare(String(b.createdAt || "")),
+      );
+    parallelRequest++;
+    parallelLoading = 0;
+    activeChat = chatSignature = producedStates = linkedTurnShown = "";
+    activeChatData = lastFeed = null;
+    loading = docsBusy = servicesLoading = false;
+    refill(taskDrafts, kept.tasks);
+    refill(detailCache, kept.details);
+    for (const map of [taskErrors, detailRequests, documentPreviews])
+      map.clear();
+    hiddenItems = storedSet("board-hidden-" + ray);
+    closedResults = storedSet("board-closed-" + ray);
+    SHARED = {};
+    sharedBusy = {};
+    DOCS = workspaceRepo = boardServices = quotaData = null;
+    workspaceRepoError = boardServicesError = serverError = quotaProvider = "";
+    serverServices = [];
+    publicApps = [];
+    servicesCheckedAt = 0;
+    selectedProject = "";
+    try {
+      selectedProject = sessionStorage.getItem("board-project-" + ray) || "";
+    } catch {}
+    for (const part of [rpm, projectDetails, workspaceBrief, deliveryTabs]) {
+      part.replaceChildren();
+      part.rendered = null;
+    }
+    tradRender(<p class="mute">Loading chat…</p>, parallelLog);
+    drawAgentState(null);
+    drawQuotaButton();
+    document.getElementById("pick-name").textContent =
+      P?.name || row?.name || ray;
+    document.querySelector(".workspace-home-link").href = placeUrl({ ray });
+    document.title = ray + " · board";
+    if (deleteWorkspaceInput && deleteWorkspaceButton) {
+      deleteWorkspaceInput.placeholder = ray;
+      deleteWorkspaceInput.value = "";
+      deleteWorkspaceButton.disabled = true;
+    }
+    assignments.follow(ray);
+    if (notifyBell) startTurnNotices();
+    window.dispatchEvent(new CustomEvent("arpeh-workspace", { detail: ray }));
+    void load(true);
+    void loadWorkspaceAgent();
+    void loadParallelChats();
+    void loadQuota();
   }
+  /** Owner 26 Dec: a workspace, a project or a card opens here, in its chat unless another tab is asked for. The page
+   * stays, so nothing on the left moves and what was typed waits in the item it was typed in. */
+  function openBoardLink(href, pane = "chat") {
+    const url = new URL(href, location.href),
+      next = url.origin === location.origin ? placeOf(url) : null;
+    if (
+      !tree ||
+      !next ||
+      !treeList.some((item) => item.ray === next.ray) ||
+      (url.hash && !url.hash.startsWith("#turn-")) ||
+      [...url.searchParams.keys()].some(
+        (key) => !["project", "card", "topic"].includes(key),
+      )
+    )
+      return false;
+    openPlace(next, { pane, topic: url.searchParams.get("topic") || "" });
+    if (url.hash) {
+      history.replaceState(history.state, "", url);
+      linkedTurnShown = chatSignature = "";
+      void resolveTurnLink();
+      void loadParallelChat();
+    }
+    return true;
+  }
+  document.addEventListener("click", (e) => {
+    const link = e.target.closest?.("a[href]");
+    if (
+      !link ||
+      e.defaultPrevented ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.shiftKey ||
+      e.altKey ||
+      e.button ||
+      link.target === "_blank" ||
+      link.hasAttribute("download") ||
+      link.getAttribute("href").startsWith("#")
+    )
+      return;
+    if (
+      openBoardLink(
+        link.href,
+        link.dataset.openPane ||
+          (link.closest(".project-top") ? paneName() : "chat"),
+      )
+    )
+      e.preventDefault();
+  });
   window.addEventListener("popstate", () => {
     if (TASK_BOARD || access) return;
-    const id = new URLSearchParams(location.search).get("project") || "";
-    const topic = new URLSearchParams(location.search).get("topic") || "";
-    if (!id !== workspaceView || (id && id !== selectedProject)) {
-      askedTopic = topic;
-      setWorkspaceView(!id, id, false);
-    } else if (id && activeChat) {
-      const wanted =
-        topic || projectChatOptionsForBoard().find((chat) => !chat.topic)?.id;
-      if (wanted && wanted !== activeChat) {
-        askedTopic = wanted;
-        syncProjectChat();
-      }
-    }
+    const url = new URL(location.href),
+      next = placeOf(url);
+    if (!next) return;
+    const topic = url.searchParams.get("topic") || "",
+      pane = history.state?.pane || "chat",
+      now = place(),
+      open = parallelChats.find((chat) => chat.id === activeChat);
+    if (
+      ["ray", "project", "card"].every((key) => now[key] === next[key]) &&
+      topic === (open?.topic ? activeChat : "") &&
+      pane === paneName()
+    )
+      return;
+    openPlace(next, { push: false, topic, pane });
   });
-  document
-    .querySelector(".workspace-home-link")
-    ?.addEventListener("click", (e) => {
-      if (
-        e.ctrlKey ||
-        e.metaKey ||
-        e.shiftKey ||
-        e.altKey ||
-        e.button ||
-        TASK_BOARD ||
-        access
-      )
-        return;
-      e.preventDefault();
-      setWorkspaceView(true, "");
-    });
+  function openPlace(next, { push = true, pane = "chat", topic = "" } = {}) {
+    if (TASK_BOARD || access || !next) return;
+    cancelChatDictation();
+    composerState().text = chatText.value;
+    composerKept = true;
+    const now = place(),
+      same = ["ray", "project", "card"].every((key) => now[key] === next[key]),
+      modal = !panel.hidden;
+    // Clicking what is already open adds nothing to Back; another topic of the same item does.
+    const shown = parallelChats.find((chat) => chat.id === activeChat)?.topic
+        ? activeChat
+        : "",
+      wanted = topic || (next.card && cardTopic(next.card)?.id) || "";
+    if (modal) hidePanel();
+    for (const open of document.querySelectorAll("dialog[open]")) open.close();
+    if (push)
+      history[
+        (same && wanted === shown) || (modal && history.state?.boardModal)
+          ? "replaceState"
+          : "pushState"
+      ]({ pane }, "", placeUrl(next, { topic }));
+    if (next.ray !== RAY) changeWorkspace(next.ray);
+    workspaceView = !next.project;
+    selectedCard = next.project ? next.card : "";
+    if (next.project) {
+      selectedProject = next.project;
+      try {
+        sessionStorage.setItem("board-project-" + RAY, next.project);
+      } catch {}
+    }
+    askedTopic = topic;
+    scopedChatProject = null;
+    document.body.classList.toggle("workspace-view", workspaceView);
+    document.body.classList.toggle("in-project", !workspaceView);
+    if (VIEW !== "project") showView("project", false);
+    const tab = fitPane(pane);
+    projectDetail = tab === "overview" ? "chat" : tab;
+    workspaceLayout.classList.toggle("agents-view", tab !== "overview");
+    projectDetails.scrollTop = rpm.parentElement.scrollTop = 0;
+    deliverySignature = "";
+    syncProjectChat();
+    composerKept = false;
+    renderDeliveryBoard();
+    keepPane();
+    tree?.reveal();
+    void loadDeliveryBoard();
+    if (projectDetail !== "chat") void loadProjectDetail(true);
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+      for (const part of [rpm, parallelLog, projectDetails])
+        part.animate([{ opacity: 0.5 }, { opacity: 1 }], 120);
+  }
+  /** Reads what a row would open while the cursor rests on it. */
+  async function prefetch(next) {
+    const base = "/api/rays/" + encodeURIComponent(next.ray),
+      ask = (url) => pollJson(url).catch(() => null);
+    let chats = parallelChats;
+    if (next.ray !== RAY) {
+      const kept = shelf(next.ray);
+      void ask(base + "/projects");
+      if (!kept.board)
+        fetch("/api/board/project/" + encodeURIComponent(next.ray))
+          .then((r) => (r.ok ? r.json() : null))
+          .then((board) => {
+            if (window.__arpehMe?.guest && board) board.editEnabled = false;
+            kept.board ??= board;
+          })
+          .catch(() => {});
+      if (kept.agent === undefined)
+        kept.agent = await fetch(base + "/agent")
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => d?.id)
+          .catch(() => undefined);
+      chats = (await ask(base + "/chats"))?.data?.chats || [];
+    }
+    const id = !next.project
+      ? shelf(next.ray).agent || (next.ray === RAY && workspaceAgentChat)
+      : chats.find((chat) =>
+          next.card
+            ? chat.topic?.card === next.card
+            : chat.projectId === next.project && !chat.topic,
+        )?.id;
+    const url = base + "/chats/" + id;
+    if (id && !held(url)) void ask(url);
+  }
   rpm.addEventListener("click", (e) => {
     if (!workspaceView) return;
     const card = e.target.closest?.("[data-open-project]");
     if (card) {
-      setWorkspaceView(false, card.dataset.openProject);
+      openPlace(
+        { ray: RAY, project: card.dataset.openProject, card: "" },
+        { pane: "overview" },
+      );
       return;
     }
     if (e.target.closest?.("[data-new-delivery]") && !deliveryDialog.open)
@@ -12752,12 +13141,10 @@ export async function mountWorkspaceLegacy({
         ).filter(Boolean),
     );
   }
-  function changeDeliveryProject(id, deferDetail = false) {
+  function changeDeliveryProject(id) {
+    if (!access) return openPlace({ ray: RAY, project: id, card: "" });
     selectBoardProject(id);
-    if (VIEW !== "project") showView("project", true);
     renderDeliveryBoard();
-    rpm.parentElement.scrollTop = 0;
-    if (!deferDetail) void loadProjectDetail(true);
   }
   deliveryNav.onchange = (e) => {
     if (e.target.id !== "delivery-project-select") return;
@@ -13213,10 +13600,31 @@ export async function mountWorkspaceLegacy({
         </button>
       ));
   }
+  /** A card in a window over the page: a link under a reply opens it there, so the chat stays. */
   function inspectBoardTask(task, reopen = false) {
     if (!reopen) beginPanel({ boardTask: task.id, project: task.project });
     panel.classList.toggle("wide", true);
-    const session = panelCard;
+    drawTask(task, pbody, panelCard);
+    if (!reopen) showPanel();
+  }
+  /** Owner 26 Dec: beside a card's chat its Check tab shows the script and the result of its runs. */
+  function drawCheckTab(task) {
+    if (checkSession?.boardTask !== task.id)
+      checkSession = { boardTask: task.id, project: task.project };
+    if (checkSession.editing || checkSession.checking) return;
+    if (
+      checkSession.signature !== cardSignature(task) ||
+      !projectDetails.querySelector(".task-detail")
+    )
+      drawTask(task, projectDetails, checkSession);
+  }
+  function drawTask(task, root, session) {
+    const live = () =>
+        root === pbody ? panelCard === session : checkSession === session,
+      again = (next) =>
+        root === pbody
+          ? inspectBoardTask(next, true)
+          : drawTask(next, root, session);
     session.signature = cardSignature(task);
     const verdict = task.verdict;
     const project = deliveryData?.projects.find(
@@ -13337,9 +13745,9 @@ export async function mountWorkspaceLegacy({
       </div>
     ) : null;
     replaceScrollNodes(
-      pbody,
+      root,
       <div class="pcard task-detail">
-        {project ? (
+        {project && root === pbody ? (
           <p key="project" class="mute">
             {String(project.title)}
           </p>
@@ -13362,7 +13770,7 @@ export async function mountWorkspaceLegacy({
         {result}
         <div key="rerun" class="task-detail-actions">
           {rerun}
-          {canTalk() ? (
+          {canTalk() && root === pbody ? (
             <button type="button" data-discuss-card="1">
               {cardTopicLabel(cardTopic(task.id))}
             </button>
@@ -13393,13 +13801,13 @@ export async function mountWorkspaceLegacy({
         ) : null}
       </div>,
     );
-    pbody
+    root
       .querySelector("[data-discuss-card]")
       ?.addEventListener("click", (e) => {
         void discussCard(e.currentTarget, task.id, task.project);
       });
-    highlightBash(pbody.querySelector('[data-scroll-key="task-script"]'));
-    pbody
+    highlightBash(root.querySelector('[data-scroll-key="task-script"]'));
+    root
       .querySelector("[data-copy-task-ref]")
       ?.addEventListener("click", (e) => {
         void copyCardReference(
@@ -13407,11 +13815,11 @@ export async function mountWorkspaceLegacy({
           cardReference(task.id, task.text),
         );
       });
-    for (const row of pbody.querySelectorAll("[data-run-index]"))
+    for (const row of root.querySelectorAll("[data-run-index]"))
       row.addEventListener("click", () => {
         session.run = Number(row.dataset.runIndex);
         const chosen = runs[session.run],
-          column = pbody.querySelector("[data-run-output]");
+          column = root.querySelector("[data-run-output]");
         if (column)
           column.replaceChildren(
             ...tradNodes(
@@ -13425,10 +13833,10 @@ export async function mountWorkspaceLegacy({
               ),
             ),
           );
-        for (const other of pbody.querySelectorAll("[data-run-index]"))
+        for (const other of root.querySelectorAll("[data-run-index]"))
           other.setAttribute("aria-pressed", String(other === row));
       });
-    pbody
+    root
       .querySelector("[data-task-detail]")
       ?.addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -13444,18 +13852,17 @@ export async function mountWorkspaceLegacy({
           );
           writingChecks.add(task.id);
           setTimeout(() => writingChecks.delete(task.id), 6000);
-          if (panelCard === session) inspectBoardTask(next, true);
+          if (live()) again(next, true);
           void loadDeliveryBoard();
         } catch (error) {
-          if (panelCard === session)
-            pbody.querySelector("output").textContent = error.message;
+          if (live()) root.querySelector("output").textContent = error.message;
           for (const control of form.elements) control.disabled = false;
           form.querySelector("[type=submit]").textContent = "Add detail";
         }
       });
-    pbody.querySelector("[data-edit-check]")?.addEventListener("click", () => {
+    root.querySelector("[data-edit-check]")?.addEventListener("click", () => {
       session.editing = true;
-      const pre = pbody.querySelector('[data-scroll-key="task-script"]');
+      const pre = root.querySelector('[data-scroll-key="task-script"]');
       pre.closest(".check-grid")?.classList.add("editing");
       const form = document.createElement("form");
       form.className = "task-edit";
@@ -13482,7 +13889,7 @@ export async function mountWorkspaceLegacy({
         ),
       );
       pre.replaceWith(form);
-      pbody.querySelector("[data-edit-check]").parentElement.hidden = true;
+      root.querySelector("[data-edit-check]").parentElement.hidden = true;
       form.elements.script.value = task.script;
       form.elements.script.rows = Math.min(
         16,
@@ -13492,7 +13899,7 @@ export async function mountWorkspaceLegacy({
       form.elements.script.focus();
       form.querySelector("[data-cancel]").onclick = () => {
         session.editing = false;
-        inspectBoardTask(task, true);
+        again(task, true);
       };
       form.onsubmit = async (e) => {
         e.preventDefault();
@@ -13505,17 +13912,16 @@ export async function mountWorkspaceLegacy({
             { script },
           );
           session.editing = false;
-          if (panelCard === session) inspectBoardTask(next, true);
+          if (live()) again(next, true);
           void loadDeliveryBoard();
         } catch (error) {
-          if (panelCard === session)
-            pbody.querySelector("output").textContent = error.message;
+          if (live()) root.querySelector("output").textContent = error.message;
           for (const control of form.elements) control.disabled = false;
           form.querySelector("[type=submit]").textContent = "Save and run";
         }
       };
     });
-    pbody
+    root
       .querySelector("[data-regenerate-check]")
       ?.addEventListener("click", async (e) => {
         const button = e.currentTarget;
@@ -13528,27 +13934,25 @@ export async function mountWorkspaceLegacy({
           );
           writingChecks.add(task.id);
           setTimeout(() => writingChecks.delete(task.id), 6000);
-          if (panelCard === session) inspectBoardTask(next, true);
+          if (live()) again(next, true);
           void loadDeliveryBoard();
         } catch (error) {
           button.disabled = false;
           button.textContent = "Regenerate";
-          if (panelCard === session)
-            pbody.querySelector("output").textContent = error.message;
+          if (live()) root.querySelector("output").textContent = error.message;
         }
       });
-    if (!reopen) showPanel();
-    for (const link of pbody.querySelectorAll("[data-verification-commit]"))
+    for (const link of root.querySelectorAll("[data-verification-commit]"))
       link.addEventListener("click", (e) => {
         if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
         openCommitDiff(e.currentTarget);
       });
-    const button = pbody.querySelector("[data-rerun-board-task]");
+    const button = root.querySelector("[data-rerun-board-task]");
     // While the check runs, its own button and the check's Edit and Regenerate are disabled (owner 8 Dec).
     const checkControls = () => [
       button,
-      ...pbody.querySelectorAll("[data-edit-check],[data-regenerate-check]"),
+      ...root.querySelectorAll("[data-edit-check],[data-regenerate-check]"),
     ];
     if (button)
       button.onclick = async () => {
@@ -13560,13 +13964,12 @@ export async function mountWorkspaceLegacy({
             deliveryUrl + "/" + task.project + "/tasks/" + task.id,
             task.script ? {} : { prepare: true },
           );
-          if (panelCard === session) inspectBoardTask(next, true);
+          if (live()) again(next, true);
           void loadDeliveryBoard();
         } catch (error) {
           for (const control of checkControls()) control.disabled = false;
           button.textContent = task.script ? "Run check" : "Retry";
-          if (panelCard === session)
-            pbody.querySelector("output").textContent = error.message;
+          if (live()) root.querySelector("output").textContent = error.message;
         } finally {
           session.checking = false;
         }
@@ -13609,7 +14012,12 @@ export async function mountWorkspaceLegacy({
       const task = deliveryData?.projects
         .find((project) => project.id === taskProject)
         ?.tasks.find((item) => item.id === taskId);
-      if (task) inspectBoardTask(task);
+      if (task && access) inspectBoardTask(task);
+      else if (task)
+        openPlace(
+          { ray: RAY, project: task.project, card: task.id },
+          { pane: "check" },
+        );
     }
   });
 
@@ -13639,7 +14047,11 @@ export async function mountWorkspaceLegacy({
 
   const detailTabs = document.getElementById("project-detail-tabs");
   const projectDetails = document.getElementById("project-details");
-  let projectDetail = "chat";
+  let projectDetail =
+      !history.state?.pane || history.state.pane === "overview"
+        ? "chat"
+        : history.state.pane,
+    checkSession = null;
   const detailCache = new Map();
   const detailRequests = new Set();
   const documentPreviews = new Map();
@@ -13703,6 +14115,27 @@ export async function mountWorkspaceLegacy({
       (item) => (item.decision?.project || item.card?.result) === project.id,
     );
   }
+  /** A card lists the decisions asked in its own chat; a project lists all of its decisions. */
+  function placeDecisions(project) {
+    if (workspaceView || !selectedCard) return projectDecisions(project);
+    const topic = cardTopic(selectedCard)?.id;
+    return projectDecisions(project).filter(
+      (item) => !!topic && item.decision?.chat === topic,
+    );
+  }
+  /** From a card's tab to the same tab of its project. */
+  function wholeProjectNode(project, pane, text) {
+    return openTask() ? (
+      <p>
+        <a
+          href={placeUrl({ ray: RAY, project: project.id, card: "" })}
+          data-open-pane={pane}
+        >
+          {text + project.title}
+        </a>
+      </p>
+    ) : null;
+  }
   function projectDecisionsNodes(project) {
     const choice = (item) => {
       if (decisionOpen(item)) return "Needs your answer";
@@ -13726,7 +14159,7 @@ export async function mountWorkspaceLegacy({
         "Answered"
       );
     };
-    const rows = projectDecisions(project)
+    const rows = placeDecisions(project)
       .sort((a, b) => Number(decisionOpen(b)) - Number(decisionOpen(a)))
       .map((item) => (
         <div class="decision-entry">
@@ -13777,6 +14210,7 @@ export async function mountWorkspaceLegacy({
       ) : P?.editEnabled ? null : (
         <p class="mute">No decisions yet.</p>
       ),
+      wholeProjectNode(project, "decisions", "All decisions in "),
     ];
   }
   function projectDocuments(project) {
@@ -14605,30 +15039,48 @@ export async function mountWorkspaceLegacy({
       <p class="bad" id="project-skills-error" role="status" />,
     ];
   }
+  /** The tabs of the selected item: a card has its check where a workspace or a project has its overview. */
+  function paneFits(kind) {
+    const card = !workspaceView && !!selectedCard;
+    if (kind === "chat") return true;
+    if (kind === "check") return card;
+    if (kind === "overview") return !card;
+    if (deliveryData && !deliveryData.projects.length) return false;
+    if (kind === "decisions" || kind === "documents") return true;
+    return !card && !(kind === "skills" && workspaceView);
+  }
+  function fitPane(pane) {
+    if (paneFits(pane)) return pane;
+    return pane === "overview"
+      ? "check"
+      : pane === "check"
+        ? "overview"
+        : "chat";
+  }
   function renderProjectDetails() {
     if (TASK_BOARD) return;
     const project = deliveryData?.projects.find(
-      (item) => item.id === selectedProject,
-    );
-    detailTabs.hidden = !project && !(workspaceView && phoneLayout.matches);
-    sidebarProjectHeading.hidden = !project && !workspaceView;
-    document.getElementById("sidebar-project-title").textContent = workspaceView
-      ? "All projects"
-      : project?.title || "";
-    // A workspace without a project has only its Board and Chat.
-    for (const button of detailTabs.querySelectorAll(
-      '[data-project-detail]:not([data-project-detail="chat"])',
-    ))
-      button.hidden =
-        !project ||
-        (workspaceView && button.dataset.projectDetail === "skills");
+        (item) => item.id === selectedProject,
+      ),
+      task = openTask();
+    detailTabs.hidden = !!deliveryData && !project && !workspaceView;
+    sidebarProjectHeading.hidden = false;
+    const title = document.getElementById("sidebar-project-title"),
+      cardTitle = document.getElementById("sidebar-card-title");
+    title.textContent = workspaceView ? "" : project?.title || "";
+    if (project && !access)
+      title.href = placeUrl({ ray: RAY, project: project.id });
+    cardTitle.textContent = task ? String(task.text) : "";
+    cardTitle.title = cardTitle.textContent;
+    for (const button of detailTabs.querySelectorAll("button"))
+      button.hidden = !paneFits(button.dataset.projectDetail || "overview");
     if (project)
       detailTabs.setAttribute("aria-label", project.title + " sidebar");
     const count = document.getElementById("project-decision-count");
     const pending = workspaceView
       ? (P?.decisionInbox || []).filter(decisionOpen).length
       : project
-        ? projectDecisions(project).filter(decisionOpen).length
+        ? placeDecisions(project).filter(decisionOpen).length
         : 0;
     count.textContent = pending || "";
     count.hidden = !pending;
@@ -14639,9 +15091,16 @@ export async function mountWorkspaceLegacy({
       .closest(".chat")
       .classList.toggle("has-project-details", show);
     paintFolderButtons();
+    if (projectDetail !== "check") checkSession = null;
     if (!show) {
       if (projectDetails.firstElementChild?.hasAttribute("data-files-url"))
         projectDetails.replaceChildren();
+      return;
+    }
+    if (projectDetail === "check") {
+      projectDetails.rendered = null;
+      if (task) drawCheckTab(task);
+      else projectDetails.replaceChildren();
       return;
     }
     if (projectDetail === "files") {
@@ -14724,12 +15183,14 @@ export async function mountWorkspaceLegacy({
     )
       return;
     detailRequests.add(key);
+    const asked = RAY;
     try {
       const response = await fetch(deliveryUrl + "/" + project + "/" + kind, {
         cache: "no-store",
         signal: AbortSignal.timeout(8000),
       });
       const data = await response.json();
+      if (asked !== RAY) return;
       if (!response.ok) throw Error(data.error || "Could not load this view.");
       // A refresh keeps the commits already paged in while the newest one is unchanged.
       const before = detailCache.get(key)?.repo;
@@ -14764,11 +15225,8 @@ export async function mountWorkspaceLegacy({
   // screen the same row heads the chat side and has no Board, because the board is always beside it.
   function paintProjectTabs() {
     if (TASK_BOARD) return;
-    const phone = phoneLayout.matches,
-      onBoard = phone && !workspaceLayout.classList.contains("agents-view");
-    const above = phone
-      ? document.querySelector(".project-top")
-      : sidebarProjectHeading;
+    const onBoard = paneName() === "overview";
+    const above = document.querySelector(".project-top");
     if (detailTabs.previousElementSibling !== above) above.after(detailTabs);
     let selected;
     for (const button of detailTabs.querySelectorAll("button")) {
@@ -14779,7 +15237,7 @@ export async function mountWorkspaceLegacy({
       if (on) selected = button;
     }
     // Only a new choice moves the row, so a redraw never undoes the reader's own sideways scroll.
-    const key = phone + ":" + (onBoard ? "board" : projectDetail);
+    const key = paneName();
     if (
       !selected ||
       !detailTabs.clientWidth ||
@@ -14804,8 +15262,7 @@ export async function mountWorkspaceLegacy({
       .projectDetail;
     if (!kind) return;
     showProjectDetails(kind);
-    if (kind === "chat" && phoneLayout.matches)
-      requestAnimationFrame(followLatest);
+    if (kind === "chat") requestAnimationFrame(followLatest);
   };
   async function openProjectText(title, url, read) {
     const session = { projectText: url };
@@ -15398,7 +15855,7 @@ export async function mountWorkspaceLegacy({
   const workspaceChatSettings = document.getElementById(
     "workspace-chat-settings",
   );
-  const workspaceApi = "/api/rays/" + encodeURIComponent(RAY);
+  let workspaceApi = "/api/rays/" + encodeURIComponent(RAY);
   // Owner 11 Dec: General holds the name as a plain text field, the language agents reply in and the interface language.
   const workspaceNameInput = document.getElementById("workspace-name-input");
   const workspaceReplyLanguage = document.getElementById(
@@ -15997,19 +16454,21 @@ export async function mountWorkspaceLegacy({
   }
   const loadTeamPeople = mountTeamPeople(
     document.getElementById("people-list"),
-    workspaceApi + "/people",
+    () => workspaceApi + "/people",
     withPageToken,
   );
   // Owner 19 Dec: the workspace repository and every service are tabs of the sidebar, not windows.
   let workspaceRepo = null,
     workspaceRepoError = "";
   async function loadWorkspaceRepo(skip = 0) {
+    const at = RAY;
     try {
       const r = await fetch(workspaceApi + "/repo?skip=" + skip, {
         cache: "no-store",
       });
       if (!r.ok) throw Error("Could not load the workspace repository.");
       const d = (await r.json()).repo;
+      if (at !== RAY) return;
       workspaceRepo =
         skip && workspaceRepo
           ? {
@@ -16049,6 +16508,7 @@ export async function mountWorkspaceLegacy({
   async function loadServices() {
     if (servicesLoading) return;
     servicesLoading = true;
+    const at = RAY;
     const load = async (remote) => {
       if (remote && window.__arpehMe?.guest) return;
       try {
@@ -16066,6 +16526,7 @@ export async function mountWorkspaceLegacy({
         }
         if (!response.ok) throw Error();
         const data = await response.json();
+        if (at !== RAY) return;
         if (remote) {
           serverServices = data.services.map((s) => ({ ...s, ray: RAY }));
           serverError = "";
@@ -16093,6 +16554,7 @@ export async function mountWorkspaceLegacy({
           boardServicesError = "";
         }
       } catch {
+        if (at !== RAY) return;
         if (remote) {
           serverServices = serverServices.map((s) => ({
             ...s,
@@ -16118,8 +16580,10 @@ export async function mountWorkspaceLegacy({
     try {
       await Promise.all([load(false), load(true)]);
     } finally {
-      servicesLoading = false;
-      servicesCheckedAt = Date.now();
+      if (at === RAY) {
+        servicesLoading = false;
+        servicesCheckedAt = Date.now();
+      }
       renderProjectDetails();
     }
   }
@@ -16386,7 +16850,9 @@ export async function mountWorkspaceLegacy({
     }
   };
 
-  watchAssignments(RAY, (id) => openDecision(RAY, id, false, false, true));
+  const assignments = watchAssignments(RAY, (id) =>
+    openDecision(RAY, id, false, false, true),
+  );
   // Browser notifications for turn ends and failed checks (see turn-notify-client.ts).
   const notifyBell = document.getElementById("notify-bell");
   const NOTIFY_KEY = "apetown-notify";
@@ -16419,10 +16885,7 @@ export async function mountWorkspaceLegacy({
       activeChat !== id
     )
       return false;
-    return (
-      !matchMedia("(max-width:900px)").matches ||
-      workspaceLayout.classList.contains("agents-view")
-    );
+    return TASK_BOARD || workspaceLayout.classList.contains("agents-view");
   }
   async function showTurnNotice(chat, body, turn) {
     const title =
@@ -16454,15 +16917,13 @@ export async function mountWorkspaceLegacy({
     } catch {}
   }
   function openTurnNotice(data) {
-    if (!data?.chat || data.ray !== RAY) return;
-    if (VIEW !== "project") showView("project", true);
-    if (
-      data.project &&
-      data.project !== selectedProject &&
-      typeof changeDeliveryProject === "function"
-    )
-      changeDeliveryProject(data.project);
-    openBoardAgent(data.chat, data.turn || "");
+    if (!data?.chat || access || TASK_BOARD) return;
+    openPlace(
+      { ray: data.ray, project: data.project || "", card: "" },
+      { topic: data.project ? data.chat : "" },
+    );
+    focusedAgentTurn = data.turn || "";
+    if (activeChatData) revealAgentTurn();
   }
   async function pollTurnNotices() {
     if (!notifyOn()) return;
@@ -16561,6 +17022,16 @@ export async function mountWorkspaceLegacy({
     VIEW = oldLibrary;
     history.replaceState(history.state, "", placeHref(VIEW));
   }
+  if (treeHost)
+    tree = mountTree({
+      host: treeHost,
+      shell: document.querySelector(".board-shell"),
+      toggle: pickBtn,
+      place,
+      canCreate: () => !!P?.editEnabled,
+      go: (next) => openPlace(next),
+      near: (next) => void prefetch(next),
+    });
   load(true);
   tabs();
   restoreWorkspaceChat();
@@ -16602,7 +17073,7 @@ export async function mountWorkspaceLegacy({
   // The switcher light follows running turns in every workspace; a rename being typed in the menu is left alone.
   setInterval(
     whenShown(() => {
-      if (!pickMenu.contains(document.activeElement)) tabs().catch(() => {});
+      if (!pickMenu?.contains(document.activeElement)) tabs().catch(() => {});
     }),
     5000,
   );

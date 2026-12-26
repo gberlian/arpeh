@@ -51,10 +51,14 @@ function client() {
     mono: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
   };
   var DOC_WIDTHS = { narrow: "58ch", wide: "96ch", full: "none" };
-  var scope = location.pathname.match(/^\/board\/[pw]\/([^/]+)/)?.[1];
-  var suffix = scope
-    ? ":" + scope + ":" + (me.author || me.name || "owner")
-    : "";
+  var suffixOf = function (workspace) {
+    return workspace
+      ? ":" + workspace + ":" + (me.author || me.name || "owner")
+      : "";
+  };
+  var suffix = suffixOf(
+    location.pathname.match(/^\/board\/[pw]\/([^/]+)/)?.[1],
+  );
   var get = function (k) {
     try {
       return localStorage.getItem(k + suffix) ?? localStorage.getItem(k) ?? "";
@@ -313,6 +317,22 @@ function client() {
     };
     side.appendChild(out);
   }
+  // Another workspace opened in place: the choices made for it apply. Another language needs the page again.
+  window.addEventListener("arpeh-workspace", function (e) {
+    var russian = get(LANG) === "ru";
+    suffix = suffixOf(e.detail);
+    if ((get(LANG) === "ru") !== russian) return location.reload();
+    applyMine();
+    [
+      [line, LINE],
+      [font, FONT],
+      [size, SIZE],
+      [width, WIDTH],
+    ].forEach(function (pair) {
+      pair[0][1].value = get(pair[1]);
+    });
+    if (shown) shown[1].value = get(SHOWN);
+  });
   var open = function (on) {
     side.hidden = !on;
     toggle.setAttribute("aria-expanded", String(on));

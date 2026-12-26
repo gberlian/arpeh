@@ -1400,6 +1400,8 @@ export function listProjectChats(root: string, ray: string) {
               entries(queuedDir(dir)).some((f) => f.endsWith(".json"))) ||
             undefined,
           card: chat.card,
+          model: chat.model,
+          effort: chat.effort,
           projectId: chat.projectId,
           busy: busy(last),
           running: !!last?.pid && busy(last),

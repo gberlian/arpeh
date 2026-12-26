@@ -34,6 +34,8 @@ test("a public address says it publishes automatically, with no checkbox, and wh
     await tab.goto(owner + "/board/p/team?project=" + project, {
       waitUntil: "domcontentloaded",
     });
+    await tab.waitForSelector("[data-project-board]", { visible: true });
+    await tab.click("[data-project-board]");
     await tab.waitForSelector(".public-field [data-release-failed]", {
       visible: true,
       timeout: 20_000,

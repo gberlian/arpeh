@@ -1,3 +1,4 @@
+import { cleanEnv } from "./lib/clean-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -103,7 +104,7 @@ async function fixture(t, { share = false } = {}) {
     managed = path.join(home, ".arpe");
   const port = await free("localhost");
   const env = {
-    ...process.env,
+    ...cleanEnv(),
     HOME: home,
     USERPROFILE: home,
     RAY_BOARD_PORT: String(port),

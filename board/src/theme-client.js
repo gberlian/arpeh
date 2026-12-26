@@ -9,7 +9,8 @@
   const active = () =>
     all().find((t) => t.name === state.active) || boot.builtins[0];
   function workspaceEditor(side, picker, workspace) {
-    const endpoint = "/api/rays/" + encodeURIComponent(workspace) + "/theme";
+    const endpoint = () =>
+      "/api/rays/" + encodeURIComponent(boot.ray || workspace) + "/theme";
     const tools = element("div", "", side);
     const button = (host, title, attr, action) => {
       const b = element("button", title, host);
@@ -42,6 +43,9 @@
     }
     sync();
     window.addEventListener("workspace-theme", sync);
+    window.addEventListener("arpeh-workspace", () => {
+      if (editing) close();
+    });
     function close() {
       editing = false;
       box.hidden = true;
@@ -53,7 +57,7 @@
     }
     async function save(active, draft) {
       try {
-        const r = await fetch(endpoint, {
+        const r = await fetch(endpoint(), {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ active, draft }),
@@ -149,6 +153,7 @@
   if (boot.ray && !boot.embedded) {
     const follow = () => {
       if (document.hidden || editing) return;
+      const asked = boot.ray;
       fetch("/api/rays/" + encodeURIComponent(boot.ray) + "/theme", {
         cache: "no-store",
       })
@@ -156,6 +161,7 @@
         .then((next) => {
           if (
             !next ||
+            asked !== boot.ray ||
             typeof next.active !== "string" ||
             JSON.stringify(next) === JSON.stringify(state) ||
             editing
@@ -168,6 +174,11 @@
         })
         .catch(() => {});
     };
+    // Another workspace opened in place brings its own theme.
+    window.addEventListener("arpeh-workspace", (e) => {
+      boot.ray = e.detail;
+      setTimeout(follow);
+    });
     setInterval(follow, 4000);
     addEventListener("focus", follow);
     document.addEventListener("visibilitychange", follow);

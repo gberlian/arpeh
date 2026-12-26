@@ -1,3 +1,4 @@
+import { cleanEnv } from "./lib/clean-env.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -73,7 +74,7 @@ function config(home, port = 5195) {
   );
   return {
     root,
-    env: { ...process.env, HOME: home, USERPROFILE: home, RAY_NO_BROWSER: "1" },
+    env: { ...cleanEnv(), HOME: home, USERPROFILE: home, RAY_NO_BROWSER: "1" },
   };
 }
 function tree(dir) {

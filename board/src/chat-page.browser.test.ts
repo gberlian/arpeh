@@ -535,11 +535,21 @@ test("the turn details, context and subscription usage windows open with their c
   });
 }, 90000);
 
+/** Owner 26 Dec: objective, purpose, Result and the requirement board are the Overview tab beside Chat. */
+async function openOverview(page: any) {
+  await page.waitForFunction(
+    'document.querySelector("[data-project-board]")?.getClientRects().length > 0',
+    { timeout: 15000 },
+  );
+  await page.click("[data-project-board]");
+}
+
 test("the requirement board draws its lanes and cards, and a card opens its window with the check and its output", async () => {
   await withPage(false, async (page, _browser, reopen) => {
     const errors: string[] = [];
     page.on("pageerror", (e: any) => errors.push(String(e?.message || e)));
     await reopen();
+    await openOverview(page);
     await page.waitForSelector(".board-task-card", { timeout: 15000 });
     const board = await page.evaluate(() => ({
       cards: document.querySelectorAll(".board-task-card").length,
@@ -559,7 +569,7 @@ test("the requirement board draws its lanes and cards, and a card opens its wind
       tabs: document.querySelectorAll("[data-board-project]").length,
       title: document.querySelector(".delivery-heading h1")?.textContent || "",
       preview: !!document.querySelector(".delivery-preview"),
-      menu: document.querySelectorAll("#pick-menu a").length,
+      menu: document.querySelectorAll("#board-tree a[data-tree]").length,
     }));
     await page.click(".task-lane.passing .board-task-card .task-card-title");
     await page.waitForSelector(".task-detail [data-run-output] .check-log", {
@@ -628,6 +638,7 @@ test("the requirement board draws its lanes and cards, and a card opens its wind
 test("hovering a requirement card shows its check script and latest output", async () => {
   await withPage(false, async (page, _browser, reopen) => {
     await reopen();
+    await openOverview(page);
     await page.waitForSelector(".task-lane.passing .board-task-card", {
       timeout: 15000,
     });
@@ -673,6 +684,7 @@ test("every requirement list shows all its cards and the left side scrolls as on
       ? sized.setViewport({ width: 1600, height: 900 })
       : sized.setViewportSize({ width: 1600, height: 900 }));
     await reopen();
+    await openOverview(page);
     await page.waitForSelector(".task-lane.passing .board-task-card", {
       timeout: 15000,
     });
@@ -1280,10 +1292,11 @@ test("the Repo and Services tabs are in the sidebar and Settings opens only on t
       ).toBe("none");
       expect(
         await page.evaluate(
-          'Array.from(document.querySelectorAll("#project-detail-tabs button")).filter(e => e.getClientRects().length).map(e => e.dataset.projectDetail)',
+          'Array.from(document.querySelectorAll("#project-detail-tabs button")).filter(e => e.getClientRects().length).map(e => e.dataset.projectDetail || "overview")',
         ),
       ).toEqual([
         "chat",
+        "overview",
         "decisions",
         "documents",
         "files",
@@ -1360,6 +1373,7 @@ test("the Repo and Services tabs are in the sidebar and Settings opens only on t
 
 test("Result has Refresh and Expand, then Preview, Edit and Open in new tab", async () => {
   await withPage(false, async (page) => {
+    await openOverview(page);
     const box = ".delivery-preview[data-summary]";
     await page.waitForSelector(box);
     expect(
@@ -1457,6 +1471,7 @@ test("a finished message keeps Delete in a three-dot menu on its row, hidden unt
 
 test("a click on a project's Purpose opens its edit field", async () => {
   await withPage(false, async (page) => {
+    await openOverview(page);
     await page.waitForSelector(".delivery-project [data-brief-field=purpose]", {
       timeout: 20000,
     });
@@ -2368,17 +2383,14 @@ test("a reply lists the documents its turn changed and the requests it sent to o
 }, 60000);
 
 // Owner 10 Dec: the workspace switcher's light pulses while an agent in that workspace is responding.
-test("the workspace switcher light pulses for a workspace whose agent is responding and stays still for an idle one", async () => {
+test("in the tree a workspace whose agent is responding has a pulsing light and an idle one has none", async () => {
   intercept = async (r: any, u: string) => {
-    if (r.method() !== "GET" || new URL(u).pathname !== "/api/board/projects")
+    if (r.method() !== "GET" || new URL(u).pathname !== "/api/board/tree")
       return false;
-    const res = await fetch(u, { headers: r.headers() });
-    const d: any = await res.json();
-    const busy = d.projects.find((p: any) => p.ray !== RAY)?.ray;
-    d.projects = d.projects.map((p: any) => ({
-      ...p,
-      turns: p.ray === busy ? 1 : 0,
-    }));
+    const d: any = await (await fetch(u)).json();
+    const busy = "busy-bakery";
+    d.workspaces.push({ ray: busy, name: busy, projects: [] });
+    for (const w of d.workspaces) w.working = w.ray === busy || undefined;
     await r.respond({
       status: 200,
       contentType: "application/json",
@@ -2388,25 +2400,21 @@ test("the workspace switcher light pulses for a workspace whose agent is respond
   };
   try {
     await withPage(false, async (page) => {
-      await page.waitForFunction(
-        'document.querySelectorAll("#pick-menu a .dot").length > 1',
-        { timeout: 15000 },
-      );
-      const lights = (await page.evaluate(
-        '[...document.querySelectorAll("#pick-menu a")].filter(a => a.querySelector(".dot")).map(a => { const d = a.querySelector(".dot"), cs = getComputedStyle(d); return { name:a.innerText.trim(), running:d.classList.contains("running"), animation:cs.animationName, seconds:cs.animationDuration }; })',
+      await page.waitForSelector(".tree-level-1 .dot.running", {
+        timeout: 15000,
+      });
+      const rows = (await page.evaluate(() =>
+        [...document.querySelectorAll(".tree-level-1")].map((row) => {
+          const dot = row.querySelector(".dot");
+          return {
+            name: row.querySelector(".tree-name")?.textContent,
+            light: dot ? getComputedStyle(dot).animationName : "",
+          };
+        }),
       )) as any[];
-      const busy = lights.find((l) => l.running),
-        idle = lights.find((l) => !l.running);
-      expect(busy?.animation).toBe("beat");
-      expect(idle?.animation).toBe("none");
-      console.log(
-        busy.name +
-          ": light pulses (" +
-          busy.seconds +
-          ") while its agent responds; " +
-          idle.name +
-          ": steady while idle",
-      );
+      console.log("tree lights:", JSON.stringify(rows));
+      expect(rows.length).toBeGreaterThan(1);
+      expect(rows.map((row) => row.light).filter(Boolean)).toEqual(["beat"]);
     });
   } finally {
     intercept = null;
@@ -2893,6 +2901,7 @@ test("a workspace project card shows its requirement counts, documents and last 
     await page.evaluate(
       'document.querySelector(".workspace-home-link").click()',
     );
+    await openOverview(page);
     await page.waitForSelector(".ws-card .ws-card-counts", { timeout: 10000 });
     const cards = (await page.$$eval(".ws-card", (nodes: any[]) =>
       nodes.map((n) => n.textContent),

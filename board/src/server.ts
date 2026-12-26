@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { boardTree } from "./board-tree.ts";
 import {
   createServer,
   type IncomingMessage,
@@ -972,6 +973,8 @@ async function serveBoard(
               publicBoard?.projectAccountsOnly === true,
               member?.id,
             );
+    } else if (p === "/api/board/tree" && req.method === "GET") {
+      r = await boardTree(asking, s.root, member ? mine : null);
     } else if (p === "/api/board/me" && req.method === "GET") {
       r = Response.json(
         {
