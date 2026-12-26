@@ -1,0 +1,150 @@
+import { expect, test } from "bun:test";
+import { withTeam } from "./shared-chat-fixture.ts";
+
+// Owner 26 Dec: text sent just before its page closed came back as an unsent draft.
+test(
+  "a message sent just before its page closes returns as a draft only when it never arrived",
+  () =>
+    withTeam(async ({ owner, browser, project, post }) => {
+      const open = async () => {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(12000);
+        await page.setViewport({ width: 1440, height: 900 });
+        await page.goto(owner + "/board/p/team?project=" + project, {
+          waitUntil: "domcontentloaded",
+        });
+        await page.waitForSelector("#parallel-model:not(:disabled)", {
+          visible: true,
+        });
+        await Bun.sleep(800);
+        return page;
+      };
+      type Tab = Awaited<ReturnType<typeof open>>;
+      const box = (page: Tab) =>
+        page.$eval("#chat-text", (e) => (e as HTMLTextAreaElement).value);
+      const emptied = (page: Tab) =>
+        page
+          .waitForFunction(
+            () =>
+              !(document.querySelector("#chat-text") as HTMLTextAreaElement)
+                .value,
+          )
+          .then(
+            () => true,
+            () => false,
+          );
+      const send = async (page: Tab, text: string) => {
+        await page.focus("#chat-text");
+        await page.keyboard.type(text);
+        await page.keyboard.press("Enter");
+      };
+      const onBoard = async (text: string) => {
+        const chat = (await (
+          await fetch(owner + "/api/rays/team/chats/" + project)
+        ).json()) as {
+          turns?: { text: string }[];
+          waiting?: { text: string }[];
+        };
+        return [...(chat.turns ?? []), ...(chat.waiting ?? [])].filter((turn) =>
+          turn.text.includes(text),
+        ).length;
+      };
+      const arrived = async (text: string) => {
+        for (let i = 0; i < 80 && !(await onBoard(text)); i++)
+          await Bun.sleep(100);
+        return onBoard(text);
+      };
+      /** What happens to the message on its way: the page never hears back, it never leaves, or it takes three seconds. */
+      const network = async (page: Tab, mode: "unheard" | "lost" | "slow") => {
+        await page.setRequestInterception(true);
+        page.on("request", (r) => {
+          const go = () => void r.continue().catch(() => {});
+          if (r.method() !== "POST" || !/[/]chats[/][^/?]+$/.test(r.url()))
+            return go();
+          if (mode === "slow") setTimeout(go, 3000);
+          if (mode === "unheard")
+            void fetch(r.url(), {
+              method: "POST",
+              headers: { ...r.headers(), origin: owner },
+              body: r.postData(),
+            });
+        });
+      };
+
+      const unheard = await open();
+      await network(unheard, "unheard");
+      await send(unheard, "arrived unheard");
+      expect(await arrived("arrived unheard")).toBe(1);
+      await unheard.close();
+      const afterUnheard = await open();
+      expect(await box(afterUnheard)).toBe("");
+      await afterUnheard.close();
+
+      const lost = await open();
+      await network(lost, "lost");
+      await send(lost, "never delivered");
+      await Bun.sleep(400);
+      await lost.close();
+      const afterLost = await open();
+      expect(await box(afterLost)).toBe("never delivered");
+      await afterLost.focus("#chat-text");
+      await afterLost.keyboard.press("Enter");
+      expect(await arrived("never delivered")).toBe(1);
+      expect(await emptied(afterLost)).toBe(true);
+      await afterLost.close();
+
+      const slow = await open();
+      await network(slow, "slow");
+      await send(slow, "slow message");
+      const second = await open();
+      expect(await arrived("slow message")).toBe(1);
+      expect(await emptied(second)).toBe(true);
+      expect(await onBoard("slow message")).toBe(1);
+
+      // A card's own chat only exists from its first message on.
+      const card = crypto.randomUUID();
+      await post("/projects/" + project + "/tasks", {
+        id: card,
+        text: "The door opens",
+      });
+      const link =
+        "a[data-tree=" +
+        JSON.stringify(["team", project, card].join("/")) +
+        "]";
+      const openCard = async () => {
+        const page = await open();
+        await page.waitForSelector(link, { visible: true });
+        await page.click(link);
+        await page.waitForFunction(
+          (id) =>
+            (
+              document.querySelector(".tree-row.on a") as HTMLElement | null
+            )?.dataset.tree?.endsWith(id),
+          {},
+          card,
+        );
+        await Bun.sleep(1500);
+        return page;
+      };
+      const first = await openCard();
+      await network(first, "lost");
+      await send(first, "first words");
+      await Bun.sleep(2500);
+      await first.close();
+      const afterFirst = await openCard();
+      expect(await box(afterFirst)).toBe("first words");
+      await afterFirst.focus("#chat-text");
+      await afterFirst.keyboard.press("Enter");
+      expect(await emptied(afterFirst)).toBe(true);
+      await Bun.sleep(1500);
+      await afterFirst.close();
+      const again = await openCard();
+      expect(await box(again)).toBe("");
+      expect(
+        await again.evaluate(
+          () => document.body.innerText.split("first words").length - 1,
+        ),
+      ).toBe(1);
+    }),
+  120000,
+);

@@ -8,10 +8,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: release
-  cancel-in-progress: false
-
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
@@ -20,6 +16,10 @@ jobs:
   release:
     needs: [ci, tests]
     if: github.ref == 'refs/heads/master'
+    # Only publishing waits its turn: a newer push must not drop the checks of an earlier one.
+    concurrency:
+      group: release
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: read

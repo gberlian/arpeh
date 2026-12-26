@@ -175,6 +175,10 @@ if (process.env.NODE_ENV !== "test")
     seedBundledSkills(),
   );
 import { startWelcome, welcomeState } from "./welcome";
+import {
+  carryLeftAnswers,
+  setAsideDeletedDecisions,
+} from "./workspace-admin.ts";
 const s = settings();
 process.env.APETOWN_WORKSPACE_ROOT = s.root;
 await startWelcome(installDir(), s.root);
@@ -182,6 +186,15 @@ await startWelcome(installDir(), s.root);
 {
   const moved = syncAllPlanCards(s.root, projectNames(s.root));
   if (moved) console.log("Plan lines synced to requirement cards: " + moved);
+}
+// Owner 26 Dec: a deleted project's decisions are set aside with it, also those an earlier deletion left waiting.
+try {
+  const aside = setAsideDeletedDecisions(s.root);
+  if (aside) console.log("Decisions of deleted projects set aside: " + aside);
+  const carried = carryLeftAnswers(s.root);
+  if (carried) console.log("Answers left behind by a move: " + carried);
+} catch (e) {
+  console.error("Decisions of deleted projects:", e);
 }
 const config = loadConfig();
 const decisions = new DecisionService(s.root);

@@ -2,7 +2,10 @@ name: install-demo-checks
 
 on:
   workflow_call:
+  # Release runs these checks on every push to master, and server-ready only ever points at a commit of master.
+  # Running them there again asked GitHub for three times the Macs, and it often had none left.
   push:
+    branches-ignore: [master, server-ready]
   pull_request:
   workflow_dispatch:
 

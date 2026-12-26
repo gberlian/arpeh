@@ -21,7 +21,7 @@ const QUESTIONS: Record<DepthKind, string> = {
 
 /** Slides that exist and are only checked, sent or renamed are not being made. */
 const HANDLES_SLIDES =
-  /^(?:\[[^\]]*\]\s*)*(?:please\s+)?(?:(?:check|rename|translate|send|publish|move|delete|remove)\b|провер|переимен|перевед|отправ|удал)/i;
+  /^(?:\[[^\]]*\]\s*)*(?:please\s+)?(?:(?:check|review|open|rename|translate|send|publish|move|delete|remove)\b|провер|переимен|перевед|отправ|удал)/i;
 
 /** What kind of work the opening of a message asks for; a long forwarded message may mention the word in passing. */
 export function depthKind(text: string): DepthKind | undefined {

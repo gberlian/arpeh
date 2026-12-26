@@ -269,13 +269,14 @@ export function deleteProject(
     );
   const result = path.join(workspace, ".apetown", "results", id);
   if (existsSync(result)) renameSync(result, path.join(bin, "result"));
+  setAsideDecisions(workspace, id, bin);
   for (const main of [workspace, project.repository])
     if (main && existsSync(main)) git(main, ["worktree", "prune"]);
   clearFolderMemo();
   return (
     "Deleted project " +
     project.title +
-    ". Its folder, cards, chat and Result are kept in " +
+    ". Its folder, cards, chat, decisions and Result are kept in " +
     bin +
     (project.repository
       ? "; its repository " + project.repository + " was left as it is."
@@ -305,6 +306,69 @@ function projectDecisions(workspace: string, id: string) {
         ),
       }));
   });
+}
+/** A deleted project's decisions go with it into the same folders, so moving them back restores them. */
+function setAsideDecisions(workspace: string, id: string, bin: string) {
+  const decided = projectDecisions(workspace, id);
+  for (const { area, files } of decided) {
+    const to = path.join(bin, "decisions", area);
+    mkdirSync(to, { recursive: true });
+    for (const file of files)
+      renameSync(
+        path.join(workspace, "decisions", area, file),
+        path.join(to, file),
+      );
+  }
+  return decided.length;
+}
+/** Owner 26 Dec: projects deleted before that left their decisions behind, still counted as waiting. */
+export function setAsideDeletedDecisions(root: string) {
+  const deleted = path.join(root, ".deleted-projects");
+  let moved = 0;
+  for (const name of list(deleted)) {
+    const id = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/.exec(name)?.[0];
+    if (!id) continue;
+    const workspaces = projectNames(root);
+    // Moved back by hand: its decisions belong to a living project again.
+    if (
+      workspaces.some((ray) => existsSync(deliveryProjectFolder(root, ray, id)))
+    )
+      continue;
+    for (const ray of workspaces)
+      moved += setAsideDecisions(
+        path.join(root, ray),
+        id,
+        path.join(deleted, name),
+      );
+  }
+  return moved;
+}
+/** Owner 26 Dec: moves before 25 December left answers behind, so an answered question waited again in its new workspace.
+ * The answer goes to its question; when it was given again there, the left one is kept in decisions/moved. */
+export function carryLeftAnswers(root: string) {
+  const workspaces = projectNames(root);
+  let carried = 0;
+  for (const ray of workspaces)
+    for (const area of ["", "pending", "answered"]) {
+      const dir = path.join(root, ray, "decisions", area);
+      for (const name of list(dir)) {
+        if (!name.endsWith(".answer.json")) continue;
+        const question = name.slice(0, -12) + ".json";
+        if (existsSync(path.join(dir, question))) continue;
+        const home = workspaces
+          .filter((other) => other !== ray)
+          .map((other) => path.join(root, other, "decisions", area))
+          .find((other) => existsSync(path.join(other, question)));
+        if (!home) continue;
+        const target = existsSync(path.join(home, name))
+          ? path.join(root, ray, "decisions", "moved")
+          : home;
+        mkdirSync(target, { recursive: true });
+        renameSync(path.join(dir, name), path.join(target, name));
+        carried++;
+      }
+    }
+  return carried;
 }
 /** Everything that would stop a move, read before anything is touched. */
 function checkMove(root: string, ray: string, id: string, target: unknown) {

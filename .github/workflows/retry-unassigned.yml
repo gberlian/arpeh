@@ -1,0 +1,30 @@
+name: retry jobs without a machine
+
+# When GitHub has no free Mac it cancels the job after 15 minutes, before any of its steps ran. This asks again, at most
+# three times. A job that started and failed is never retried.
+on:
+  workflow_run:
+    workflows: [Release, install-demo-checks, repository checks]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask again for jobs that never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          jobs() { gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq "$1"; }
+          never=$(jobs '.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0) | .name')
+          failed=$(jobs '.jobs[] | select(.conclusion == "failure") | .name')
+          echo "Never started: ${never:-none}. Failed: ${failed:-none}."
+          if [ -n "$never" ] && [ -z "$failed" ]; then
+            gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"
+          fi

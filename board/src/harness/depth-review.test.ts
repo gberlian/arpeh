@@ -21,6 +21,7 @@ test("a small request and a turn at its limit are left alone", () => {
 
 test("checking slides that exist is not making them", () => {
   expect(depthKind("[Workspace agent] Check the slides")).toBeUndefined();
+  expect(depthKind("Review the presentation")).toBeUndefined();
   expect(depthKind("Make slides for the investors")).toBe("presentation");
   expect(depthKind("Check competitors and their prices")).toBe("research");
 });

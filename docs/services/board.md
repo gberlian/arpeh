@@ -78,7 +78,7 @@ The Check tab shows the card's script and the output of its runs.
 
 ![[../../board/src/client/workspace-legacy.tsx#workspaceGridNode]]
 
-On the workspace view, Decisions and Documents list every project's, grouped under its title. The folder path in the top bar is the open project's repository folder (the workspace folder on the workspace view) and opens its Repository window: remote, Pull, Push, branch and commits. Services and People are tabs of workspace Settings. The workspace view's cards and groups are TSX:
+On the workspace view, Decisions and Documents list every project's, grouped under its title. Decisions of no project, or of one that no longer exists, stand under Workspace. The folder path in the top bar is the open project's repository folder (the workspace folder on the workspace view) and opens its Repository window: remote, Pull, Push, branch and commits. Services and People are tabs of workspace Settings. The workspace view's cards and groups are TSX:
 
 ![[../../board/src/client/workspace-view.tsx#WorkspaceGrid]]
 
@@ -144,6 +144,10 @@ The tree opens every chat: a project's row opens the project's own chat, a card'
 ![[../../board/src/client/workspace-legacy.tsx#ownRowChat]]
 
 Each chat has its own history, context, draft, queue, branch and checkout. The address of any chat but the project's own carries `topic=<id>`, and everyone who can open the project sees all its messages; Mine or Everyone applies to the project's own chat.
+
+Unsent text stays in this browser. The text of a sent message stays saved until the board confirms it: a page opened before that asks the chat whether it arrived, then empties the box, or keeps the text to send again under the same ID.
+
+![[../../board/src/client/workspace-legacy.tsx#settleSentDraft]]
 
 Discuss, in a card's menu and in its window, opens the card's chat.
 
@@ -399,6 +403,12 @@ The workspace agent renames its workspace once its own turn has ended, deletes a
 ![[../../board/src/workspace-admin.ts#moveProject]]
 
 ![[../../board/src/workspace-admin.ts#deleteProject]]
+
+A deleted project's decisions go with it into the board's deleted-projects folder, in the same folders, so moving them back restores them. On start the board does this for projects deleted earlier too, and takes an answer an earlier move left behind to its question.
+
+![[../../board/src/workspace-admin.ts#setAsideDeletedDecisions]]
+
+![[../../board/src/workspace-admin.ts#carryLeftAnswers]]
 
 ## One login, one workspace
 
@@ -710,9 +720,11 @@ turn_review gives a turn, a project's chats or a whole workspace in one page: to
 
 ![[../../board/src/harness/history-search.ts#historyReview]]
 
-Decisions a project asked that still wait for the owner are listed in its agent's context; the answer arrives as the chat's next message by itself.
+Decisions a project asked that still wait for the owner are listed in its agent's context; the answer arrives as the chat's next message by itself. An answer or a dismissal ends the waiting.
 
 ![[../../board/src/project-agent-context.ts#waitingDecisions]]
+
+![[../../board/src/harness/board-status.ts#pendingDecisions]]
 
 The agent's instructions give the exact Result address, the document address pattern and the starter Result file.
 
@@ -890,6 +902,16 @@ The server installs from `server-ready`, never from `master`.
 
 ![[../../scripts/rollout/start.ts#run]]
 
+## Checks on GitHub
+
+| Push to | What runs |
+|---|---|
+| `master` | Release (the install and repository checks on Windows, Mac and Linux, then the npm upload) and the board tests |
+| `server-ready` | The board tests; its commit already passed through `master` |
+| Another branch, or a pull request | The install checks, the repository checks and the board tests |
+
+When GitHub has no free Mac it cancels the job after 15 minutes, before any step ran. `retry-unassigned.yml` then asks again, up to three times. A job that started and failed is not retried.
+
 ## Restarting the board
 
 The rollout does these steps itself.
@@ -916,9 +938,11 @@ The board can hand one running Mac preview to bgrun without stopping it. Before 
 
 **Services** checks the Mac and server separately. **Outdated link** means a successful check found no exact match. **Unknown** means no reliable state was received. Neither allows controls. **Manage** opens live output, errors and state-specific controls for linked bgrun apps. Stop and Restart ask for confirmation.
 
-A row starts with the service's name, then where it runs. The time of the newest check stands once at the top; a row shows its own only when it is more than a minute older.
+A row starts with the service's name, then where it runs. During a check the rows stay in place and only what changed in them is drawn, so a click is not lost. The time of the newest check stands once at the top; a row shows its own only when it is more than a minute older.
 
 ![[../../board/src/client/workspace-legacy.tsx#serviceInfo]]
+
+![[../../board/src/client/workspace-legacy.tsx#drawServices]]
 
 ![[../../board/src/client/workspace-legacy.tsx#loadServices]]
 

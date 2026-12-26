@@ -1084,7 +1084,7 @@ export const projectDeleteTool = () =>
   jsx("tool", {
     name: "project_delete",
     description:
-      "Delete one project of this workspace: its folder, cards, chat and Result are set aside in the board's deleted-projects folder; a repository outside the workspace stays as it is. Only after you named the project in a reply and the owner confirmed it.",
+      "Delete one project of this workspace: its folder, cards, chat, decisions and Result are set aside in the board's deleted-projects folder; a repository outside the workspace stays as it is. Only after you named the project in a reply and the owner confirmed it.",
     children: [
       jsx("param", {
         name: "project",

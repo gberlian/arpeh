@@ -8303,7 +8303,13 @@ export async function mountWorkspaceLegacy({
   function savedDraft(id) {
     if (access) return "";
     try {
-      return localStorage.getItem(draftKey(id)) || "";
+      const text = localStorage.getItem(draftKey(id)) || "";
+      // A first message is saved under its project or card; the chat that opens for it settles that one.
+      return text &&
+        !String(id).includes(":") &&
+        sentDraft(id)?.message.text === text
+        ? ""
+        : text;
     } catch {
       return "";
     }
@@ -8313,8 +8319,65 @@ export async function mountWorkspaceLegacy({
     try {
       const key = "apetown-draft:" + ray + ":" + id;
       if (text) localStorage.setItem(key, text);
-      else localStorage.removeItem(key);
+      else {
+        localStorage.removeItem(key);
+        localStorage.removeItem(sentDraftKey(id, ray));
+      }
     } catch {}
+  }
+  // Owner 26 Dec: a message sent just before its page closed came back as a draft although the board had it. The text
+  // stays saved until the board confirms the message; a page opened before that asks the chat whether it arrived.
+  const sentDraftKey = (id, ray = RAY) =>
+    "apetown-draft-sent:" + ray + ":" + id;
+  function sentDraft(id) {
+    try {
+      return JSON.parse(localStorage.getItem(sentDraftKey(id)) || "null");
+    } catch {
+      return null;
+    }
+  }
+  function draftSending(state, { images, ...message }) {
+    if (!message.text?.trim() || message.resumeTurnId) return;
+    try {
+      localStorage.setItem(
+        sentDraftKey(state.id, state.ray),
+        JSON.stringify({ message, files: !!images }),
+      );
+    } catch {}
+  }
+  function draftArrived(state, text) {
+    try {
+      const key = "apetown-draft:" + state.ray + ":" + state.id;
+      localStorage.removeItem(sentDraftKey(state.id, state.ray));
+      if (localStorage.getItem(key) === text) localStorage.removeItem(key);
+    } catch {}
+  }
+  /** The chat has the message: its draft goes. It never arrived: its text is back in the box, sent again under the same ID. */
+  function settleSentDraft(id, data) {
+    const state = composerState(id),
+      sent = access ? null : (sentDraft(id) ?? state.unconfirmed);
+    if (!sent?.message || state.sending) return;
+    const text = sent.message.text;
+    if (
+      [...(data?.turns || []), ...(data?.waiting || [])].some(
+        (turn) => turn.id === sent.message.id,
+      )
+    ) {
+      draftArrived(state, text);
+      state.unconfirmed = null;
+      if (state.text === text) state.text = state.status = "";
+      if (activeChat === id && chatText.value === text) chatText.value = "";
+    } else if (
+      sent !== state.unconfirmed &&
+      !state.text &&
+      !(activeChat === id && chatText.value)
+    ) {
+      state.text = text;
+      state.unconfirmed = sent;
+      if (!sent.files)
+        state.retry = { message: sent.message, images: state.images };
+      if (activeChat === id) chatText.value = text;
+    }
   }
   function composerState(
     id = activeChat ||
@@ -8476,8 +8539,14 @@ export async function mountWorkspaceLegacy({
     if (carry && (left.text.trim() || left.images?.length)) {
       const state = composerState(id);
       if (!state.text) {
+        const sent = sentDraft(left.id);
         state.text = left.text;
         keepDraft(id, left.text);
+        // Sent as the first message just before its page closed: this chat says whether it arrived.
+        if (sent?.message?.text === left.text)
+          try {
+            localStorage.setItem(sentDraftKey(id), JSON.stringify(sent));
+          } catch {}
       }
       state.images ??= left.images;
       left.text = "";
@@ -8615,6 +8684,7 @@ export async function mountWorkspaceLegacy({
       if (request !== parallelRequest) return;
       received = true;
       reconnectingChat = "";
+      settleSentDraft(id, response.data);
       const data = withSentMessage(response.data, id);
       const completed = activeChatData?.busy && !data.busy;
       if (quotaProvider !== (data.provider || "")) {
@@ -11269,7 +11339,9 @@ export async function mountWorkspaceLegacy({
       await loadParallelChat();
       return;
     }
-    const message = await chatMessageFor(state, text, images, settings);
+    const message = await chatMessageFor(state, text, images, settings),
+      to = { id, ray: state.ray };
+    draftSending(to, message);
     showSentMessage(id, {
       id: message.id,
       text: settings?.resumeTurnId
@@ -11305,6 +11377,7 @@ export async function mountWorkspaceLegacy({
             : "Could not send this message (" + response.status + ")."),
       );
     }
+    draftArrived(to, text);
     state.retry = null;
     state.status = data.probe ? "Sent · probe recorded" : "";
     if (activeChat === id) {
@@ -11322,27 +11395,44 @@ export async function mountWorkspaceLegacy({
           card,
         })),
       url = chats + "/" + encodeURIComponent(topic.id),
-      choice = pendingChatChoice(state);
-    if (choice.model) {
-      const set = await withPageToken(
-        url + "/model",
-        JSON.stringify(choice),
-        AbortSignal.timeout(15000),
-      );
-      if (!set.ok) throw Error("Could not set the model. Nothing was sent.");
-    }
-    clearPendingChoice(state, project);
-    if (selectedCard === card && !activeChat && chatText.value === text)
-      chatText.value = "";
-    if (chats === chatListUrl) await loadParallelChats();
+      choice = pendingChatChoice(state),
+      // From here the text belongs to the card's own chat: a page that closes before the board has it finds it there.
+      next =
+        chats === chatListUrl
+          ? composerState(topic.id)
+          : { id: topic.id, ray: state.ray };
+    if (next.text === text) next.text = "";
+    next.sending = true;
     try {
+      draftSending(next, await chatMessageFor(state, text, images));
+      keepDraft(state.id, "", state.ray);
+      if (choice.model) {
+        const set = await withPageToken(
+          url + "/model",
+          JSON.stringify(choice),
+          AbortSignal.timeout(15000),
+        );
+        if (!set.ok) throw Error("Could not set the model. Nothing was sent.");
+      }
+      clearPendingChoice(state, project);
+      if (selectedCard === card && !activeChat && chatText.value === text)
+        chatText.value = "";
+      if (chats === chatListUrl) await loadParallelChats();
       await sendParallelMessage(topic.id, text, state, images, undefined, url);
     } catch (error) {
+      Object.assign(next, {
+        text,
+        images,
+        retry: state.retry,
+        status: error.message,
+        error: true,
+        sending: false,
+      });
       if (activeChat !== topic.id) throw error;
-      const next = composerState(topic.id);
-      Object.assign(next, { text, images, status: error.message, error: true });
       chatText.value = text;
-      paintComposer();
+    } finally {
+      next.sending = false;
+      if (activeChat === topic.id) paintComposer();
     }
   }
   async function sendFirstProjectMessage(project, text, state, images, extra) {
@@ -11351,9 +11441,11 @@ export async function mountWorkspaceLegacy({
       ...pendingChatChoice(state),
       ...extra,
     });
+    draftSending(state, message);
     const sent = await whilePreparing(project, () =>
       projectAction(url + "/" + project + "/chat", message),
     );
+    draftArrived(state, text);
     state.retry = null;
     clearPendingChoice(state, project);
     state.status = sent?.probe ? "Sent · probe recorded" : "";
@@ -13196,7 +13288,11 @@ export async function mountWorkspaceLegacy({
       ...workspaceGroups(
         kind,
         kind === "decisions"
-          ? [...projects].sort((a, b) => waiting(b) - waiting(a))
+          ? // Owner 26 Dec: decisions of no project were counted on the tab and listed nowhere.
+            [
+              ...projects,
+              ...(deliveryData ? [{ id: "", title: "Workspace" }] : []),
+            ].sort((a, b) => waiting(b) - waiting(a))
           : projects,
         (item) =>
           kind === "decisions"
@@ -14183,9 +14279,13 @@ export async function mountWorkspaceLegacy({
     card.append(download);
   }
   function projectDecisions(project) {
-    return (P?.decisionInbox || []).filter(
-      (item) => (item.decision?.project || item.card?.result) === project.id,
-    );
+    const known = new Set((deliveryData?.projects || []).map((p) => p.id));
+    return (P?.decisionInbox || []).filter((item) => {
+      const owner = item.decision?.project || item.card?.result;
+      return project.id
+        ? owner === project.id
+        : !!item.decision && !known.has(owner);
+    });
   }
   /** A card lists the decisions asked in its own chat; a project lists all of its decisions. */
   function placeDecisions(project) {
@@ -15208,29 +15308,31 @@ export async function mountWorkspaceLegacy({
     }
     if (projectDetails.firstElementChild?.hasAttribute("data-files-url"))
       projectDetails.replaceChildren();
+    if (kind === "services") {
+      drawServices(project);
+      return;
+    }
     const data = detailCache.get(project.id + ":" + kind);
     const nodes = tradNodes(
-      ...(kind === "services"
-        ? servicesNodes(project)
-        : workspaceView && kind === "code"
-          ? workspaceRepoNodes()
-          : workspaceView && kind !== "chat"
-            ? workspaceGroupNodes(kind)
-            : kind === "decisions"
-              ? projectDecisionsNodes(project)
-              : kind === "documents"
-                ? projectDocumentsNodes(project)
-                : !data
-                  ? [<p class="mute">Loading…</p>]
-                  : data.error
-                    ? [
-                        <p class="bad" role="status">
-                          {String(data.error)}
-                        </p>,
-                      ]
-                    : kind === "code"
-                      ? projectCodeNodes(project, data.repo)
-                      : projectSkillsNodes(data.skills)),
+      ...(workspaceView && kind === "code"
+        ? workspaceRepoNodes()
+        : workspaceView && kind !== "chat"
+          ? workspaceGroupNodes(kind)
+          : kind === "decisions"
+            ? projectDecisionsNodes(project)
+            : kind === "documents"
+              ? projectDocumentsNodes(project)
+              : !data
+                ? [<p class="mute">Loading…</p>]
+                : data.error
+                  ? [
+                      <p class="bad" role="status">
+                        {String(data.error)}
+                      </p>,
+                    ]
+                  : kind === "code"
+                    ? projectCodeNodes(project, data.repo)
+                    : projectSkillsNodes(data.skills)),
     );
     const drawn = nodesSignature(nodes),
       docsNow = workspaceView ? "" : project.id;
@@ -16749,6 +16851,18 @@ export async function mountWorkspaceLegacy({
           (dir === p.repository || dir.startsWith(p.repository + "/"))),
     );
   }
+  // Owner 26 Dec: a status check replaced the whole list up to three times, and a click made in that moment was lost.
+  // The rows stay in place and only what changed in them is drawn.
+  function drawServices(project) {
+    let list = projectDetails.firstElementChild;
+    if (!list?.hasAttribute("data-services-pane")) {
+      list = document.createElement("div");
+      list.setAttribute("data-services-pane", "");
+      projectDetails.replaceChildren(list);
+    }
+    projectDetails.rendered = null;
+    tradRender(<div>{servicesNodes(project).filter(Boolean)}</div>, list);
+  }
   function servicesNodes(project) {
     const groups = new Map();
     for (const service of foldForwards(
@@ -16770,9 +16884,9 @@ export async function mountWorkspaceLegacy({
       groups.get(key).services.push(service);
     }
     const nodes = [
-      <div class="pane-bar">
+      <div key="bar" class="pane-bar">
         {servicesChecked() && !servicesLoading ? (
-          <small class="mute">
+          <small key="checked" class="mute">
             {"Checked " +
               new Date(servicesChecked()).toLocaleTimeString([], {
                 hour: "2-digit",
@@ -16781,6 +16895,7 @@ export async function mountWorkspaceLegacy({
           </small>
         ) : null}
         <button
+          key="refresh"
           type="button"
           data-services-refresh="1"
           disabled={servicesLoading}
@@ -16791,7 +16906,7 @@ export async function mountWorkspaceLegacy({
     ];
     if (boardServicesError || serverError)
       nodes.push(
-        <p class="bad">
+        <p key="error" class="bad">
           {[boardServicesError, serverError].filter(Boolean).join(" ")}
         </p>,
       );

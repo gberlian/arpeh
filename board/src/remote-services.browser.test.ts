@@ -394,7 +394,20 @@ async function check(
           buttons.map((b) => b.textContent),
         ),
       ).toEqual(["Manage", "Logs"]);
-      await page.click(target + " button");
+      // A status check that ends while the button is held must not lose the click.
+      await page.waitForSelector("[data-services-refresh]:enabled");
+      const held = (await (await page.$(target + " button"))!.boundingBox())!;
+      await page.mouse.move(held.x + held.width / 2, held.y + held.height / 2);
+      await page.mouse.down();
+      const checked = page.waitForResponse((r) =>
+        r.url().endsWith("/remote-services"),
+      );
+      await page.$eval("[data-services-refresh]", (b) =>
+        (b as HTMLElement).click(),
+      );
+      await checked;
+      await Bun.sleep(400);
+      await page.mouse.up();
       await wait(log, "SDK output");
       expect(await page.$eval(log, (x) => x.textContent)).not.toContain(
         "private",
