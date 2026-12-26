@@ -1216,6 +1216,7 @@ export async function mountWorkspaceLegacy({
     render();
     if (panelCard?.c && panelCard.id) drawCardChats();
   }
+  let loadStarted = 0;
   async function load(force) {
     if (access) return;
     if (
@@ -1225,6 +1226,7 @@ export async function mountWorkspaceLegacy({
     )
       return;
     loading = true;
+    loadStarted = performance.now();
     const at = RAY;
     try {
       const next = await (await fetch(API, { cache: "no-store" })).json();
@@ -1295,7 +1297,10 @@ export async function mountWorkspaceLegacy({
       }
     } catch {
     } finally {
-      if (at === RAY) loading = false;
+      if (at === RAY) {
+        loading = false;
+        if (!P && !TASK_BOARD) renderDeliveryBoard();
+      }
     }
   }
   async function edit(body) {
@@ -12647,6 +12652,9 @@ export async function mountWorkspaceLegacy({
     }
     // The overview is drawn when its tab is open, so moving between chats never waits for it.
     if (paneName() !== "overview") return;
+    // Editing rights come with the workspace data a moment after the projects; drawing before them would push the cards
+    // down under the cursor. The next poll draws anyway when that data is slow.
+    if (!P && loading && performance.now() - loadStarted < 1500) return;
     const signature = JSON.stringify([
       data,
       project?.id,
