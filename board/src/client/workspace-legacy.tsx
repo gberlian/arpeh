@@ -36,6 +36,7 @@ import {
   cardLane,
   cardLaneWord,
 } from "../card-lane.ts";
+import { choiceTaken, takenLabels } from "../decision-kind.ts";
 import {
   CHAT_IMAGE_TYPES,
   MAX_CHAT_IMAGES,
@@ -1202,7 +1203,7 @@ export async function mountWorkspaceLegacy({
   }
   function drawDecisionCount() {
     const badge = document.getElementById("decisions-count");
-    const n = (P?.decisionInbox || []).filter(decisionOpen).length;
+    const n = (P?.decisionInbox || []).filter(decisionWaits).length;
     badge.textContent = n || "";
     badge.hidden = !n;
     if (n)
@@ -6775,6 +6776,8 @@ export async function mountWorkspaceLegacy({
   const decisionOpen = (x) =>
     !!x?.decision &&
     (x.applicationPending || (x.state === "pending" && !x.answer));
+  /** Still needs an answer: open, and not a choice the agent already took and left for review. */
+  const decisionWaits = (x) => decisionOpen(x) && !choiceTaken(x.decision);
   function foldRowNode(x, preview, kind, size) {
     return (
       <a class="fold" data-doc={x.path} href={docLink(x)}>
@@ -12711,7 +12714,9 @@ export async function mountWorkspaceLegacy({
     // Owner 23 Dec: an empty field stays out of the header; Settings > General is where it is filled in.
     const info = P
       ? [
-          P.vision && briefFieldNode("Vision", "vision", P.vision),
+          P.vision &&
+            P.vision.trim() !== P.purpose?.trim() &&
+            briefFieldNode("Vision", "vision", P.vision),
           P.purpose && briefFieldNode("Purpose", "purpose", P.purpose),
         ].filter(Boolean)
       : [];
@@ -13294,7 +13299,7 @@ export async function mountWorkspaceLegacy({
       waiting: Object.fromEntries(
         projects.map((item) => [
           item.id,
-          projectDecisions(item).filter(decisionOpen).length,
+          projectDecisions(item).filter(decisionWaits).length,
         ]),
       ),
       canCreate: !!(
@@ -13306,7 +13311,7 @@ export async function mountWorkspaceLegacy({
   function workspaceGroupNodes(kind) {
     const projects = deliveryData?.projects || [];
     // Projects with a decision that waits come first.
-    const waiting = (item) => Number(placeDecisions(item).some(decisionOpen));
+    const waiting = (item) => Number(placeDecisions(item).some(decisionWaits));
     return [
       kind === "documents"
         ? documentsBar(
@@ -14373,7 +14378,9 @@ export async function mountWorkspaceLegacy({
       return t ? shortDate(Date.UTC(+t[1], t[2] - 1, +t[3], +t[4], +t[5])) : "";
     };
     const row = (item) => {
-      const open = decisionOpen(item);
+      const open = decisionOpen(item),
+        taken = open && choiceTaken(item.decision),
+        labels = taken ? takenLabels(item.decision) : [];
       return (
         <div class="decision-entry">
           <button
@@ -14385,8 +14392,15 @@ export async function mountWorkspaceLegacy({
               {String(item.decision?.title || "Unavailable decision")}
             </span>
             <small>{asked(item)}</small>
-            <span class="decision-choice" data-pending={open ? "1" : undefined}>
-              {open ? asks(item) : String(choice(item))}
+            <span
+              class="decision-choice"
+              data-pending={open && !taken ? "1" : undefined}
+            >
+              {labels.length
+                ? "Taken: " + labels.join(" · ")
+                : open
+                  ? asks(item)
+                  : String(choice(item))}
             </span>
           </button>
           {P?.editEnabled && open && !item.answer ? (
@@ -14416,27 +14430,32 @@ export async function mountWorkspaceLegacy({
       );
     };
     const all = [...placeDecisions(project)].sort((a, b) =>
-        String(b.id).localeCompare(String(a.id)),
-      ),
-      open = all.filter((item) => decisionOpen(item)),
-      done = all.filter((item) => !decisionOpen(item));
-    const list = (items) =>
-      items.length ? <div class="project-records">{items.map(row)}</div> : null;
+      String(b.id).localeCompare(String(a.id)),
+    );
+    // Owner 26 Dec: choices an agent already took stood level with questions that need an answer.
+    const sections = [
+      ["Waiting for you", "waiting", all.filter(decisionWaits)],
+      [
+        "Choices already taken",
+        "taken",
+        all.filter((item) => decisionOpen(item) && !decisionWaits(item)),
+      ],
+      ["Answered", "answered", all.filter((item) => !decisionOpen(item))],
+    ].filter(([, , items]) => items.length);
     const action = projectDetailActionNode("decision", "New decision");
     return [
       action || all.length ? (
         <div class="pane-bar">
-          {open.length
-            ? paneHeading("Waiting for you", open)
-            : done.length
-              ? paneHeading("Answered", done)
-              : null}
+          {sections.length ? paneHeading(sections[0][0], sections[0][2]) : null}
           {action}
         </div>
       ) : null,
-      list(open),
-      open.length && done.length ? paneHeading("Answered", done) : null,
-      list(done),
+      ...sections.flatMap(([title, kind, items], index) => [
+        index ? paneHeading(title, items) : null,
+        <div class="project-records" data-decisions={kind}>
+          {items.map(row)}
+        </div>,
+      ]),
       all.length ? null : <p class="mute">No decisions yet.</p>,
       wholeProjectNode(project, "decisions", "All decisions in "),
     ];
@@ -15298,9 +15317,9 @@ export async function mountWorkspaceLegacy({
       detailTabs.setAttribute("aria-label", project.title + " sidebar");
     const count = document.getElementById("project-decision-count");
     const pending = workspaceView
-      ? (P?.decisionInbox || []).filter(decisionOpen).length
+      ? (P?.decisionInbox || []).filter(decisionWaits).length
       : project
-        ? placeDecisions(project).filter(decisionOpen).length
+        ? placeDecisions(project).filter(decisionWaits).length
         : 0;
     count.textContent = pending || "";
     count.hidden = !pending;
