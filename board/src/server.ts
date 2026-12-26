@@ -43,6 +43,7 @@ import { CheckService, handleChecksApi } from "./checks.ts";
 import { handleProjects } from "./projects-api.ts";
 import { configuredRepoRoot, loadConfig } from "./config.ts";
 import { notificationScript } from "./decision-notifications.ts";
+import { markRead, readMarks } from "./read-marks.ts";
 import { BOARD_ICON, BOARD_SW, boardManifest } from "./turn-notify-client.ts";
 import { settings, loopback, installDir, home } from "./config.ts";
 import {
@@ -709,6 +710,7 @@ async function serveBoard(
       }
     }
     const image = CHAT_IMAGE_ROUTE.exec(p);
+    const readMark = /^\/api\/rays\/([a-z0-9-]+)\/read-marks$/.exec(p)?.[1];
     const began = performance.now();
     let sent = 0;
     res.once("finish", () =>
@@ -723,7 +725,9 @@ async function serveBoard(
     if (
       req.method !== "GET" &&
       req.method !== "HEAD" &&
-      p !== "/api/board/repository-folders"
+      p !== "/api/board/repository-folders" &&
+      // Read marks are already part of this person's tree signature. Keep the other cached pages.
+      !readMark
     ) {
       clearFolderMemo();
       clearAnswers();
@@ -791,6 +795,22 @@ async function serveBoard(
               write
                 ? await (await request(req)).json().catch(() => null)
                 : undefined,
+            )
+          : Response.json({ error: "Forbidden" }, { status: 403 });
+    } else if (
+      readMark &&
+      req.method === "POST" &&
+      projectNames(s.root).includes(readMark)
+    ) {
+      r =
+        sameOrigin &&
+        decisions.hasToken(String(req.headers["x-decision-token"] || ""))
+          ? markRead(
+              installDir(),
+              s.root,
+              readMark,
+              member?.id ?? "owner",
+              await (await request(req)).json().catch(() => null),
             )
           : Response.json({ error: "Forbidden" }, { status: 403 });
     } else if (image && req.method === "GET") {
@@ -974,7 +994,14 @@ async function serveBoard(
               member?.id,
             );
     } else if (p === "/api/board/tree" && req.method === "GET") {
-      r = await boardTree(asking, s.root, member ? mine : null);
+      const person = member?.id ?? "owner";
+      r = await boardTree(
+        asking,
+        s.root,
+        member ? mine : null,
+        person,
+        readMarks(installDir(), person),
+      );
     } else if (p === "/api/board/me" && req.method === "GET") {
       r = Response.json(
         {

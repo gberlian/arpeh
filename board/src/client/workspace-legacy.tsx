@@ -1319,6 +1319,8 @@ export async function mountWorkspaceLegacy({
     if (r.changed || !treeList.length) {
       treeList = r.data.workspaces;
       tree.data(treeList);
+      // The chat can arrive before the tree, especially when opening a cached conversation.
+      replySeen();
     }
     document.getElementById("pick-dot").className =
       "dot" +
@@ -6876,39 +6878,57 @@ export async function mountWorkspaceLegacy({
           ]),
     );
   }
-  // Owner 27 Nov: the chat column is resizable; the width is remembered per browser.
+  // Owner 27 Nov: the chat's edge can be dragged, or moved with the arrow keys; the width is remembered per browser.
   (function () {
     const grip = document.getElementById("chat-resize"),
-      proj = grip && grip.closest && grip.closest(".proj");
+      proj = grip?.closest?.(".proj");
     if (!grip || !proj) return;
+    const chat = grip.parentElement;
+    new ResizeObserver(() => {
+      if (!grip.getClientRects().length) return;
+      grip.setAttribute("aria-valuemin", "340");
+      grip.setAttribute("aria-valuemax", String(proj.clientWidth - 400));
+      grip.setAttribute("aria-valuenow", String(chat.offsetWidth));
+      grip.setAttribute("aria-valuetext", chat.offsetWidth + " pixels");
+    }).observe(chat);
+    const set = (width) => {
+      const px = Math.round(
+        Math.max(340, Math.min(width, proj.clientWidth - 400)),
+      );
+      proj.style.setProperty("--chatw", px + "px");
+    };
+    const keep = () => {
+      const px = parseInt(proj.style.getPropertyValue("--chatw"));
+      try {
+        if (px) localStorage.setItem("board-chat-width", String(px));
+      } catch {}
+    };
     try {
-      const w = Number(localStorage.getItem("board-chat-width"));
-      if (w >= 280) proj.style.setProperty("--chatw", w + "px");
+      const saved = Number(localStorage.getItem("board-chat-width"));
+      if (saved >= 280) proj.style.setProperty("--chatw", saved + "px");
     } catch {}
     grip.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       grip.setPointerCapture(e.pointerId);
       grip.classList.add("on");
-      const move = (ev) => {
-        const w = Math.min(
-          Math.max(280, window.innerWidth - ev.clientX),
-          Math.round(window.innerWidth * 0.7),
-        );
-        proj.style.setProperty("--chatw", w + "px");
-      };
+      const move = (ev) => set(proj.getBoundingClientRect().right - ev.clientX);
       const up = () => {
         grip.classList.remove("on");
         grip.removeEventListener("pointermove", move);
         grip.removeEventListener("pointerup", up);
-        try {
-          localStorage.setItem(
-            "board-chat-width",
-            parseInt(getComputedStyle(proj).getPropertyValue("--chatw")) || 420,
-          );
-        } catch {}
+        grip.removeEventListener("pointercancel", up);
+        keep();
       };
       grip.addEventListener("pointermove", move);
       grip.addEventListener("pointerup", up);
+      grip.addEventListener("pointercancel", up);
+    });
+    grip.addEventListener("keydown", (e) => {
+      const step = { ArrowLeft: 24, ArrowRight: -24 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      set(chat.offsetWidth + step);
+      keep();
     });
   })();
   function projectTasksForChat(
@@ -7862,6 +7882,16 @@ export async function mountWorkspaceLegacy({
     workspaceLayout.classList.contains("agents-view")
       ? projectDetail
       : "overview";
+  // Owner 26 Dec: on a wide screen the chat is a pane of its own beside the tabs, so no tab hides it.
+  const wideLayout = matchMedia("(min-width:1200px)");
+  /** What the tabs show. Beside an open chat that is the item's first tab: a card's check, otherwise the overview. */
+  function shownPane() {
+    const pane = paneName();
+    if (TASK_BOARD || !wideLayout.matches || pane !== "chat") return pane;
+    return VIEW === "project" && !workspaceView && selectedCard
+      ? "check"
+      : "overview";
+  }
   /** The open tab comes back after a reload, with Back, and on the next visit. */
   function keepPane() {
     history.replaceState({ ...history.state, pane: paneName() }, "");
@@ -7874,11 +7904,12 @@ export async function mountWorkspaceLegacy({
   }
   function setMobilePane(pane) {
     if (TASK_BOARD) return;
-    if (pane !== "agents") cancelChatDictation();
+    if (pane !== "agents" && !wideLayout.matches) cancelChatDictation();
     workspaceLayout.classList.toggle("agents-view", pane === "agents");
-    if (pane !== "agents") renderDeliveryBoard();
+    renderDeliveryBoard();
     paintProjectTabs();
     keepPane();
+    replySeen();
   }
   // The tabs below are not set up yet here; they are painted with the first draw of the project.
   if (!TASK_BOARD) {
@@ -8442,6 +8473,47 @@ export async function mountWorkspaceLegacy({
     syncProjectChat();
   }
 
+  /** The tree's row of the open item. */
+  function openRow() {
+    const at = place(),
+      topic = ownRowChat(),
+      workspace = treeList.find((item) => item.ray === at.ray);
+    if (!at.project) return workspace;
+    const project = workspace?.projects.find((item) => item.id === at.project);
+    if (topic) return project?.chats?.find((chat) => chat.id === topic);
+    return at.card
+      ? project?.cards.find((card) => card.id === at.card)
+      : project;
+  }
+  const seenReplies = new Map();
+  /** Replies on screen are no longer new, on every device this person uses. */
+  function replySeen() {
+    const id = activeChat,
+      data = activeChatData;
+    if (!tree || !id || !data || !chatOnScreen(id) || !openRow()?.unread)
+      return;
+    const at = (data.turns || [])
+      .filter((turn) => turn.answer !== undefined || turn.error)
+      .map((turn) => turn.endedAt || turn.at)
+      .sort()
+      .at(-1);
+    if (!at || (seenReplies.get(id) || "") >= at) return;
+    seenReplies.set(id, at);
+    withPageToken(
+      "/api/rays/" + encodeURIComponent(RAY) + "/read-marks",
+      JSON.stringify({ chat: id, at }),
+      AbortSignal.timeout(8000),
+    )
+      .then((response) => {
+        if (!response.ok) throw Error("The board did not save the read mark.");
+        return loadTree();
+      })
+      .catch(() => {
+        // Allow the next poll to retry, unless a newer reply was already read.
+        if (seenReplies.get(id) === at) seenReplies.delete(id);
+      });
+  }
+
   let lastRelease;
   // The poll waits for a load still under way instead of starting another that would replace it.
   let reconnectingChat = "";
@@ -8528,6 +8600,7 @@ export async function mountWorkspaceLegacy({
         chatSignature = signature;
         drawParallelChat(data);
       }
+      replySeen();
       if (access) {
         document
           .getElementById("pick-dot")
@@ -12516,7 +12589,7 @@ export async function mountWorkspaceLegacy({
       rpm.contains(active) && active.matches(".task-add textarea");
     paintWorkspaceTarget(projects);
     // The overview is drawn when its tab is open, so moving between chats never waits for it.
-    if (paneName() !== "overview") return;
+    if (shownPane() !== "overview") return;
     // Editing rights come with the workspace data a moment after the projects; drawing before them would push the cards
     // down under the cursor. The next poll draws anyway when that data is slow.
     if (!P && loading && performance.now() - loadStarted < 1500) return;
@@ -14919,7 +14992,7 @@ export async function mountWorkspaceLegacy({
   /** The tabs of the selected item: a card has its check where a workspace or a project has its overview. */
   function paneFits(kind) {
     const card = !workspaceView && !!selectedCard;
-    if (kind === "chat") return true;
+    if (kind === "chat") return !wideLayout.matches;
     if (kind === "check") return card;
     if (kind === "overview") return !card;
     if (deliveryData && !deliveryData.projects.length) return false;
@@ -14962,25 +15035,27 @@ export async function mountWorkspaceLegacy({
     count.textContent = pending || "";
     count.hidden = !pending;
     paintProjectTabs();
-    const show = !!project && projectDetail !== "chat";
+    const kind = shownPane(),
+      show = !!project && kind !== "chat" && kind !== "overview";
     projectDetails.hidden = !show;
-    projectDetails
+    workspaceLayout.classList.toggle("details-view", show);
+    parallelLog
       .closest(".chat")
-      .classList.toggle("has-project-details", show);
+      .classList.toggle("has-project-details", show && !wideLayout.matches);
     paintFolderButtons();
-    if (projectDetail !== "check") checkSession = null;
+    if (kind !== "check") checkSession = null;
     if (!show) {
       if (projectDetails.firstElementChild?.hasAttribute("data-files-url"))
         projectDetails.replaceChildren();
       return;
     }
-    if (projectDetail === "check") {
+    if (kind === "check") {
       projectDetails.rendered = null;
       if (task) drawCheckTab(task);
       else projectDetails.replaceChildren();
       return;
     }
-    if (projectDetail === "files") {
+    if (kind === "files") {
       projectDetails.rendered = null;
       showUploads(
         projectDetails,
@@ -14992,17 +15067,17 @@ export async function mountWorkspaceLegacy({
     }
     if (projectDetails.firstElementChild?.hasAttribute("data-files-url"))
       projectDetails.replaceChildren();
-    const data = detailCache.get(project.id + ":" + projectDetail);
+    const data = detailCache.get(project.id + ":" + kind);
     const nodes = tradNodes(
-      ...(projectDetail === "services"
+      ...(kind === "services"
         ? servicesNodes(project)
-        : workspaceView && projectDetail === "code"
+        : workspaceView && kind === "code"
           ? workspaceRepoNodes()
-          : workspaceView && projectDetail !== "chat"
-            ? workspaceGroupNodes(projectDetail)
-            : projectDetail === "decisions"
+          : workspaceView && kind !== "chat"
+            ? workspaceGroupNodes(kind)
+            : kind === "decisions"
               ? projectDecisionsNodes(project)
-              : projectDetail === "documents"
+              : kind === "documents"
                 ? projectDocumentsNodes(project)
                 : !data
                   ? [<p class="mute">Loading…</p>]
@@ -15012,7 +15087,7 @@ export async function mountWorkspaceLegacy({
                           {String(data.error)}
                         </p>,
                       ]
-                    : projectDetail === "code"
+                    : kind === "code"
                       ? projectCodeNodes(project, data.repo)
                       : projectSkillsNodes(data.skills)),
     );
@@ -15021,7 +15096,7 @@ export async function mountWorkspaceLegacy({
       projectDetails.replaceChildren(...nodes);
       projectDetails.rendered = drawn;
     }
-    if (!access && projectDetail === "documents") {
+    if (!access && kind === "documents") {
       if (workspaceView)
         for (const group of projectDetails.querySelectorAll(
           "[data-group-project]",
@@ -15090,11 +15165,13 @@ export async function mountWorkspaceLegacy({
     }
   }
   function showProjectDetails(kind) {
-    if (kind !== "chat") cancelChatDictation();
+    const beside = !TASK_BOARD && wideLayout.matches;
+    // The chat is already beside the tabs, so the open tab stays.
+    if (kind === "chat" && beside) return;
+    if (kind !== "chat" && !beside) cancelChatDictation();
     if (TASK_BOARD) return;
     projectDetail = kind;
     projectDetails.scrollTop = 0;
-    renderProjectDetails();
     setMobilePane("agents");
     void loadProjectDetail(true);
   }
@@ -15102,26 +15179,23 @@ export async function mountWorkspaceLegacy({
   // screen the same row heads the chat side and has no Board, because the board is always beside it.
   function paintProjectTabs() {
     if (TASK_BOARD) return;
-    const onBoard = paneName() === "overview";
+    const shown = shownPane();
     const above = document.querySelector(".project-top");
     if (detailTabs.previousElementSibling !== above) above.after(detailTabs);
     let selected;
     for (const button of detailTabs.querySelectorAll("button")) {
-      const on = button.hasAttribute("data-project-board")
-        ? onBoard
-        : !onBoard && button.dataset.projectDetail === projectDetail;
+      const on = (button.dataset.projectDetail || "overview") === shown;
       button.setAttribute("aria-pressed", String(on));
       if (on) selected = button;
     }
     // Only a new choice moves the row, so a redraw never undoes the reader's own sideways scroll.
-    const key = paneName();
     if (
       !selected ||
       !detailTabs.clientWidth ||
-      detailTabs.dataset.shown === key
+      detailTabs.dataset.shown === shown
     )
       return;
-    detailTabs.dataset.shown = key;
+    detailTabs.dataset.shown = shown;
     const row = detailTabs.getBoundingClientRect(),
       tab = selected.getBoundingClientRect();
     if (tab.left < row.left) detailTabs.scrollLeft += tab.left - row.left - 12;
@@ -15129,6 +15203,11 @@ export async function mountWorkspaceLegacy({
       detailTabs.scrollLeft += tab.right - row.right + 12;
   }
   phoneLayout.addEventListener("change", renderProjectDetails);
+  wideLayout.addEventListener("change", () => {
+    renderDeliveryBoard();
+    replySeen();
+  });
+  document.addEventListener("visibilitychange", replySeen);
   detailTabs.onclick = (e) => {
     if (e.target.closest("[data-project-board]")) {
       if (VIEW !== "project") showView("project", true);
@@ -16758,11 +16837,10 @@ export async function mountWorkspaceLegacy({
     if (
       document.visibilityState !== "visible" ||
       VIEW !== "project" ||
-      projectDetail !== "chat" ||
       activeChat !== id
     )
       return false;
-    return TASK_BOARD || workspaceLayout.classList.contains("agents-view");
+    return TASK_BOARD || wideLayout.matches || paneName() === "chat";
   }
   async function showTurnNotice(chat, body, turn) {
     const title =
@@ -16908,6 +16986,7 @@ export async function mountWorkspaceLegacy({
       canCreate: () => !!P?.editEnabled,
       go: (next) => openPlace(next),
       near: (next) => void prefetch(next),
+      reading: () => chatOnScreen(activeChat),
     });
   load(true);
   tabs();

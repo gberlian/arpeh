@@ -359,6 +359,9 @@ details.earlier > summary:hover { color:var(--text); }
 .delivery-layout.agents-view > .chat { display:flex; flex:1; height:auto; }
 .delivery-layout.agents-view .left-pane { flex:none; }
 .delivery-layout.agents-view :is(.main-pane,.project-nav-row,.workspace-intro), .delivery-layout .chat-resize { display:none; }
+.delivery-layout.details-view .main-pane { display:none; }
+.delivery-layout.agents-view.details-view .left-pane { flex:1; }
+.delivery-layout.agents-view > .chat.has-project-details { flex:none; height:auto !important; }
 .delivery-layout [data-project-board] { display:block; }
 .delivery-layout .project-detail-tabs { flex:none; padding:0 12px; border-bottom:1px solid var(--rule); background:var(--row); }
 .delivery-layout .project-detail-tabs [hidden] { display:none; }
@@ -388,6 +391,10 @@ details.earlier > summary:hover { color:var(--text); }
 .tree-level-1 > a { color:var(--text); font-weight:600; } .tree-row.on > a { color:var(--text); }
 .tree-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .tree-row small { flex:none; color:var(--hot); } .tree-row .dot { flex:none; }
+.tree-row .tree-unread, #pick-btn[data-unread]::after { box-sizing:border-box; min-width:19px; padding:0 5px; border-radius:10px; background:var(--busy); color:var(--ink); font-size:max(11px,calc(11px * var(--font-scale))); font-weight:600; line-height:19px; text-align:center; }
+.tree-row .tree-unread { margin-left:auto; } .tree-row.has-new .tree-name { color:var(--text); font-weight:600; }
+#pick-btn[data-unread]::after { content:attr(data-unread); display:none; margin-left:5px; vertical-align:middle; }
+.board-shell.tree-closed #pick-btn[data-unread]::after { display:inline-block; }
 .tree-lane { flex:none; box-sizing:border-box; width:8px; height:8px; border-radius:50%; border:1.5px solid var(--mute); }
 .tree-lane.failing { background:var(--hot); border-color:var(--hot); } .tree-lane.passing { background:var(--done); border-color:var(--done); }
 .delivery-layout #pick-dot:not(.running) { display:none; }
@@ -401,9 +408,19 @@ details.earlier > summary:hover { color:var(--text); }
   .board-shell.tree-open > .tree-veil { display:block; position:fixed; inset:0; z-index:57; background:rgb(0 0 0 / .35); }
   .tree-find { font-size:16px; } .tree-row > :is(a,.tree-fold) { padding-block:10px; } .tree-row > .tree-arrow { width:32px; }
   .delivery-layout #pick-btn { font-size:20px; padding:6px 10px; }
+  .board-shell #pick-btn[data-unread]::after { display:inline-block; }
   .delivery-layout .project-top .workspace-home-link { max-width:34%; order:0 !important; font-size:inherit !important; padding:0 !important; }
 }
 @media (max-width:900px) and (prefers-reduced-motion:reduce) { .board-shell.tree-open > .board-tree { transition:none; } }
+/* Owner 26 Dec: on a wide screen the chat is a third pane beside the tabs, and its edge can be dragged. */
+@media (min-width:1200px) {
+  .delivery-layout.proj { display:grid !important; grid-template-columns:minmax(0,1fr) clamp(340px,var(--chatw,42%),calc(100% - 400px)) !important; grid-template-rows:minmax(0,1fr); }
+  .delivery-layout.proj > .chat { display:flex; min-height:0; border-left:1px solid var(--rule); }
+  .delivery-layout.agents-view:not(.details-view) .main-pane { display:block; }
+  .delivery-layout .chat-resize { display:block; touch-action:none; }
+  .delivery-layout .chat-resize::after { content:""; position:absolute; top:calc(50% - 20px); left:3px; height:40px; width:3px; border-radius:2px; background:var(--mute); opacity:.6; }
+  .delivery-layout .chat-resize:is(:hover,:focus-visible,.on)::after { background:var(--text); opacity:1; }
+}
 `;
 
 export const DELIVERY_DIALOG = `<dialog id="delivery-dialog" aria-labelledby="delivery-title"><form>

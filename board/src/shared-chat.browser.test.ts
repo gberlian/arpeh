@@ -382,9 +382,10 @@ test(
           visible: true,
         });
         await tab.waitForSelector("#parallel-log .turn-by");
+        // On a wide screen the chat is a pane of its own beside the tabs, so it has no tab.
         await tab.setViewport({ width: 1280, height: 720 });
         await tab.waitForSelector("[data-project-detail=chat]", {
-          visible: true,
+          hidden: true,
         });
         expect(
           await tab.$eval(
@@ -409,7 +410,7 @@ test(
               (s) => document.querySelector(s)!.getClientRects().length,
             ),
           ),
-        ).toEqual([".chat"]);
+        ).toEqual([".main-pane", ".chat"]);
         await showMessages(tab, "all");
         expect(await labels()).toEqual(["Ann", "Bob"]);
         await capture(tab, kind + "-desktop");

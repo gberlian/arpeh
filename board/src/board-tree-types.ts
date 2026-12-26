@@ -4,13 +4,21 @@ export type TreeCard = {
   text: string;
   lane: "failing" | "inbox" | "passing";
   working?: true;
+  /** Replies in the chat this row opens that the person has not seen; left out when there are none. */
+  unread?: number;
 };
 /** A chat of the project that its own row and its cards do not open: one about no card, or an older one of a card. */
-export type TreeChat = { id: string; title: string; working?: true };
+export type TreeChat = {
+  id: string;
+  title: string;
+  working?: true;
+  unread?: number;
+};
 export type TreeProject = {
   id: string;
   title: string;
   working?: true;
+  unread?: number;
   cards: TreeCard[];
   /** Left out when there are none. */
   chats?: TreeChat[];
@@ -19,5 +27,6 @@ export type TreeWorkspace = {
   ray: string;
   name: string;
   working?: true;
+  unread?: number;
   projects: TreeProject[];
 };

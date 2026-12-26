@@ -9,10 +9,14 @@ import {
   LIST_MAX_AGE_MS,
   projectListSignature,
 } from "./delivery-project-routes.ts";
-import { listProjectChats } from "./harness/project-chats.ts";
+import { listProjectChats, workspaceAgentId } from "./harness/project-chats.ts";
 import { listProjects } from "./projects.ts";
+import { type ReadMarks, unseen } from "./read-marks.ts";
 
-type Branch = Pick<TreeWorkspace, "working" | "projects">;
+type Branch = Pick<TreeWorkspace, "working" | "projects"> & {
+  /** By row, with an empty name for the workspace: the chat it opens and when that chat's replies ended. */
+  replies: Map<string, { chat: string; ended: string[] }>;
+};
 const built = new Map<
   string,
   { signature: string; at: number; branch: Branch }
@@ -44,8 +48,17 @@ function otherChats(
 }
 
 function buildBranch(root: string, ray: string): Branch {
-  const chats = listProjectChats(root, ray),
+  const chats = listProjectChats(root, ray, true),
     running = chats.filter((chat) => chat.running);
+  const replies: Branch["replies"] = new Map();
+  const opens = (row: string, chat?: (typeof chats)[number]) => {
+    if (chat?.replies?.length)
+      replies.set(row, { chat: chat.id, ended: chat.replies });
+  };
+  opens(
+    "",
+    chats.find((chat) => chat.id === workspaceAgentId(ray)),
+  );
   const newest = (id: string) =>
     chats
       .filter((chat) => chat.projectId === id)
@@ -54,8 +67,14 @@ function buildBranch(root: string, ray: string): Branch {
       .at(-1) ?? "";
   return {
     ...light(running.length > 0),
+    replies,
     projects: boardProjects(root, ray)
       .map((project) => {
+        const own = chats.filter((chat) => chat.projectId === project.id);
+        opens(
+          project.id,
+          own.find((chat) => !chat.topic),
+        );
         const cards = boardTasks(root, ray, project.id, true)
           .filter((task) => !("archived" in task && task.archived))
           .map((task) => ({
@@ -64,10 +83,17 @@ function buildBranch(root: string, ray: string): Branch {
             lane: taskLane(task),
             ...light(running.some((chat) => chat.topic?.card === task.id)),
           }));
-        const other = otherChats(
-          chats.filter((chat) => chat.projectId === project.id),
-          new Set(cards.map((card) => card.id)),
-        );
+        const other = otherChats(own, new Set(cards.map((card) => card.id)));
+        for (const { id } of cards)
+          opens(
+            id,
+            own.find((chat) => chat.topic?.card === id),
+          );
+        for (const { id } of other)
+          opens(
+            id,
+            own.find((chat) => chat.id === id),
+          );
         return {
           id: project.id,
           title: project.title,
@@ -89,7 +115,7 @@ function branchOf(root: string, ray: string, signature: string): Branch {
     Date.now() - last.at < LIST_MAX_AGE_MS - 500
   )
     return last.branch;
-  let branch: Branch = { projects: [] };
+  let branch: Branch = { projects: [], replies: new Map() };
   try {
     branch = buildBranch(root, ray);
   } catch (error) {
@@ -99,11 +125,36 @@ function branchOf(root: string, ray: string, signature: string): Branch {
   return branch;
 }
 
+/** The same branch for everyone, with the number of replies this person has not seen on each row. */
+function forPerson({ replies, ...branch }: Branch, marks: ReadMarks) {
+  const news = (row: string) => {
+    const opened = replies.get(row),
+      count = opened ? unseen(marks, opened.chat, opened.ended) : 0;
+    return count ? { unread: count } : {};
+  };
+  return {
+    ...branch,
+    ...news(""),
+    projects: branch.projects.map((project) => ({
+      ...project,
+      ...news(project.id),
+      cards: project.cards.map((card) => ({ ...card, ...news(card.id) })),
+      ...(project.chats
+        ? {
+            chats: project.chats.map((chat) => ({ ...chat, ...news(chat.id) })),
+          }
+        : {}),
+    })),
+  };
+}
+
 /** `mine` limits a teammate to the workspaces of their login; the owner gets every workspace, newest activity first. */
 export function boardTree(
   req: Parameters<typeof answerBySignature>[0],
   root: string,
   mine: string[] | null,
+  person: string,
+  marks: ReadMarks,
 ) {
   const rows = listProjects(root, [])
     .filter((row) => !mine || mine.includes(row.ray))
@@ -115,14 +166,22 @@ export function boardTree(
     }));
   return answerBySignature(
     req,
-    "tree:" + root + ":" + (mine ? [...mine].sort().join(",") : "*"),
-    rows.map((row) => row.ray + row.name + row.signature).join("\n"),
+    "tree:" +
+      person +
+      ":" +
+      root +
+      ":" +
+      (mine ? [...mine].sort().join(",") : "*"),
+    [
+      JSON.stringify(marks),
+      ...rows.map((row) => row.ray + row.name + row.signature),
+    ].join("\n"),
     LIST_MAX_AGE_MS,
     (): { workspaces: TreeWorkspace[] } => ({
       workspaces: rows.map(({ ray, name, signature }) => ({
         ray,
         name,
-        ...branchOf(root, ray, signature),
+        ...forPerson(branchOf(root, ray, signature), marks),
       })),
     }),
   );

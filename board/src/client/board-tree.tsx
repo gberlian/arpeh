@@ -1,6 +1,11 @@
 /** @jsxImportSource tradjs/client */
 import { render } from "tradjs/client";
-import type { TreeCard, TreeWorkspace } from "../board-tree-types.ts";
+import type {
+  TreeCard,
+  TreeChat,
+  TreeProject,
+  TreeWorkspace,
+} from "../board-tree-types.ts";
 
 /** Owner 26 Dec: one tree on the left: workspaces, their projects and their requirement cards. A row opens its own chat. */
 export type Place = {
@@ -19,7 +24,24 @@ type Row = {
   lane?: TreeCard["lane"];
   working?: boolean;
   failing?: number;
+  /** Replies the person has not seen: those of the row's own chat and of the rows hidden inside it. */
+  unread?: number;
 };
+const sum = (counts: number[]) => counts.reduce((a, b) => a + b, 0);
+const newText = (count: number) =>
+  count + (count === 1 ? " new message" : " new messages");
+const short = (count: number) => (count > 99 ? "99+" : String(count));
+const newMark = (count?: number) =>
+  count ? (
+    <small
+      class="tree-unread"
+      role="img"
+      aria-label={newText(count)}
+      title={newText(count)}
+    >
+      {short(count)}
+    </small>
+  ) : null;
 const LANE = { failing: "Failing", inbox: "Inbox", passing: "Passing" };
 const OPEN = "arpeh-tree-open";
 /** A longer list of passing cards is folded into one row, so the cards that need work stay in sight. */
@@ -51,16 +73,27 @@ const keyOf = (place: Place) =>
     .filter(Boolean)
     .join("/");
 
-/** The rows in sight. A search shows every match with the project and workspace it is in. */
+/** The rows in sight. A search shows every match with the project and workspace it is in. `reading` is the row whose
+ * chat is on screen: its replies are being read, so they are not new. */
 export function treeRows(
   list: TreeWorkspace[],
   open: Set<string>,
   find = "",
+  reading = "",
 ): Row[] {
   const words = find.trim().toLowerCase(),
     hit = (text: string) => text.toLowerCase().includes(words);
-  const rows: Row[] = [];
-  for (const { ray, name, working, projects } of list) {
+  const rows: Row[] = [],
+    fresh = (key: string, item: { unread?: number }) =>
+      key === reading ? 0 : (item.unread ?? 0);
+  for (const { ray, name, working, unread, projects } of list) {
+    const within = (project: string, items: (TreeCard | TreeChat)[]) =>
+        sum(
+          items.map((item) => fresh([ray, project, item.id].join("/"), item)),
+        ),
+      whole = (project: TreeProject) =>
+        fresh(ray + "/" + project.id, project) +
+        within(project.id, [...project.cards, ...(project.chats ?? [])]);
     const inside = projects
       .map((project) => ({
         project,
@@ -88,6 +121,10 @@ export function treeRows(
       place: { ray, project: "", card: "" },
       open: projects.length ? wide : undefined,
       working,
+      unread:
+        fresh(ray, { unread }) +
+        sum(projects.map(whole)) -
+        (wide ? sum(inside.map(({ project }) => whole(project))) : 0),
     });
     if (!wide) continue;
     for (const { project, cards, chats } of inside) {
@@ -104,6 +141,9 @@ export function treeRows(
             : undefined,
         working: project.working,
         failing: project.cards.filter((card) => card.lane === "failing").length,
+        unread:
+          whole(project) -
+          (shown ? within(project.id, [...cards, ...chats]) : 0),
       });
       if (!shown) continue;
       rows.push(
@@ -113,6 +153,7 @@ export function treeRows(
           label: chat.title,
           place: { ray, project: project.id, card: "", topic: chat.id },
           working: chat.working,
+          unread: fresh(key + "/" + chat.id, chat),
         })),
       );
       const row = (card: TreeCard): Row => ({
@@ -122,6 +163,7 @@ export function treeRows(
         place: { ray, project: project.id, card: card.id },
         lane: card.lane,
         working: card.working,
+        unread: fresh(key + "/" + card.id, card),
       });
       const lane = (name: TreeCard["lane"]) =>
         cards.filter((card) => card.lane === name);
@@ -136,6 +178,7 @@ export function treeRows(
           label: passing.length + " passing",
           open: open.has(fold),
           working: passing.some((card) => card.working),
+          unread: open.has(fold) ? 0 : within(project.id, passing),
         });
         if (open.has(fold)) rows.push(...passing.map(row));
       }
@@ -166,6 +209,8 @@ export function mountTree(options: {
   canCreate: () => boolean;
   go: (place: Place) => void;
   near: (place: Place) => void;
+  /** Whether the chat of the open item is on screen. */
+  reading: () => boolean;
 }) {
   const { host, shell, toggle, place } = options;
   const phone = matchMedia("(max-width:900px)"),
@@ -211,7 +256,12 @@ export function mountTree(options: {
     return (
       <div
         key={row.key}
-        class={"tree-row tree-level-" + row.level + (on ? " on" : "")}
+        class={
+          "tree-row tree-level-" +
+          row.level +
+          (on ? " on" : "") +
+          (row.unread ? " has-new" : "")
+        }
       >
         {row.open === undefined ? (
           <span class="tree-gap" />
@@ -246,6 +296,7 @@ export function mountTree(options: {
                 {String(row.failing)}
               </small>
             ) : null}
+            {newMark(row.unread)}
             {row.working ? (
               <span class="dot running" role="img" aria-label="Agent working" />
             ) : null}
@@ -253,6 +304,7 @@ export function mountTree(options: {
         ) : (
           <button type="button" class="tree-fold" data-tree-toggle={row.key}>
             {row.label}
+            {newMark(row.unread)}
           </button>
         )}
       </div>
@@ -260,10 +312,21 @@ export function mountTree(options: {
   }
   function paint() {
     const at = keyOf(place()),
-      rows = treeRows(list, open, find),
-      sign = JSON.stringify([rows, at, find, options.canCreate()]);
+      reading = options.reading() ? at : "",
+      rows = treeRows(list, open, find, reading),
+      total = sum(
+        treeRows(list, new Set(), "", reading).map((row) => row.unread ?? 0),
+      ),
+      sign = JSON.stringify([rows, at, find, total, options.canCreate()]);
     if (sign === drawn) return;
     drawn = sign;
+    // While the tree is out of sight its button carries the total.
+    if (total) toggle.dataset.unread = short(total);
+    else delete toggle.dataset.unread;
+    toggle.setAttribute(
+      "aria-label",
+      "Workspaces and projects" + (total ? ", " + newText(total) : ""),
+    );
     render(
       <>
         <input

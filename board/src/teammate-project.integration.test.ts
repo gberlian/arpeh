@@ -770,7 +770,6 @@ globalThis.fetch=async (url, options)=>{
           expect(
             await tab.evaluate(() => document.body.innerText),
           ).not.toContain("Production");
-          await tab.click("[data-project-detail=chat]");
           await tab.waitForSelector("#parallel-model:not(:disabled)", {
             visible: true,
           });
@@ -788,11 +787,9 @@ globalThis.fetch=async (url, options)=>{
           ).toBeGreaterThan(0);
           const ownerActions =
             "#open-workspace-settings,#workspace-location,.task-add,[data-new-delivery],.card-menu,#project-connect,[data-project-detail=code],[data-project-detail=skills],#reset-project-chat,#result-edit-tab,.gear";
-          for (const pane of [
-            "[data-project-detail=chat]",
-            "[data-project-board]",
-          ]) {
-            await tab.click(pane);
+          // Both the chat and Overview are in sight at once on desktop.
+          {
+            await tab.click("[data-project-board]");
             expect(
               await tab.$$eval(ownerActions, (nodes) =>
                 nodes
@@ -828,7 +825,6 @@ globalThis.fetch=async (url, options)=>{
             stageMarker,
           );
           await tab.click("#pclose");
-          await tab.click("[data-project-detail=chat]");
           await tab.type(
             "#chat-text",
             "Change Start to Begin and make the background red.",
@@ -876,10 +872,6 @@ globalThis.fetch=async (url, options)=>{
           await Promise.all([tab.waitForNavigation(), tab.click(".ps-out")]);
           expect(tab.url()).toBe(origin + "/sign-in");
           await login(password);
-          await tab.waitForSelector("[data-project-detail=chat]", {
-            visible: true,
-          });
-          await tab.click("[data-project-detail=chat]");
           await tab.waitForSelector("#parallel-log .session .msg");
           expect(
             await tab.$eval("#parallel-log", (el) => el.textContent),

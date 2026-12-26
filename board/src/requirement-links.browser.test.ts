@@ -271,10 +271,13 @@ test(
         await page.goto(owner + "/board/p/team?project=" + project, {
           waitUntil: "domcontentloaded",
         });
-        await page.waitForSelector(pane || "[data-project-detail=chat]", {
-          visible: true,
-        });
-        await page.click(pane || "[data-project-detail=chat]");
+        // On a wide screen the chat is beside the tabs and has no tab of its own.
+        const target =
+          view.width >= 1200 && pane === "[data-project-detail=chat]"
+            ? "#chat-text"
+            : pane;
+        await page.waitForSelector(target, { visible: true });
+        await page.click(target);
       };
       const box = () =>
         page.$eval("#chat-text", (e) => ({

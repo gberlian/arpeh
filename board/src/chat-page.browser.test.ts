@@ -1295,7 +1295,6 @@ test("the Repo and Services tabs are in the sidebar and Settings opens only on t
           'Array.from(document.querySelectorAll("#project-detail-tabs button")).filter(e => e.getClientRects().length).map(e => e.dataset.projectDetail || "overview")',
         ),
       ).toEqual([
-        "chat",
         "overview",
         "decisions",
         "documents",

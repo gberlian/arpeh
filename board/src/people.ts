@@ -91,7 +91,7 @@ export function memberMay(
   return new RegExp(
     "^/api/rays/" +
       workspace +
-      "/(?:assignments|theme|projects(?:/[a-z0-9-]+/(?:chat|enable|topics))?|chats/[a-z0-9-]+(?:/(?:model|context|turns/[a-z0-9-]+))?)$",
+      "/(?:assignments|read-marks|theme|projects(?:/[a-z0-9-]+/(?:chat|enable|topics))?|chats/[a-z0-9-]+(?:/(?:model|context|turns/[a-z0-9-]+))?)$",
   ).test(p);
 }
 

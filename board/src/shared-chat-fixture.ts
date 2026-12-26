@@ -176,7 +176,7 @@ echo '{"type":"result","is_error":false,"result":"answered","structured_output":
       );
   let child = start();
   const up = async () => {
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 400; i++) {
       if (
         await fetch(owner + "/health").then(
           (r) => r.ok,

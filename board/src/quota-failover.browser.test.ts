@@ -222,10 +222,7 @@ test(
         await page.goto(owner + "/board/p/team?project=" + project, {
           waitUntil: "domcontentloaded",
         });
-        await page.waitForSelector("[data-project-detail=chat]", {
-          visible: true,
-        });
-        await page.click("[data-project-detail=chat]");
+        await page.waitForSelector("#chat-text", { visible: true });
         await page.waitForFunction(
           () =>
             document.querySelectorAll("[data-quota-model] option").length > 1,

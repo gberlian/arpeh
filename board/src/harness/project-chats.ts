@@ -1362,18 +1362,25 @@ function mergeConflict(dir: string) {
   );
   return open && (open.files ?? []);
 }
-export function listProjectChats(root: string, ray: string) {
+/** When each reply ended. A turn that continued after a restart replies once, in the turn that continued it. */
+const replyTimes = (turns: Turn[]) =>
+  turns
+    .filter((turn) => !busy(turn) && !turn.resumedBy)
+    .map((turn) => turn.endedAt ?? turn.at);
+export function listProjectChats(root: string, ray: string, replies = false) {
   return entries(chatRoot(root, ray))
     .filter((id) => CHAT_ID.test(id))
     .flatMap((id) => {
       const dir = directory(root, ray, id);
       const chat = read<ProjectChat>(path.join(dir, "chat.json"));
       if (!chat) return [];
-      const last = getTurns(dir).at(-1),
+      const turns = getTurns(dir),
+        last = turns.at(-1),
         quotaWait = quotaWaitOf(queueState(root, ray, id));
       return [
         {
           id,
+          ...(replies ? { replies: replyTimes(turns) } : {}),
           ...(quotaWait ? { quotaWait } : {}),
           title: chat.title,
           ...(chat.topic

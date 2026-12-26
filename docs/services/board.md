@@ -12,15 +12,17 @@ A clean installation opens the Welcome to Arpeh project on Home. The example fil
 
 ## The tree and the pane
 
-On the left, one tree lists the workspaces the signed-in person can open, their projects and each project's requirement cards with their status. A light marks a row whose agent is working. A click opens that item's own chat on the right without loading the page again, in another workspace too. On a phone, ☰ opens the tree as a drawer.
+On the left, one tree lists the workspaces the signed-in person can open, their projects and each project's requirement cards with their status. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its tabs in the middle and its own chat on the right. The edge between them can be dragged, and the browser remembers the chat's width. Below 1200 pixels Chat is the first tab instead. On a phone, ☰ opens the tree as a drawer.
 
 | Selected | Tabs |
 |---|---|
-| Workspace | Chat, Overview, Decisions, Documents, Files, Repo, Services |
-| Project | Chat, Overview, Decisions, Documents, Files, Repo, Services, Skills |
-| Requirement card | Chat, Check, Decisions, Documents |
+| Workspace | Overview, Decisions, Documents, Files, Repo, Services |
+| Project | Overview, Decisions, Documents, Files, Repo, Services, Skills |
+| Requirement card | Check, Decisions, Documents |
 
 ![[../../board/src/client/workspace-legacy.tsx#paneFits]]
+
+![[../../board/src/client/workspace-legacy.tsx#shownPane]]
 
 The tree has its own small list. A workspace is read again only when one of its files changed.
 
@@ -29,6 +31,16 @@ The tree has its own small list. A workspace is read again only when one of its 
 ![[../../board/src/board-tree.ts#buildBranch]]
 
 ![[../../board/src/client/board-tree.tsx#treeRows]]
+
+A message is new until the person has its chat on screen. What each person has seen is kept on the board, so it is the same on all their devices. Replies from before they first opened the tree are not new.
+
+![[../../board/src/read-marks.ts#unseen]]
+
+![[../../board/src/read-marks.ts#markRead]]
+
+![[../../board/src/board-tree.ts#forPerson]]
+
+![[../../board/src/client/workspace-legacy.tsx#replySeen]]
 
 One function opens every item. What was read before is drawn from memory and then refreshed, an answer for the workspace just left is dropped, and an unsent message stays with the item it was typed in.
 
