@@ -239,8 +239,10 @@ test(
             const shown = [...row.querySelectorAll("button")].filter(
                 (b) => b.getClientRects().length,
               ),
+              // The link around the name cuts a long one with an ellipsis, so the link is what has to fit.
               name = document
                 .getElementById("pick-name")!
+                .closest(".workspace-home-link")!
                 .getBoundingClientRect();
             return {
               fits:
