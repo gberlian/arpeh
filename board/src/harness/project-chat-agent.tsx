@@ -34,12 +34,7 @@ import {
   type CanonicalToolCall,
   type MessageAttachment,
 } from "jsx-ai";
-import {
-  readConfig,
-  usesChatGPTPlan,
-  usesClaudeCode,
-  type HarnessConfig,
-} from "./provider.ts";
+import { readConfig, usesClaudeCode, type HarnessConfig } from "./provider.ts";
 import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
 import { callClaudeCode } from "./claude-code.ts";
 import {
@@ -53,7 +48,6 @@ import {
   mergeChatProjects,
   prepareProjectCheckout,
   runProjectChatTurn,
-  type ChatEvent,
   type ChatTrace,
   type ProjectChat,
 } from "./project-chats.ts";
@@ -134,14 +128,6 @@ import {
   NoProgressGuard,
 } from "./turn-progress.ts";
 
-const RUNTIME_TOOLS: Record<string, string> = {
-  commandExecution: "Codex shell",
-  fileChange: "Codex file change",
-  webSearch: "Codex web search",
-  mcpToolCall: "Codex MCP tool",
-  imageGeneration: "Codex image generation",
-  imageView: "Codex image inspection",
-};
 // Calls sent in one step that may run side by side. Owner 7 Dec: bash (run) is the agent's main tool, so its commands from
 // one step run in parallel too (the prompt asks for independent calls only); board writes, checkpoint and task_check
 // still wait for everything before them.
@@ -1038,50 +1024,6 @@ export function projectChatTools(
   };
 }
 
-function recordCodexItems(
-  raw: unknown,
-  step: number,
-  record: (event: ChatEvent) => void,
-) {
-  const items = (raw as { items?: unknown[] } | null)?.items;
-  if (!Array.isArray(items)) return;
-  for (const rawItem of items) {
-    const item = rawItem as Record<string, unknown> | null;
-    if (
-      !item ||
-      typeof item.type !== "string" ||
-      !Object.hasOwn(RUNTIME_TOOLS, item.type)
-    )
-      continue;
-    const id = `native:${step}:${item.id ?? items.indexOf(rawItem)}`;
-    const {
-      command,
-      cwd,
-      query,
-      server,
-      tool,
-      arguments: args,
-      changes,
-      aggregatedOutput,
-      result,
-      error,
-      exitCode,
-      status,
-    } = item;
-    const input = { command, cwd, query, server, tool, args, changes };
-    const output = aggregatedOutput ?? result ?? error;
-    const failed =
-      status === "failed" ||
-      status === "declined" ||
-      (typeof exitCode === "number" && exitCode !== 0) ||
-      !!error;
-    record({ kind: "start", id, step, name: RUNTIME_TOOLS[item.type]!, input });
-    const text =
-      typeof output === "string" ? output : JSON.stringify(output ?? "");
-    record({ kind: "end", id, output: text, size: text.length, failed });
-  }
-}
-
 /** Mid-turn fold threshold for a 200k-token window at the default 90%. The live threshold is the workspace's setting
  * (Settings > Board, a share of the model's window; workspace-settings.ts), estimated from the previous request's size
  * at 4 characters per token. */
@@ -1161,7 +1103,7 @@ if (import.meta.main) {
         (given as any).retries = 0;
       };
       if (cfg.provider === "claude") guard429(options);
-      const direct = usesChatGPTPlan(cfg);
+      const direct = cfg.provider === "codex";
       const nativeClaude = usesClaudeCode(cfg);
       const hostScheduled = projectAgent || direct || nativeClaude;
       const trace: ChatTrace = {
@@ -1484,13 +1426,14 @@ if (import.meta.main) {
                     }),
                   captureRequest,
                 );
-              if (profile.auth === "chatgpt-plan")
-                return createChatGPTPlanCall({}, captureRequest)(prompt, o);
+              if (want.provider === "codex")
+                return createChatGPTPlanCall(
+                  { account: profile.id },
+                  captureRequest,
+                )(prompt, o);
               if (profile.auth === "apikey" || profile.id === "relay")
                 return callLLM(prompt, o);
               subscriptionEnv(want.provider, profile.id, process.env);
-              if (usesChatGPTPlan(want))
-                return callLLM(prompt, { ...o, runtime: "codex" });
               if (want.provider === "claude") {
                 process.env.APETOWN_CLAUDE_SUBSCRIPTION = profile.id;
                 if (usesClaudeCode(want))
@@ -1565,7 +1508,7 @@ if (import.meta.main) {
             return compose();
           },
           executeTool: async (call, context) => {
-            // Keep the meter in the canonical tool result so an ordinary Codex step can continue its thread.
+            // Keep the meter in the canonical tool result across provider switches.
             const includeMeter = !meteredSteps.has(context.step);
             if (includeMeter) meteredSteps.add(context.step);
             const result = await (hostScheduled
@@ -1596,7 +1539,7 @@ if (import.meta.main) {
           },
           onEvent: (event) => {
             const { step } = event.context;
-            if (event.type === "model_start" && usesChatGPTPlan(active)) {
+            if (event.type === "model_start" && active.provider === "codex") {
               const entry = (trace.steps[step] ??= {
                 index: step,
                 capture: {},
@@ -1650,7 +1593,10 @@ if (import.meta.main) {
               if (response.request?.body) {
                 const request: RuntimeCapture = { runtimeRequest: true };
                 capturePayload(request, "request", response.request.body);
-                if (usesChatGPTPlan(active) || request.request !== undefined)
+                if (
+                  active.provider === "codex" ||
+                  request.request !== undefined
+                )
                   entry.capture = request;
               }
               capturePayload(
@@ -1681,8 +1627,6 @@ if (import.meta.main) {
               if (response.usage)
                 entry.modelTokens = { thinkingTokens: 0, ...response.usage };
               recordStep(trace, step);
-              if (active.provider === "codex" && !usesChatGPTPlan(active))
-                recordCodexItems(response.raw, step, record);
             }
           },
           callOptions: options,

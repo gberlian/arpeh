@@ -4541,6 +4541,10 @@ export async function mountWorkspaceLegacy({
     if (switched) return switchedLine(switched);
     if (/asked to wait|short wait/.test(reason))
       return "The provider asked to slow down, so the turn waited a moment and stayed on the same model.";
+    if (/requested model/.test(reason))
+      return "The requested model has quota again, so the turn returned to it.";
+    if (/selected default/.test(reason))
+      return "This request uses the selected default ChatGPT subscription.";
     if (/previous unavailable/.test(reason))
       return "The subscription this chat used before was no longer available, so another one answered.";
     if (/model or sign-in unavailable/.test(reason))
@@ -4556,17 +4560,20 @@ export async function mountWorkspaceLegacy({
   function turnTraceNode(t, only, jump) {
     const direct =
       t.auth === "chatgpt-plan" || t.steps?.some((s) => s.responsesApi);
-    const native = t.provider === "codex" && !direct;
+    const native =
+      t.provider === "codex" && !direct && t.transport !== "Custom URL";
     const diagnostics = t.error && t.errorSummary && t.error !== t.errorSummary;
     const money = (v) => "$" + v.toFixed(v < 0.01 ? 4 : 3);
     const estimate = t.estimate?.map(money).join("–");
     const billing =
-      t.provider === "codex" &&
-      (t.auth === "oauth" || t.auth === "chatgpt-plan")
-        ? "ChatGPT subscription"
-        : t.auth === "oauth" || t.auth === "relay"
-          ? "Subscription"
-          : "";
+      t.transport === "Custom URL"
+        ? "Custom URL"
+        : t.provider === "codex" &&
+            (t.auth === "oauth" || t.auth === "chatgpt-plan")
+          ? "ChatGPT subscription"
+          : t.auth === "oauth" || t.auth === "relay"
+            ? "Subscription"
+            : "";
     const stats = t.input
       ? [
           [
@@ -4963,6 +4970,8 @@ export async function mountWorkspaceLegacy({
           <p key="meta" class="trace-meta">
             {[
               t.model,
+              t.effort,
+              t.transport,
               new Date(t.at).toLocaleTimeString(),
               spanMs(t.ms),
               t.estimate ? t.estimate.map(money).join("–") : "",
@@ -4987,7 +4996,7 @@ export async function mountWorkspaceLegacy({
               Still running. These are the steps so far.
             </p>
           ) : null}
-          {t.switchReason ? (
+          {t.switchReason || t.switched ? (
             <p key="why-switched" class="trace-meta" data-switch-reason="">
               {switchExplained(t.switchReason, t.switched)}
             </p>
@@ -8979,7 +8988,13 @@ export async function mountWorkspaceLegacy({
     const blocked =
       turn.error && !turn.continued && stoppedAction(data, turn, current);
     const canResume = !blocked && !turn.continued;
-    const direct = turn.auth === "chatgpt-plan";
+    const direct =
+      turn.auth === "chatgpt-plan" || turn.transport === "Custom URL";
+    const switchNotice =
+      turn.switched ||
+      /Subscription changed|Resumed requested model/.test(
+        turn.switchReason || "",
+      );
     const starts = turn.events.filter(
       (event) =>
         event.kind === "start" &&
@@ -9099,6 +9114,7 @@ export async function mountWorkspaceLegacy({
       !live && spanMs(turn.ms),
       turn.model,
       turn.effort,
+      turn.transport,
     ].filter(Boolean);
     const message = (who, html) => {
       const key = "message:" + who + ":" + turn.id;
@@ -9211,14 +9227,14 @@ export async function mountWorkspaceLegacy({
               </details>
             ) : null}
           </div>
-          {turn.switched ? (
+          {switchNotice ? (
             <p
               key="switched"
-              class="turn-switched mute"
+              class="turn-switched"
               role="status"
               data-model-switched=""
             >
-              {switchedLine(turn.switched)}
+              {switchExplained(turn.switchReason, turn.switched)}
             </p>
           ) : null}
           {tools}
@@ -9870,7 +9886,12 @@ export async function mountWorkspaceLegacy({
                 (item.kind === "decision"
                   ? item.title
                   : item.kind === "message"
-                    ? [item.project, item.selection].filter(Boolean).join(" · ")
+                    ? [
+                        item.project,
+                        item.selection && "Requested: " + item.selection,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
                     : item.name)}
               {item.kind === "message" ? (
                 <span
@@ -9879,6 +9900,9 @@ export async function mountWorkspaceLegacy({
                 >
                   …
                 </span>
+              ) : null}
+              {item.kind === "message" ? (
+                <span key="route" data-sent-route="" />
               ) : null}
             </a>
           );
@@ -9907,7 +9931,19 @@ export async function mountWorkspaceLegacy({
             JSON.stringify({ link: at.href, state: true }),
             signal,
           );
-      if (r.ok) return (await r.json()).state;
+      if (!r.ok) return null;
+      const { state, route } = await r.json();
+      const change =
+        route &&
+        [
+          route.model,
+          route.effort,
+          route.transport,
+          switchExplained(route.switchReason, route.switched),
+        ]
+          .filter(Boolean)
+          .join(" · ");
+      return state ? { state, change } : null;
     });
   function openSentTurn(link) {
     clearTimeout(sentHoverTimer);
@@ -15953,7 +15989,10 @@ export async function mountWorkspaceLegacy({
       return;
     workspaceUsageAsked = true;
     const rows = (d.accounts || [])
-      .filter((a) => (a.provider === "claude" || a.workspace) && a.signedIn)
+      .filter(
+        (a) =>
+          (a.provider === "claude" || !a.own || !c.connected) && a.signedIn,
+      )
       .map((a) => [a.provider + ":" + a.id, a.provider, a.id]);
     if (c.connected || c.local) rows.push(["chatgpt", "codex", null]);
     if (!rows.length) return;
@@ -16004,7 +16043,6 @@ export async function mountWorkspaceLegacy({
         onCustomKey: (row) => subscriptionManager.openCustom(row),
         onUse: (row, on) => void useCustomFor(row, on),
         onRefresh: () => void loadWorkspaceUsage(true),
-        onMove: () => void pickWorkspaceSubscription("chatgpt"),
         onRemove: (a) => void removeWorkspaceSubscription(a),
       }),
       workspaceSubscriptions,
@@ -16110,8 +16148,7 @@ export async function mountWorkspaceLegacy({
           ))
         )
           return;
-        if (workspaceSubscriptionData?.customUrls?.length)
-          await loadWorkspaceSubscriptions();
+        await loadWorkspaceSubscriptions();
         workspaceSubscriptionsNote("ChatGPT answers the next message.");
       }
       refreshWorkspaceConnectionControls();

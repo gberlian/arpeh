@@ -1147,13 +1147,21 @@ async function serveBoard(
           { headers: { "cache-control": "no-store" } },
         );
       } else if (u.searchParams.get("provider") === "codex") {
-        const gpt = await (
-          await import("./harness/chatgpt-usage.ts")
-        ).chatGPTUsage();
+        const workspace = projectNames(s.root).find(
+          (n) => n === u.searchParams.get("workspace"),
+        );
+        const usage = await import("./harness/chatgpt-usage.ts");
+        const home = subscriptionHome(
+          "codex",
+          subscriptionInUse("codex", workspace),
+        );
+        const gpt = home
+          ? await usage.chatGPTUsageIn(home)
+          : await usage.chatGPTUsage();
         r = Response.json(
           gpt ?? {
             error:
-              "ChatGPT reports usage only to the Codex app. Sign in to Codex on the board host with the same ChatGPT account.",
+              "ChatGPT did not report usage for the selected subscription.",
           },
           { headers: { "cache-control": "no-store" } },
         );

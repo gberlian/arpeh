@@ -79,7 +79,7 @@ test("a request sent with a model runs on it and the next one runs on the chat's
       },
     });
     expect(String(ok.content)).toContain(
-      "Runs on gpt-6.3-astra with high thinking for this request only",
+      "Requested gpt-6.3-astra with high thinking for this request only",
     );
     expect(seen[0].model).toBe("gpt-6.3-astra");
     expect(seen[0].effort).toBe("high");

@@ -11,6 +11,11 @@ import {
   type ToolCall,
 } from "jsx-ai";
 import { chatGPTAccessToken, OPENAI_RESOURCE } from "./chatgpt-plan.ts";
+import {
+  accountHome,
+  accountRequest,
+  accountResponses,
+} from "./chatgpt-account.ts";
 import { responsesEfforts } from "./provider.ts";
 
 const endpoint = OPENAI_RESOURCE + "/responses";
@@ -257,10 +262,11 @@ async function completedResponse(
   }
 }
 
-/** A single streamed public Responses request, used as jsx-ai's model call. Host tools belong to runAgent. */
+/** A single streamed Responses request, used as jsx-ai's model call. Host tools belong to runAgent. */
 export function createChatGPTPlanCall(
   {
     fetcher = fetch,
+    account = "plan",
     credential = chatGPTAccessToken,
     url = endpoint,
     waits = RETRY_WAITS,
@@ -279,7 +285,15 @@ export function createChatGPTPlanCall(
       options.codex?.workingDirectory,
       options.codex?.modelReasoningEffort,
     );
-    const token = await credential();
+    const device = account !== "plan";
+    if (device && options.codex?.modelReasoningEffort && !body.reasoning) {
+      body.reasoning = { effort: options.codex.modelReasoningEffort };
+    }
+    const token = device ? undefined : await credential();
+    const send = (init: RequestInit) =>
+      device
+        ? accountRequest(accountHome(account), "responses", init, fetcher)
+        : fetcher(url, init);
     onRequest?.(body);
     // A response may stream for longer than the silence budget. Never leave an
     // old step's timeout attached to the transport used by the next request.
@@ -308,12 +322,12 @@ export function createChatGPTPlanCall(
       for (let attempt = 0; ; attempt++) {
         try {
           signal.throwIfAborted();
-          const response = await fetcher(url, {
+          const response = await send({
             method: "POST",
             redirect: "error",
             signal,
             headers: {
-              authorization: "Bearer " + token,
+              ...(device ? {} : { authorization: "Bearer " + token }),
               "content-type": "application/json",
               accept: "text/event-stream",
             },
@@ -421,7 +435,7 @@ export function createChatGPTPlanCall(
       text,
       toolCalls,
       raw,
-      request: { url, body, prepared },
+      request: { url: device ? accountResponses : url, body, prepared },
       finishReason: raw.status,
       ...(usage
         ? {

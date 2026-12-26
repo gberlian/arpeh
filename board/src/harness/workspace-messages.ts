@@ -66,10 +66,10 @@ export async function chosenModel(
 }
 export const ranOn = (c: { model?: string; effort?: any }) =>
   c.model
-    ? " Runs on " +
+    ? " Requested " +
       c.model +
       (c.effort ? " with " + c.effort + " thinking" : "") +
-      " for this request only."
+      " for this request only. If quota forces a switch, the turn shows which model answered and why."
     : " Runs on the chat's own model.";
 export { remoteBoards, type RemoteBoard } from "../remote-boards.ts";
 type Deps = { remotes?: RemoteBoard[]; start?: typeof queueProjectChat };
@@ -324,10 +324,10 @@ export async function sendToWorkspace(
     (!wanted.model
       ? " Runs on the chat's own model."
       : sent?.ran
-        ? " Runs on " +
+        ? " Requested " +
           sent.ran.model +
           (sent.ran.effort ? " with " + sent.ran.effort + " thinking" : "") +
-          " for this request only."
+          " for this request only. If quota forces a switch, the turn shows which model answered and why."
         : " NOT APPLIED: the " +
           board.name +
           " board is too old to take a model for one request, so the chat's own model is used. Update that board.")

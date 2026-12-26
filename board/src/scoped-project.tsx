@@ -71,11 +71,7 @@ const failure = (error: string, status: number) =>
 type Grant = TeamMember & { projectId: string };
 // A custom URL answers teammates too; the Codex program never does, because it brings its own tools.
 const connection = (base: HarnessConfig, workspace: string, model?: string) =>
-  customInUse(model ? providerOfModel(model) : base.provider, workspace)
-    ? chatConnection(base, model, workspace)
-    : model
-      ? chatConnection(base, model)
-      : base;
+  chatConnection(base, model, workspace);
 const usable = (p: Profile) =>
   isCustomId(p.id) ||
   p.auth === "chatgpt-plan" ||
@@ -285,7 +281,7 @@ export class ScopedProject {
             return isCustomId(profile.id)
               ? callCustomUrl(profile.id, prompt, opts)
               : profile.auth === "chatgpt-plan"
-                ? this.call()(prompt, opts)
+                ? this.call({ account: profile.id })(prompt, opts)
                 : callClaudeCode(prompt, opts, undefined, profile.id);
           }, given?.signal),
         callOptions: optionsFor(config),

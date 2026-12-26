@@ -157,7 +157,7 @@ Merges into one repository run one at a time, each rebased onto the latest main 
 
 ## Subscription usage
 
-The Subscriptions window reads each signed-in subscription's 5-hour and weekly use with its reset time; Refresh usage asks again (Claude: a one-word reply on that subscription, at most once a minute; ChatGPT: its usage address, or Codex itself when the saved Codex sign-in has expired, which also renews it).
+The Subscriptions window reads each signed-in subscription's 5-hour and weekly use with its reset time; Refresh usage asks again (Claude: a one-word reply on that subscription, at most once a minute; ChatGPT: its usage address, with one direct renewal if the sign-in expired).
 
 ![[../../board/src/harness/claude-code.ts#probeClaudeCodeQuotaOf]]
 
@@ -165,7 +165,7 @@ The Subscriptions window reads each signed-in subscription's 5-hour and weekly u
 
 ![[../../board/src/harness/chatgpt-usage.ts#usageOfHome]]
 
-![[../../board/src/harness/codex-models.ts#askCodex]]
+![[../../board/src/harness/chatgpt-account.ts#accountRequest]]
 
 ![[../../board/src/harness/subscription-usage.ts#subscriptionUsage]]
 
@@ -206,6 +206,18 @@ The board closes a sign-in after 10 minutes. Open sign-ins are listed with the r
 A restart that comes anyway ends the sign-in: the window says so and offers a new code, and the next start removes the unfinished subscription.
 
 ![[../../board/src/harness/subscriptions.ts#clearInterruptedSignIns]]
+
+## Which ChatGPT account answers
+
+The destination workspace chooses the account, even when another agent sent the request or Claude ran out of quota. Its explicit choice pins one login. Otherwise GPT starts with the board default, then tries the other authorized accounts before changing models. A custom URL selected for GPT stays separate from the Claude selection.
+
+![[../../board/src/harness/chat-models.ts#profiles]]
+
+The board sends Responses requests itself. Its own ChatGPT plan uses the public endpoint. Accounts added by device sign-in use their own ChatGPT endpoint and account ID. Neither runs the Codex CLI to answer, renew, read quota or list models. The device sign-in itself can still launch the provider’s login command. No account token is sent to a custom URL.
+
+![[../../board/src/harness/chatgpt-account.ts#renew]]
+
+A delegated request confirms the requested model, not a promise about which model will answer. Chat and Turn details show the actual model, connection and reason for switching. Archived CLI turns keep their original labels.
 
 ## Interrupted ChatGPT answers
 
@@ -575,7 +587,7 @@ Partial tool calls of an interrupted response are discarded and completed steps 
 
 ## Waiting for quota
 
-In Settings, picking a specific workspace subscription pins that profile. Board default allows automatic choice, preferring the chat’s previous eligible profile. A host can restrict the pool in its private `subscriptions/routing.json`: `{"*":{"codex":["own"],"claude":[]},"velenie":{"claude":["own","profile-id"]}}`. Use only profile IDs from owner Settings. When this file exists, a missing grant denies access; the workspace pin cannot expand a grant.
+In Settings, picking a specific workspace subscription pins that profile. Board default allows automatic choice. GPT starts on the selected default; Claude prefers the chat’s previous eligible profile. A host can restrict the pool in its private `subscriptions/routing.json`: `{"*":{"codex":["own"],"claude":[]},"velenie":{"claude":["own","profile-id"]}}`. Use only profile IDs from owner Settings. When this file exists, a missing grant denies access; the workspace pin cannot expand a grant.
 
 ![[../../board/src/harness/chat-models.ts#profiles]]
 
@@ -646,9 +658,9 @@ Refresh models asks every signed-in Claude and ChatGPT subscription for its own 
 
 ![[../../board/src/harness/model-catalog.ts#subscriptionList]]
 
-A refresh that reads no models, or finds Codex older than its current release, says so next to the button.
+A refresh that reads no models says so next to the button.
 
-![[../../board/src/harness/cli-versions.ts#cliVersionNotes]]
+![[../../board/src/harness/codex-models.ts#accountModels]]
 
 ## What an agent learns from earlier turns
 

@@ -268,9 +268,18 @@ async function run(p: Plan) {
       const version = git(p.main, "rev-parse", "HEAD").out;
       const before = pid();
       if (!before) throw Error("arpeh-board was not found.");
-      spawnSync("/bin/sh", [path.join(installDir(), "board-bgrun-start.sh")], {
-        stdio: "inherit",
-      });
+      const launch = spawnSync(
+        "/bin/sh",
+        ["-e", path.join(installDir(), "board-bgrun-start.sh")],
+        { stdio: "inherit" },
+      );
+      if (launch.error) throw launch.error;
+      if (launch.status !== 0)
+        throw Error(
+          "Board launcher failed: " +
+            (launch.signal ?? "exit " + launch.status) +
+            ".",
+        );
       for (let i = 0; i < 60; i++) {
         await Bun.sleep(2000);
 

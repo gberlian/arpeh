@@ -42,7 +42,6 @@ import {
 import {
   callOptions,
   readConfig,
-  usesChatGPTPlan,
   usesClaudeCode,
   type HarnessConfig,
 } from "./provider.ts";
@@ -403,7 +402,7 @@ async function runTurnHere(
   if (messageIds.length) rec.messageIds = messageIds;
   const captures: RuntimeCapture[] = [];
   try {
-    const direct = usesChatGPTPlan(cfg);
+    const direct = cfg.provider === "codex";
     applySubscriptionEnv(process.env, ray); // the workspace own subscription, else the board default
     const nativeClaude = usesClaudeCode(cfg);
     const opts = callOptions(cfg);
@@ -513,7 +512,7 @@ async function runTurnHere(
       // A Codex turn that runs tools often takes over a minute; jsx-ai defaults to 60 s.
       callOptions: { ...opts, timeoutMs: MODEL_CALL_TIMEOUT_MS } as any,
       parallelToolCalls: true,
-      nativeToolExecution: cfg.provider === "codex" && !direct,
+      nativeToolExecution: false,
       maxSteps: settings.maxSteps,
       maxToolCalls: Number.MAX_SAFE_INTEGER,
       maxDurationMs: turnDurationMs(settings),

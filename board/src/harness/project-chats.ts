@@ -1859,6 +1859,7 @@ export async function projectChatView(
         author,
         model,
         effort,
+        transport,
         switchReason,
         switched,
         waitUntil,
@@ -1882,6 +1883,7 @@ export async function projectChatView(
           author,
           model: facts?.model || model,
           effort,
+          transport,
           switchReason,
           switched,
           waitUntil,
@@ -2207,6 +2209,8 @@ export function projectChatTurnDetails(
     terminalAvailable:
       !want.member && !!turn.ownerAccess && !!turn.pid && busy(turn),
     ...(trace?.estimate !== undefined ? { estimate: trace.estimate } : {}),
+    transport: turn.transport,
+    effort: turn.effort,
     switched: turn.switched,
     switchReason: turn.switchReason,
     steps: light,
@@ -3807,6 +3811,8 @@ export function workspaceFeed(root: string, ray: string, limit = 60) {
               : undefined,
           model: t.model,
           effort: t.effort,
+          transport: t.transport,
+          switchReason: t.switchReason,
           switched: t.switched,
           waitUntil: t.waitUntil,
           answer: t.answer?.slice(0, 20_000),
@@ -3856,16 +3862,30 @@ export function linkedChat(root: string, ray: string, turn: string) {
 }
 
 /** Status is about one request, never the recipient's busy flag. */
-export async function linkedState(root: string, ray: string, turn: string) {
+export async function linkedStatus(root: string, ray: string, turn: string) {
   const target = linkedChat(root, ray, turn);
-  if (!target) return "Unavailable";
-  if (target.waiting) return "Queued";
+  if (!target) return { state: "Unavailable" };
+  if (target.waiting) return { state: "Queued" };
   const t = readTurn(directory(root, ray, target.chat), turn);
-  if (!t) return "Unavailable";
+  if (!t) return { state: "Unavailable" };
+  const result = (state: string) => ({
+    state,
+    ...(t.switched || t.switchReason?.startsWith("Subscription changed")
+      ? {
+          route: {
+            model: t.model,
+            effort: t.effort,
+            transport: t.transport,
+            switched: t.switched,
+            switchReason: t.switchReason,
+          },
+        }
+      : {}),
+  });
   if (t.stopped || t.error?.includes("stopped before it replied"))
-    return "Stopped";
-  if (t.error) return "Failed";
-  if (t.answer !== undefined) return "Replied";
+    return result("Stopped");
+  if (t.error) return result("Failed");
+  if (t.answer !== undefined) return result("Replied");
   if (t.ownerAccess && !t.by && t.pid) {
     const { sessionPath, ownerTerminal } = await import("./interactive.ts");
     const socket = sessionPath(root, ray, target.chat, turn);
@@ -3873,11 +3893,15 @@ export async function linkedState(root: string, ray: string, turn: string) {
       const r = await ownerTerminal(socket, { action: "waiting" });
       if (r.ok) {
         const terminal = await r.json();
-        if (terminal.waiting) return "Waiting for input";
+        if (terminal.waiting) return result("Waiting for input");
       }
     }
   }
-  return "Working";
+  return result("Working");
+}
+
+export async function linkedState(root: string, ray: string, turn: string) {
+  return (await linkedStatus(root, ray, turn)).state;
 }
 
 /** Owner 19 Dec: the workspace page's own agent has one fixed chat per workspace. */

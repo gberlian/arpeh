@@ -881,6 +881,11 @@ globalThis.fetch=async (url, options)=>{
             (await team(api, { headers }).then((r) => r.json())).turns,
           ).toHaveLength(1);
           await tab.setViewport({ width: 390, height: 844 });
+          // The browser dispatches the width change after setViewport returns.
+          await tab.waitForSelector(
+            "#project-detail-tabs [data-project-detail=chat]",
+            { visible: true },
+          );
           expect(
             await tab.$$eval("#project-detail-tabs button", (els) =>
               els

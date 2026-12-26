@@ -237,6 +237,7 @@ dialog.image-full { padding:0; border:0; background:transparent; max-width:96vw;
 .turn-produced .produced-gone { display:inline-flex; gap:6px; align-items:baseline; padding:3px 9px; border:1px dashed var(--rule); border-radius:999px; font-size:12.5px; overflow-wrap:anywhere; }
 .turn-produced [data-produced-card] small, .turn-produced .produced-gone small { flex:none; white-space:nowrap; } .turn-produced .req-state { opacity:1; } .turn-produced .req-passing { color:#2ea043; } .turn-produced .req-failing { color:#f85149; } .turn-produced .req-running { color:var(--done); } .turn-produced .req-unchecked { opacity:.65; }
 .task-add-send { display:none; } @media (pointer:coarse) { .task-add-send { display:block; min-height:36px; margin-top:6px; } }
+.turn-produced [data-sent-route]:empty { display:none; } .turn-produced [data-produced-message]:has([data-sent-route]:not(:empty)) { flex-wrap:wrap; border-radius:10px; } .turn-produced [data-sent-route] { flex-basis:100%; font-size:12px; }
 .turn-produced-more { align-self:center; font-size:12.5px; opacity:.65; }
 .turn-produced a.doc-added small { color:#2ea043; } .turn-produced a.doc-deleted small { color:#f85149; } .turn-produced a.doc-edited small { color:var(--done); }
 .trace .trace-pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:10px; }

@@ -9,6 +9,8 @@
 
 A request: the owner writes in the chat of a workspace, a project or a card → that agent runs a turn (a workspace agent sends the work to the projects concerned) → the board commits, merges and runs the checks → cards move between Inbox, Failing and Passing.
 
+GPT requests go directly through the destination workspace’s selected ChatGPT subscription or custom URL. Chat shows which model answered and why it changed.
+
 ![[services/board.md]]
 
 ![[services-on-bgrun.md]]

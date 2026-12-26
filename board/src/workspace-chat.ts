@@ -7,7 +7,7 @@ import {
   ChatError,
   ensureWorkspaceAgent,
   linkedChat,
-  linkedState,
+  linkedStatus,
   listProjectChats,
   workspaceFeed,
 } from "./harness/project-chats.ts";
@@ -164,10 +164,7 @@ export async function handleWorkspaceChat(
   if (kind === "feed") {
     const turn = url.searchParams.get("turn");
     if (turn && url.searchParams.has("state"))
-      return Response.json(
-        { state: await linkedState(root, ray, turn) },
-        { headers },
-      );
+      return Response.json(await linkedStatus(root, ray, turn), { headers });
     if (turn)
       return Response.json(
         { target: linkedChat(root, ray, turn) },
