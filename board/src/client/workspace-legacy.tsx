@@ -1,5 +1,11 @@
 /** @jsxImportSource tradjs/client */
 // @ts-nocheck Not typed yet: parts move from here into typed modules one at a time.
+import {
+  openTopicDialog,
+  topicBar,
+  topicLinks,
+  topicNotes,
+} from "./topics.tsx";
 import { clock, silent, watchCommand, showOutput } from "./live-command";
 import { watchAssignments, assignPicker } from "./assignments";
 import { showUploads } from "./uploads";
@@ -7767,6 +7773,8 @@ export async function mountWorkspaceLegacy({
     parallelRequest = 0;
   let focusedAgentTurn = "";
   let scopedChatProject = "";
+  // The topic the address, a link or the picker asks for, until the chat list has it.
+  let askedTopic = new URLSearchParams(location.search).get("topic") || "";
   var workspaceAgentChat = "";
   let workspaceModels,
     workspaceCatalog,
@@ -7808,41 +7816,24 @@ export async function mountWorkspaceLegacy({
     if (!TASK_BOARD && localStorage.getItem(MOBILE_PANE_KEY) === "agents")
       workspaceLayout.classList.add("agents-view");
   } catch {}
+  // Owner 25 Dec: a project's chat has topics; the row above it picks one, shows what the others do and starts a new one.
   function renderAgentTabs() {
     if (TASK_BOARD) return;
-    const scroll = agentTabs.scrollLeft,
-      focused = agentTabs.contains(document.activeElement)
-        ? document.activeElement.dataset.agentChat
-        : "";
-    const scoped = projectChatOptionsForBoard();
-    agentTabs.hidden =
-      scoped.length < 2 ||
-      scoped.some((chat) => chat.projectId === selectedProject);
+    const chats = projectChatOptionsForBoard();
+    agentTabs.hidden = !!access || workspaceView || !chats.length;
+    if (agentTabs.hidden) return;
     tradRender(
-      <>
-        {scoped.map((chat) => (
-          <button
-            key={chat.id}
-            type="button"
-            data-agent-chat={chat.id}
-            aria-pressed={String(chat.id === activeChat)}
-            title={chat.title + (chat.busy ? " · Working" : "")}
-          >
-            {chat.busy ? (
-              <span key="busy" class="agent-tab-indicator" aria-label="Working">
-                ●
-              </span>
-            ) : null}
-            {chat.title}
-          </button>
-        ))}
-      </>,
+      topicBar({
+        ray: RAY,
+        chats,
+        active: activeChat,
+        pick: pickTopic,
+        start: () => startTopic(null),
+      }),
       agentTabs,
     );
-    agentTabs.scrollLeft = scroll;
-    [...agentTabs.children]
-      .find((button) => button.dataset.agentChat === focused)
-      ?.focus({ preventScroll: true });
+    const picker = agentTabs.querySelector("#topic-picker");
+    if (picker && picker.value !== activeChat) picker.value = activeChat;
   }
   function projectChatOptionsForBoard() {
     return parallelChats.filter(
@@ -7867,10 +7858,13 @@ export async function mountWorkspaceLegacy({
       (item) => item.id === selectedProject,
     );
     const choices = projectChatOptionsForBoard();
-    const primary = choices.find((chat) => chat.projectId === selectedProject);
+    const primary = choices.find((chat) => !chat.topic);
     const changed = scopedChatProject !== selectedProject;
     const retained = !changed && choices.find((chat) => chat.id === activeChat);
-    const selected = retained || primary || choices[0];
+    const asked = askedTopic && choices.find((chat) => chat.id === askedTopic);
+    const missing = !!askedTopic && !asked && choices.length > 0;
+    if (choices.length) askedTopic = "";
+    const selected = asked || retained || primary || choices[0];
     scopedChatProject = selectedProject;
     chatTitle.textContent =
       primary && selected !== primary ? selected.title : "Agent";
@@ -7890,11 +7884,58 @@ export async function mountWorkspaceLegacy({
       paintComposer();
       renderAgentTabs();
     }
+    if (selected) topicAddress(selected);
+    if (missing) {
+      composerState().status =
+        "That topic is not in this project any more. This is General.";
+      paintComposer();
+    }
   }
-  agentTabs.onclick = (e) => {
-    const id = e.target.closest("[data-agent-chat]")?.dataset.agentChat;
-    if (id) openBoardAgent(id);
-  };
+  /** The address names the open topic, so a reload or a shared link opens it again. */
+  function topicAddress(chat, push = false) {
+    if (access || TASK_BOARD || workspaceView) return;
+    const url = new URL(location.href),
+      topic = chat.topic ? chat.id : "";
+    if ((url.searchParams.get("topic") || "") === topic) return;
+    if (topic) {
+      url.searchParams.set("project", chat.projectId);
+      url.searchParams.set("topic", topic);
+    } else url.searchParams.delete("topic");
+    if (push) url.hash = "";
+    history[push ? "pushState" : "replaceState"](history.state, "", url);
+  }
+  function pickTopic(id) {
+    const chat = parallelChats.find((item) => item.id === id);
+    if (!chat) return;
+    topicAddress(chat, true);
+    askedTopic = id;
+    syncProjectChat();
+  }
+  function startTopic(turn) {
+    const project = selectedProject;
+    openTopicDialog(
+      turn && {
+        sender: turn.sender || turn.by || "Owner",
+        text: turn.text || "",
+      },
+      async (title) => {
+        const made = await projectAction(
+          deliveryUrl + "/" + project + "/topics",
+          turn ? { title, from: turn.id } : { title },
+        );
+        const listed = () => parallelChats.some((chat) => chat.id === made.id);
+        for (let i = 0; i < 12 && !listed(); i++) {
+          if (i) await new Promise((done) => setTimeout(done, 400));
+          await loadParallelChats();
+        }
+        if (selectedProject !== project || workspaceView) return;
+        pickTopic(made.id);
+        chatText.focus();
+      },
+    );
+  }
+  const canTalk = () =>
+    !access && (!!P?.editEnabled || !!window.__arpehMe?.guest);
   function loadWorkspaceModels() {
     workspaceModels ??= access
       ? access.models()
@@ -8924,15 +8965,36 @@ export async function mountWorkspaceLegacy({
               </a>
             ) : null}
             {/* Owner 11 Dec: Delete sits in a three-dot menu that shows when the pointer is on this row. */}
-            {!live && mayManage() && !data.feed ? (
+            {!live &&
+            !data.feed &&
+            (mayManage() || (data.projectId && canTalk())) ? (
               <details key="menu" class="row-menu turn-menu">
                 <summary key="s" aria-label="Message actions">
                   ⋯
                 </summary>
                 <div key="d">
-                  <button type="button" data-delete-turn={turn.id}>
-                    Delete message
-                  </button>
+                  {data.projectId && canTalk() ? (
+                    <button
+                      key="topic"
+                      type="button"
+                      data-start-topic={turn.id}
+                      onClick={(e) => {
+                        rowMenu.close(e.currentTarget.closest("details"));
+                        startTopic(turn);
+                      }}
+                    >
+                      Start topic
+                    </button>
+                  ) : null}
+                  {mayManage() ? (
+                    <button
+                      key="delete"
+                      type="button"
+                      data-delete-turn={turn.id}
+                    >
+                      Delete message
+                    </button>
+                  ) : null}
                 </div>
               </details>
             ) : null}
@@ -8952,6 +9014,7 @@ export async function mountWorkspaceLegacy({
           {turn.answer && !live && turn.produced?.length
             ? producedNode(turn.produced)
             : null}
+          {access || data.feed ? null : topicLinks(RAY, parallelChats, turn.id)}
           {turn.error ? (
             <p
               {...(canResume
@@ -9255,7 +9318,8 @@ export async function mountWorkspaceLegacy({
     const linked =
       location.hash.startsWith("#turn-") &&
       data.turns.find((t) => "#turn-" + t.id === location.hash);
-    const everyone = me?.audience?.() === "all";
+    // A topic is a shared discussion: its link shows the same messages to everyone who may open it.
+    const everyone = !!data.topic || me?.audience?.() === "all";
     return {
       show: (item) =>
         everyone || item === linked || item.id === turnHash() || mine(item),
@@ -9325,8 +9389,14 @@ export async function mountWorkspaceLegacy({
               "…"}
         </span>
       ) : null;
+    const topicNote = topicNotes(RAY, data, () => {
+      chatText.value = "Resolve the merge conflict and keep both changes.";
+      chatText.dispatchEvent(new Event("input", { bubbles: true }));
+      chatText.focus();
+    });
     tradRender(
       <>
+        {topicNote}
         {hiddenResume ? (
           <span role="status">The board restarted; the agent continued. </span>
         ) : null}
@@ -9336,7 +9406,13 @@ export async function mountWorkspaceLegacy({
       </>,
       parallelMeta,
     );
-    parallelMeta.hidden = !(hiddenResume || hiddenWork || brief || where);
+    parallelMeta.hidden = !(
+      topicNote ||
+      hiddenResume ||
+      hiddenWork ||
+      brief ||
+      where
+    );
     const keptTop = parallelLog.scrollTop,
       keptFollow = followLog;
     drawGuard = performance.now() + 250;
@@ -9783,7 +9859,7 @@ export async function mountWorkspaceLegacy({
   const turnHash = () => /^#turn-([a-f0-9-]{36})$/.exec(location.hash)?.[1];
   async function resolveTurnLink() {
     const turn = turnHash();
-    if (!turn || !workspaceView || access || TASK_BOARD) return;
+    if (!turn || access || TASK_BOARD) return;
     const url = new URL(location.href);
     try {
       const res = await fetch(
@@ -9792,7 +9868,16 @@ export async function mountWorkspaceLegacy({
       );
       if (!res.ok) return;
       const { target } = await res.json();
+      if (!workspaceView && target?.projectId === selectedProject) {
+        // The linked message may be in another topic of this project.
+        if (target.chat !== activeChat && turnHash() === turn) {
+          askedTopic = target.chat;
+          syncProjectChat();
+        }
+        return;
+      }
       if (target?.projectId && url.href === location.href) {
+        url.searchParams.delete("topic");
         url.searchParams.set("project", target.projectId);
         location.replace(url.href);
       }
@@ -10301,7 +10386,9 @@ export async function mountWorkspaceLegacy({
     await loadParallelChats();
     return (
       activeChat ||
-      parallelChats.find((chat) => chat.projectId === selectedProject)?.id
+      parallelChats.find(
+        (chat) => chat.projectId === selectedProject && !chat.topic,
+      )?.id
     );
   }
   // Owner 7 Dec: the context file shown rendered: its headings as headings and the quoted messages and replies ("> ") as
@@ -12442,8 +12529,18 @@ export async function mountWorkspaceLegacy({
   window.addEventListener("popstate", () => {
     if (TASK_BOARD || access) return;
     const id = new URLSearchParams(location.search).get("project") || "";
-    if (!id !== workspaceView || (id && id !== selectedProject))
+    const topic = new URLSearchParams(location.search).get("topic") || "";
+    if (!id !== workspaceView || (id && id !== selectedProject)) {
+      askedTopic = topic;
       setWorkspaceView(!id, id, false);
+    } else if (id && activeChat) {
+      const wanted =
+        topic || projectChatOptionsForBoard().find((chat) => !chat.topic)?.id;
+      if (wanted && wanted !== activeChat) {
+        askedTopic = wanted;
+        syncProjectChat();
+      }
+    }
   });
   document
     .querySelector(".workspace-home-link")

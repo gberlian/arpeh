@@ -126,7 +126,21 @@ type Card = {
   title: string;
   acceptance?: string;
 };
+/** Where a topic came from: who started it and, when it began at a message, only that message and its reply. */
+export type ChatTopic = {
+  by?: string;
+  author?: string;
+  from?: {
+    chat: string;
+    turn: string;
+    sender: string;
+    text: string;
+    reply?: string;
+  };
+};
 export type ProjectChat = {
+  /** A named topic of a project (owner 25 Dec). The project's first chat has none and is shown as General. */
+  topic?: ChatTopic;
   id: string;
   title: string;
   createdAt: string;
@@ -796,6 +810,7 @@ export async function createProjectChat(
     model?: string;
     effort?: ThinkingEffort;
     workspace?: boolean;
+    topic?: ChatTopic;
   },
   project?: DeliveryProject,
 ) {
@@ -825,7 +840,7 @@ export async function createProjectChat(
     };
   }
   const title =
-    project?.title ??
+    (body.topic ? undefined : project?.title) ??
     (typeof body.title === "string" ? body.title.trim() : card?.title || "");
   if (!title || title.length > 160)
     throw new ChatError("Enter a chat name of up to 160 characters.");
@@ -850,7 +865,7 @@ export async function createProjectChat(
     );
   });
   const id =
-      project && CHAT_ID.test(project.id)
+      project && !body.topic && CHAT_ID.test(project.id)
         ? project.id
         : body.workspace
           ? workspaceAgentId(ray)
@@ -867,12 +882,13 @@ export async function createProjectChat(
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     }
-    await addWorktree(root, ray, project?.id ?? id, repository, [
-      "-b",
-      branch,
-      checkout,
-      base,
-    ]);
+    await addWorktree(
+      root,
+      ray,
+      (!body.topic && project?.id) || id,
+      repository,
+      ["-b", branch, checkout, base],
+    );
     const chat: ProjectChat = {
       id,
       title,
@@ -884,6 +900,7 @@ export async function createProjectChat(
       effort: body.effort,
       projectId: project?.id,
       ...(body.workspace ? { workspace: true as const } : {}),
+      ...(body.topic ? { topic: body.topic } : {}),
     };
     save(path.join(dir, "chat.json"), chat);
     return chat;
@@ -945,7 +962,7 @@ export function readChatContext(root: string, ray: string, id: string) {
       dir,
       chat,
       chatTurnRecords(dir),
-      oldConversation(oldConversationFile(root, ray)),
+      chat.topic ? undefined : oldConversation(oldConversationFile(root, ray)),
     ),
   );
   // Owner 7 Dec: workspace, project, repository, branch and checkout are in the system text (chatSetup); files written
@@ -1060,7 +1077,7 @@ export function enableDeliveryAgent(
     const prior = CHAT_ID.test(project.id)
       ? undefined
       : listProjectChats(root, ray).find(
-          (chat) => chat.projectId === project.id,
+          (chat) => chat.projectId === project.id && !chat.topic,
         );
     const existing = prior
       ? getProjectChat(root, ray, prior.id)
@@ -1073,6 +1090,93 @@ export function enableDeliveryAgent(
   enabling.set(dir, enable);
   void enable.finally(() => enabling.delete(dir)).catch(() => {});
   return enable;
+}
+
+const TOPIC_QUOTE = 12_000;
+/** Starts a named topic of a project: its own chat, context file, branch and checkout. Started from a message, it
+ * receives that message with its reply and nothing else of the chat it came from. */
+export async function createProjectTopic(
+  root: string,
+  ray: string,
+  project: DeliveryProject,
+  input: { title?: unknown; from?: unknown },
+  who: { by?: string; author?: string } = {},
+) {
+  const title =
+    typeof input.title === "string"
+      ? input.title.replace(/\s+/g, " ").trim()
+      : "";
+  if (!title || title.length > 80)
+    throw new ChatError("Enter a topic name of up to 80 characters.");
+  const general = await enableDeliveryAgent(root, ray, project);
+  let from: ChatTopic["from"];
+  if (input.from !== undefined) {
+    const id = typeof input.from === "string" ? input.from : "",
+      target = linkedChat(root, ray, id);
+    const turn =
+      target && !target.waiting && target.projectId === project.id
+        ? readTurn(directory(root, ray, target.chat), id)
+        : undefined;
+    if (!target || !turn)
+      throw new ChatError("This message is no longer in this project.", 404);
+    const cut = (text: string) =>
+      text.length > TOPIC_QUOTE ? text.slice(0, TOPIC_QUOTE) + "…" : text;
+    from = {
+      chat: target.chat,
+      turn: id,
+      sender: messageSender(turn) || "Owner",
+      text: cut(turn.text),
+      ...(turn.answer ? { reply: cut(turn.answer) } : {}),
+    };
+  }
+  return createProjectChat(
+    root,
+    ray,
+    {
+      title,
+      model: general.model,
+      effort: general.effort,
+      topic: {
+        ...(who.by ? { by: who.by, author: who.author } : {}),
+        ...(from ? { from } : {}),
+      },
+    },
+    project,
+  );
+}
+
+/** How many topics of one project work at the same time, General included; a message over it waits in its topic. */
+export const TOPICS_AT_ONCE = 3;
+const siblingChats = (root: string, ray: string, chat: ProjectChat) =>
+  !chat.projectId
+    ? []
+    : entries(chatRoot(root, ray)).filter(
+        (id) =>
+          CHAT_ID.test(id) &&
+          id !== chat.id &&
+          read<ProjectChat>(path.join(directory(root, ray, id), "chat.json"))
+            ?.projectId === chat.projectId,
+      );
+function topicsFull(root: string, ray: string, chat: ProjectChat) {
+  return (
+    siblingChats(root, ray, chat).filter((id) =>
+      busy(getTurns(directory(root, ray, id)).at(-1)),
+    ).length >= TOPICS_AT_ONCE
+  );
+}
+/** A topic that finished makes room: the ones that waited for it start. */
+function startWaitingTopics(root: string, ray: string, id: string) {
+  if (restartHold(root)) return;
+  for (const other of siblingChats(root, ray, getProjectChat(root, ray, id))) {
+    const dir = directory(root, ray, other);
+    if (!existsSync(heldFile(dir))) continue;
+    rmSync(heldFile(dir), { force: true });
+    try {
+      startQueuedTurn(root, ray, other);
+    } catch (error) {
+      console.error("Could not start the waiting topic:", error);
+    }
+  }
 }
 
 export function resetDeliveryChat(root: string, ray: string, id: string) {
@@ -1190,6 +1294,13 @@ export function chatUploads(root: string, ray: string, project?: string) {
     })
     .sort((a, b) => b.at.localeCompare(a.at));
 }
+/** The files of a merge that conflicted and waits for the topic's next turn; nothing of it is on the main branch. */
+function mergeConflict(dir: string) {
+  const open = Object.values(readMerges(dir)).find(
+    (m) => m.status === "conflict",
+  );
+  return open && (open.files ?? []);
+}
 export function listProjectChats(root: string, ray: string) {
   return entries(chatRoot(root, ray))
     .filter((id) => CHAT_ID.test(id))
@@ -1204,6 +1315,28 @@ export function listProjectChats(root: string, ray: string) {
           id,
           ...(quotaWait ? { quotaWait } : {}),
           title: chat.title,
+          ...(chat.topic
+            ? {
+                topic: {
+                  by: chat.topic.by,
+                  ...(chat.topic.from
+                    ? {
+                        from: {
+                          chat: chat.topic.from.chat,
+                          turn: chat.topic.from.turn,
+                          sender: chat.topic.from.sender,
+                          text: chat.topic.from.text.slice(0, 200),
+                        },
+                      }
+                    : {}),
+                },
+              }
+            : {}),
+          ...(chat.projectId ? { conflict: mergeConflict(dir) } : {}),
+          queued:
+            (!busy(last) &&
+              entries(queuedDir(dir)).some((f) => f.endsWith(".json"))) ||
+            undefined,
           card: chat.card,
           projectId: chat.projectId,
           busy: busy(last),
@@ -1392,6 +1525,12 @@ export function projectChatRevision(
     headFromFiles(checkoutPath(root, ray, id)) ??
       "t" + Math.floor(Date.now() / 15_000),
     restartHold(root) ? "held" : "",
+    stampOf(path.join(dir, "merge.json")),
+    // Waiting for another topic to finish changes nothing in this chat's own folder.
+    entries(queuedDir(dir)).length &&
+    topicsFull(root, ray, getProjectChat(root, ray, id))
+      ? "full"
+      : "",
   ];
   for (const file of entries(turns).sort())
     parts.push(file + "@" + stampOf(path.join(turns, file)));
@@ -1615,6 +1754,12 @@ export async function projectChatView(
     waiting: waitingMessages(queue),
     quotaWait: quotaWaitOf(queue),
     restartWait: !!restartHold(root),
+    topicWait:
+      (queue.length > 0 &&
+        !busy(turns.at(-1)) &&
+        topicsFull(root, ray, chat)) ||
+      undefined,
+    conflict: mergeConflict(dir),
     // The whole next request in estimated tokens (context file, instructions, tools), shown on the Context button
     // (owner 7 Dec); requestTokens has the split.
     ...(await viewRequestTokens(root, ray, id, chat, dir)),
@@ -2154,7 +2299,12 @@ export function queueProjectChat(
     queueState(root, ray, id).some((row) => row.mark?.model === cfg.model);
   const held =
     !!restartHold(root) && input.queue === true && !resume && !input.source;
-  if (turns.some(busy) || parked || held) {
+  const full =
+    input.queue === true &&
+    !resume &&
+    !input.source &&
+    topicsFull(root, ray, chat);
+  if (turns.some(busy) || parked || held || full) {
     // Owner 20 Dec: a message sent while the agent works waits and joins the chat's next turn; the running turn goes on.
     if (!input.queue || resume || input.source)
       throw new ChatError(
@@ -2731,7 +2881,10 @@ export function startQueuedTurn(
     const open = queueState(root, ray, id, now).filter((row) => !row.mark),
       files = open.map((row) => row.file);
     if (!files.length) return false;
-    if (restartHold(root)) {
+    if (
+      restartHold(root) ||
+      topicsFull(root, ray, getProjectChat(root, ray, id))
+    ) {
       if (!existsSync(heldFile(dir))) save(heldFile(dir), {});
       return false;
     }
@@ -3074,6 +3227,8 @@ export async function runProjectChatTurn(
   }
   // A message that arrived while this turn ran (an answered decision) is the next turn.
   try {
+    // A topic that waited for a free place goes before this topic's own next message.
+    startWaitingTopics(root, here, id);
     startQueuedTurn(root, here, id);
   } catch (error) {
     console.error("Could not start the waiting message:", error);

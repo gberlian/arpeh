@@ -537,6 +537,10 @@ export function chatSetup(
   ].join("\n");
 }
 
+/** Owner 25 Dec: topics of one project work side by side, each in its own checkout. */
+const TOPIC_LINE =
+  "A project's chat can have several topics, each with its own history, branch and checkout, and they may work at the same time. Stay with this chat's topic, change only the files it needs and never edit another topic's checkout. Merges run one at a time onto the latest main branch: when main has moved, rebase onto it and run the tests on the result before you merge. On a conflict keep both sides' intent; never overwrite the other topic's change.";
+
 export function projectChatPrompt(
   ray: string,
   chat: ProjectChat,
@@ -584,8 +588,9 @@ export function projectChatPrompt(
   if (projectId) {
     const project = getBoardProject(root, ray, projectId);
     const system = [
-      "You are this project's Apetown agent, the only one working on it. Work from your context file and the owner's new message.",
+      "You are this project's Apetown agent. Work from your context file and the owner's new message.",
       "Use bash (run) in your own checkout. Give a test run or a build the time it needs (up to 1800 s, named in reason), everything else 60 s or less. The inbox, cards, checks and decisions the owner asks about are the Apetown board: read them with board_status, not files in the checkout.",
+      TOPIC_LINE,
       FOLLOW_THROUGH,
       BATCH_LINE,
       DELIVERY_LINE,

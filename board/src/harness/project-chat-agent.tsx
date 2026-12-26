@@ -657,7 +657,7 @@ export function projectChatTools(
         project = workspaceProject(named);
       if (!project) return { content: noProject(named), isError: true };
       const target = listProjectChats(root, ray).find(
-        (c) => c.projectId === project.id,
+        (c) => c.projectId === project.id && !c.topic,
       );
       if (!target)
         return { content: "That project has no chat.", isError: true };

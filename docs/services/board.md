@@ -75,6 +75,30 @@ The workspace agent also makes the owner's board edits itself: it creates a proj
 
 ![[../../board/src/workspace-chat.ts#scoreProjects]]
 
+## Topics in a project's chat
+
+The row above a project's chat picks a topic, shows how many others are working and starts a new one. The project's first chat is General. A topic has its own history, context, draft, queue, branch and checkout, and its address carries `topic=<id>`. Everyone who can open the project's chat sees every message of a topic; Mine or Everyone applies to General.
+
+![[../../board/src/client/topics.tsx#topicBar]]
+
+![[../../board/src/harness/project-chats.ts#createProjectTopic]]
+
+Start topic in a message's menu gives the new topic that message and its reply, and nothing else of the chat.
+
+![[../../board/src/harness/chat-context.ts#chatBrief]]
+
+Turns inside a topic run in order. Topics of one project run side by side up to the limit; a message over it waits and starts when a topic finishes.
+
+![[../../board/src/harness/project-chats.ts#TOPICS_AT_ONCE]]
+
+![[../../board/src/harness/project-chats.ts#startWaitingTopics]]
+
+Merges into one repository run one at a time, each rebased onto the latest main branch. A conflict merges nothing: the topic shows the files, and its next turn starts by resolving them.
+
+![[../../board/src/harness/agent-merge.ts#withMergeLock]]
+
+![[../../board/src/client/topics.tsx#topicNotes]]
+
 ## Subscription usage
 
 The Subscriptions window reads each signed-in subscription's 5-hour and weekly use with its reset time; Refresh usage asks again (Claude: a one-word reply on that subscription, at most once a minute; ChatGPT: its usage address, or Codex itself when the saved Codex sign-in has expired, which also renews it).

@@ -47,7 +47,8 @@ export function routeCandidates(root: string, ray: string): RouteCandidate[] {
     cards: boardTasks(root, ray, p.id)
       .slice(-12)
       .map((t) => String(t.text).slice(0, 200)),
-    last: chats.find((c) => c.projectId === p.id)?.ended?.line ?? "",
+    last:
+      chats.find((c) => c.projectId === p.id && !c.topic)?.ended?.line ?? "",
   }));
 }
 
