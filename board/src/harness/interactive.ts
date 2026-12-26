@@ -2,7 +2,15 @@ import { awakeTimeout } from "./awake.ts";
 import { createHmac, randomUUID } from "node:crypto";
 import { createServer, request } from "node:http";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, rmdirSync, unlinkSync } from "node:fs";
+import {
+  mkdirSync,
+  readFileSync,
+  rmdirSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import path from "node:path";
+import { installDir } from "../config.ts";
 import { stripVTControlCharacters } from "node:util";
 
 // Never send arbitrary subprocess bytes to a provider (including split URLs,
@@ -130,13 +138,35 @@ export function runInteractiveSession(command: string, cwd: string) {
 // browser supplies a socket path. No transcript, command or input file.
 // Shared only by the board and its chat workers, never inherited by shell tools.
 const keyName = "ARPEH_WORKER_CHANNEL";
-const secret = process.env[keyName] || randomUUID();
+let secret = process.env[keyName] || "";
 delete process.env[keyName];
+/** The board keeps its key in its own folder: a reply outlives a board restart, and the new board still reaches its terminal. */
+function channelKey() {
+  if (secret) return secret;
+  const file = path.join(installDir(), "worker-channel.key");
+  const saved = () => {
+    try {
+      return readFileSync(file, "utf8").trim();
+    } catch {
+      return "";
+    }
+  };
+  secret = saved();
+  if (!secret) {
+    secret = randomUUID();
+    try {
+      writeFileSync(file, secret, { flag: "wx", mode: 0o600 });
+    } catch {
+      secret = saved() || secret;
+    }
+  }
+  return secret;
+}
 export function workerChannel() {
-  return { [keyName]: secret };
+  return { [keyName]: channelKey() };
 }
 const proof = (socket: string) =>
-  createHmac("sha256", secret)
+  createHmac("sha256", channelKey())
     .update("control:" + socket)
     .digest("hex");
 export function sessionPath(
@@ -145,7 +175,7 @@ export function sessionPath(
   chat: string,
   turn: string,
 ) {
-  const key = createHmac("sha256", secret)
+  const key = createHmac("sha256", channelKey())
     .update(JSON.stringify([root, ray, chat, turn]))
     .digest("hex")
     .slice(0, 40);

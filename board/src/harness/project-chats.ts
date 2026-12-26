@@ -1,6 +1,7 @@
 import { traceText, traceValue, safePayload } from "./trace-privacy.ts";
 import { depthReview } from "./depth-review.ts";
 import { followThrough } from "./follow-through.ts";
+import { handOver } from "./hand-over.ts";
 import { workerChannel } from "./interactive.ts";
 import { messageSender } from "./message-sender.ts";
 import { createHash } from "node:crypto";
@@ -166,6 +167,8 @@ export type TurnStop = {
   killed?: boolean;
 };
 type Turn = RouteState & {
+  /** Its process goes on when the board restarts (hand-over.ts). */
+  outlives?: true;
   /** A decision answer the owner gave. */ byOwner?: true;
   /** Its file name in the queue, so a turn that goes back there keeps its place. */ place?: string;
   author?: string;
@@ -2471,7 +2474,7 @@ export function queueProjectChat(
     throw error;
   }
   try {
-    const child = Bun.spawn(
+    const started = handOver(
       [
         process.execPath,
         fileURLToPath(new URL("./project-chat-agent.tsx", import.meta.url)),
@@ -2491,13 +2494,9 @@ export function queueProjectChat(
           ray,
         ),
         cwd: checkoutPath(root, ray, id),
-        stdin: "ignore",
-        stdout: "ignore",
-        stderr: "inherit",
       },
     );
-    save(file, { ...turn, pid: child.pid });
-    child.unref();
+    save(file, { ...turn, ...started });
   } catch (error) {
     save(file, {
       ...turn,
@@ -3684,7 +3683,15 @@ export function runningTurns(root: string, ray: string) {
     .flatMap((id) => {
       const last = getTurns(directory(root, ray, id)).at(-1);
       return last && busy(last) && last.pid
-        ? [{ ray, chat: id, turn: last.id, at: last.at }]
+        ? [
+            {
+              ray,
+              chat: id,
+              turn: last.id,
+              at: last.at,
+              ...(last.outlives ? { outlives: true } : {}),
+            },
+          ]
         : [];
     });
 }

@@ -314,3 +314,56 @@ test("one missed status reading does not cancel the restart", async () => {
     rmSync(root, { recursive: true, force: true });
   }
 }, 30_000);
+
+test("an update waits for a sign-in, but not for replies that go on across the restart", async () => {
+  const { root } = workspace();
+  let signIns = 2;
+  const at = "now";
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () =>
+      Response.json({
+        turns: [
+          { ray: "museum", chat: "marked", turn: "a", at, outlives: true },
+          { ray: "museum", chat: "unmarked", turn: "b", at },
+          ...(signIns-- > 0
+            ? [{ ray: "museum", chat: "sign-in", turn: "sign-in", at }]
+            : []),
+        ],
+      }),
+  });
+  const wait = async (...args: string[]) => {
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        fileURLToPath(new URL("../wait-idle.ts", import.meta.url)),
+        "--port",
+        String(server.port),
+        "--root",
+        root,
+        "--hold",
+        ...args,
+      ],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    const out = await new Response(child.stdout).text();
+    return { code: await child.exited, out };
+  };
+  try {
+    const all = await wait("--timeout", "30", "--replies-outlive");
+    expect(all.code).toBe(0);
+    expect(all.out).toContain("museum/sign-in");
+    expect(all.out).toContain("2 running turn(s) go on across the restart");
+    endHold(root);
+    const marked = await wait("--timeout", "1");
+    expect(marked.code).toBe(1);
+    expect(marked.out).toContain(
+      "Waiting for 1 running turn(s): museum/unmarked",
+    );
+    expect(restartHold(root)).toBeNull();
+  } finally {
+    server.stop(true);
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30_000);

@@ -936,7 +936,11 @@ The rollout does these steps itself.
 | Exit 0: restart | `bgrun --restart arpeh-board` |
 | The restart failed: start what waited | `bun board/src/wait-idle.ts --release` |
 
-Running turns and open sign-ins finish while idle chats start immediately. Updates included in the same restart share it and run their own checks. Only after an idle reading does the board close admission and check again. If work appeared it reopens immediately. During the handoff a new request waits in its chat, marked **The board is updating. Your message is saved and will start by itself.**, and the restarted board starts it with the same sender, model and files. The hold ends by itself after 30 seconds.
+On the Mac a running reply goes on across the restart and is not waited for: it runs outside the processes of the board, and the new board finds it, its Stop and its open terminal again. Open sign-ins finish first. On Linux and Windows the restart also waits for running replies. Meanwhile idle chats start immediately. Updates included in the same restart share it and run their own checks. Only when nothing is left to wait for does the board close admission and check again. If work appeared it reopens immediately. During the handoff a new request waits in its chat, marked **The board is updating. Your message is saved and will start by itself.**, and the restarted board starts it with the same sender, model and files. The hold ends by itself after 30 seconds.
+
+![[../../board/src/harness/hand-over.ts#handOver]]
+
+![[../../board/src/harness/interactive.ts#channelKey]]
 
 ![[../../board/src/harness/restart-hold.ts#holdTurns]]
 

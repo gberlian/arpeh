@@ -2,6 +2,9 @@
 /** Waits until no agent turn is running on the board, so a restart never cuts one off (owner 7 Dec: a restart killed a
  * turn 20 tools in, just before it replied).
  *
+ * A turn the board handed over (harness/hand-over.ts) goes on across the restart, so it is not waited for.
+ * --replies-outlive says the same of every turn: this restart ends only the board process. Sign-ins always finish first.
+ *
  *   bun C:/Code/arpe/board/src/wait-idle.ts [--port 5195] [--timeout 300] [--hold]
  *   bun C:/Code/arpe/board/src/wait-idle.ts --release
  *
@@ -51,7 +54,17 @@ if (hold) {
     });
   console.log("Waiting for idle. Chats remain open.");
 }
-type Running = { ray: string; chat: string; turn: string; at: string };
+type Running = {
+  ray: string;
+  chat: string;
+  turn: string;
+  at: string;
+  outlives?: boolean;
+};
+let goingOn = 0;
+const allOutlive = Bun.argv.includes("--replies-outlive");
+const outlives = (turn: Running) =>
+  turn.outlives || (allOutlive && turn.chat !== "sign-in");
 
 async function running(): Promise<Running[] | null> {
   try {
@@ -64,7 +77,9 @@ async function running(): Promise<Running[] | null> {
       process.exit(2);
     }
     if (!response.ok) return null;
-    return ((await response.json()) as { turns: Running[] }).turns;
+    const { turns } = (await response.json()) as { turns: Running[] };
+    goingOn = turns.filter(outlives).length;
+    return turns.filter((turn) => !outlives(turn));
   } catch {
     return null;
   }
@@ -103,7 +118,9 @@ for (;;) {
       }
     }
     console.log(
-      "No turn running" +
+      (goingOn
+        ? goingOn + " running turn(s) go on across the restart"
+        : "No turn running") +
         (Date.now() - started > 1000
           ? " (waited " + Math.round((Date.now() - started) / 1000) + " s)"
           : "") +

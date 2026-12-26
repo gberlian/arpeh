@@ -70,14 +70,28 @@ test(
       };
       /** What happens to the message on its way: the page never hears back, it never leaves, or it takes three seconds. */
       const network = async (page: Tab, mode: "unheard" | "lost" | "slow") => {
+        // Until the list of chats has loaded, a message takes the route of the first one in a project.
+        const route = "[/](chats[/][^/?]+|projects[/][^/?]+[/]chat)$";
+        // On a busy machine, closing a page can let go of a message the browser holds back: a lost one stops inside the page.
+        if (mode === "lost")
+          return page.evaluate((route) => {
+            const real = window.fetch.bind(window);
+            window.fetch = ((
+              input: string | URL | Request,
+              init?: RequestInit,
+            ) => {
+              const from = input instanceof Request ? input : null;
+              const method = init?.method ?? from?.method ?? "GET";
+              return method === "POST" &&
+                new RegExp(route).test(from?.url ?? String(input))
+                ? new Promise(() => {})
+                : real(input, init);
+            }) as unknown as typeof fetch;
+          }, route);
         await page.setRequestInterception(true);
         page.on("request", (r) => {
           const go = () => void r.continue().catch(() => {});
-          // Until the list of chats has loaded, a message takes the route of the first one in a project.
-          if (
-            r.method() !== "POST" ||
-            !/[/](chats[/][^/?]+|projects[/][^/?]+[/]chat)$/.test(r.url())
-          )
+          if (r.method() !== "POST" || !new RegExp(route).test(r.url()))
             return go();
           if (mode === "slow") setTimeout(go, 3000);
           if (mode === "unheard")

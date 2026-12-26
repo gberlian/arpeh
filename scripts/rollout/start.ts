@@ -23,6 +23,8 @@ import { installDir, settings } from "../../board/src/config.ts";
 import { boardFolder, git, liveCheck, rollout } from "./ready.ts";
 
 type Plan = {
+  /** This restart ends only the board process, so it waits for no reply, marked or not. */
+  repliesOutlive?: boolean;
   stage: string;
   root: string;
   ray: string;
@@ -108,6 +110,7 @@ function start() {
   const stage = mkdtempSync("/tmp/arpeh-rollout-" + short + "-");
   copyFileSync(check, path.join(stage, "live-check.ts"));
   const plan: Plan = {
+    repliesOutlive: process.argv.includes("--replies-outlive"),
     stage,
     root,
     ray,
@@ -157,7 +160,7 @@ function start() {
       commit +
       "\nRollout queued on " +
       plan.base +
-      "; it restarts the board when no turn is running.\nLog: " +
+      "; it restarts the board once no running reply would be cut off.\nLog: " +
       stage +
       "/rollout.log\nScreenshots: " +
       plan.shots,
@@ -238,6 +241,7 @@ async function run(p: Plan) {
             "--timeout",
             "7200",
             "--hold",
+            ...(p.repliesOutlive ? ["--replies-outlive"] : []),
             "--root",
             p.root,
           ])
@@ -248,9 +252,19 @@ async function run(p: Plan) {
 
         if (
           await get("/api/board/running-turns")
-            .then((r) => r.json() as Promise<{ turns: unknown[] }>)
             .then(
-              (d) => d.turns.length === 0,
+              (r) =>
+                r.json() as Promise<{
+                  turns: { chat: string; outlives?: boolean }[];
+                }>,
+            )
+            .then(
+              (d) =>
+                d.turns.every(
+                  (turn) =>
+                    turn.outlives ||
+                    (p.repliesOutlive && turn.chat !== "sign-in"),
+                ),
               () => false,
             )
         )
