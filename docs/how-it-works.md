@@ -18,3 +18,11 @@ A request: the owner writes on the workspace page → the board picks the projec
 This Mac's Arpeh checkout uses `tools/hooks` as Git's hooks directory. Prettier formats staged source files. A syntax error or a partially staged source file stops the commit. Other clones need their own Git configuration. A failed commit at the end of a chat turn does not start another turn.
 
 ![[../tools/hooks/pre-commit#L1-L17]]
+
+## Diamond reply scan
+
+Diamond reads each original file’s line endings once per repository revision. Each comparison gets the file counts, summary and patch from one Git process to fit the hook’s 7.5-second scan limit on Windows.
+
+![[../tools/diamond.mjs#buildBranch]]
+
+![[../tools/diamond.mjs#diffStats]]

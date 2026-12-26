@@ -295,6 +295,7 @@ function repoInfo(repo) {
     names,
     tips,
     index: null,
+    lineEndings: new Map(),
   };
   cache.set(repo, value);
   current.add(repo);
@@ -436,6 +437,14 @@ function listRepos(specs) {
 }
 
 export function eolLike(reply, existing) {
+  return normalizeReply(reply, usesCRLF(existing));
+}
+function usesCRLF(existing) {
+  return (
+    existing !== null && !existing.includes(0) && existing.includes("\r\n")
+  );
+}
+function normalizeReply(reply, crlf) {
   if (reply.includes(0)) return reply;
   let text;
   try {
@@ -444,8 +453,6 @@ export function eolLike(reply, existing) {
     return reply;
   }
   const lf = text.replace(/\r\n/g, "\n");
-  const crlf =
-    existing !== null && !existing.includes(0) && existing.includes("\r\n");
   return Buffer.from(crlf ? lf.replace(/\n/g, "\r\n") : lf);
 }
 function suitableMode(info, dest) {
@@ -533,12 +540,16 @@ function buildBranch(repo, job, files, target, dry) {
       );
       if (seen.has(dest)) throw new Error(`Reply paths collide at ${dest}`);
       seen.add(dest);
-      const original = info.names.has(dest)
-        ? git(repo, ["cat-file", "blob", `${head}:${dest}`], { env }).out
-        : null;
+      // Same HEAD, same line endings. Keep a boolean, not the whole blob.
+      if (info.names.has(dest) && !info.lineEndings.has(dest)) {
+        const original = git(repo, ["cat-file", "blob", `${head}:${dest}`], {
+          env,
+        }).out;
+        info.lineEndings.set(dest, usesCRLF(original));
+      }
       const blob = git(repo, ["hash-object", "-w", "--no-filters", "--stdin"], {
         env,
-        input: eolLike(body, original),
+        input: normalizeReply(body, info.lineEndings.get(dest)),
       }).text.trim();
       git(
         repo,
@@ -595,44 +606,44 @@ function buildBranch(repo, job, files, target, dry) {
 
 function diffStats(repo, base, compare, env = {}) {
   if (!base) throw new Error("Cannot find branch merge base");
-  const num = git(
+  // One Git startup per comparison. With -z Git emits NUL-separated
+  // numstat records, the stat block, then NUL and the unified patch.
+  const records = git(
     repo,
-    ["diff", "--no-renames", "--numstat", "-z", base, compare],
+    [
+      "diff",
+      "--no-renames",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--no-color",
+      "--numstat",
+      "-z",
+      "--stat",
+      "--patch",
+      "--unified=3",
+      base,
+      compare,
+    ],
     { env },
-  ).out.toString("utf8");
-  const files = num
-    .split("\0")
-    .filter(Boolean)
-    .map((line) => {
-      const match = /^([0-9-]+)\t([0-9-]+)\t([\s\S]*)$/.exec(line);
-      if (!match) throw new Error("Unexpected git numstat format");
-      return {
-        path: match[3],
-        binary: match[1] === "-",
-        added: +match[1] || 0,
-        removed: +match[2] || 0,
-      };
-    });
+  ).text.split("\0");
+  const patch = records.pop() ?? "";
+  const stat = records.pop() ?? "";
+  const files = records.filter(Boolean).map((line) => {
+    const match = /^([0-9-]+)\t([0-9-]+)\t([\s\S]*)$/.exec(line);
+    if (!match) throw new Error("Unexpected git numstat format");
+    return {
+      path: match[3],
+      binary: match[1] === "-",
+      added: +match[1] || 0,
+      removed: +match[2] || 0,
+    };
+  });
   return {
     files,
     added: files.reduce((sum, file) => sum + file.added, 0),
     removed: files.reduce((sum, file) => sum + file.removed, 0),
-    stat: git(repo, ["diff", "--no-renames", "--stat", base, compare], { env })
-      .text,
-    patch: git(
-      repo,
-      [
-        "diff",
-        "--no-renames",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--no-color",
-        "--unified=3",
-        base,
-        compare,
-      ],
-      { env },
-    ).text,
+    stat,
+    patch,
   };
 }
 
