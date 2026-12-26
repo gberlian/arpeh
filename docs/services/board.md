@@ -83,6 +83,16 @@ The row above a project's chat picks a topic, shows how many others are working 
 
 ![[../../board/src/harness/project-chats.ts#createProjectTopic]]
 
+Topics are structured around the requirement cards. Discuss, in a card's menu and in its window, opens the card's topic and makes it the first time. The picker lists topics under Failing, Inbox, Passing or No card, by their card's status now. The selector under it shows the open topic's card and changes it.
+
+![[../../board/src/harness/project-chats.ts#openCardTopic]]
+
+![[../../board/src/harness/project-chats.ts#attachTopic]]
+
+Every request in a card's topic carries the card's words, check and last result as they are at that moment.
+
+![[../../board/src/harness/project-chat-prompt.ts#topicCard]]
+
 Start topic in a message's menu gives the new topic that message and its reply, and nothing else of the chat.
 
 ![[../../board/src/harness/chat-context.ts#chatBrief]]

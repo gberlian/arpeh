@@ -278,8 +278,13 @@ dialog#delivery-dialog { width:min(480px, calc(100vw - 32px)); padding:0; }
 .agent-tabs button:hover { background:var(--hover); color:var(--text); }
 .agent-tabs button[aria-pressed=true] { border-color:var(--rule); background:var(--card); color:var(--text); font-weight:600; }
 .agent-tab-indicator { color:var(--done); margin-right:5px; }
-#agent-tabs:not([hidden]) { align-items:center; }
-#agent-tabs #topic-picker { flex:1 1 120px; min-width:0; max-width:340px; font:inherit; font-size:max(16px,calc(16px * var(--font-scale))); color:var(--text); background:var(--card); border:1px solid var(--rule); border-radius:6px; padding:5px 8px; text-overflow:ellipsis; }
+#agent-tabs:not([hidden]) { align-items:center; flex-wrap:wrap; }
+#agent-tabs .topic-card { display:flex; flex:1 0 100%; min-width:0; gap:5px; align-items:center; }
+#agent-tabs #topic-card { flex:0 1 auto; min-width:0; max-width:100%; font:inherit; font-size:max(16px,calc(14px * var(--font-scale))); color:var(--soft); background:none; border:1px solid var(--rule); border-radius:6px; padding:4px 8px; text-overflow:ellipsis; }
+.board-task-card > .task-topic { display:block; margin-top:6px; padding:2px 8px; border:1px solid var(--rule); border-radius:6px; background:none; color:var(--soft); font:inherit; font-size:13px; cursor:pointer; }
+.board-task-card > .task-topic:hover { color:var(--text); background:var(--hover); }
+#topic-dialog select { font:inherit; font-size:16px; width:100%; min-width:0; color:var(--text); background:var(--ink); border:1px solid var(--rule); border-radius:6px; padding:8px; }
+#agent-tabs #topic-picker { flex:1 1 90px; min-width:0; max-width:340px; font:inherit; font-size:max(16px,calc(16px * var(--font-scale))); color:var(--text); background:var(--card); border:1px solid var(--rule); border-radius:6px; padding:5px 8px; text-overflow:ellipsis; }
 #agent-tabs #topics-working { color:var(--done); }
 #agent-tabs #new-topic { margin-left:auto; border-color:var(--rule); background:var(--card); }
 .topic-notes { display:flex; flex-wrap:wrap; gap:4px 12px; }

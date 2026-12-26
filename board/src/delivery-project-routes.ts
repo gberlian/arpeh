@@ -28,7 +28,9 @@ import {
 import {
   ChatError,
   checkoutPath,
+  attachTopic,
   createProjectTopic,
+  openCardTopic,
   enableDeliveryAgent,
   getProjectChat,
   listProjectChats,
@@ -708,13 +710,15 @@ export async function handleDeliveryProjects(
       const body = await req.json().catch(() => null);
       if (!body || typeof body !== "object" || Array.isArray(body))
         throw new DeliveryError("Invalid request.");
-      const topic = await createProjectTopic(
-        root,
-        ray!,
-        getBoardProject(root, ray!, id),
-        body,
-        { by: memberName(req), author: memberAuthor(req) },
-      );
+      const board = getBoardProject(root, ray!, id),
+        who = { by: memberName(req), author: memberAuthor(req) };
+      // {topic, card} moves a topic under a card; {card} alone is Discuss on that card; {title} starts a named topic.
+      const topic =
+        body.topic !== undefined
+          ? attachTopic(root, ray!, board, body.topic, body.card)
+          : body.card && body.title === undefined
+            ? await openCardTopic(root, ray!, board, body.card, who)
+            : await createProjectTopic(root, ray!, board, body, who);
       return Response.json(
         { id: topic.id, title: topic.title },
         { status: 201 },

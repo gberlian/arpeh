@@ -1,5 +1,6 @@
 /** @jsxImportSource tradjs/client */
 import { render } from "tradjs/client";
+import { laneTitle, type Lane } from "../card-lane.ts";
 
 type TopicSource = { chat: string; turn: string; sender: string; text: string };
 /** A project's chats as its topic picker shows them. The first one has no topic and is called General. */
@@ -11,7 +12,7 @@ export type TopicChat = {
   queued?: boolean;
   quotaWait?: unknown;
   conflict?: string[];
-  topic?: { by?: string; from?: TopicSource };
+  topic?: { by?: string; card?: string; from?: TopicSource };
 };
 
 export const topicName = (chat: TopicChat) =>
@@ -24,6 +25,48 @@ const topicState = (chat: TopicChat) =>
       : chat.conflict
         ? "Conflict"
         : "";
+
+/** A requirement card as the topic controls show it. */
+export type TopicCard = { id: string; text: string; lane: Lane };
+const LANES: Lane[] = ["failing", "inbox", "passing"];
+const short = (text: string, most: number) =>
+  text.length > most ? text.slice(0, most - 1).trimEnd() + "…" : text;
+/** On a requirement card: start its topic, or open the one it has and say what it is doing. */
+export const cardTopicLabel = (chat?: TopicChat) =>
+  chat
+    ? ["Open topic", topicState(chat)].filter(Boolean).join(" · ")
+    : "Discuss";
+const topicOption = (chat: TopicChat) => (
+  <option key={chat.id} value={chat.id}>
+    {[topicName(chat), topicState(chat)].filter(Boolean).join(" · ")}
+  </option>
+);
+/** Topics under the status of their card; one whose card is not on the board is under No card. */
+function topicGroups(topics: TopicChat[], cards: TopicCard[]) {
+  const place = (chat: TopicChat) =>
+    cards.findIndex((card) => card.id === chat.topic?.card);
+  return [
+    ...LANES.map((lane) => ({
+      label: laneTitle(lane),
+      chats: topics
+        .filter((chat) => cards[place(chat)]?.lane === lane)
+        .sort((a, b) => place(a) - place(b)),
+    })),
+    { label: "No card", chats: topics.filter((chat) => place(chat) < 0) },
+  ].filter((group) => group.chats.length);
+}
+const cardOptions = (cards: TopicCard[]) => [
+  <option key="none" value="">
+    No card
+  </option>,
+  ...LANES.flatMap((lane) => cards.filter((card) => card.lane === lane)).map(
+    (card) => (
+      <option key={card.id} value={card.id}>
+        {laneTitle(card.lane) + " · " + short(card.text, 90)}
+      </option>
+    ),
+  ),
+];
 
 export function topicHref(
   ray: string,
@@ -49,6 +92,10 @@ export function topicBar(props: {
   active: string;
   pick: (id: string) => void;
   start: () => void;
+  cards: TopicCard[];
+  mayChange: boolean;
+  attach: (card: string) => void;
+  openCard: (card: string) => void;
 }) {
   const general = props.chats.filter((chat) => !chat.topic),
     topics = props.chats.filter((chat) => chat.topic).reverse();
@@ -56,6 +103,7 @@ export function topicBar(props: {
     (chat) => chat.busy && chat.id !== props.active,
   );
   const open = props.chats.find((chat) => chat.id === props.active);
+  const card = props.cards.find((item) => item.id === open?.topic?.card);
   return (
     <>
       <select
@@ -66,10 +114,11 @@ export function topicBar(props: {
           props.pick((e.currentTarget as HTMLSelectElement).value)
         }
       >
-        {[...general, ...topics].map((chat) => (
-          <option key={chat.id} value={chat.id}>
-            {[topicName(chat), topicState(chat)].filter(Boolean).join(" · ")}
-          </option>
+        {general.map(topicOption)}
+        {topicGroups(topics, props.cards).map((group) => (
+          <optgroup key={group.label} label={group.label}>
+            {group.chats.map(topicOption)}
+          </optgroup>
         ))}
       </select>
       {others.length ? (
@@ -104,6 +153,29 @@ export function topicBar(props: {
       <button key="new" id="new-topic" type="button" onClick={props.start}>
         New topic
       </button>
+      {open?.topic ? (
+        <span key="card" class="topic-card">
+          <select
+            id="topic-card"
+            aria-label="Requirement card of this topic"
+            disabled={props.mayChange ? undefined : true}
+            onChange={(e: Event) =>
+              props.attach((e.currentTarget as HTMLSelectElement).value)
+            }
+          >
+            {cardOptions(props.cards)}
+          </select>
+          {card ? (
+            <button
+              id="open-topic-card"
+              type="button"
+              onClick={() => props.openCard(card.id)}
+            >
+              Open card
+            </button>
+          ) : null}
+        </span>
+      ) : null}
     </>
   );
 }
@@ -175,7 +247,8 @@ export function topicNotes(
 
 export function openTopicDialog(
   from: { sender: string; text: string } | null,
-  create: (title: string) => Promise<void>,
+  cards: TopicCard[],
+  create: (title: string, card: string) => Promise<void>,
 ) {
   const dialog = document.createElement("dialog");
   dialog.id = "topic-dialog";
@@ -193,12 +266,24 @@ export function openTopicDialog(
     button.disabled = true;
     said.textContent = "Preparing the topic…";
     try {
-      await create(String(new FormData(form).get("title") || "").trim());
+      const sent = new FormData(form);
+      await create(
+        String(sent.get("title") || "").trim(),
+        String(sent.get("card") || ""),
+      );
       dialog.close();
     } catch (error) {
       said.textContent = (error as Error).message;
       button.disabled = false;
     }
+  }
+  let filled = "";
+  function nameFromCard(e: Event) {
+    const id = (e.currentTarget as HTMLSelectElement).value,
+      card = cards.find((item) => item.id === id),
+      name = dialog.querySelector("input")!;
+    if (name.value && name.value !== filled) return;
+    name.value = filled = card ? short(card.text, 80) : "";
   }
   const first = from?.text.trim().split(String.fromCharCode(10))[0] || "";
   render(
@@ -209,6 +294,14 @@ export function openTopicDialog(
           <small>{from.sender}</small>
           <p>{from.text.slice(0, 300)}</p>
         </blockquote>
+      ) : null}
+      {cards.length ? (
+        <label>
+          Card
+          <select name="card" onChange={nameFromCard}>
+            {cardOptions(cards)}
+          </select>
+        </label>
       ) : null}
       <label>
         Name

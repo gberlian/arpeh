@@ -1,3 +1,5 @@
+import { boardTasks } from "../board-tasks.ts";
+import { laneTitle, taskLane } from "../card-lane.ts";
 import { FOLLOW_THROUGH } from "./follow-through.ts";
 import { remoteServiceHint } from "../remote-services.ts";
 import { fileURLToPath } from "node:url";
@@ -541,6 +543,34 @@ export function chatSetup(
 const TOPIC_LINE =
   "A project's chat can have several topics, each with its own history, branch and checkout, and they may work at the same time. Stay with this chat's topic, change only the files it needs and never edit another topic's checkout. Merges run one at a time onto the latest main branch: when main has moved, rebase onto it and run the tests on the result before you merge. On a conflict keep both sides' intent; never overwrite the other topic's change.";
 
+/** Owner 26 Dec: a topic about a requirement card carries that card as it is now in every request. */
+function topicCard(root: string, ray: string, project: string, id?: string) {
+  if (!id) return "";
+  const task = boardTasks(root, ray, project, true).find(
+    (item) => item.id === id,
+  );
+  if (!task)
+    return "This topic was about a requirement card that is no longer on the board.";
+  const cut = (text: string, most: number) =>
+    text.length > most ? text.slice(0, most) + "…" : text;
+  const run = task.verdict;
+  return [
+    "This topic is about one requirement card, shown here as it is now. Discuss and build that requirement in this topic, keep the card's words and check true to what the owner decides here, and add no second card for it.",
+    `Card ${task.id} (${laneTitle(taskLane(task))}): ${task.text}`,
+    task.details ? "Details: " + task.details : "",
+    task.script
+      ? "Its check:\n" + cut(task.script, 8000)
+      : "It has no check yet.",
+    run
+      ? `Its last result (exit ${run.exit}, ${run.at}):\n${cut(run.output, 2000)}`
+      : task.script
+        ? "Its check has not run yet."
+        : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 export function projectChatPrompt(
   ray: string,
   chat: ProjectChat,
@@ -591,6 +621,7 @@ export function projectChatPrompt(
       "You are this project's Apetown agent. Work from your context file and the owner's new message.",
       "Use bash (run) in your own checkout. Give a test run or a build the time it needs (up to 1800 s, named in reason), everything else 60 s or less. The inbox, cards, checks and decisions the owner asks about are the Apetown board: read them with board_status, not files in the checkout.",
       TOPIC_LINE,
+      topicCard(root, ray, projectId, chat.topic?.card),
       FOLLOW_THROUGH,
       BATCH_LINE,
       DELIVERY_LINE,

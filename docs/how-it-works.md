@@ -4,7 +4,7 @@
 |---|---|
 | Board | One server on this computer: workspaces, projects, chats, requirement cards, Results, subscriptions |
 | Services | The owner checks local previews and linked server apps. The board can transfer a running Mac preview to bgrun. Only confirmed bgrun links offer remote controls |
-| Project agent | Works in the project's chat, which has General and any number of named topics. Each topic has its own history, queue and checkout; up to three work at once and merge one at a time into the project's main branch |
+| Project agent | Works in the project's chat, which has General and any number of named topics, each about a requirement card or none. Each topic has its own history, queue and checkout; up to three work at once and merge one at a time into the project's main branch |
 | Checks | One bash command per requirement card, run after every turn |
 
 A request: the owner writes on the workspace page → the board picks the project → that project's agent runs a turn → the board commits, merges and runs the checks → cards move between Inbox, Failing and Passing.

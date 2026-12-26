@@ -1,8 +1,10 @@
 /** @jsxImportSource tradjs/client */
 // @ts-nocheck Not typed yet: parts move from here into typed modules one at a time.
 import {
+  cardTopicLabel,
   openTopicDialog,
   topicBar,
+  topicHref,
   topicLinks,
   topicNotes,
 } from "./topics.tsx";
@@ -7829,11 +7831,24 @@ export async function mountWorkspaceLegacy({
         active: activeChat,
         pick: pickTopic,
         start: () => startTopic(null),
+        cards: topicCards(),
+        mayChange: canTalk(),
+        attach: attachTopicCard,
+        openCard: (id) => {
+          const task = projectCards().find((item) => item.id === id);
+          if (task) inspectBoardTask(task);
+        },
       }),
       agentTabs,
     );
     const picker = agentTabs.querySelector("#topic-picker");
     if (picker && picker.value !== activeChat) picker.value = activeChat;
+    const cardPicker = agentTabs.querySelector("#topic-card");
+    if (cardPicker) {
+      const card = chats.find((chat) => chat.id === activeChat)?.topic?.card;
+      cardPicker.value = card || "";
+      if (cardPicker.selectedIndex < 0) cardPicker.value = "";
+    }
   }
   function projectChatOptionsForBoard() {
     return parallelChats.filter(
@@ -7904,6 +7919,90 @@ export async function mountWorkspaceLegacy({
     if (push) url.hash = "";
     history[push ? "pushState" : "replaceState"](history.state, "", url);
   }
+  // Owner 26 Dec: topics are structured around the project's requirement cards.
+  function projectCards() {
+    const project = deliveryData?.projects.find(
+      (item) => item.id === selectedProject,
+    );
+    return (project?.tasks || []).filter((task) => !task.archived);
+  }
+  function topicCards() {
+    return projectCards().map((task) => ({
+      id: task.id,
+      text: String(task.text),
+      lane: taskLane(task),
+    }));
+  }
+  /** The topic of a card; the most recently used one when several are about it. */
+  function cardTopic(card) {
+    return parallelChats
+      .filter((chat) => chat.topic?.card === card)
+      .sort((a, b) =>
+        String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")),
+      )[0];
+  }
+  async function attachTopicCard(card) {
+    const topic = activeChat;
+    try {
+      await projectAction(deliveryUrl + "/" + selectedProject + "/topics", {
+        topic,
+        card,
+      });
+    } catch (error) {
+      composerState().status = error.message;
+      paintComposer();
+    }
+    await loadParallelChats();
+    renderAgentTabs();
+  }
+  /** Opens a topic that was just made or belongs to a card, once the chat list has it. */
+  async function showTopic(id, project) {
+    const listed = () => parallelChats.some((chat) => chat.id === id);
+    for (let i = 0; i < 12 && !listed(); i++) {
+      if (i) await new Promise((done) => setTimeout(done, 400));
+      await loadParallelChats();
+    }
+    if (selectedProject !== project || workspaceView) return;
+    pickTopic(id);
+    if (projectDetail !== "chat") showProjectDetails("chat");
+    else if (phoneLayout.matches) setMobilePane("agents");
+    chatText.focus();
+  }
+  /** Discuss on a card: its own topic, made the first time. */
+  async function discussCard(button, card, project) {
+    const label = button.textContent;
+    let said = label;
+    button.disabled = true;
+    button.textContent = "Opening…";
+    try {
+      const topic =
+        cardTopic(card) ||
+        (await projectAction(deliveryUrl + "/" + project + "/topics", {
+          card,
+        }));
+      if (workspaceView || selectedProject !== project) {
+        location.href = topicHref(RAY, project, topic.id);
+        return;
+      }
+      button.closest("details")?.removeAttribute("open");
+      if (!panel.hidden) {
+        // Closing the window steps back in the history; the topic's own address comes after that.
+        const back =
+          history.state?.boardModal &&
+          new Promise((done) =>
+            window.addEventListener("popstate", done, { once: true }),
+          );
+        closePanel();
+        await back;
+      }
+      await showTopic(topic.id, project);
+    } catch (error) {
+      said = error.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = said;
+    }
+  }
   function pickTopic(id) {
     const chat = parallelChats.find((item) => item.id === id);
     if (!chat) return;
@@ -7918,19 +8017,17 @@ export async function mountWorkspaceLegacy({
         sender: turn.sender || turn.by || "Owner",
         text: turn.text || "",
       },
-      async (title) => {
+      topicCards(),
+      async (title, card) => {
         const made = await projectAction(
           deliveryUrl + "/" + project + "/topics",
-          turn ? { title, from: turn.id } : { title },
+          {
+            title,
+            ...(card ? { card } : {}),
+            ...(turn ? { from: turn.id } : {}),
+          },
         );
-        const listed = () => parallelChats.some((chat) => chat.id === made.id);
-        for (let i = 0; i < 12 && !listed(); i++) {
-          if (i) await new Promise((done) => setTimeout(done, 400));
-          await loadParallelChats();
-        }
-        if (selectedProject !== project || workspaceView) return;
-        pickTopic(made.id);
-        chatText.focus();
+        await showTopic(made.id, project);
       },
     );
   }
@@ -8191,6 +8288,10 @@ export async function mountWorkspaceLegacy({
       chatPicker.value = activeChat;
       renderAgentTabs();
       if (before !== activeCards(parallelChats)) refreshBoardActivity();
+      if (!TASK_BOARD && deliveryData) {
+        renderDeliveryBoard();
+        refreshBoardTaskPanel();
+      }
       if (panelCard?.c && panelCard.id) drawCardChats();
     } catch {}
   }
@@ -11694,6 +11795,7 @@ export async function mountWorkspaceLegacy({
     }
   }
   function taskNode(task) {
+    const topic = cardTopic(task.id);
     const writing = task.checking || writingChecks.has(task.id);
     // Owner 8 Dec ("bun test v1.4.3 … after each passing card"): the card shows checkLine's one telling line of its last run
     // (a test count when it passed, the first error when it failed), never the first line of the output.
@@ -11725,6 +11827,17 @@ export async function mountWorkspaceLegacy({
           >
             {String(info)}
           </small>
+        ) : null}
+        {topic ? (
+          <button
+            type="button"
+            class="task-topic"
+            data-card-action="discuss"
+            data-task-ref={task.id}
+            data-task-project={task.project}
+          >
+            {cardTopicLabel(topic)}
+          </button>
         ) : null}
       </div>
     );
@@ -12042,6 +12155,11 @@ export async function mountWorkspaceLegacy({
       <details class="row-menu card-menu">
         <summary aria-label={"Actions for " + title.slice(0, 80)}>⋯</summary>
         <div>
+          {canTalk() ? (
+            <button type="button" data-card-action="discuss" {...attrs}>
+              {cardTopicLabel(cardTopic(attrs["data-task-ref"]))}
+            </button>
+          ) : null}
           <button
             type="button"
             data-card-action="copy"
@@ -12062,6 +12180,10 @@ export async function mountWorkspaceLegacy({
       return;
     }
     const { taskRef, taskProject } = button.dataset;
+    if (button.dataset.cardAction === "discuss") {
+      await discussCard(button, taskRef, taskProject);
+      return;
+    }
     const card = button.closest(".board-task-card");
     // The card leaves its lane at once; it comes back with the error if the delete fails.
     if (card) card.hidden = true;
@@ -12308,6 +12430,11 @@ export async function mountWorkspaceLegacy({
       data,
       project?.id,
       deliveryError,
+      parallelChats.flatMap((chat) =>
+        chat.topic?.card
+          ? [[chat.id, chat.topic.card, cardTopicLabel(chat)]]
+          : [],
+      ),
       [...taskErrors],
       P?.editEnabled,
       P?.results,
@@ -12315,6 +12442,7 @@ export async function mountWorkspaceLegacy({
     ]);
     if (signature === deliverySignature) return;
     deliverySignature = signature;
+    renderAgentTabs();
     if (workspaceView) {
       const grid = document.createElement("div");
       tradRender(
@@ -12928,13 +13056,15 @@ export async function mountWorkspaceLegacy({
       if (refocus) rpm.querySelector(".task-add textarea")?.focus();
     }
   });
+  const cardSignature = (task) =>
+    JSON.stringify([task, cardTopicLabel(cardTopic(task.id))]);
   function refreshBoardTaskPanel() {
     if (!panelCard?.boardTask || panelCard.checking || panelCard.editing)
       return;
     const task = deliveryData?.projects
       .find((project) => project.id === panelCard.project)
       ?.tasks.find((item) => item.id === panelCard.boardTask);
-    if (task && JSON.stringify(task) !== panelCard.signature)
+    if (task && cardSignature(task) !== panelCard.signature)
       inspectBoardTask(task, true);
   }
   // A check's output as printed: ANSI colour codes stripped, line breaks kept, exit code and duration on top, scrolling
@@ -13087,7 +13217,7 @@ export async function mountWorkspaceLegacy({
     if (!reopen) beginPanel({ boardTask: task.id, project: task.project });
     panel.classList.toggle("wide", true);
     const session = panelCard;
-    session.signature = JSON.stringify(task);
+    session.signature = cardSignature(task);
     const verdict = task.verdict;
     const project = deliveryData?.projects.find(
       (item) => item.id === task.project,
@@ -13232,6 +13362,11 @@ export async function mountWorkspaceLegacy({
         {result}
         <div key="rerun" class="task-detail-actions">
           {rerun}
+          {canTalk() ? (
+            <button type="button" data-discuss-card="1">
+              {cardTopicLabel(cardTopic(task.id))}
+            </button>
+          ) : null}
           <button type="button" class="quiet" data-copy-task-ref="1">
             Copy reference
           </button>
@@ -13258,6 +13393,11 @@ export async function mountWorkspaceLegacy({
         ) : null}
       </div>,
     );
+    pbody
+      .querySelector("[data-discuss-card]")
+      ?.addEventListener("click", (e) => {
+        void discussCard(e.currentTarget, task.id, task.project);
+      });
     highlightBash(pbody.querySelector('[data-scroll-key="task-script"]'));
     pbody
       .querySelector("[data-copy-task-ref]")

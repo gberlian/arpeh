@@ -117,7 +117,7 @@ import {
 import { taskToolTitle } from "../board-tasks.ts";
 import { turnErrorSummary } from "./model-fetch.ts";
 import { turnProduced, type Changed } from "./turn-produced.ts";
-import { boardTasks } from "../board-tasks.ts";
+import { boardTask, boardTasks } from "../board-tasks.ts";
 
 export const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 type Card = {
@@ -128,6 +128,8 @@ type Card = {
 };
 /** Where a topic came from: who started it and, when it began at a message, only that message and its reply. */
 export type ChatTopic = {
+  /** The requirement card this topic is about (owner 26 Dec). */
+  card?: string;
   by?: string;
   author?: string;
   from?: {
@@ -1099,7 +1101,7 @@ export async function createProjectTopic(
   root: string,
   ray: string,
   project: DeliveryProject,
-  input: { title?: unknown; from?: unknown },
+  input: { title?: unknown; from?: unknown; card?: unknown },
   who: { by?: string; author?: string } = {},
 ) {
   const title =
@@ -1108,6 +1110,9 @@ export async function createProjectTopic(
       : "";
   if (!title || title.length > 80)
     throw new ChatError("Enter a topic name of up to 80 characters.");
+  const card = input.card
+    ? boardTask(root, ray, project.id, String(input.card)).id
+    : undefined;
   const general = await enableDeliveryAgent(root, ray, project);
   let from: ChatTopic["from"];
   if (input.from !== undefined) {
@@ -1139,10 +1144,66 @@ export async function createProjectTopic(
       topic: {
         ...(who.by ? { by: who.by, author: who.author } : {}),
         ...(from ? { from } : {}),
+        ...(card ? { card } : {}),
       },
     },
     project,
   );
+}
+
+const startingCards = new Map<string, Promise<ProjectChat>>();
+/** Discuss on a requirement card: its most recently used topic, or a new one named after the card. */
+export async function openCardTopic(
+  root: string,
+  ray: string,
+  project: DeliveryProject,
+  cardId: unknown,
+  who: { by?: string; author?: string } = {},
+) {
+  const card = boardTask(root, ray, project.id, String(cardId));
+  const key = directory(root, ray, card.id),
+    starting = startingCards.get(key);
+  if (starting) return starting;
+  const made = listProjectChats(root, ray).find(
+    (chat) => chat.projectId === project.id && chat.topic?.card === card.id,
+  );
+  if (made) return getProjectChat(root, ray, made.id);
+  const words = card.text.replace(/\s+/g, " ").trim();
+  const start = createProjectTopic(
+    root,
+    ray,
+    project,
+    {
+      title: words.length > 80 ? words.slice(0, 79).trimEnd() + "…" : words,
+      card: card.id,
+    },
+    who,
+  );
+  startingCards.set(key, start);
+  void start.finally(() => startingCards.delete(key)).catch(() => {});
+  return start;
+}
+/** Puts an existing topic under a requirement card, or under none; its history and links stay as they are. */
+export function attachTopic(
+  root: string,
+  ray: string,
+  project: DeliveryProject,
+  id: unknown,
+  cardId: unknown,
+) {
+  const file =
+      typeof id === "string" && CHAT_ID.test(id)
+        ? path.join(directory(root, ray, id), "chat.json")
+        : "",
+    chat = file ? read<ProjectChat>(file) : undefined;
+  if (!chat?.topic || chat.projectId !== project.id)
+    throw new ChatError("This topic is not in this project.", 404);
+  const card = cardId
+    ? boardTask(root, ray, project.id, String(cardId)).id
+    : undefined;
+  const next: ProjectChat = { ...chat, topic: { ...chat.topic, card } };
+  save(file, next);
+  return next;
 }
 
 /** How many topics of one project work at the same time, General included; a message over it waits in its topic. */
@@ -1319,6 +1380,7 @@ export function listProjectChats(root: string, ray: string) {
             ? {
                 topic: {
                   by: chat.topic.by,
+                  card: chat.topic.card,
                   ...(chat.topic.from
                     ? {
                         from: {
