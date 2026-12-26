@@ -73,7 +73,11 @@ test(
         await page.setRequestInterception(true);
         page.on("request", (r) => {
           const go = () => void r.continue().catch(() => {});
-          if (r.method() !== "POST" || !/[/]chats[/][^/?]+$/.test(r.url()))
+          // Until the list of chats has loaded, a message takes the route of the first one in a project.
+          if (
+            r.method() !== "POST" ||
+            !/[/](chats[/][^/?]+|projects[/][^/?]+[/]chat)$/.test(r.url())
+          )
             return go();
           if (mode === "slow") setTimeout(go, 3000);
           if (mode === "unheard")
