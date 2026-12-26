@@ -539,23 +539,23 @@ export function chatSetup(
   ].join("\n");
 }
 
-/** Owner 25 Dec: topics of one project work side by side, each in its own checkout. */
+/** Owner 25 Dec: a project's chat and its cards' chats work side by side, each in its own checkout. */
 const TOPIC_LINE =
-  "A project's chat can have several topics, each with its own history, branch and checkout, and they may work at the same time. Stay with this chat's topic, change only the files it needs and never edit another topic's checkout. Merges run one at a time onto the latest main branch: when main has moved, rebase onto it and run the tests on the result before you merge. On a conflict keep both sides' intent; never overwrite the other topic's change.";
+  "The project's own chat and each requirement card's chat have their own history, branch and checkout, and they may work at the same time; the owner opens each from the tree on the left of the board. Stay with what this chat is about, change only the files it needs and never edit another chat's checkout. Merges run one at a time onto the latest main branch: when main has moved, rebase onto it and run the tests on the result before you merge. On a conflict keep both sides' intent; never overwrite the other chat's change.";
 
-/** Owner 26 Dec: a topic about a requirement card carries that card as it is now in every request. */
+/** Owner 26 Dec: a chat about a requirement card carries that card as it is now in every request. */
 function topicCard(root: string, ray: string, project: string, id?: string) {
   if (!id) return "";
   const task = boardTasks(root, ray, project, true).find(
     (item) => item.id === id,
   );
   if (!task)
-    return "This topic was about a requirement card that is no longer on the board.";
+    return "This chat was about a requirement card that is no longer on the board.";
   const cut = (text: string, most: number) =>
     text.length > most ? text.slice(0, most) + "…" : text;
   const run = task.verdict;
   return [
-    "This topic is about one requirement card, shown here as it is now. Discuss and build that requirement in this topic, keep the card's words and check true to what the owner decides here, and add no second card for it.",
+    "This chat is about one requirement card, shown here as it is now. Discuss and build that requirement here, keep the card's words and check true to what the owner decides here, and add no second card for it.",
     `Card ${task.id} (${laneTitle(taskLane(task))}): ${task.text}`,
     task.details ? "Details: " + task.details : "",
     task.script

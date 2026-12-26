@@ -1,7 +1,7 @@
 /** Owner 26 Dec: the board's left side is one tree of every workspace the person can open, its projects and their
  * requirement cards. The page polls this small list instead of every workspace's whole board. */
 import { boardTasks } from "./board-tasks.ts";
-import type { TreeWorkspace } from "./board-tree-types.ts";
+import type { TreeChat, TreeWorkspace } from "./board-tree-types.ts";
 import { taskLane } from "./card-lane.ts";
 import { answerBySignature } from "./conditional.ts";
 import { boardProjects } from "./delivery-projects.ts";
@@ -19,6 +19,30 @@ const built = new Map<
 >();
 const light = (on: boolean) => (on ? { working: true as const } : {});
 
+/** Chats that neither the project's row nor a card's row opens, so each one still has a row of its own. */
+function otherChats(
+  chats: ReturnType<typeof listProjectChats>,
+  cards: Set<string>,
+): TreeChat[] {
+  const opened = new Set<string>();
+  return chats
+    .filter((chat) => chat.topic)
+    .sort((a, b) =>
+      String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")),
+    )
+    .filter((chat) => {
+      const card = chat.topic?.card;
+      if (!card || !cards.has(card) || opened.has(card)) return true;
+      opened.add(card);
+      return false;
+    })
+    .map((chat) => ({
+      id: chat.id,
+      title: chat.title,
+      ...light(!!chat.running),
+    }));
+}
+
 function buildBranch(root: string, ray: string): Branch {
   const chats = listProjectChats(root, ray),
     running = chats.filter((chat) => chat.running);
@@ -31,19 +55,27 @@ function buildBranch(root: string, ray: string): Branch {
   return {
     ...light(running.length > 0),
     projects: boardProjects(root, ray)
-      .map((project) => ({
-        id: project.id,
-        title: project.title,
-        ...light(running.some((chat) => chat.projectId === project.id)),
-        cards: boardTasks(root, ray, project.id, true)
+      .map((project) => {
+        const cards = boardTasks(root, ray, project.id, true)
           .filter((task) => !("archived" in task && task.archived))
           .map((task) => ({
             id: task.id,
             text: String(task.text).split("\n", 1)[0]!.slice(0, 160),
             lane: taskLane(task),
             ...light(running.some((chat) => chat.topic?.card === task.id)),
-          })),
-      }))
+          }));
+        const other = otherChats(
+          chats.filter((chat) => chat.projectId === project.id),
+          new Set(cards.map((card) => card.id)),
+        );
+        return {
+          id: project.id,
+          title: project.title,
+          ...light(running.some((chat) => chat.projectId === project.id)),
+          cards,
+          ...(other.length ? { chats: other } : {}),
+        };
+      })
       .sort((a, b) => newest(b.id).localeCompare(newest(a.id))),
   };
 }

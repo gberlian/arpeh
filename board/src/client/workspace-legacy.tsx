@@ -2,8 +2,6 @@
 // @ts-nocheck Not typed yet: parts move from here into typed modules one at a time.
 import {
   cardTopicLabel,
-  openTopicDialog,
-  topicBar,
   topicHref,
   topicLinks,
   topicNotes,
@@ -7483,7 +7481,6 @@ export async function mountWorkspaceLegacy({
   }
   let chatListUrl = "/api/rays/" + encodeURIComponent(RAY) + "/chats";
   const chatPicker = document.getElementById("workspace-chats");
-  const agentTabs = document.getElementById("agent-tabs");
   const workspaceLayout = document.getElementById("project-layout");
   const phoneLayout = matchMedia("(max-width:900px)");
   const newChatButton = document.getElementById("new-chat");
@@ -7896,57 +7893,6 @@ export async function mountWorkspaceLegacy({
     } catch {}
     workspaceLayout.classList.toggle("agents-view", last !== "overview");
   }
-  // Owner 25 Dec: a project's chat has topics; the row above it picks one, shows what the others do and starts a new one.
-  /** The tree already names the open card, so its chat needs the topic row only with several topics or one named otherwise. */
-  function topicRowNeeded(chats) {
-    if (!selectedCard) return true;
-    const topic = chats.find((chat) => chat.id === activeChat),
-      plain = (text) =>
-        String(text || "")
-          .replace(/\s+/g, " ")
-          .replace(/…$/, "")
-          .trim();
-    return (
-      !!topic &&
-      !!openTask() &&
-      (chats.filter((chat) => chat.topic?.card === selectedCard).length > 1 ||
-        !plain(openTask().text).startsWith(plain(topic.title)))
-    );
-  }
-  function renderAgentTabs() {
-    if (TASK_BOARD) return;
-    const chats = projectChatOptionsForBoard();
-    agentTabs.hidden =
-      !!access || workspaceView || !chats.length || !topicRowNeeded(chats);
-    if (agentTabs.hidden) return;
-    tradRender(
-      topicBar({
-        ray: RAY,
-        chats,
-        active: activeChat,
-        pick: pickTopic,
-        start: () => startTopic(null),
-        cards: topicCards(),
-        mayChange: canTalk(),
-        attach: attachTopicCard,
-        openCard: (id) => {
-          openPlace(
-            { ray: RAY, project: selectedProject, card: id },
-            { pane: "check", topic: activeChat },
-          );
-        },
-      }),
-      agentTabs,
-    );
-    const picker = agentTabs.querySelector("#topic-picker");
-    if (picker && picker.value !== activeChat) picker.value = activeChat;
-    const cardPicker = agentTabs.querySelector("#topic-card");
-    if (cardPicker) {
-      const card = chats.find((chat) => chat.id === activeChat)?.topic?.card;
-      cardPicker.value = card || "";
-      if (cardPicker.selectedIndex < 0) cardPicker.value = "";
-    }
-  }
   function projectChatOptionsForBoard() {
     return parallelChats.filter(
       (chat) => selectedProject && chat.projectId === selectedProject,
@@ -7966,7 +7912,6 @@ export async function mountWorkspaceLegacy({
         // What was typed elsewhere stays there: this chat starts with its own draft.
         if (composerKept && !activeChat) chatText.value = composerState().text;
         paintComposer();
-        renderAgentTabs();
       }
       return;
     }
@@ -7993,7 +7938,7 @@ export async function mountWorkspaceLegacy({
       ? "This workspace needs an AI connection."
       : "Select a project to start a chat.";
     projectConnect.hidden = !project || !P?.editEnabled;
-    // The first message about a card goes to General's model, so that is the one shown before it.
+    // The first message about a card goes to the project chat's model, so that is the one shown before it.
     const start = selectedCard
       ? JSON.stringify([primary?.model, primary?.effort])
       : "";
@@ -8019,13 +7964,12 @@ export async function mountWorkspaceLegacy({
       selectWorkspaceChat(selected?.id || "");
     else {
       paintComposer();
-      renderAgentTabs();
     }
     if (selected) topicAddress(selected);
     tree?.paint();
     if (missing) {
       composerState().status =
-        "That topic is not in this project any more. This is General.";
+        "That chat is no longer in this project. This is the project's own chat.";
       paintComposer();
     }
   }
@@ -8051,6 +7995,16 @@ export async function mountWorkspaceLegacy({
     project: workspaceView ? "" : selectedProject,
     card: workspaceView ? "" : selectedCard,
   });
+  /** The open chat when the tree lists it by itself: one about no card, or an older one of a card. */
+  function ownRowChat() {
+    const id = askedTopic || activeChat;
+    return treeList
+      .find((item) => item.ray === RAY)
+      ?.projects.find((item) => item.id === selectedProject)
+      ?.chats?.some((chat) => chat.id === id)
+      ? id
+      : "";
+  }
   function openTask() {
     return selectedCard && !workspaceView
       ? projectCards().find((task) => task.id === selectedCard)
@@ -8063,13 +8017,6 @@ export async function mountWorkspaceLegacy({
     );
     return (project?.tasks || []).filter((task) => !task.archived);
   }
-  function topicCards() {
-    return projectCards().map((task) => ({
-      id: task.id,
-      text: String(task.text),
-      lane: taskLane(task),
-    }));
-  }
   /** The topic of a card; the most recently used one when several are about it. */
   function cardTopic(card) {
     return parallelChats
@@ -8078,65 +8025,11 @@ export async function mountWorkspaceLegacy({
         String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")),
       )[0];
   }
-  async function attachTopicCard(card) {
-    const topic = activeChat;
-    try {
-      await projectAction(deliveryUrl + "/" + selectedProject + "/topics", {
-        topic,
-        card,
-      });
-    } catch (error) {
-      composerState().status = error.message;
-      paintComposer();
-    }
-    await loadParallelChats();
-    renderAgentTabs();
-  }
-  /** Opens a topic that was just made, once the chat list has it. */
-  async function showTopic(id, project) {
-    const listed = () => parallelChats.some((chat) => chat.id === id);
-    for (let i = 0; i < 12 && !listed(); i++) {
-      if (i) await new Promise((done) => setTimeout(done, 400));
-      await loadParallelChats();
-    }
-    if (selectedProject !== project || workspaceView) return;
-    pickTopic(id);
-    chatText.focus();
-  }
   /** Discuss on a card opens the card's own chat. */
   function discussCard(button, card, project) {
     button.closest("details")?.removeAttribute("open");
     openPlace({ ray: RAY, project, card });
     chatText.focus();
-  }
-  function pickTopic(id) {
-    const chat = parallelChats.find((item) => item.id === id);
-    if (chat)
-      openPlace(
-        { ray: RAY, project: chat.projectId, card: chat.topic?.card || "" },
-        { topic: chat.topic ? id : "" },
-      );
-  }
-  function startTopic(turn) {
-    const project = selectedProject;
-    openTopicDialog(
-      turn && {
-        sender: turn.sender || turn.by || "Owner",
-        text: turn.text || "",
-      },
-      topicCards(),
-      async (title, card) => {
-        const made = await projectAction(
-          deliveryUrl + "/" + project + "/topics",
-          {
-            title,
-            ...(card ? { card } : {}),
-            ...(turn ? { from: turn.id } : {}),
-          },
-        );
-        await showTopic(made.id, project);
-      },
-    );
   }
   const canTalk = () =>
     !access && (!!P?.editEnabled || !!window.__arpehMe?.guest);
@@ -8193,7 +8086,7 @@ export async function mountWorkspaceLegacy({
       (item) => item.id === (state.model || inheritedModel),
     );
     if (!entry) return {};
-    // A card's topic starts on General's model; only a choice made for the card itself is sent.
+    // A card's chat starts on the project chat's model; only a choice made for the card itself is sent.
     if (state.id.startsWith("card:"))
       return state.model
         ? {
@@ -8417,7 +8310,6 @@ export async function mountWorkspaceLegacy({
       ];
       chatPicker.replaceChildren(...options);
       chatPicker.value = activeChat;
-      renderAgentTabs();
       if (before !== activeCards(parallelChats)) refreshBoardActivity();
       if (!TASK_BOARD && deliveryData) {
         renderDeliveryBoard();
@@ -8527,7 +8419,6 @@ export async function mountWorkspaceLegacy({
       sessionStorage.setItem("workspace-chat-" + RAY, id);
     } catch {}
     paintComposer();
-    renderAgentTabs();
     if (isParallel) void loadParallelChat();
   }
   chatPicker.onchange = () => selectWorkspaceChat(chatPicker.value);
@@ -9234,36 +9125,15 @@ export async function mountWorkspaceLegacy({
               </a>
             ) : null}
             {/* Owner 11 Dec: Delete sits in a three-dot menu that shows when the pointer is on this row. */}
-            {!live &&
-            !data.feed &&
-            (mayManage() || (data.projectId && canTalk())) ? (
+            {!live && !data.feed && mayManage() ? (
               <details key="menu" class="row-menu turn-menu">
                 <summary key="s" aria-label="Message actions">
                   ⋯
                 </summary>
                 <div key="d">
-                  {data.projectId && canTalk() ? (
-                    <button
-                      key="topic"
-                      type="button"
-                      data-start-topic={turn.id}
-                      onClick={(e) => {
-                        rowMenu.close(e.currentTarget.closest("details"));
-                        startTopic(turn);
-                      }}
-                    >
-                      Start topic
-                    </button>
-                  ) : null}
-                  {mayManage() ? (
-                    <button
-                      key="delete"
-                      type="button"
-                      data-delete-turn={turn.id}
-                    >
-                      Delete message
-                    </button>
-                  ) : null}
+                  <button key="delete" type="button" data-delete-turn={turn.id}>
+                    Delete message
+                  </button>
                 </div>
               </details>
             ) : null}
@@ -12645,11 +12515,6 @@ export async function mountWorkspaceLegacy({
     const editing =
       rpm.contains(active) && active.matches(".task-add textarea");
     paintWorkspaceTarget(projects);
-    const lanes = JSON.stringify(topicCards());
-    if (lanes !== deliveryTabs.lanes) {
-      deliveryTabs.lanes = lanes;
-      renderAgentTabs();
-    }
     // The overview is drawn when its tab is open, so moving between chats never waits for it.
     if (paneName() !== "overview") return;
     // Editing rights come with the workspace data a moment after the projects; drawing before them would push the cards
@@ -12671,7 +12536,6 @@ export async function mountWorkspaceLegacy({
     ]);
     if (signature === deliverySignature) return;
     deliverySignature = signature;
-    renderAgentTabs();
     if (workspaceView) {
       const grid = document.createElement("div");
       tradRender(
@@ -12996,7 +12860,10 @@ export async function mountWorkspaceLegacy({
       return;
     openPlace(next, { push: false, topic, pane });
   });
-  function openPlace(next, { push = true, pane = "chat", topic = "" } = {}) {
+  function openPlace(
+    next,
+    { push = true, pane = "chat", topic = next?.topic || "" } = {},
+  ) {
     if (TASK_BOARD || access || !next) return;
     cancelChatDictation();
     composerState().text = chatText.value;
@@ -13073,9 +12940,11 @@ export async function mountWorkspaceLegacy({
     const id = !next.project
       ? shelf(next.ray).agent || (next.ray === RAY && workspaceAgentChat)
       : chats.find((chat) =>
-          next.card
-            ? chat.topic?.card === next.card
-            : chat.projectId === next.project && !chat.topic,
+          next.topic
+            ? chat.id === next.topic
+            : next.card
+              ? chat.topic?.card === next.card
+              : chat.projectId === next.project && !chat.topic,
         )?.id;
     const url = base + "/chats/" + id;
     if (id && !held(url)) void ask(url);
@@ -17035,7 +16904,7 @@ export async function mountWorkspaceLegacy({
       host: treeHost,
       shell: document.querySelector(".board-shell"),
       toggle: pickBtn,
-      place,
+      place: () => ({ ...place(), topic: workspaceView ? "" : ownRowChat() }),
       canCreate: () => !!P?.editEnabled,
       go: (next) => openPlace(next),
       near: (next) => void prefetch(next),

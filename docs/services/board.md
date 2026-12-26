@@ -40,7 +40,7 @@ Resting the cursor on a row reads what it opens.
 
 ![[../../board/src/client/workspace-legacy.tsx#prefetch]]
 
-Looking at a card creates nothing. The first message about it makes its topic.
+Looking at a card creates nothing. The first message about it makes its chat.
 
 ![[../../board/src/client/workspace-legacy.tsx#sendFirstCardMessage]]
 
@@ -111,35 +111,33 @@ The workspace agent also makes the owner's board edits itself: it creates a proj
 
 ![[../../board/src/workspace-chat.ts#scoreProjects]]
 
-## Topics in a project's chat
+## Chats of a project and its cards
 
-The row above a project's chat picks a topic, shows how many others are working and starts a new one. The project's first chat is General. A topic has its own history, context, draft, queue, branch and checkout, and its address carries `topic=<id>`. Everyone who can open the project's chat sees every message of a topic; Mine or Everyone applies to General.
+The tree opens every chat: a project's row opens the project's own chat, a card's row opens the card's chat. A chat that neither opens, one about no card or an older one of a card, has its own row under the project.
 
-![[../../board/src/client/topics.tsx#topicBar]]
+![[../../board/src/board-tree.ts#otherChats]]
 
-![[../../board/src/harness/project-chats.ts#createProjectTopic]]
+![[../../board/src/client/workspace-legacy.tsx#ownRowChat]]
 
-Topics are structured around the requirement cards. Discuss, in a card's menu and in its window, opens the card's topic and makes it the first time. The picker lists topics under Failing, Inbox, Passing or No card, by their card's status now. The selector under it shows the open topic's card and changes it.
+Each chat has its own history, context, draft, queue, branch and checkout. The address of any chat but the project's own carries `topic=<id>`, and everyone who can open the project sees all its messages; Mine or Everyone applies to the project's own chat.
+
+Discuss, in a card's menu and in its window, opens the card's chat.
 
 ![[../../board/src/harness/project-chats.ts#openCardTopic]]
 
-![[../../board/src/harness/project-chats.ts#attachTopic]]
+![[../../board/src/harness/project-chats.ts#createProjectTopic]]
 
-Every request in a card's topic carries the card's words, check and last result as they are at that moment.
+Every request in a card's chat carries the card's words, check and last result as they are at that moment.
 
 ![[../../board/src/harness/project-chat-prompt.ts#topicCard]]
 
-Start topic in a message's menu gives the new topic that message and its reply, and nothing else of the chat.
-
-![[../../board/src/harness/chat-context.ts#chatBrief]]
-
-Turns inside a topic run in order. Topics of one project run side by side up to the limit; a message over it waits and starts when a topic finishes.
+Turns inside a chat run in order. Chats of one project run side by side up to the limit; a message over it waits and starts when one finishes.
 
 ![[../../board/src/harness/project-chats.ts#TOPICS_AT_ONCE]]
 
 ![[../../board/src/harness/project-chats.ts#startWaitingTopics]]
 
-Merges into one repository run one at a time, each rebased onto the latest main branch. A conflict merges nothing: the topic shows the files, and its next turn starts by resolving them.
+Merges into one repository run one at a time, each rebased onto the latest main branch. A conflict merges nothing: the chat shows the files, and its next turn starts by resolving them.
 
 ![[../../board/src/harness/agent-merge.ts#withMergeLock]]
 

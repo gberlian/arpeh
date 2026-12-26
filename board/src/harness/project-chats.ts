@@ -1197,7 +1197,7 @@ export function attachTopic(
         : "",
     chat = file ? read<ProjectChat>(file) : undefined;
   if (!chat?.topic || chat.projectId !== project.id)
-    throw new ChatError("This topic is not in this project.", 404);
+    throw new ChatError("This chat is not in this project.", 404);
   const card = cardId
     ? boardTask(root, ray, project.id, String(cardId)).id
     : undefined;
@@ -1235,7 +1235,7 @@ function startWaitingTopics(root: string, ray: string, id: string) {
     try {
       startQueuedTurn(root, ray, other);
     } catch (error) {
-      console.error("Could not start the waiting topic:", error);
+      console.error("Could not start the waiting chat:", error);
     }
   }
 }

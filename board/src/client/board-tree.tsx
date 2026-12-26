@@ -3,7 +3,13 @@ import { render } from "tradjs/client";
 import type { TreeCard, TreeWorkspace } from "../board-tree-types.ts";
 
 /** Owner 26 Dec: one tree on the left: workspaces, their projects and their requirement cards. A row opens its own chat. */
-export type Place = { ray: string; project: string; card: string };
+export type Place = {
+  ray: string;
+  project: string;
+  card: string;
+  /** Only for a chat that has its own row: the chat's id. */
+  topic?: string;
+};
 type Row = {
   key: string;
   level: number;
@@ -23,6 +29,7 @@ export function placeUrl(place: Place, extra: Record<string, string> = {}) {
   const query = new URLSearchParams();
   if (place.project) query.set("project", place.project);
   if (place.project && place.card) query.set("card", place.card);
+  if (place.project && place.topic) query.set("topic", place.topic);
   for (const [key, value] of Object.entries(extra))
     if (value) query.set(key, value);
   const text = query.toString();
@@ -36,10 +43,13 @@ export function placeOf(url: URL): Place | null {
     ray: decodeURIComponent(ray),
     project,
     card: project ? url.searchParams.get("card") || "" : "",
+    topic: project ? url.searchParams.get("topic") || "" : "",
   };
 }
 const keyOf = (place: Place) =>
-  [place.ray, place.project, place.card].filter(Boolean).join("/");
+  [place.ray, place.project, place.topic || place.card]
+    .filter(Boolean)
+    .join("/");
 
 /** The rows in sight. A search shows every match with the project and workspace it is in. */
 export function treeRows(
@@ -57,10 +67,17 @@ export function treeRows(
         cards: words
           ? project.cards.filter((card) => hit(card.text))
           : project.cards,
+        chats: words
+          ? (project.chats ?? []).filter((chat) => hit(chat.title))
+          : (project.chats ?? []),
       }))
       .filter(
-        ({ project, cards }) =>
-          !words || cards.length || hit(project.title) || hit(name),
+        ({ project, cards, chats }) =>
+          !words ||
+          cards.length ||
+          chats.length ||
+          hit(project.title) ||
+          hit(name),
       );
     if (words && !hit(name) && !inside.length) continue;
     const wide = words ? inside.length > 0 : open.has(ray);
@@ -73,19 +90,31 @@ export function treeRows(
       working,
     });
     if (!wide) continue;
-    for (const { project, cards } of inside) {
+    for (const { project, cards, chats } of inside) {
       const key = ray + "/" + project.id,
-        shown = words ? cards.length > 0 : open.has(key);
+        shown = words ? cards.length + chats.length > 0 : open.has(key);
       rows.push({
         key,
         level: 2,
         label: project.title,
         place: { ray, project: project.id, card: "" },
-        open: project.cards.length ? shown : undefined,
+        open:
+          project.cards.length + (project.chats?.length ?? 0)
+            ? shown
+            : undefined,
         working: project.working,
         failing: project.cards.filter((card) => card.lane === "failing").length,
       });
       if (!shown) continue;
+      rows.push(
+        ...chats.map((chat) => ({
+          key: key + "/" + chat.id,
+          level: 3,
+          label: chat.title,
+          place: { ray, project: project.id, card: "", topic: chat.id },
+          working: chat.working,
+        })),
+      );
       const row = (card: TreeCard): Row => ({
         key: key + "/" + card.id,
         level: 3,

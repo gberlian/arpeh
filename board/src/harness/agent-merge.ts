@@ -427,7 +427,7 @@ export async function withMergeLock<T>(
         continue;
       }
       if (Date.now() > deadline)
-        throw Error("another topic of this project is still merging");
+        throw Error("another chat of this project is still merging");
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     try {

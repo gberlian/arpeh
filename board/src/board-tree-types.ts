@@ -5,11 +5,15 @@ export type TreeCard = {
   lane: "failing" | "inbox" | "passing";
   working?: true;
 };
+/** A chat of the project that its own row and its cards do not open: one about no card, or an older one of a card. */
+export type TreeChat = { id: string; title: string; working?: true };
 export type TreeProject = {
   id: string;
   title: string;
   working?: true;
   cards: TreeCard[];
+  /** Left out when there are none. */
+  chats?: TreeChat[];
 };
 export type TreeWorkspace = {
   ray: string;
