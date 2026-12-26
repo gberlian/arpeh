@@ -12,7 +12,7 @@ A clean installation opens the Welcome to Arpeh project on Home. The example fil
 
 ## The tree and the pane
 
-On the left, one tree lists the workspaces the signed-in person can open, their projects and each project's requirement cards with their status. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its tabs in the middle and its own chat on the right. The edge between them can be dragged, and the browser remembers the chat's width. Below 1200 pixels Chat is the first tab instead. On a phone, ☰ opens the tree as a drawer.
+On the left, one tree lists the workspaces the signed-in person can open, their projects and each project's requirement cards with their status. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its tabs in the middle and its own chat on the right. The edge between them can be dragged, and the browser remembers the chat's width. Below 1200 pixels Chat is the first tab instead. On a phone, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
 
 | Selected | Tabs |
 |---|---|
@@ -810,6 +810,20 @@ In a message the owner typed in a workspace's own chat, project_move also takes 
 
 ![[../../board/src/workspace-admin.ts#moveProject]]
 ![[../../board/src/workspace-admin.ts#movedProjectLocation]]
+
+## Git commands of the board
+
+The board runs its git commands one after another. On Bun 1.2.21 the end of a finished command is sometimes never reported. The board then stops waiting about a second after the process is gone. A command that only reads is asked once more; a fetch, merge or push counts as failed and is not repeated.
+
+![[../../board/src/run-file.ts#runFile]]
+
+![[../../board/src/git-queue.ts#READS]]
+
+![[../../board/src/git-queue.ts#next]]
+
+A Repo or Skills tab that gets no answer within 8 seconds says so and offers **Retry**.
+
+![[../../board/src/client/workspace-legacy.tsx#loadProjectDetail]]
 
 ## Bun version
 

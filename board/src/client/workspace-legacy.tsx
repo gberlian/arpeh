@@ -15356,7 +15356,10 @@ export async function mountWorkspaceLegacy({
                 : data.error
                   ? [
                       <p class="bad" role="status">
-                        {String(data.error)}
+                        <span>{String(data.error)}</span>{" "}
+                        <button type="button" data-detail-retry="">
+                          Retry
+                        </button>
                       </p>,
                     ]
                   : kind === "code"
@@ -15449,7 +15452,7 @@ export async function mountWorkspaceLegacy({
       }
       detailCache.set(key, { ...data, at: Date.now() });
     } catch (error) {
-      detailCache.set(key, { error: error.message, at: Date.now() });
+      detailCache.set(key, { error: inspectionProblem(error), at: Date.now() });
     } finally {
       detailRequests.delete(key);
       renderProjectDetails();
@@ -15574,6 +15577,12 @@ export async function mountWorkspaceLegacy({
       chatSignature = "";
       return;
     }
+    if (e.target.closest("[data-detail-retry]")) {
+      detailCache.delete(selectedProject + ":" + projectDetail);
+      renderProjectDetails();
+      void loadProjectDetail(true);
+      return;
+    }
     if (e.target.closest("[data-services-refresh]")) {
       void loadServices();
       return;
@@ -15683,7 +15692,7 @@ export async function mountWorkspaceLegacy({
       repo.more = page.more;
       repo.error = "";
     } catch (error) {
-      repo.error = error.message;
+      repo.error = inspectionProblem(error);
     } finally {
       repo.loading = false;
       renderProjectDetails();

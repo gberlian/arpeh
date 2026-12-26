@@ -426,7 +426,11 @@ details.earlier > summary:hover { color:var(--text); }
 .tree-lane.failing { background:var(--hot); border-color:var(--hot); } .tree-lane.passing { background:var(--done); border-color:var(--done); }
 .delivery-layout #pick-dot:not(.running) { display:none; }
 @media (min-width:901px) { .board-shell:not(.tree-closed) ~ #personal-sidebar-toggle { left:246px; top:auto; bottom:5px; width:34px; height:34px; border:1px solid var(--rule); border-radius:6px; } }
-.board-shell.tree-open ~ #personal-sidebar-toggle { display:none; }
+/* On a phone it stands at the foot of the open tree, where it covers no text. */
+@media (max-width:900px) {
+  .board-shell:not(.tree-open) ~ #personal-sidebar-toggle { display:none; }
+  .board-shell.tree-open ~ #personal-sidebar-toggle { left:calc(min(340px,88vw) - 44px); bottom:5px; width:34px; height:34px; border:1px solid var(--rule); border-radius:6px; }
+}
 .tree-new { flex:none; padding:12px 14px 12px 30px; border-top:1px solid var(--rule); color:var(--soft); text-decoration:none; } .tree-new:hover { color:var(--text); }
 @media (max-width:900px) {
   .board-shell { grid-template-columns:minmax(0,1fr) !important; }

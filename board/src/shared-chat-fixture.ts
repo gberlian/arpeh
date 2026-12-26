@@ -370,6 +370,15 @@ export async function showMessages(
   tab: import("puppeteer-core").Page,
   value: "" | "all",
 ) {
+  // On a phone the handle stands at the foot of the open tree.
+  const phone = await tab.$eval(
+    "#personal-sidebar-toggle",
+    (e) => !e.getClientRects().length,
+  );
+  if (phone) {
+    await tab.click("#pick-btn");
+    await tab.waitForSelector("#personal-sidebar-toggle", { visible: true });
+  }
   await tab.click("#personal-sidebar-toggle");
   await tab.waitForSelector("#personal-sidebar [data-ps=audience]", {
     visible: true,
@@ -380,4 +389,5 @@ export async function showMessages(
       path: `${process.env.COMPACT_SHOTS}/sidebar-${tab.viewport()?.width}-${value || "mine"}.png`,
     });
   await tab.click("#personal-sidebar-toggle");
+  if (phone) await tab.keyboard.press("Escape");
 }
