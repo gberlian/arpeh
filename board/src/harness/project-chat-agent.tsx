@@ -17,7 +17,8 @@ import {
   provisionRepository,
 } from "../project-repository.ts";
 import { readFileSync } from "node:fs";
-import { activeDeadline, turnRouter } from "./turn-routing.ts";
+import { acrossSleep, COMPUTER, watchSleep } from "./awake.ts";
+import { activeDeadline, quotaRefused, turnRouter } from "./turn-routing.ts";
 import { comparableModels, turnProfiles } from "./chat-models.ts";
 import { isCustomId } from "./custom-urls.ts";
 import { callCustomUrl } from "./custom-url-call.ts";
@@ -1113,7 +1114,9 @@ if (import.meta.main) {
         steps: [],
         toolExecution: "after-runtime-response",
       };
-      const started = Date.now();
+      const started = Date.now(),
+        // Stands still while the computer sleeps, like the limit it is shown against.
+        begun = performance.now();
       const settings = readWorkspaceSettings(path.join(root, ray)),
         maxSteps = settings.maxSteps;
       const duration = turnDurationMs(settings);
@@ -1133,6 +1136,12 @@ if (import.meta.main) {
             ...next,
             pool: poolOf(next.cfg),
           })),
+      });
+      // Owner 26 Dec: sleep of the computer is neither silence of the model nor working time, and the chat says it happened.
+      const asleep = { ms: 0, again: 0, on: COMPUTER };
+      const stopWatching = watchSleep((ms) => {
+        asleep.ms += ms;
+        route({ asleep: { ...asleep } });
       });
       const timeLimitMessage =
         "This turn reached its " +
@@ -1407,50 +1416,65 @@ if (import.meta.main) {
           // This process serves just this turn. Reset the selected profile before each provider call,
           // including after a quota switch. Never change the shared HTTP server's environment.
           call: (built, given) =>
-            routed(async (profile, want) => {
-              const o = fitTo(
-                  want,
-                  (given ?? {}) as Record<string, unknown>,
-                ) as NonNullable<typeof given>,
-                prompt = asked?.refit ?? built;
-              if (isCustomId(profile.id))
-                return callCustomUrl(
-                  profile.id,
-                  prompt,
-                  o,
-                  (p) =>
-                    liveOutput.note("model", {
-                      tail: p.text.slice(-6000),
-                      thinking: p.thinkingTokens,
-                      chars: p.chars,
-                    }),
-                  captureRequest,
-                );
-              if (want.provider === "codex")
-                return createChatGPTPlanCall(
-                  { account: profile.id },
-                  captureRequest,
-                )(prompt, o);
-              if (profile.auth === "apikey" || profile.id === "relay")
-                return callLLM(prompt, o);
-              subscriptionEnv(want.provider, profile.id, process.env);
-              if (want.provider === "claude") {
-                process.env.APETOWN_CLAUDE_SUBSCRIPTION = profile.id;
-                if (usesClaudeCode(want))
-                  return callClaudeCode(
-                    prompt,
-                    o,
-                    (p) =>
-                      liveOutput.note("model", {
-                        tail: p.text.slice(-6000),
-                        thinking: p.thinkingTokens,
-                        chars: p.chars,
-                      }),
-                    profile.id,
-                  );
-              }
-              return callLLM(prompt, o);
-            }, signal),
+            routed(
+              (profile, want) =>
+                acrossSleep(
+                  async () => {
+                    const o = fitTo(
+                        want,
+                        (given ?? {}) as Record<string, unknown>,
+                      ) as NonNullable<typeof given>,
+                      prompt = asked?.refit ?? built;
+                    if (isCustomId(profile.id))
+                      return callCustomUrl(
+                        profile.id,
+                        prompt,
+                        o,
+                        (p) =>
+                          liveOutput.note("model", {
+                            tail: p.text.slice(-6000),
+                            thinking: p.thinkingTokens,
+                            chars: p.chars,
+                          }),
+                        captureRequest,
+                      );
+                    if (want.provider === "codex")
+                      return createChatGPTPlanCall(
+                        { account: profile.id },
+                        captureRequest,
+                      )(prompt, o);
+                    if (profile.auth === "apikey" || profile.id === "relay")
+                      return callLLM(prompt, o);
+                    subscriptionEnv(want.provider, profile.id, process.env);
+                    if (want.provider === "claude") {
+                      process.env.APETOWN_CLAUDE_SUBSCRIPTION = profile.id;
+                      if (usesClaudeCode(want))
+                        return callClaudeCode(
+                          prompt,
+                          o,
+                          (p) =>
+                            liveOutput.note("model", {
+                              tail: p.text.slice(-6000),
+                              thinking: p.thinkingTokens,
+                              chars: p.chars,
+                            }),
+                          profile.id,
+                        );
+                    }
+                    return callLLM(prompt, o);
+                  },
+                  {
+                    signal,
+                    known: quotaRefused,
+                    again: () => {
+                      asleep.again++;
+                      route({ asleep: { ...asleep } });
+                      liveOutput.note("model", null);
+                    },
+                  },
+                ),
+              signal,
+            ),
           history,
           onNoToolCalls,
           signal,
@@ -1532,7 +1556,7 @@ if (import.meta.main) {
                 duration === undefined
                   ? ""
                   : " of " + settings.maxTurnMinutes + " min";
-              const meter = `[Runtime meter] Step ${context.step + 1} of ${maxSteps} · prompt ${previousPromptBytes} bytes · cumulative ${usage.input?.total ?? 0} input (${usage.input?.cached ?? 0} cached) / ${usage.output ?? 0} output tokens · API estimate ${cost} · elapsed ${Math.floor((Date.now() - started) / 1000)} s${limit}.`;
+              const meter = `[Runtime meter] Step ${context.step + 1} of ${maxSteps} · prompt ${previousPromptBytes} bytes · cumulative ${usage.input?.total ?? 0} input (${usage.input?.cached ?? 0} cached) / ${usage.output ?? 0} output tokens · API estimate ${cost} · elapsed ${Math.floor((performance.now() - begun) / 1000)} s${limit}.`;
               return { ...output, content: output.content + "\n\n" + meter };
             }
             return output;
@@ -1676,6 +1700,7 @@ if (import.meta.main) {
         }
         return last.text.trim();
       } finally {
+        stopWatching();
         ended.abort();
         trace.ms = Date.now() - started;
         if (new Set(trace.steps.flatMap((step) => step?.model ?? [])).size > 1)

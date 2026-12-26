@@ -4585,6 +4585,19 @@ export async function mountWorkspaceLegacy({
     );
   };
   /** Owner 23 Dec: "Subscription changed" under a reply said too little; turn details says in plain words what happened. */
+  /** Owner 26 Dec: a reply that stood still because the computer slept says so. */
+  function asleepLine({ ms, again, on }) {
+    return (
+      "The " +
+      on +
+      " was asleep for " +
+      (ms < 60_000 ? spanMs(ms) : Math.round(ms / 60_000) + " min") +
+      " during this reply. That time does not count towards its limits." +
+      (again
+        ? " The step it interrupted was asked again; nothing already done was repeated."
+        : "")
+    );
+  }
   function switchExplained(reason, switched) {
     if (switched) return switchedLine(switched);
     if (/asked to wait|short wait/.test(reason))
@@ -5044,6 +5057,11 @@ export async function mountWorkspaceLegacy({
           {t.busy && steps.length ? (
             <p key="running" class="trace-meta" role="status">
               Still running. These are the steps so far.
+            </p>
+          ) : null}
+          {t.asleep ? (
+            <p key="asleep" class="trace-meta" data-turn-asleep="">
+              {asleepLine(t.asleep)}
             </p>
           ) : null}
           {t.switchReason || t.switched ? (
@@ -9368,6 +9386,16 @@ export async function mountWorkspaceLegacy({
               </details>
             ) : null}
           </div>
+          {turn.asleep ? (
+            <p
+              key="asleep"
+              class="turn-switched"
+              role="status"
+              data-turn-asleep=""
+            >
+              {asleepLine(turn.asleep)}
+            </p>
+          ) : null}
           {switchNotice ? (
             <p
               key="switched"

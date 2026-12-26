@@ -8,10 +8,15 @@ export function clock(
   start: number,
   input: { timeout_seconds?: number; timeout_ms?: number },
 ) {
-  const limit =
-    input?.timeout_seconds ??
-    (input?.timeout_ms ? input.timeout_ms / 1000 : 60);
-  return `Running ${duration(Math.max(0, Math.floor((Date.now() - start) / 1000)))}, stops at ${duration(limit)}`;
+  const limit = Number(
+      input?.timeout_seconds ??
+        (input?.timeout_ms ? input.timeout_ms / 1000 : 60),
+    ),
+    ran = Math.max(0, Math.floor((Date.now() - start) / 1000));
+  // The limit counts only time awake, so a command still running well past it slept with the computer.
+  return ran > limit + 10
+    ? `Running ${duration(ran)} including time asleep, stops after ${duration(limit)} awake`
+    : `Running ${duration(ran)}, stops at ${duration(limit)}`;
 }
 export function showOutput(pre: HTMLElement, text: string) {
   const follow = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 5;

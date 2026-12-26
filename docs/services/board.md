@@ -241,6 +241,20 @@ When the connection drops, ChatGPT reports a failure or its server returns a 5xx
 
 ![[../../board/src/harness/chatgpt-responses.ts#createChatGPTPlanCall]]
 
+## When the computer sleeps
+
+Sleep counts towards no limit: not the 10 minutes a model may stay silent, not the turn limit, not the limit of a command. Timers and the ordinary clock go on while a Mac sleeps, so these limits use a clock that stands still. On Windows that clock goes on too, and sleep still counts there.
+
+![[../../board/src/harness/awake.ts#clock]]
+![[../../board/src/harness/awake.ts#awakeTimeout]]
+
+When the connection to the model fails after waking, or stays quiet for 90 seconds, the board asks for that step again. It waits those 90 seconds because a closed Mac wakes for about a minute every 15 minutes, and an answer asked for then would be lost again.
+
+![[../../board/src/harness/awake.ts#silence]]
+![[../../board/src/harness/awake.ts#acrossSleep]]
+
+The chat and Turn details say how long the computer slept. The board does not keep it awake.
+
 ## Shortening a long turn
 
 Near the model's context limit, tool output from earlier steps is replaced by one line each. The size is the model's own count of the last request where it reports one, else the readable text; encrypted reasoning is left out. It happens only when it frees at least a twentieth of the limit, stays out of the chat and shows as one line in turn details.
@@ -820,7 +834,7 @@ A turn's model, time and token use are kept in a small file beside its trace, so
 
 ![[../../board/src/harness/project-chats.ts#traceFacts]]
 
-Opening a running command shows its elapsed time, time limit and last 400 lines (up to 32,000 characters). The chat keeps only a short preview. The output follows new lines unless you scroll up. The final result replaces it when the command ends.
+Opening a running command shows its elapsed time, time limit and last 400 lines (up to 32,000 characters). After a sleep of the computer it says that the limit counts time awake. The chat keeps only a short preview. The output follows new lines unless you scroll up. The final result replaces it when the command ends.
 
 ![[../../board/src/harness/turn-progress.ts#LiveOutput]]
 

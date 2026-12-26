@@ -1,3 +1,4 @@
+import { awakeTimeout } from "./awake.ts";
 import { createHmac, randomUUID } from "node:crypto";
 import { createServer, request } from "node:http";
 import { spawn, spawnSync } from "node:child_process";
@@ -55,10 +56,9 @@ export function runInteractiveSession(command: string, cwd: string) {
       setTimeout(() => stop(true), 1000).unref();
     }
   }
-  const timeout = setTimeout(() => stop(), 600000);
-  timeout.unref();
+  const cancel = awakeTimeout(() => stop(), 600000, true);
   function finish(status: string) {
-    clearTimeout(timeout);
+    cancel();
     result = status;
     revision++;
   }

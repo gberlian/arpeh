@@ -1,3 +1,4 @@
+import { settled, silence } from "./awake.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
@@ -300,21 +301,15 @@ export function createChatGPTPlanCall(
     const idleMs = options.timeoutMs ?? 120_000;
     const controller = new AbortController();
     const stop = () => controller.abort(options.signal?.reason);
-    let timer: ReturnType<typeof setTimeout>;
-    const progress = () => {
-      clearTimeout(timer);
-      timer = setTimeout(
-        () =>
-          controller.abort(
-            Error(`ChatGPT sent no data for ${idleMs / 1000} seconds.`),
-          ),
-        idleMs,
-      );
-    };
     options.signal?.throwIfAborted();
     options.signal?.addEventListener("abort", stop, { once: true });
     const signal = controller.signal;
-    progress();
+    const quiet = silence(
+        idleMs,
+        (error) => controller.abort(error),
+        () => Error(`ChatGPT sent no data for ${idleMs / 1000} seconds.`),
+      ),
+      progress = quiet.heard;
     let raw: Completed;
     try {
       // Ask only for this answer again, a limited number of times. Never restart the agent loop.
@@ -372,8 +367,9 @@ export function createChatGPTPlanCall(
               wait / 1000 +
               " s.",
           );
-          clearTimeout(timer!);
+          progress();
           await sleep(wait, undefined, { signal });
+          await settled(signal, progress);
           progress();
         }
       }
@@ -381,7 +377,7 @@ export function createChatGPTPlanCall(
       if (signal.aborted) throw signal.reason;
       throw error;
     } finally {
-      clearTimeout(timer!);
+      quiet.end();
       options.signal?.removeEventListener("abort", stop);
     }
     const output = raw.output ?? [],

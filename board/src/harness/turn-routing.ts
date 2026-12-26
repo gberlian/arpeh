@@ -1,3 +1,4 @@
+import { awakeTimeout, clock } from "./awake.ts";
 import {
   mkdirSync,
   readdirSync,
@@ -37,6 +38,8 @@ export type RouteState = {
   switchReason?: string;
   waitUntil?: number;
   switched?: Switched;
+  /** The computer slept during this turn: how long in all, and how many steps were asked again because of it. */
+  asleep?: { ms: number; again: number; on: string };
 };
 /** Owner 24 Dec: the model a turn was asked to run on, kept while another provider's model answers it. */
 export type Switched = {
@@ -223,6 +226,9 @@ function failure(error: unknown) {
       return { quota: false, reset: 0, reported: false };
   }
 }
+
+/** A refusal the router itself waits out or takes to another subscription. */
+export const quotaRefused = (error: unknown) => !!failure(error)?.quota;
 
 /** Retry only the unanswered model call. jsx-ai retains the entire tool history; no tool is run inside invoke.
  * Owner 24 Dec: with `other`, a turn whose model is out of quota goes on with the next model that has some, the other
@@ -504,23 +510,26 @@ export function turnRouter(
   };
 }
 
-/** The step and active-work budgets still apply, but waiting for a subscription is not work. */
+/** The step and active-work budgets still apply, but waiting for a subscription and sleep of the computer are not work. */
 export function activeDeadline(ms?: number) {
   const controller = new AbortController();
   let remaining = ms,
-    since = Date.now(),
-    timer: ReturnType<typeof setTimeout> | undefined;
+    since = clock.awake(),
+    cancel: (() => void) | undefined;
   function pause(paused: boolean) {
     if (remaining === undefined) return;
-    if (timer) {
-      clearTimeout(timer);
-      timer = undefined;
-      remaining -= Date.now() - since;
+    if (cancel) {
+      cancel();
+      cancel = undefined;
+      remaining -= clock.awake() - since;
     }
     if (!paused) {
-      since = Date.now();
-      timer = setTimeout(() => controller.abort(), Math.max(1, remaining));
-      timer.unref();
+      since = clock.awake();
+      cancel = awakeTimeout(
+        () => controller.abort(),
+        Math.max(1, remaining),
+        true,
+      );
     }
   }
   pause(false);

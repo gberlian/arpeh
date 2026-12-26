@@ -1,3 +1,4 @@
+import { activeDeadline } from "./turn-routing.ts";
 import { FOLLOW_THROUGH } from "./follow-through.ts";
 import { applySubscriptionEnv } from "./subscriptions.ts";
 // @jsxImportSource jsx-ai
@@ -423,6 +424,8 @@ async function runTurnHere(
     >();
     const liveFile = inflightToolsFile(raysRoot, ray, process.pid);
     const settings = readWorkspaceSettings(path.join(raysRoot, ray));
+    // Sleep of the computer does not count towards the limit.
+    const limit = activeDeadline(turnDurationMs(settings));
     const result = await runAgent({
       ...(direct || nativeClaude || customInUse(cfg.provider, ray)
         ? { call: modelCall(cfg, ray) }
@@ -515,9 +518,10 @@ async function runTurnHere(
       nativeToolExecution: false,
       maxSteps: settings.maxSteps,
       maxToolCalls: Number.MAX_SAFE_INTEGER,
-      maxDurationMs: turnDurationMs(settings),
+      signal: limit.signal,
     });
-    rec.reason = result.reason;
+    limit.pause(true);
+    rec.reason = limit.signal.aborted ? "max_duration" : result.reason;
     rec.usage = { ...result.usage };
     // Owner 1 Dec "how is context 560k": keep each request's own size; the turn total is a sum over steps.
     // Per-step tokens, counted like costLine: Claude's input excludes cache reads/writes, Codex's already includes reads.
