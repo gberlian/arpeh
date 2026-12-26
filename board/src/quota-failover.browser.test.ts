@@ -179,11 +179,14 @@ test(
           resetsAt: resets * 1000,
           count: 2,
         });
-        const notice = await page
-          .waitForSelector("[data-quota-wait]", { visible: true })
-          .then((el) =>
-            el!.evaluate((e) => e.querySelector("p")!.textContent!),
-          );
+        // The page can show the first waiting message before it hears of the second.
+        await page.waitForSelector("[data-quota-wait]", { visible: true });
+        const both = await page.waitForFunction(() => {
+          const text =
+            document.querySelector("[data-quota-wait] p")?.textContent ?? "";
+          return text.includes("2 messages") && text;
+        });
+        const notice = String(await both.jsonValue());
         expect(notice).toStartWith(
           "No connected subscription has quota left. 2 messages wait until ",
         );
