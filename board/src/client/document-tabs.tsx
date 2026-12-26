@@ -273,7 +273,7 @@ export function mountDocumentTabs(options: Options) {
         panels.source,
       );
       editor = panels.source.querySelector("textarea")!;
-      editor.value = doc.text;
+      editor.defaultValue = editor.value = doc.text;
       if (!panels.source.hidden) editor.focus();
     } catch (error) {
       if (options.isOpen()) render(<p>{errorMessage(error)}</p>, panels.source);

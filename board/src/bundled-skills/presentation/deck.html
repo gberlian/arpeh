@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Deck title</title>
+    <style>
+      /* Keep: every slide is a 1920 x 1080 canvas, scaled to the window and one page of the PDF. */
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      html,
+      body {
+        height: 100%;
+        overflow: hidden;
+        background: #000;
+      }
+      .slide {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        visibility: hidden;
+        transform: translate(-50%, -50%) scale(var(--fit, 1));
+      }
+      .slide.on {
+        visibility: visible;
+      }
+      @page {
+        size: 1920px 1080px;
+        margin: 0;
+      }
+      @media print {
+        html,
+        body {
+          height: auto;
+          overflow: visible;
+          background: none;
+        }
+        * {
+          -webkit-print-color-adjust: exact;
+          print-color-adjust: exact;
+        }
+        .slide {
+          position: relative;
+          left: 0;
+          top: 0;
+          transform: none;
+          visibility: visible;
+          break-after: page;
+        }
+        .slide:last-of-type {
+          break-after: auto;
+        }
+      }
+
+      /* Replace: the look of this deck, taken from its subject. */
+      :root {
+        --paper: #ffffff;
+        --ink: #111111;
+        --accent: #0a6cff;
+        --quiet: #5c5c5c;
+      }
+      .slide {
+        padding: 120px 140px;
+        background: var(--paper);
+        color: var(--ink);
+        font: 400 40px/1.35 system-ui, sans-serif;
+      }
+      h1 {
+        max-width: 1400px;
+        font-size: 104px;
+        line-height: 1.06;
+        letter-spacing: -0.02em;
+        text-wrap: balance;
+      }
+      .number {
+        font-size: 360px;
+        font-weight: 700;
+        line-height: 1;
+        color: var(--accent);
+      }
+      .source {
+        position: absolute;
+        left: 140px;
+        bottom: 70px;
+        font-size: 24px;
+        color: var(--quiet);
+      }
+    </style>
+  </head>
+  <body>
+    <section class="slide">
+      <h1>The claim this audience should remember</h1>
+    </section>
+    <section class="slide">
+      <p class="number">0</p>
+      <h1>What this number means for them</h1>
+      <p class="source">Source, year</p>
+    </section>
+    <script>
+      const slides = [...document.querySelectorAll('.slide')];
+      const at = () => Number(location.hash.slice(1)) || 1;
+      const go = (n) => {
+        const next = Math.max(1, Math.min(slides.length, n));
+        slides.forEach((slide, i) => slide.classList.toggle('on', i + 1 === next));
+        if (location.hash !== '#' + next) location.replace('#' + next);
+      };
+      const fit = () =>
+        document.documentElement.style.setProperty(
+          '--fit',
+          Math.min(innerWidth / 1920, innerHeight / 1080),
+        );
+      const STEP = { ArrowRight: 1, PageDown: 1, ' ': 1, ArrowLeft: -1, PageUp: -1 };
+      addEventListener('keydown', (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.key === 'f') document.documentElement.requestFullscreen?.();
+        else if (e.key === 'Home') go(1);
+        else if (e.key === 'End') go(slides.length);
+        else if (STEP[e.key]) go(at() + STEP[e.key]);
+        else return;
+        e.preventDefault();
+      });
+      addEventListener('click', (e) => {
+        if (!e.target.closest('a, button'))
+          go(at() + (e.clientX < innerWidth / 3 ? -1 : 1));
+      });
+      let touch = 0;
+      addEventListener('touchstart', (e) => (touch = e.changedTouches[0].clientX), {
+        passive: true,
+      });
+      addEventListener('touchend', (e) => {
+        const moved = e.changedTouches[0].clientX - touch;
+        if (Math.abs(moved) > 60) go(at() + (moved < 0 ? 1 : -1));
+      });
+      addEventListener('hashchange', () => go(at()));
+      addEventListener('resize', fit);
+      fit();
+      go(at());
+    </script>
+  </body>
+</html>

@@ -193,17 +193,6 @@ ${SUBSCRIPTIONS_CSS}.workspace-subscription-list { display:grid; gap:8px; margin
 #workspace-chat-settings .setting-value input, #workspace-chat-settings input[name=foldTokens] { width:74px; flex:none; box-sizing:border-box; text-align:right; padding:5px 7px; border-radius:6px; }
 #workspace-chat-settings .setting-value i { font-style:normal; color:var(--mute); }
 #workspace-chat-settings .settings-footnote { margin:12px 0 0; font-size:calc(12px * var(--font-scale)); }
-#project-details .repo-facts { display:grid; margin:0 0 6px; border:1px solid var(--rule); border-radius:8px; background:var(--ink); }
-#project-details .repo-fact { display:grid; grid-template-columns:130px minmax(0,1fr); gap:12px; padding:9px 12px; align-items:baseline; }
-#project-details .repo-fact + .repo-fact { border-top:1px solid var(--rule); }
-#project-details .repo-fact span { color:var(--mute); }
-#project-details .repo-fact code { overflow-wrap:anywhere; }
-#project-details .detail-list { list-style:none; margin:0; padding:0; }
-#project-details .detail-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:baseline; gap:12px; padding:8px 0; border-bottom:1px solid var(--rule); }
-#project-details .detail-row code { color:var(--mute); font-size:calc(12px * var(--font-scale)); }
-#project-details .detail-row a { color:var(--text); text-decoration:none; overflow-wrap:anywhere; }
-#project-details .detail-row a:hover { text-decoration:underline; }
-#project-details .detail-row small { color:var(--mute); white-space:nowrap; }
 #workspace-services-body .board-service-group h3 { margin:0 0 4px; font-size:calc(12px * var(--font-scale)); text-transform:uppercase; letter-spacing:.05em; color:var(--mute); }
 #workspace-services-body .srow { align-items:center; gap:12px; padding:9px 0; }
 #workspace-services-body .srow .hs { order:-1; flex:none; min-width:70px; font-size:calc(12px * var(--font-scale)); color:var(--mute); }

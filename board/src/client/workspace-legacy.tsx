@@ -9,6 +9,8 @@ import {
 import { clock, silent, watchCommand, showOutput } from "./live-command";
 import { watchAssignments, assignPicker } from "./assignments";
 import { showUploads } from "./uploads";
+import { CommitList } from "./pane-parts";
+import { documentSummary, plainText } from "./document-summary";
 import { watchSent } from "./sent-status";
 import { watchTerminal } from "./terminal";
 import { currentModels, fillModelMenu } from "./model-menu";
@@ -2735,9 +2737,32 @@ export async function mountWorkspaceLegacy({
     if (typeof history !== "undefined" && !history.state?.boardModal)
       history.pushState({ ...history.state, boardModal: true }, "");
   }
+  /** Owner 26 Dec: on a wide screen a document opens in the middle pane, under the tabs, so the chat beside it stays usable. */
+  function dockPanel() {
+    const layout = document.getElementById("project-layout"),
+      docked =
+        !panel.hidden &&
+        !!layout?.classList.contains("delivery-layout") &&
+        panel.classList.contains("wide") &&
+        matchMedia("(min-width:1200px)").matches &&
+        !!pbody.querySelector(
+          ":scope > .pcard > :is(.board-document,.doc-body,.document-reader)",
+        );
+    panel.classList.toggle("docked", docked);
+    panel.setAttribute("aria-modal", String(!docked));
+    pveil.hidden = panel.hidden || docked;
+    if (!docked) return;
+    const pane = layout.querySelector(".left-pane").getBoundingClientRect(),
+      tabs = document
+        .getElementById("project-detail-tabs")
+        .getBoundingClientRect();
+    panel.style.setProperty("--dock-top", tabs.bottom + "px");
+    panel.style.setProperty("--dock-left", pane.left + "px");
+    panel.style.setProperty("--dock-width", pane.width + "px");
+  }
   function showPanel() {
     panel.hidden = false;
-    pveil.hidden = false;
+    dockPanel();
     panel.scrollTop = 0;
     prepareAnswerForm();
   }
@@ -3155,7 +3180,7 @@ export async function mountWorkspaceLegacy({
     panel.classList.toggle("wide", false);
     panel.classList.toggle("card-modal", false);
     panel.hidden = true;
-    pveil.hidden = true;
+    dockPanel();
     panelCard = null;
     pbody.replaceChildren();
     load(true);
@@ -3191,6 +3216,15 @@ export async function mountWorkspaceLegacy({
   document.getElementById("pclose").onclick = closePanel;
   const pveil = document.getElementById("pveil");
   pveil.onclick = closePanel;
+  if (typeof ResizeObserver !== "undefined") {
+    const dock = new ResizeObserver(() => {
+      if (!panel.hidden) dockPanel();
+    });
+    for (const part of document.querySelectorAll(
+      "#project-layout > .left-pane, .project-top, #project-detail-tabs",
+    ))
+      dock.observe(part);
+  }
   // Owner 10 Dec: every window closes on a click outside it. A window that is busy saving keeps itself open through its cancel handler.
   let dialogPress = null;
   document.addEventListener("mousedown", (e) => {
@@ -3311,7 +3345,15 @@ export async function mountWorkspaceLegacy({
     openChatLink(e, d);
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !panel.hidden) {
+    // Escape in the chat beside an open document belongs to the chat.
+    if (
+      e.key === "Escape" &&
+      !panel.hidden &&
+      !(
+        panel.classList.contains("docked") &&
+        e.target.closest?.(".chat, dialog")
+      )
+    ) {
       e.preventDefault();
       closePanel();
     }
@@ -5736,7 +5778,21 @@ export async function mountWorkspaceLegacy({
           : s,
       );
   }
-  function serviceInfo(s) {
+  /** When the newest status in the Services tab was read. */
+  function servicesChecked() {
+    return Math.max(
+      0,
+      ...[...publicApps, ...serverServices, ...(boardServices || [])].map(
+        (s) => (s.checkedAt ? +new Date(s.checkedAt) : 0),
+      ),
+    );
+  }
+  function serviceInfo(s, latest = 0) {
+    // The tab names the time of its check once; a row says its own only when it is older.
+    const checked =
+      s.checkedAt &&
+      (!latest || latest - +new Date(s.checkedAt) > 60000) &&
+      "Checked " + new Date(s.checkedAt).toLocaleTimeString();
     if (s.host === "public")
       return [
         s.http && "HTTP " + s.http,
@@ -5748,23 +5804,18 @@ export async function mountWorkspaceLegacy({
             : "Newer commits") + " not published",
         s.version === "differs" && "Not on main",
         s.publishedAt && "Published " + plainTime(s.publishedAt),
-        "Checked " + new Date(s.checkedAt).toLocaleTimeString(),
+        checked,
       ]
         .filter(Boolean)
         .join(" · ");
     if (s.forward)
-      return [
-        "Server port " + s.forward,
-        s.checkedAt && "Checked " + new Date(s.checkedAt).toLocaleTimeString(),
-      ]
-        .filter(Boolean)
-        .join(" · ");
+      return ["Server port " + s.forward, checked].filter(Boolean).join(" · ");
     const port = s.port || s.address?.match(/:(\d+)\/?$/)?.[1];
     return [
       port && "Port " + port,
       s.pid && "PID " + s.pid,
       s.commit && "Version " + s.commit.slice(0, 7),
-      s.checkedAt && "Checked " + new Date(s.checkedAt).toLocaleTimeString(),
+      checked,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -5785,7 +5836,8 @@ export async function mountWorkspaceLegacy({
         const host = address?.endsWith("/") ? address.slice(0, -1) : address;
         if (x.host) {
           const key = serviceKey(p.ray, x),
-            location = serviceLocation(x);
+            location = serviceLocation(x),
+            name = String(x.label || x.name);
           return (
             <div
               key={key}
@@ -5800,13 +5852,22 @@ export async function mountWorkspaceLegacy({
               data-host={x.host}
             >
               <div key="details" class="host-details">
-                <div key="name">
-                  <strong>{location}</strong>
-                  {" · "}
-                  {String(x.label || x.name)}
+                <div key="name" class="host-name">
+                  {x.address && host === name ? (
+                    <a
+                      href={x.address}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {name}
+                    </a>
+                  ) : (
+                    <strong>{name}</strong>
+                  )}
+                  <span class="host-place">{location}</span>
                 </div>
                 <div key="facts" class="host-facts">
-                  {serviceInfo(x)}
+                  {serviceInfo(x, servicesChecked())}
                   {x.controls || x.backend === "bgrun"
                     ? " · bgrun"
                     : x.binding && !x.issue
@@ -5834,7 +5895,7 @@ export async function mountWorkspaceLegacy({
                     Private server project
                   </a>
                 ) : null}
-                {x.address ? (
+                {x.address && host !== name ? (
                   <a
                     key="url"
                     class="addr"
@@ -6666,7 +6727,9 @@ export async function mountWorkspaceLegacy({
     );
   const KIND_WORD = { note: "note", plan: "plan", insight: "insight" };
   // Owner 11 Dec: the Documents list sorts by date (default) or by size; the choice is remembered per browser.
-  var docsSort = "date";
+  var docsSort = "date",
+    docsFind = "",
+    docsPlace;
   try {
     if (localStorage.getItem("board-docs-sort") === "size") docsSort = "size";
   } catch {}
@@ -13120,20 +13183,35 @@ export async function mountWorkspaceLegacy({
     });
   }
   function workspaceGroupNodes(kind) {
-    return workspaceGroups(
-      kind,
-      deliveryData?.projects || [],
-      (item) =>
+    const projects = deliveryData?.projects || [];
+    // Projects with a decision that waits come first.
+    const waiting = (item) => Number(placeDecisions(item).some(decisionOpen));
+    return [
+      kind === "documents"
+        ? documentsBar(
+            projects.flatMap((item) => projectDocuments(item)),
+            null,
+          )
+        : null,
+      ...workspaceGroups(
+        kind,
         kind === "decisions"
-          ? projectDecisions(item).length > 0
-          : projectDocuments(item).length > 0 ||
-            !!item.artifacts?.some((file) => file.kind !== "note"),
-      (item) =>
-        (kind === "decisions"
-          ? projectDecisionsNodes(item).slice(1)
-          : projectDocumentsNodes(item).slice(2)
-        ).filter(Boolean),
-    );
+          ? [...projects].sort((a, b) => waiting(b) - waiting(a))
+          : projects,
+        (item) =>
+          kind === "decisions"
+            ? projectDecisions(item).length > 0
+            : projectDocuments(item).length > 0 ||
+              !!item.artifacts?.some((file) => file.kind !== "note"),
+        (item) =>
+          (kind === "decisions"
+            ? projectDecisionsNodes(item)
+            : projectDocumentsNodes(item)
+          )
+            .slice(1)
+            .filter(Boolean),
+      ),
+    ];
   }
   function changeDeliveryProject(id) {
     if (!access) return openPlace({ ray: RAY, project: id, card: "" });
@@ -14131,21 +14209,17 @@ export async function mountWorkspaceLegacy({
     ) : null;
   }
   function projectDecisionsNodes(project) {
-    const choice = (item) => {
-      if (decisionOpen(item)) return "Needs your answer";
-      const answer = item.answer;
+    const choice = ({ answer, decision }) => {
       if (answer?.key === "dismissed") return "Dismissed";
+      const label = (options, key) =>
+        options?.find((option) => option.key === key)?.label;
       return (
-        item.decision?.options.find((option) => option.key === answer?.key)
-          ?.label ||
+        label(decision?.options, answer?.key) ||
         (answer?.answers
-          ? (item.decision?.questions || [])
+          ? (decision?.questions || [])
               .map((question) => {
                 const value = answer.answers[question.key];
-                return (
-                  question.options?.find((option) => option.key === value?.key)
-                    ?.label || value?.note
-                );
+                return label(question.options, value?.key) || value?.note;
               })
               .filter(Boolean)
               .join(" · ")
@@ -14153,9 +14227,25 @@ export async function mountWorkspaceLegacy({
         "Answered"
       );
     };
-    const rows = placeDecisions(project)
-      .sort((a, b) => Number(decisionOpen(b)) - Number(decisionOpen(a)))
-      .map((item) => (
+    // What a waiting decision asks, so the list says more than its title.
+    const asks = ({ decision }) => {
+      const questions = decision?.questions || [],
+        text = decision?.question || questions[0]?.question || "";
+      return (
+        (questions.length > 1 ? questions.length + " questions · " : "") +
+        plainText(String(text).split(String.fromCharCode(10)).join(" "))
+      );
+    };
+    // A decision's ID starts with the UTC time it was asked.
+    const asked = (item) => {
+      const t = /^d-([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})/.exec(
+        item.id,
+      );
+      return t ? shortDate(Date.UTC(+t[1], t[2] - 1, +t[3], +t[4], +t[5])) : "";
+    };
+    const row = (item) => {
+      const open = decisionOpen(item);
+      return (
         <div class="decision-entry">
           <button
             type="button"
@@ -14165,14 +14255,12 @@ export async function mountWorkspaceLegacy({
             <span class="decision-title">
               {String(item.decision?.title || "Unavailable decision")}
             </span>
-            <span
-              class="decision-choice"
-              data-pending={decisionOpen(item) ? "1" : undefined}
-            >
-              {String(choice(item))}
+            <small>{asked(item)}</small>
+            <span class="decision-choice" data-pending={open ? "1" : undefined}>
+              {open ? asks(item) : String(choice(item))}
             </span>
           </button>
-          {P?.editEnabled && decisionOpen(item) && !item.answer ? (
+          {P?.editEnabled && open && !item.answer ? (
             <button
               type="button"
               class="quiet"
@@ -14185,7 +14273,7 @@ export async function mountWorkspaceLegacy({
           {P?.decisionEnabled !== false &&
           item.decision &&
           item.answer &&
-          !decisionOpen(item) ? (
+          !open ? (
             <button
               type="button"
               class="quiet"
@@ -14196,16 +14284,73 @@ export async function mountWorkspaceLegacy({
             </button>
           ) : null}
         </div>
-      ));
-    return [
-      projectDetailActionNode("decision", "New decision"),
-      rows.length ? (
-        <div class="project-records">{rows}</div>
-      ) : P?.editEnabled ? null : (
-        <p class="mute">No decisions yet.</p>
+      );
+    };
+    const all = [...placeDecisions(project)].sort((a, b) =>
+        String(b.id).localeCompare(String(a.id)),
       ),
+      open = all.filter((item) => decisionOpen(item)),
+      done = all.filter((item) => !decisionOpen(item));
+    const list = (items) =>
+      items.length ? <div class="project-records">{items.map(row)}</div> : null;
+    const action = projectDetailActionNode("decision", "New decision");
+    return [
+      action || all.length ? (
+        <div class="pane-bar">
+          {open.length
+            ? paneHeading("Waiting for you", open)
+            : done.length
+              ? paneHeading("Answered", done)
+              : null}
+          {action}
+        </div>
+      ) : null,
+      list(open),
+      open.length && done.length ? paneHeading("Answered", done) : null,
+      list(done),
+      all.length ? null : <p class="mute">No decisions yet.</p>,
       wholeProjectNode(project, "decisions", "All decisions in "),
     ];
+  }
+  /** A section of a tab: its name and how many rows it has. */
+  function paneHeading(title, items) {
+    return (
+      <h3 class="pane-heading">
+        {title} <small>{items.length}</small>
+      </h3>
+    );
+  }
+  /** The bar above documents: find, sort and, on a project, Add note. */
+  function documentsBar(listed, action) {
+    const sortable =
+      listed.length > 1 && listed.some((doc) => doc.size != null || doc.mtime);
+    if (!sortable && !action) return null;
+    return (
+      <div class="pane-bar">
+        {listed.length > 4 ? (
+          <input
+            type="search"
+            class="pane-find"
+            aria-label="Find a document"
+            placeholder="Find a document"
+          />
+        ) : null}
+        {sortable ? (
+          <div class="library-tools" role="group" aria-label="Sort documents">
+            {["date", "size"].map((key) => (
+              <button
+                type="button"
+                data-docs-sort={key}
+                aria-pressed={String(docsSort === key)}
+              >
+                {key === "date" ? "Newest" : "Largest"}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {action}
+      </div>
+    );
   }
   function projectDocuments(project) {
     if (access)
@@ -14281,40 +14426,25 @@ export async function mountWorkspaceLegacy({
         type="button"
         class="project-document-row"
         data-project-document={doc.key}
+        title={String(doc.name || "")}
         data-document-source={String(doc.href ?? "")}
       >
         <strong>{String(documentTitle(doc))}</strong>
         {meta(doc) ? <time>{meta(doc)}</time> : null}
         <span class="project-document-excerpt">
-          {doc.text === undefined ? "" : excerpt(doc.text)}
+          {doc.text === undefined ? "" : documentSummary(doc.text)}
         </span>
       </button>
     ));
-    const tools =
-      listed.length > 1 &&
-      listed.some((doc) => doc.size != null || doc.mtime) ? (
-        <div class="library-tools" role="group" aria-label="Sort documents">
-          {["date", "size"].map((key) => (
-            <button
-              type="button"
-              data-docs-sort={key}
-              aria-pressed={String(docsSort === key)}
-            >
-              {key === "date" ? "Newest" : "Largest"}
-            </button>
-          ))}
-        </div>
-      ) : null;
     return [
-      projectDetailActionNode("note", "Add note"),
-      tools,
+      documentsBar(listed, projectDetailActionNode("note", "Add note")),
       ...rows,
       files.length ? (
         <ul class="delivery-artifacts">
           {files.map((file) => artifactNode(project, file))}
         </ul>
       ) : null,
-      !documents.length && !files.length && !P?.editEnabled ? (
+      !documents.length && !files.length ? (
         <p class="mute">No documents yet.</p>
       ) : null,
     ];
@@ -14330,24 +14460,6 @@ export async function mountWorkspaceLegacy({
           .split("/")
           .at(-1)
           .replace(/\.(md|txt|csv)$/i, "");
-  }
-  function excerpt(text) {
-    // HTML in Markdown (a centred logo) and the H1 are not preview text.
-    const lines = text
-      .trim()
-      .split(String.fromCharCode(10))
-      .map((line) => line.replace(/<[^>]*>/g, ""))
-      .filter((line) => !/^#\s/.test(line));
-    return lines
-      .filter((line) => line.trim())
-      .slice(0, 3)
-      .map((line) =>
-        line
-          .replace(/^\s*(?:>+|#{1,6})\s*/, "")
-          .replace(/[*_]{1,3}([^*_]+)[*_]{1,3}/g, "$1"),
-      )
-      .join(String.fromCharCode(10))
-      .slice(0, 280);
   }
   async function readSidebarDocument(doc) {
     if (doc.text !== undefined) return { text: doc.text };
@@ -14379,7 +14491,7 @@ export async function mountWorkspaceLegacy({
           readSidebarDocument(doc)
             .then(({ text }) => ({
               title: documentTitle({ ...doc, text }),
-              text: excerpt(text),
+              text: documentSummary(text),
             }))
             .catch(() => {
               documentPreviews.delete(doc.href);
@@ -14393,6 +14505,7 @@ export async function mountWorkspaceLegacy({
         row.querySelector("strong").textContent = preview.title;
         row.querySelector(".project-document-excerpt").textContent =
           preview.text;
+        if (docsFind) filterDocuments();
       });
     }
   }
@@ -14857,7 +14970,6 @@ export async function mountWorkspaceLegacy({
   function projectCodeNodes(project, repo) {
     if (!repo) return [<p class="mute">No repository for this project.</p>];
     // The Repo tab (owner 6 Dec): where the repository is, its remote, branch, last commit and uncommitted changes.
-    const last = repo.commits[0];
     const sync = repo.sync,
       syncText = !sync
         ? ""
@@ -14890,7 +15002,7 @@ export async function mountWorkspaceLegacy({
                 title="Open the repository"
                 data-no-translate=""
               >
-                {String(repo.remote) + " ↗"}
+                {String(repo.remoteWeb).replace(/^https?:[/][/]/, "") + " ↗"}
               </a>
             ) : (
               <code title={String(repo.remote)}>{String(repo.remote)}</code>
@@ -14949,9 +15061,6 @@ export async function mountWorkspaceLegacy({
             ) : null}
           </div>
         </div>
-        {last
-          ? fact("Last commit", last.subject + " · " + shortDate(last.at))
-          : null}
         {fact(
           "Changes",
           repo.dirty
@@ -14961,27 +15070,7 @@ export async function mountWorkspaceLegacy({
       </div>,
       repo.error ? <p class="bad">{String(repo.error)}</p> : null,
       repo.commits.length ? (
-        <ul class="detail-list">
-          {repo.commits.map((commit) => (
-            <li class="detail-row">
-              <a
-                data-project-commit="1"
-                title={commit.hash}
-                href={
-                  "/board/diff?" +
-                  new URLSearchParams({
-                    ray: RAY,
-                    project: project.id,
-                    hash: commit.hash,
-                  }).toString()
-                }
-              >
-                {String(commit.subject)}
-              </a>
-              <small title={commit.hash}>{String(shortDate(commit.at))}</small>
-            </li>
-          ))}
-        </ul>
+        <CommitList commits={repo.commits} ray={RAY} project={project.id} />
       ) : (
         <p class="mute">No commits yet.</p>
       ),
@@ -14997,39 +15086,47 @@ export async function mountWorkspaceLegacy({
     // Every installed skill, switched off unless switched on for this project (owner 6 Dec). One switch and one ⋯ menu
     // (Archive, Delete) per row; the row itself opens the skill. Flipping a switch changes only that switch.
     const edit = !!P?.editEnabled;
+    const row = (skill) => (
+      <div class="lrow sk skill-row" data-skill-row={skill.name}>
+        <button type="button" class="t" data-project-skill={skill.name}>
+          {String(skill.name)}
+          <small>{String(skill.description ?? "")}</small>
+        </button>
+        <input
+          type="checkbox"
+          data-skill-switch={skill.name}
+          checked={skill.on ? true : undefined}
+          disabled={edit && !skill.local ? undefined : true}
+          aria-label={skill.name + " for this project"}
+        />
+        {edit ? (
+          <details class="row-menu">
+            <summary aria-label={"Actions for " + skill.name}>⋯</summary>
+            <div>
+              <button type="button" data-skill-archive={skill.name}>
+                Archive
+              </button>
+              <button type="button" data-skill-delete={skill.name}>
+                Delete
+              </button>
+              <output />
+            </div>
+          </details>
+        ) : null}
+      </div>
+    );
+    const on = (skills || []).filter((skill) => skill.on),
+      off = (skills || []).filter((skill) => !skill.on);
+    const list = (items) =>
+      items.length ? <div class="skill-rows">{items.map(row)}</div> : null;
     return [
-      edit ? projectDetailActionNode("skill", "Add skill") : null,
-      <div class="skill-rows">
-        {(skills || []).map((skill) => (
-          <div class="lrow sk skill-row" data-skill-row={skill.name}>
-            <button type="button" class="t" data-project-skill={skill.name}>
-              {String(skill.name)}
-              <small>{String(skill.description ?? "")}</small>
-            </button>
-            <input
-              type="checkbox"
-              data-skill-switch={skill.name}
-              checked={skill.on ? true : undefined}
-              disabled={edit && !skill.local ? undefined : true}
-              aria-label={skill.name + " for this project"}
-            />
-            {edit ? (
-              <details class="row-menu">
-                <summary aria-label={"Actions for " + skill.name}>⋯</summary>
-                <div>
-                  <button type="button" data-skill-archive={skill.name}>
-                    Archive
-                  </button>
-                  <button type="button" data-skill-delete={skill.name}>
-                    Delete
-                  </button>
-                  <output />
-                </div>
-              </details>
-            ) : null}
-          </div>
-        ))}
+      <div class="pane-bar">
+        {paneHeading("On for this project", on)}
+        {edit ? projectDetailActionNode("skill", "Add skill") : null}
       </div>,
+      list(on),
+      off.length ? paneHeading("Installed, off", off) : null,
+      list(off),
       <p class="bad" id="project-skills-error" role="status" />,
     ];
   }
@@ -15135,10 +15232,29 @@ export async function mountWorkspaceLegacy({
                       ? projectCodeNodes(project, data.repo)
                       : projectSkillsNodes(data.skills)),
     );
-    const drawn = nodesSignature(nodes);
+    const drawn = nodesSignature(nodes),
+      docsNow = workspaceView ? "" : project.id;
+    if (docsPlace !== docsNow) {
+      docsPlace = docsNow;
+      docsFind = "";
+    }
     if (projectDetails.rendered !== drawn) {
+      const typing = document.activeElement?.matches?.(".pane-find")
+        ? document.activeElement.selectionStart
+        : null;
       projectDetails.replaceChildren(...nodes);
       projectDetails.rendered = drawn;
+      const find =
+        kind === "documents" && projectDetails.querySelector(".pane-find");
+      if (find) {
+        find.value = docsFind;
+        filterDocuments();
+        // A redraw while the reader types keeps the field and the caret.
+        if (typing !== null) {
+          find.focus();
+          find.setSelectionRange(typing, typing);
+        }
+      }
     }
     if (!access && kind === "documents") {
       if (workspaceView)
@@ -15253,6 +15369,19 @@ export async function mountWorkspaceLegacy({
   });
   document.addEventListener("visibilitychange", replySeen);
   detailTabs.onclick = (e) => {
+    // A document lies over what the tabs show; choosing a tab puts it away.
+    if (panel.classList.contains("docked") && e.target.closest("button")) {
+      const source = pbody.querySelector(".document-edit textarea");
+      if (
+        source?.defaultValue &&
+        source.value !== source.defaultValue.replace(/\r\n?/g, "\n") &&
+        !confirm("Close this document without saving your changes?")
+      )
+        return;
+      hidePanel();
+      if (history.state?.boardModal)
+        history.replaceState({ ...history.state, boardModal: false }, "");
+    }
     if (e.target.closest("[data-project-board]")) {
       if (VIEW !== "project") showView("project", true);
       setMobilePane("board");
@@ -15283,6 +15412,22 @@ export async function mountWorkspaceLegacy({
       if (panelCard === session) area.textContent = error.message;
     }
   }
+  /** Documents tab: only the documents whose title, first lines or file name hold what was typed. */
+  function filterDocuments() {
+    const wanted = docsFind.trim().toLowerCase();
+    for (const row of projectDetails.querySelectorAll(".project-document-row"))
+      row.hidden =
+        !!wanted &&
+        !(row.textContent + " " + row.title).toLowerCase().includes(wanted);
+    for (const group of projectDetails.querySelectorAll(".ws-group"))
+      group.hidden =
+        !!wanted && !group.querySelector(".project-document-row:not([hidden])");
+  }
+  projectDetails.addEventListener("input", (e) => {
+    if (!e.target.matches(".pane-find")) return;
+    docsFind = e.target.value;
+    filterDocuments();
+  });
   projectDetails.onclick = (e) => {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     // Owner 19 Dec: a commit opens its change in the side panel, never a new tab or a window over a window.
@@ -15326,7 +15471,7 @@ export async function mountWorkspaceLegacy({
         (target?.closest("[data-group-project]")?.dataset.groupProject ||
           selectedProject),
     );
-    if (!target || !project) return;
+    if (!target || (!project && !target.dataset.docsSort)) return;
     if (target.dataset.docsSort) {
       docsSort = target.dataset.docsSort;
       try {
@@ -15420,7 +15565,9 @@ export async function mountWorkspaceLegacy({
     if (!data?.skills) return;
     data.skills = change(data.skills);
     if (projectDetail === "skills" && selectedProject === project)
-      projectDetails.rendered = projectSkillsHtml(data.skills);
+      projectDetails.rendered = nodesSignature(
+        tradNodes(...projectSkillsNodes(data.skills)),
+      );
   }
   /** The Repository window shows the project's repository with the same controls. */
   function repoListen(fn) {
@@ -16623,7 +16770,16 @@ export async function mountWorkspaceLegacy({
       groups.get(key).services.push(service);
     }
     const nodes = [
-      <div class="services-refresh">
+      <div class="pane-bar">
+        {servicesChecked() && !servicesLoading ? (
+          <small class="mute">
+            {"Checked " +
+              new Date(servicesChecked()).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+          </small>
+        ) : null}
         <button
           type="button"
           data-services-refresh="1"

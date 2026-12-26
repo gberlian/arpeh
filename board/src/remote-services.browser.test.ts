@@ -301,7 +301,7 @@ async function check(
         xs.map((x) => x.textContent!),
       );
       console.log(ray, live);
-      expect(live[0]).toContain("Public · live · scrapjaw.arpeh.xyz");
+      expect(live[0]).toMatch(/^scrapjaw.arpeh.xyz.*Public · live/);
       expect(live[0]).toContain("HTTP 200");
       if (process.env.SERVICE_SHOT)
         await page.screenshot({
@@ -466,19 +466,19 @@ async function check(
       );
       // The public version leads; the local one is named as a development preview below it.
       expect(rows[0]).toMatch(
-        /^Public · live · demo.arpeh.xyz.*HTTP 200 · Version c4def7d.*Live$/,
+        /^demo.arpeh.xyz.*Public · live.*HTTP 200 · Version c4def7d.*Live$/,
       );
       expect(
         await page.$eval(row("public") + " a", (a) => a.getAttribute("href")),
       ).toBe("https://demo.arpeh.xyz/");
       expect(
         rows.findIndex((x) =>
-          x.startsWith("Local Mac preview · for development"),
+          x.includes("Local Mac preview · for development"),
         ),
-      ).toBeGreaterThan(rows.findIndex((x) => x.startsWith("Server · live")));
+      ).toBeGreaterThan(rows.findIndex((x) => x.includes("Server · live")));
       expect(rows.some((x) => x.includes("live-app-link"))).toBe(false);
       expect(rows.find((x) => x.includes("other-app"))).toMatch(
-        /^Private link to server.*Server port 3010.*Connected/,
+        /Private link to server.*Server port 3010.*Connected/,
       );
       expect(rows.filter((x) => x.includes("Mac preview"))).toHaveLength(1);
       await page.click(row("local") + " button");

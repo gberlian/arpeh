@@ -9,6 +9,8 @@ type Upload = {
   project?: string;
   chat: string;
 };
+const PICTURE = /[.](png|jpe?g|gif|webp|avif)$/i,
+  ENDING = /[.]([a-z0-9]{1,5})$/i;
 export function showUploads(
   host: HTMLElement,
   ray: string,
@@ -27,12 +29,14 @@ export function showUploads(
   host.replaceChildren(pane);
   render(
     <>
-      <input
-        id="file-search"
-        type="search"
-        aria-label="Search by filename"
-        placeholder="Search by filename"
-      />
+      <div class="pane-bar">
+        <input
+          id="file-search"
+          type="search"
+          aria-label="Search by filename"
+          placeholder="Search by filename"
+        />
+      </div>
       <div class="upload-results" />
     </>,
     pane,
@@ -60,18 +64,36 @@ export function showUploads(
             jump.hash = "turn-" + x.turn;
             return (
               <article key={x.turn + x.file} data-upload="">
-                <strong>{x.name}</strong>
-                <small>
-                  {x.sender} ·{" "}
-                  <time datetime={x.at}>{new Date(x.at).toLocaleString()}</time>
-                </small>
+                {PICTURE.test(x.name) ? (
+                  <img loading="lazy" alt="" src={href} />
+                ) : (
+                  <span
+                    class="file-kind"
+                    aria-hidden="true"
+                    data-kind={
+                      ENDING.exec(x.name)?.[1]?.toUpperCase() ?? "FILE"
+                    }
+                  />
+                )}
                 <div>
-                  <a download={x.name} href={href}>
-                    Download
-                  </a>
-                  <a data-file-jump="" href={jump.href}>
-                    Go to message
-                  </a>
+                  <strong>{x.name}</strong>
+                  <small>
+                    {x.sender} ·{" "}
+                    <time datetime={x.at}>
+                      {new Date(x.at).toLocaleString([], {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })}
+                    </time>
+                  </small>
+                  <div>
+                    <a download={x.name} href={href}>
+                      Download
+                    </a>
+                    <a data-file-jump="" href={jump.href}>
+                      Go to message
+                    </a>
+                  </div>
                 </div>
               </article>
             );

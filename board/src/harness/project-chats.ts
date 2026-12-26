@@ -1,4 +1,5 @@
 import { traceText, traceValue, safePayload } from "./trace-privacy.ts";
+import { depthReview } from "./depth-review.ts";
 import { followThrough } from "./follow-through.ts";
 import { workerChannel } from "./interactive.ts";
 import { messageSender } from "./message-sender.ts";
@@ -3178,12 +3179,17 @@ export async function runProjectChatTurn(
       request +
       chatFileNote(root, ray, turn.images);
     const earlier = getTurns(dir).filter((t) => t.id !== turnId);
+    const maxSteps = readWorkspaceSettings(path.join(root, ray)).maxSteps;
     let answer = await reply({
-      onNoToolCalls: followThrough(
-        turn,
-        earlier,
-        readWorkspaceSettings(path.join(root, ray)).maxSteps,
-      ),
+      // The workspace agent passes such work on; the project's agent, which makes it, looks at it once more.
+      onNoToolCalls:
+        followThrough(turn, earlier, maxSteps) ??
+        (getProjectChat(root, ray, id).workspace
+          ? undefined
+          : depthReview(
+              (turn.continuedFrom && original ? original : turn).text,
+              maxSteps,
+            )),
       ownerAccess: turn.ownerAccess === true && !turn.by,
       context,
       message,

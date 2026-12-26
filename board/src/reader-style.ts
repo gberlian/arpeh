@@ -18,6 +18,13 @@ const face = (file: string) => {
     .split("-") as [string, string];
   return `@font-face{font-family:'Source Serif 4';src:url(/board/vendor/fonts/${file}) format('woff2');font-style:${style};font-weight:200 900;font-display:swap;unicode-range:${RANGES[script]}}`;
 };
+/** A narrow window, or a document beside the chat: the contents open from a button instead of standing beside the text. */
+const NARROW = `  .document-reader { grid-template-columns:minmax(0, 1fr); }
+  .reader-bar { grid-column:1; gap:8px; padding:6px 4px; } .reader-bar button > span { display:none; } .reader-bar [data-reader=prev], .reader-bar [data-reader=next] { flex:none; min-width:44px; justify-content:center; }
+  .document-reader:not(.single) .reader-contents { display:inline-flex !important; }
+  .reader-nav { display:none; position:absolute; inset:0 0 48px 0; z-index:2; border:0; background:var(--row); padding:10px 4px; } .document-reader.contents-open .reader-nav { display:block; } .reader-nav a { padding-top:9px; padding-bottom:9px; }
+  .reader-scroll { padding:22px 4px 48px; } .reader-text { font-size:calc(17px * var(--font-scale, 1) * var(--my-document-scale, 1)); }
+`;
 export const READER_CSS =
   READING_FONTS.map(face).join("") +
   `
@@ -80,6 +87,7 @@ aside.panel .document-reader .reader-scroll:focus-visible { outline:none !import
 .reader-text :is(.hljs-variable,.hljs-type) { color:var(--syntax-type); } .reader-text :is(.hljs-attr,.hljs-title) { color:var(--syntax-title); } .reader-text .hljs-comment { color:var(--mute); font-style:italic; }
 .reader-text [data-quote-section] {vertical-align:middle;margin-left:8px;padding:2px 7px;font:normal 12px system-ui;user-select:none;color:var(--mute);border:1px solid var(--rule);border-radius:12px}
 .reader-text [data-quote-section]::after {content:'Quote'}
+@media(hover:hover) { .reader-text [data-quote-section]:not(:focus-visible) { opacity:0; } .reader-text :is(h1,h2,h3,h4,h5,h6):hover > [data-quote-section] { opacity:1; } }
 .reader-scroll [data-quote-selection]:not([hidden]) {position:sticky;bottom:12px;display:block;margin:auto;z-index:3;background:var(--text);color:var(--ink);padding:8px 14px;border-radius:18px}
 #quote-preview{width:min(500px,96vw);max-height:94dvh;padding:14px;border:1px solid var(--rule);border-radius:14px;color:var(--text);background:var(--ink)}#quote-preview::backdrop{background:#12171c99}
 #quote-preview canvas{display:block;margin:12px auto;width:100%;max-height:68dvh;object-fit:contain}#quote-preview :is(header,footer){display:flex;align-items:center;gap:6px;justify-content:space-between;flex-wrap:wrap;font-size:14px}#quote-preview button,#quote-preview a{padding:7px;border:1px solid var(--rule);border-radius:8px}#quote-preview a{background:var(--text);color:var(--ink)}
@@ -92,10 +100,10 @@ aside.panel .document-reader .reader-bar button[data-reader]:is(:hover,:focus-vi
 .reader-contents { display:none !important; }
 @media(max-width:760px) {
   aside.panel.wide:not([hidden]):has(.document-reader:not([hidden])) { top:0; width:100vw; height:100dvh; max-height:100dvh; border-radius:0; border-width:0; }
-  .document-reader { grid-template-columns:minmax(0, 1fr); }
-  .reader-bar { grid-column:1; gap:8px; padding:6px 4px; } .reader-bar button > span { display:none; } .reader-bar [data-reader=prev], .reader-bar [data-reader=next] { flex:none; min-width:44px; justify-content:center; }
-  .document-reader:not(.single) .reader-contents { display:inline-flex !important; }
-  .reader-nav { display:none; position:absolute; inset:0 0 48px 0; z-index:2; border:0; background:var(--row); padding:10px 4px; } .document-reader.contents-open .reader-nav { display:block; } .reader-nav a { padding-top:9px; padding-bottom:9px; }
-  .reader-scroll { padding:22px 4px 48px; } .reader-text { font-size:calc(17px * var(--font-scale, 1) * var(--my-document-scale, 1)); }
-}
+${NARROW}}
+/* Beside the chat a document fills the middle pane under the tabs. */
+#panel.docked { top:var(--dock-top); bottom:0; left:var(--dock-left); width:var(--dock-width); height:auto; max-height:none; transform:none; z-index:4; padding:14px 16px 0; border:0; border-radius:0; box-shadow:none; }
+#panel.docked #pbody { container:docpane / inline-size; }
+@container docpane (max-width:820px) {
+${NARROW}}
 `;

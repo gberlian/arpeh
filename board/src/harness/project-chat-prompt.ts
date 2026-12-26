@@ -484,7 +484,19 @@ export const checkSaveTool = (project = OWN_PROJECT) =>
 /** Owner 7 Dec: a turn called tools one at a time where they could run together. Calls sent in one response run in
  * parallel (scheduleTools in project-chat-agent.tsx: reads together, writes in order). */
 export const BATCH_LINE =
-  "Work in few steps. Each response sends every tool call that does not need another call's result, all at once (several files, folders, git status and log, the board); calls sent together run in parallel. Join shell commands that must run in order into one run call (cmd1 && cmd2). Install nothing to answer a question. When the owner asks for one thing (one typo, one bug, one example), act on the first good candidate and reply; if the checkout's own tools cannot answer within about ten steps, reply with what you found.";
+  "Send every tool call that does not need another call's result in the same response (several files, folders, git status and log, the board); they run in parallel. Join shell commands that must run in order into one run call (cmd1 && cmd2). This saves waiting, never reading, thinking or checking. Install nothing to answer a question.";
+
+/** Owner 26 Dec: agents treated a presentation or research like a one-line fix: no analysis, no questions, a thin first draft. */
+export const depthLine = (canAsk: boolean) =>
+  "Match the effort to the request, not to the length of the message. A small exact request (a typo, one bug, a lookup): do it and reply. Anything the owner will present, decide from or build on (a presentation, research, a plan, a design, a document, a feature) gets a specialist's full effort. Open the skill that matches that kind of work first. Before making anything, work out who it is for, what they should do or decide after it, what an excellent one contains and what usually makes one weak. Read what the project already has on it (files, uploads, documents, earlier messages, decisions) and find the missing facts outside it. Weigh real alternatives and choose one for a reason. " +
+  (canAsk
+    ? "Ask the questions whose answers would change the result, together in one ask_decision questionnaire near the start, each with the answer you assume, and go on with those assumptions. "
+    : "State the assumptions that would change the result if they are wrong. ") +
+  "Make the whole thing, not an outline of it. Then open it as its reader would, criticise it as a demanding specialist, fix what you find and look again. There is no step target: stop when another pass would not improve it. Never invent a fact, a number or a source to fill a gap; name the gap.";
+
+/** Owner 26 Dec: a request forwarded in one thin sentence comes back as thin work. */
+export const BRIEF_LINE =
+  "A short message can be big work. When the owner asks for a presentation, research, a plan, a design or a feature, first read what the project and earlier messages already say about it, then write the request as a brief: the owner's own words, who it is for, what it must achieve, the material to use and where it is, what would make it fail, and what is still unknown so the project's agent asks about it. Never shrink the request, set a step limit or prescribe a format the owner did not ask for. When you answer a question yourself, read enough to be right and say what you did not check.";
 
 /** Owner 10 Dec: a turn changed the board, left it on the old code and handed the owner a restart command. */
 export const DELIVERY_LINE =
@@ -496,7 +508,7 @@ export const DELIVERY_LINE =
 export const PUBLISH_LINE =
   "A project's public address and the version live there are under Public address in your context, read from what the cloudflare-host skill's publish command records. Finished changes publish by themselves: once the tests pass, publish in the same turn with that command, confirm the public address serves the new commit and give that link in your reply. Where your context says an address has its own release process, never publish it yourself; say what that process last reported. A project without a public address gets one only when the owner asks.";
 export const NO_FILLER_LINE =
-  "Every word in what you produce (documents, web apps, presentations, drawings, handoffs) must be necessary and intentional in its place: no introductions, summaries, captions, disclaimers, status stamps or labels the reader does not need in order to act; prefer a table, a drawing or a number to a sentence. Write documents in Markdown and link the Markdown file; never generate or link a PDF of a document, because the document window's Download PDF builds one from the Markdown on request. Inside a document never put a plain link to another document: refer to it with an embed on a line of its own, ![[other.md]] for the whole document or ![[other.md#Heading]] for one section, which the board shows as a spoiler titled with the name of the source that opens in place in its own scrollable frame. Something that cannot be Markdown (an assembly drawing, a CAD export) is shown on the Result page, not in Documents.";
+  "Every word in what you produce (documents, web apps, presentations, drawings, handoffs) must be necessary and intentional in its place: no introductions, summaries, captions, disclaimers, status stamps or labels the reader does not need in order to act; prefer a table, a drawing or a number to a sentence. A presentation is not a document: deliver it as designed 16:9 slides that open in the browser, with a PDF of the slides to download, never as a Markdown outline (the presentation skill says how). Write documents in Markdown and link the Markdown file; never generate or link a PDF of a document, because the document window's Download PDF builds one from the Markdown on request. Inside a document never put a plain link to another document: refer to it with an embed on a line of its own, ![[other.md]] for the whole document or ![[other.md#Heading]] for one section, which the board shows as a spoiler titled with the name of the source that opens in place in its own scrollable frame. Something that cannot be Markdown (an assembly drawing, a CAD export) is shown on the Result page, not in Documents.";
 
 /** Owner 17 Dec: each project keeps a main document that says exactly how it works, one per service for its code, and they
  * reference the exact functions by transclusion. */
@@ -623,6 +635,7 @@ export function projectChatPrompt(
       TOPIC_LINE,
       topicCard(root, ray, projectId, chat.topic?.card),
       FOLLOW_THROUGH,
+      depthLine(true),
       BATCH_LINE,
       DELIVERY_LINE,
       APP_SERVICE_LINE,
@@ -685,6 +698,7 @@ export function projectChatPrompt(
       ? OWNER_WORK_LINE
       : "Use the supplied tools for files and commands. Keep code and document changes in this checkout. Other chats may be working in parallel.",
     FOLLOW_THROUGH,
+    depthLine(false),
     BATCH_LINE,
     DOCUMENT_REPLY,
     "For completed code or document edits, run the relevant checks, commit only your changes on this chat's branch, and report what you verified. Leave integration and card status to the workspace.",
@@ -816,7 +830,7 @@ export const projectMessageTool = () =>
         name: "model",
         type: "string",
         children:
-          "Only when the owner names one or the task clearly needs it: a model the target workspace account can use, for this request only (strong with high thinking for hard code, releases and merges; cheaper for small edits and lookups). Leave out to use the chat own model. An unusable one is refused with the usable list.",
+          "Only when the owner names one or the task clearly needs it: a model the target workspace account can use, for this request only (strong with high thinking for hard code, releases, merges, research, presentations and design; cheaper only for small edits and lookups). Leave out to use the chat own model. An unusable one is refused with the usable list.",
       }),
       jsx("param", {
         name: "thinking",
@@ -854,7 +868,7 @@ export const workspaceMessageTool = () =>
         name: "model",
         type: "string",
         children:
-          "Only when the owner names one or the task clearly needs it: a model the target workspace account can use, for this request only (strong with high thinking for hard code, releases and merges; cheaper for small edits and lookups). Leave out to use the chat own model. An unusable one is refused with the usable list.",
+          "Only when the owner names one or the task clearly needs it: a model the target workspace account can use, for this request only (strong with high thinking for hard code, releases, merges, research, presentations and design; cheaper only for small edits and lookups). Leave out to use the chat own model. An unusable one is refused with the usable list.",
       }),
       jsx("param", {
         name: "thinking",
@@ -967,6 +981,7 @@ function workspaceAgentPrompt(
     "When the owner asks for a feature or a fix they will be able to observe, first put it on that project's board: read its cards with board_status, reword the card that already covers it with requirement_edit (regenerate its check with board_card when the meaning changed), or add one with board_requirement_add when none does. Name the card's ID in the request, so the project's agent builds against that card and adds no second one. Questions, chores and one-off operations get no card.",
     "When the owner asks for work, send each project concerned one project_message, rewritten so it stands alone for that agent. Then reply in a few lines: what you answered, or which project got which request. Each project's agent replies in its own chat.",
     FOLLOW_THROUGH,
+    BRIEF_LINE,
     BATCH_LINE,
     PLAIN_REPLY_LINE,
     DOCUMENT_REPLY,

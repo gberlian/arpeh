@@ -168,15 +168,19 @@ Most of the system text is rules. Each one came from a turn that went wrong.
 
 **In plain words:** when the owner asks for checks, the agent writes them itself.
 
-### Few steps, and short commands
+### Parallel calls, and effort that fits the request
 
-Every model call re-reads the whole request, so a turn that makes forty calls costs forty times the context. The agent is told to batch:
+Every model call re-reads the whole request, so calls that do not depend on each other go out together:
 
-> Work in few steps. Each response sends every tool call that does not need another call's result, all at once (several files, folders, git status and log, the board); calls sent together run in parallel. Join shell commands that must run in order into one run call (cmd1 && cmd2). Install nothing to answer a question. When the owner asks for one thing (one typo, one bug, one example), act on the first good candidate and reply; if the checkout's own tools cannot answer within about ten steps, reply with what you found.
-
-[project-chat-prompt.ts, line 97](../../../board/src/harness/project-chat-prompt.ts#L97)
+![[../../../board/src/harness/project-chat-prompt.ts#BATCH_LINE]]
 
 **In plain words:** look at five files in one step, not in five.
+
+This saves waiting, not work. How much work a request deserves is a rule of its own:
+
+![[../../../board/src/harness/project-chat-prompt.ts#depthLine]]
+
+**In plain words:** fix a typo at once; give a presentation or research a specialist's full effort.
 
 The agent also picks its own command timeout, with a ceiling it must justify:
 

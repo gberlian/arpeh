@@ -24,6 +24,18 @@ On the left, one tree lists the workspaces the signed-in person can open, their 
 
 ![[../../board/src/client/workspace-legacy.tsx#shownPane]]
 
+A document opens in the middle pane under the tabs, so the chat beside it stays usable. Choosing a tab puts it away. Below 1200 pixels it opens over the page.
+
+![[../../board/src/client/workspace-legacy.tsx#dockPanel]]
+
+Documents finds a document by its title, file name or first lines. A row shows the document's opening prose:
+
+![[../../board/src/client/document-summary.ts#documentSummary]]
+
+Repo lists commits under the day they were made:
+
+![[../../board/src/client/pane-parts.tsx#CommitList]]
+
 The tree has its own small list. A workspace is read again only when one of its files changed.
 
 ![[../../board/src/board-tree.ts#boardTree]]
@@ -664,6 +676,28 @@ A refresh that reads no models says so next to the button.
 
 ![[../../board/src/harness/codex-models.ts#accountModels]]
 
+## Presentations, research and design
+
+A project agent matches its effort to the request:
+
+![[../../board/src/harness/project-chat-prompt.ts#depthLine]]
+
+A workspace agent passes such a request on as a brief:
+
+![[../../board/src/harness/project-chat-prompt.ts#BRIEF_LINE]]
+
+Two skills for this work ship with the board and are on for every project:
+
+![[../../board/src/bundled-skills/presentation/SKILL.md]]
+
+![[../../board/src/bundled-skills/research/SKILL.md]]
+
+The board recognises this work by the opening of the message and has the agent look at it once more before its reply goes out:
+
+![[../../board/src/harness/depth-review.ts#depthKind]]
+
+![[../../board/src/harness/depth-review.ts#depthReview]]
+
 ## What an agent learns from earlier turns
 
 The board lists the calls that failed in a chat's newest six finished turns, merged when the same failure repeats, with the later call of the same purpose that worked. The list goes into the agent's context with every request, and older turns drop out by themselves.
@@ -881,6 +915,10 @@ The board can hand one running Mac preview to bgrun without stopping it. Before 
 ![[../services-on-bgrun.md#Mac]]
 
 **Services** checks the Mac and server separately. **Outdated link** means a successful check found no exact match. **Unknown** means no reliable state was received. Neither allows controls. **Manage** opens live output, errors and state-specific controls for linked bgrun apps. Stop and Restart ask for confirmation.
+
+A row starts with the service's name, then where it runs. The time of the newest check stands once at the top; a row shows its own only when it is more than a minute older.
+
+![[../../board/src/client/workspace-legacy.tsx#serviceInfo]]
 
 ![[../../board/src/client/workspace-legacy.tsx#loadServices]]
 
