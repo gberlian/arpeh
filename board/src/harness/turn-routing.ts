@@ -43,6 +43,8 @@ export type Switched = {
   from: Pick<HarnessConfig, "model" | "effort">;
   fromName: string;
   toName: string;
+  /** Only subscriptions with an actual limit for the requested model. No account details. */
+  limited?: number;
   until: number;
   guessed?: boolean;
 };
@@ -262,7 +264,7 @@ export function turnRouter(
     reason: string | undefined,
     others: OtherRoute[] | undefined,
     running: Route = main,
-    own = NONE;
+    own = { ...NONE, limited: 0 };
   const refused = new Set<string>();
   let said: Error | undefined,
     slow = 0;
@@ -274,6 +276,10 @@ export function turnRouter(
   ): Promise<{ value: T } | { limit: Limit; found: boolean; again: number }> {
     const want = route.cfg,
       rows = await route.pool();
+    // The first call follows the workspace's choice, subsequent calls stay on the
+    // working account. With no Claude preference, retain chat affinity as before.
+    const useOrder =
+      !started && (want.provider === "codex" || rows.some((p) => p.preferred));
     const candidates = rows
       .filter(
         (p) =>
@@ -286,11 +292,12 @@ export function turnRouter(
             !!customModel(customUrl(p.id) ?? { models: [] }, want.model)),
       )
       .sort((a, b) =>
-        !started && want.provider === "codex"
+        useOrder
           ? 0
           : Number(keyOf(b) === preferred) - Number(keyOf(a) === preferred),
       );
     let limit = NONE,
+      limited = 0,
       again = Infinity;
     for (const p of candidates) {
       const key = keyOf(p);
@@ -299,6 +306,7 @@ export function turnRouter(
         mark = cachedLimit(limitOf(p, want.model));
       const until = usedUpUntil(read, mark);
       if (until > Date.now()) {
+        limited++;
         limit = soonest(limit, { until, guessed: false });
         continue;
       }
@@ -321,6 +329,7 @@ export function turnRouter(
             from: { model: cfg.model, effort: cfg.effort },
             fromName: other.fromName,
             toName: other.toName,
+            limited: own.limited,
             until: own.until,
             ...(own.guessed ? { guessed: true } : {}),
           },
@@ -332,9 +341,11 @@ export function turnRouter(
             want.provider === "codex" &&
             preferred.startsWith("codex-")
               ? "Subscription changed · selected default"
-              : preferred.startsWith(want.provider + "-")
-                ? "Subscription changed · previous unavailable"
-                : "Provider changed for selected model";
+              : !started && p.preferred && preferred.startsWith("claude-")
+                ? "Subscription changed · workspace preference"
+                : preferred.startsWith(want.provider + "-")
+                  ? "Subscription changed · previous unavailable"
+                  : "Provider changed for selected model";
         if (limit.until < Infinity)
           reason = "Subscription changed · quota reached";
       }
@@ -382,11 +393,12 @@ export function turnRouter(
             : { until: Date.now() + RECHECK, guessed: true };
         if (now.until <= Date.now() && !blocked.guessed)
           rememberLimit(limitOf(p, want.model), until);
+        limited++;
         limit = soonest(limit, blocked);
         reason = "Subscription changed · quota reached";
       }
     }
-    if (route === main) own = limit;
+    if (route === main) own = { ...limit, limited };
     return { limit, found: !!candidates.length, again };
   }
   async function hold(

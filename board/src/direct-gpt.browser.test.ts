@@ -22,7 +22,10 @@ const prepare = (dir: string) => {
     workflow: "delivery",
   });
   write(path.join(sub, "state.json"), {
-    accounts: [{ id: "team-login", provider: "codex", workspace: "team" }],
+    accounts: [
+      { id: "team-login", provider: "codex", workspace: "team" },
+      { id: "backup", provider: "claude" },
+    ],
     active: {},
     workspaces: { team: { codex: "team-login", claude: "own" } },
   });
@@ -43,6 +46,11 @@ const prepare = (dir: string) => {
     `#!/bin/sh
 if [ "$1" = auth ]; then echo '{"loggedIn":true}';exit;fi
 cat >/dev/null
+while [ "$#" -gt 0 ]; do
+  case "$1" in --model) model=$2;; --effort) effort=$2;; esac
+  shift
+done
+if [ "$model" = claude-opus-5-6 ]; then echo "\${CLAUDE_CONFIG_DIR##*/}:$model:$effort" >> "$HOME/claude-asked"; fi
 echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","unifiedWindows":{"five_hour":{"utilization":1,"status":"rejected","resetsAt":${until}}}}}'
 echo '{"type":"result","is_error":true,"result":"usage limit reached"}'
 exit 1`,
@@ -107,11 +115,20 @@ test(
           switched: {
             from: { model: claude, effort: "high" },
             until: until * 1000,
+            limited: 2,
           },
         });
         expect(
           readFileSync(path.join(dir, "home/asked"), "utf8").trim().split("\n"),
         ).toEqual([gpt + ":high", gpt + ":high"]);
+        expect(
+          readFileSync(path.join(dir, "home/claude-asked"), "utf8")
+            .trim()
+            .split("\n"),
+        ).toEqual([
+          ":" + claude + ":high",
+          "claude-backup:" + claude + ":high",
+        ]);
         const p = await browser.newPage();
         p.setDefaultTimeout(12000);
         await p.setViewport({ width: 1420, height: 780 });
@@ -124,7 +141,11 @@ test(
         });
         const text = () => p.$eval(key, (el) => (el as HTMLElement).innerText);
         expect(await text()).toContain("ChatGPT direct");
-        expect(await text()).toContain("is out of quota until");
+        expect(await text()).toContain(
+          ": 2 subscriptions reached their quota for " +
+            claude +
+            ". Next reset:",
+        );
         expect(await text()).not.toContain("Codex turn");
         if (process.env.DIRECT_SHOTS)
           await p.screenshot({

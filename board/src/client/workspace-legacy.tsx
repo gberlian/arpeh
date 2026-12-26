@@ -4522,20 +4522,26 @@ export async function mountWorkspaceLegacy({
       minute: "2-digit",
     });
   /** Owner 24 Dec: one plain line in the chat says which model a turn went on with, and why. */
-  const switchedLine = (s) =>
-    s.guessed
-      ? "Switched to " +
-        s.toName +
-        ": the provider reported that the quota for " +
+  const switchedLine = (s) => {
+    const prefix = "Switched to " + s.toName + ": ";
+    if (s.limited > 1)
+      return (
+        prefix +
+        s.limited +
+        " subscriptions reached their quota for " +
         s.fromName +
-        " is used up."
-      : "Switched to " +
-        s.toName +
-        ": " +
-        s.fromName +
-        " is out of quota until " +
-        quotaTime(s.until) +
-        ".";
+        (s.guessed ? "." : ". Next reset: " + quotaTime(s.until) + ".")
+      );
+    // Old turns did not record a count. Don't imply the model itself ran out.
+    return (
+      prefix +
+      "a subscription for " +
+      s.fromName +
+      (s.guessed
+        ? " reached its quota."
+        : " is out of quota until " + quotaTime(s.until) + ".")
+    );
+  };
   /** Owner 23 Dec: "Subscription changed" under a reply said too little; turn details says in plain words what happened. */
   function switchExplained(reason, switched) {
     if (switched) return switchedLine(switched);
@@ -4545,12 +4551,14 @@ export async function mountWorkspaceLegacy({
       return "The requested model has quota again, so the turn returned to it.";
     if (/selected default/.test(reason))
       return "This request uses the selected default ChatGPT subscription.";
+    if (/workspace preference/.test(reason))
+      return "Back on the workspace’s preferred Claude subscription.";
     if (/previous unavailable/.test(reason))
       return "The subscription this chat used before was no longer available, so another one answered.";
     if (/model or sign-in unavailable/.test(reason))
       return "One subscription could not run this model or needs a new sign-in, so another one answered.";
     if (/quota reached/.test(reason))
-      return "One subscription was out of quota, so another one answered.";
+      return "Switched subscriptions to keep the same model after one reached its quota.";
     if (/Provider changed/.test(reason))
       return "The chosen model belongs to another provider, so that provider’s subscription answered.";
     if (/at quota|quota wait/.test(reason))
@@ -16139,7 +16147,7 @@ export async function mountWorkspaceLegacy({
           if (!(await workspaceConnectionPost("claude"))) return;
         }
         workspaceSubscriptionsNote(
-          "Claude answers the next message through this subscription.",
+          "Claude answers the next message through this subscription first. If it reaches its quota, another authorized Claude subscription can run the same model.",
         );
       } else {
         if (

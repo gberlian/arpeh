@@ -150,7 +150,11 @@ test(
           })
           .then((el) => el!.evaluate((e) => e.textContent!));
         expect(line).toStartWith(
-          "Switched to " + claude + ": " + gpt + " is out of quota until ",
+          "Switched to " +
+            claude +
+            ": a subscription for " +
+            gpt +
+            " is out of quota until ",
         );
         console.log(line);
         expect(await page.$$("[data-model-switched]")).toHaveLength(1);

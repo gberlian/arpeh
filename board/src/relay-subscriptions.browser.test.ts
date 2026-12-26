@@ -208,7 +208,9 @@ test("the model menu lists models only and Settings keeps subscriptions", async 
           ).status,
         ).toBe(200);
         expect(before.map((r) => r[0])).toContain("claude-opus-5-6");
-        expect((await rows()).map((r) => r[0])).toContain("claude-sonnet-5-6");
+        const after = (await rows()).map((r) => r[0]);
+        expect(after).toContain("claude-sonnet-5-6");
+        expect(after).toContain("claude-opus-5-6");
         // A teammate does not learn the names of the owner's subscriptions.
         expect(
           JSON.stringify(
@@ -218,7 +220,26 @@ test("the model menu lists models only and Settings keeps subscriptions", async 
         ).not.toContain("Relay");
         expect(errors).toEqual([]);
       },
-      { prepare: prepare(r) },
+      {
+        prepare: (dir) => {
+          // The second sign-in really offers Sonnet. Do not depend on the empty-catalog
+          // fallback: selecting it must not hide Opus from the first sign-in.
+          const file = path.join(
+            dir,
+            "workspaces",
+            "team",
+            ".board",
+            "model-catalog.json",
+          );
+          const data = JSON.parse(readFileSync(file, "utf8"));
+          data["claude-code:backup"] = {
+            at: Date.now(),
+            models: [{ id: "claude-sonnet-5-6", name: "Sonnet 5.6" }],
+          };
+          writeFileSync(file, JSON.stringify(data));
+          return prepare(r)(dir);
+        },
+      },
     );
   } finally {
     r.claude.stop();

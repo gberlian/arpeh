@@ -209,7 +209,7 @@ A restart that comes anyway ends the sign-in: the window says so and offers a ne
 
 ## Which ChatGPT account answers
 
-The destination workspace chooses the account, even when another agent sent the request or Claude ran out of quota. Its explicit choice pins one login. Otherwise GPT starts with the board default, then tries the other authorized accounts before changing models. A custom URL selected for GPT stays separate from the Claude selection.
+The destination workspace chooses the account, even when another agent sent the request or Claude ran out of quota. An explicit GPT choice pins one login. Otherwise GPT starts with the board default, then tries the other authorized accounts before changing models. A custom URL selected for GPT stays separate from the Claude selection.
 
 ![[../../board/src/harness/chat-models.ts#profiles]]
 
@@ -587,14 +587,16 @@ Partial tool calls of an interrupted response are discarded and completed steps 
 
 ## Waiting for quota
 
-In Settings, picking a specific workspace subscription pins that profile. Board default allows automatic choice. GPT starts on the selected default; Claude prefers the chat’s previous eligible profile. A host can restrict the pool in its private `subscriptions/routing.json`: `{"*":{"codex":["own"],"claude":[]},"velenie":{"claude":["own","profile-id"]}}`. Use only profile IDs from owner Settings. When this file exists, a missing grant denies access; the workspace pin cannot expand a grant.
+A Claude sign-in selected in workspace Settings gets the first call of each new turn, including requests sent by another agent. If it reaches its quota, the turn tries the other signed-in Claude accounts authorized for this workspace at the same model and thinking level. It stays on the working account for the rest of the turn, without changing Settings. With no workspace choice Claude prefers the last eligible account in the chat. A selected custom URL or GPT login stays exclusive for its provider. Choosing a Claude sign-in never sends prompts to an unselected custom URL.
+
+A host can restrict the pool in its private `subscriptions/routing.json`: `{"*":{"codex":["own"],"claude":[]},"velenie":{"claude":["own","profile-id"]}}`. Use only profile IDs from owner Settings. With this file present, only listed board accounts are allowed. Accounts added inside a workspace stay available there and nowhere else.
 
 ![[../../board/src/harness/chat-models.ts#profiles]]
 
 When a provider reports that the quota is used up, only the unanswered model call is repeated, never a finished tool:
 
 1. Another subscription with the same model.
-2. The newest model of the nearest size that has quota, the other provider's first. The chat says which model it switched to and why. The next request starts on the chat's own model again.
+2. The newest model of the nearest size that has quota, the other provider's first. Chat, Turn details and Sent to distinguish a subscription change from a model change. They show how many subscriptions reached their limit, not their identities. The next request starts on the chat's own model again.
 3. A limit that ends within two minutes is waited out inside the turn.
 4. Otherwise the turn leaves the chat and goes back to its place in the queue. Messages on the same model wait with it; messages on other models start.
 

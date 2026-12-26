@@ -60,8 +60,7 @@ export function chatConnection(
   };
 }
 
-// Shared hosts may grant additional subscriptions to particular workspaces only. A workspace selection
-// in Settings always pins the profile; never escape it when that profile is out of quota.
+// Host grants constrain the pool independently of the workspace's preference in Settings.
 export function workspacePool(
   ray: string,
   provider: SubscriptionProvider,
@@ -81,6 +80,8 @@ export type Profile = {
   provider: SubscriptionProvider;
   auth: HarnessConfig["auth"];
   email?: string;
+  /** Start new turns here even when a previous turn finished on a backup. */
+  preferred?: true;
 };
 export async function profiles(
   ray: string,
@@ -99,10 +100,16 @@ export async function profiles(
       ? [{ id: auth, provider, auth }]
       : [];
   const { accounts, choice } = await listSubscriptions(ray);
-  const pin = choice?.[provider];
-  // Grants share out the owner's subscriptions; one added inside this workspace is always its own.
+  const selection = choice?.[provider];
+  // A Claude sign-in is the first choice, not the only one. Never forward its
+  // prompts to an unselected custom URL. GPT and custom URL pins stay exclusive.
+  const preferLogin =
+    provider === "claude" &&
+    auth === "oauth" &&
+    !!selection &&
+    !isCustomId(selection);
   const allowed = (id: string) =>
-    (!pin || pin === id) &&
+    (!selection || selection === id || (preferLogin && !isCustomId(id))) &&
     (!grant || grant.includes(id) || workspaceAccount(ray, provider, id));
   const gpt = provider === "codex";
   const plan = gpt && allowed("own") ? chatGPTPlanProfile() : null;
@@ -129,6 +136,7 @@ export async function profiles(
       provider,
       auth: gpt ? "chatgpt-plan" : auth,
       email: a.email,
+      ...(preferLogin && selection === a.id ? { preferred: true } : {}),
     });
   }
   rows.push(...customProfiles(ray, provider, allowed));
@@ -137,7 +145,7 @@ export async function profiles(
   rows.sort((a, b) => rank(a) - rank(b));
   // Some configured connections are supplied by the embedding application. A
   // missing named account, pin or empty grant must never become an implicit login.
-  if (!rows.length && configured && !pin && !grant && used === "own") {
+  if (!rows.length && configured && !selection && !grant && used === "own") {
     return [
       gpt
         ? { id: "plan", provider, auth: "chatgpt-plan" }
@@ -157,8 +165,6 @@ const customProfiles = (
   visibleCustomUrls(ray)
     .filter((row) => customProviders(row).includes(provider) && allowed(row.id))
     .map(({ id }) => ({ id, provider, auth: "oauth" }));
-const pinnedTo = async (ray: string, provider: SubscriptionProvider) =>
-  (await listSubscriptions(ray)).choice?.[provider];
 export async function chatModels(
   root: string,
   ray: string,
@@ -171,22 +177,9 @@ export async function chatModels(
       const target = configured
         ? chatConnection(cfg, undefined, ray)
         : chatConnection(cfg, provider === "claude" ? "claude" : "gpt", ray);
-      const rows = await profiles(ray, target, configured),
-        pin = await pinnedTo(ray, target.provider),
-        grant = workspacePool(ray, target.provider);
-      const custom =
-        target.auth === "oauth" || target.auth === "chatgpt-plan"
-          ? customProfiles(
-              ray,
-              target.provider,
-              (id) =>
-                (!pin || pin === id) &&
-                (!grant ||
-                  grant.includes(id) ||
-                  workspaceAccount(ray, target.provider, id)),
-            )
-          : [];
-      if (!rows.length && !custom.length) return [];
+      const rows = await profiles(ray, target, configured);
+      if (!rows.length) return [];
+      const custom = rows.filter((p) => isCustomId(p.id));
       const stale = custom
         .map((p) => p.id)
         .filter(
