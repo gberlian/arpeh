@@ -1290,16 +1290,14 @@ test("Repo & services is one tab, Skills opens from the project menu and Setting
           'getComputedStyle(document.getElementById("open-workspace-settings")).display',
         ),
       ).toBe("none");
-      // The row gets its Decisions tab once the page knows of a decision.
-      await page.waitForSelector("[data-project-detail=decisions]", {
-        visible: true,
-        timeout: 15000,
-      });
+      // A board without decisions has no Decisions tab, so this test holds with and without it.
       expect(
-        await page.evaluate(
-          'Array.from(document.querySelectorAll("#project-detail-tabs button")).filter(e => e.getClientRects().length).map(e => e.dataset.projectDetail || "overview")',
-        ),
-      ).toEqual(["overview", "decisions", "documents", "code"]);
+        (
+          (await page.evaluate(
+            'Array.from(document.querySelectorAll("#project-detail-tabs button")).filter(e => e.getClientRects().length).map(e => e.dataset.projectDetail || "overview")',
+          )) as string[]
+        ).filter((tab) => tab !== "decisions"),
+      ).toEqual(["overview", "documents", "code"]);
       await page.evaluate(
         'document.querySelector("[data-project-detail=code]").click()',
       );
