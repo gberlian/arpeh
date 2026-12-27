@@ -208,12 +208,17 @@ guarded(
   async () => {
     limits(900, 4000);
     const pids = path.join(dir, "pids");
+    writeFileSync(pids, "");
     const child = startReply(
       "cut-off",
       `${stay}${quiet}& echo $! >'${pids}'; ${away} >>'${pids}'; ${stay}${quiet}`,
     );
     const mine = () => records().find((r) => r.turn === "cut-off")?.known ?? [];
-    await until(() => mine().length >= 4, "its programs");
+    await until(
+      () =>
+        mine().length >= 4 && numbers(readFileSync(pids, "utf8")).length >= 2,
+      "its programs",
+    );
     const open = [
       ...mine().map(([pid]: [number]) => pid),
       ...numbers(readFileSync(pids, "utf8")),
