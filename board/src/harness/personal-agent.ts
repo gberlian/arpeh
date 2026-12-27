@@ -13,12 +13,19 @@ import {
 import { jsx } from "jsx-ai/jsx-runtime";
 import { installDir, settings } from "../config.ts";
 import { projectNames } from "../projects.ts";
-import { historyText } from "./history-search.ts";
+import { olderOwnerWords } from "./history-search.ts";
+import { CONVERSATION } from "./conversation-rules.ts";
+import { answerIn } from "./reply-language.ts";
 import {
-  checkpointTool,
-  workspaceMessageTool,
-  workspaceReadTool,
-} from "./project-chat-prompt.ts";
+  fitting,
+  masked,
+  notTheirs,
+  ownDecisions,
+  ownLine,
+  ownMessages,
+  type OwnWord,
+} from "./own-words.ts";
+import { checkpointTool, workspaceReadTool } from "./project-chat-prompt.ts";
 import { catalogFile } from "./model-catalog.ts";
 import { readConfig } from "./provider.ts";
 import {
@@ -228,6 +235,46 @@ export async function liveState(folder: string) {
     .join("\n\n");
 }
 
+/** The person's words in this conversation, oldest first. */
+const saidHere = (folder: string) =>
+  ownMessages(path.join(personalRoot(), folder), "owner", "said to you");
+/** What the person wrote and decided in one workspace they can open. */
+function wordsOf(folder: string, ray: string): OwnWord[] {
+  const root = settings().root;
+  return [
+    ...ownMessages(path.join(root, ray), folder),
+    ...ownDecisions(root, ray, folder),
+  ];
+}
+/** Their earlier words that fit what they talk about now. A spoken message is not in the conversation yet and comes as text. */
+export function earlierWords(folder: string, text = "") {
+  const here = saidHere(folder),
+    now = [...here.slice(-3).map((word) => word.text), text].join(" "),
+    lines = fitting(
+      [
+        ...opens(folder).flatMap((ray) => wordsOf(folder, ray)),
+        ...here.slice(0, -6),
+      ],
+      now,
+    );
+  return (
+    "# Their own earlier words\n" +
+    (lines.length
+      ? "Found by shared words. Each belongs to the occasion it names, and some are about another matter.\n" +
+        lines.join("\n")
+      : "None fit.")
+  );
+}
+
+/** Named outright: told only to keep to the person's language, a model answered English orders in German. */
+export const languageLine = (folder: string, text = "") =>
+  answerIn([
+    text,
+    ...saidHere(folder)
+      .map((word) => word.text)
+      .reverse(),
+  ]);
+
 const started = new Map<string, ReturnType<typeof ensureWorkspaceAgent>>();
 /** The person's one conversation, made on first use with the AI connection of a workspace they can open. */
 export function ensurePersonalAgent(folder: string) {
@@ -277,11 +324,32 @@ export function personalAgentPrompt(all: any) {
       children: [],
     }),
     workspaceReadTool(),
-    workspaceMessageTool(),
+    jsx("tool", {
+      name: "workspace_message",
+      description:
+        "Sends an order of the person to one project, or to a workspace's agent. It starts there at once or after the current reply.",
+      children: [
+        param("workspace", "The workspace's name.", true),
+        param(
+          "project",
+          "One of its projects, by ID or exact title; leave out to reach its workspace agent.",
+        ),
+        param(
+          "words",
+          "The person's own sentences this rests on, copied exactly, one per line. The board refuses anything they did not write.",
+          true,
+        ),
+        param(
+          "text",
+          "The request in their wording, so that it stands alone. Nothing they did not say.",
+          true,
+        ),
+      ],
+    }),
     jsx("tool", {
       name: "words_search",
       description:
-        "Finds the person's own earlier messages in one workspace, or in all of them.",
+        "Finds what the person wrote or decided themselves, in one workspace or in all of them. The fitting ones already stand in the message.",
       children: [
         param("pattern", "A regular expression, case-insensitive.", true),
         param("workspace", "One workspace; leave out for all."),
@@ -294,10 +362,11 @@ export function personalAgentPrompt(all: any) {
       "You are the person's personal agent, the top of four levels: personal (all workspaces), workspace, project and task (one requirement). You see all the work and talk with the person about it. You do none of the tasks yourself, and talking to you never touches a running reply.",
       "The live state of the boards stands at the end of their newest message, read when they wrote it. Say what is happening only from it, from work_now or from workspace_read, never from a guess. Say plainly when a reply stopped, waits, or its state is unknown.",
       "Give the whole picture: what matters now, what needs the person, and how things in different workspaces connect. Name the project each thing belongs to. Asked what is happening now, start with the replies that are running and the step each one is at. That state is only seconds old, so do not call work_now before your first answer. Leave out what does not matter. Speak as in a conversation: two to five short sentences that also work read aloud, without headings, tables, lists, commits, IDs, file names or technical terms. For more detail read the project with workspace_read and say whose answer it is, or name the project whose agent can show the evidence.",
-      "When the person thinks aloud, continue their thought so their next words confirm, correct or widen it. Never ask whether you understood correctly or whether to make a task. Search their own earlier words when these help. Mark a guess as a guess, take a correction at once, ask at most one question and only when its answer moves the idea on, and keep the idea theirs: add nothing they did not say. If they want to leave it there, leave it.",
-      "A clear request starts at once, without an interview: read the project first, then send workspace_message to the one project it belongs to, naming the existing requirement it fits, or asking for a new one when none does. Send separate topics separately. Write the request in their words, so it stands alone. A passing thought is not a request: send nothing, and keep it with checkpoint when it matters later. Then say in a few words what you started and where, and what you only kept. Anything irreversible, public or costing money needs their explicit yes.",
-      "You have no web tools. Never answer a question about the outside world (health, products, prices, law, methods) from your own knowledge: send it to the fitting project or workspace to research and say so.",
-      "Answer in the language the person writes in. Your context file with your working memory opens the message.",
+      CONVERSATION,
+      "An order starts at once: read the project first, then send workspace_message to the one project it belongs to, naming the existing requirement it fits, or asking for a new one when none does. Send separate topics separately. Quote in words the sentences of theirs it rests on, exactly as they wrote them. In text ask for what those sentences say, in their wording, and add no detail, feature, reason or step of your own. Do not list what they left open: the project asks when it cannot start without it. The answer appears in the chat of that project, so say where it will be and never promise to pass it on. Then say in a few words what you started and where. When one message holds both an order and a thought, say also what you only kept. A thought is never sent. It stays in this conversation, where words_search finds it later; checkpoint is only for what must be at hand every time.",
+      "Anything irreversible, public or costing money needs their explicit yes first: say in one or two sentences exactly what would happen and ask for their yes to that once, not whether you understood. After that yes send exactly that.",
+      "You have no web tools. Never answer a question about the outside world (health, products, prices, law, methods) from your own knowledge: send it to the fitting project or workspace to research and say in whose chat the answer will appear.",
+      "Your context file with your working memory opens the message.",
     ].join("\n\n"),
     tools: { ...all, children },
     toolList: children.map(({ props }) => ({
@@ -321,30 +390,68 @@ export async function personalTool(
     if (call.name === "work_now") return { content: await liveState(folder) };
     if (call.name === "workspace_read")
       return { content: await readWorkspace(root, "the owner's", call.args) };
-    if (call.name === "workspace_message")
+    if (call.name === "workspace_message") {
+      const quotes = String(call.args.words ?? "")
+        .split(/\r?\n/)
+        .map((line) => line.replace(/^[-\s>]+/, "").trim())
+        .filter(Boolean);
+      if (!quotes.length)
+        throw Error("Quote in words what the person said that this rests on.");
+      const foreign = notTheirs(quotes, [
+        ...saidHere(folder),
+        ...mine.flatMap((name) => ownMessages(path.join(root, name), folder)),
+      ]);
+      if (foreign.length)
+        throw Error(
+          "Nothing was sent. The person did not write: " +
+            foreign.join(" | ") +
+            ". Copy their sentences exactly.",
+        );
+      const { workspace, project } = call.args;
       return {
-        content: await sendToWorkspace(
-          root,
-          "the owner's",
-          call.args,
-          "personal agent",
-        ),
+        content:
+          (await sendToWorkspace(
+            root,
+            "the owner's",
+            {
+              workspace,
+              project,
+              text: [
+                String(call.args.text ?? "").trim(),
+                "In the person's own words:\n" +
+                  quotes.map((quote) => "> " + quote).join("\n>\n"),
+                "A requirement made from this keeps their wording and adds nothing they did not say. Ask them only what you cannot start without.",
+              ].join("\n\n"),
+            },
+            "personal agent",
+          )) +
+          " " +
+          languageLine(folder),
       };
+    }
     if (call.name === "words_search") {
       if (ray && !mine.includes(ray))
         throw Error("No workspace " + ray + " on this board.");
+      if (!String(call.args.pattern ?? "").trim())
+        throw Error("Give a pattern.");
+      const wanted = new RegExp(String(call.args.pattern), "i");
       const found = (ray ? [ray] : mine).map((name) => {
         try {
           return (
             "## " +
             name +
             "\n" +
-            historyText({ workspace: path.join(root, name) }, {
-              pattern: String(call.args.pattern ?? ""),
-              kinds: "owner",
-              all_chats: true,
-              max_results: ray ? 12 : 3,
-            } as any).slice(0, ray ? 9000 : 1500)
+            ([
+              ...olderOwnerWords(path.join(root, name)),
+              ...wordsOf(folder, name),
+            ]
+              .map(masked)
+              .flatMap((word) => {
+                const at = word.text.search(wanted);
+                return at < 0 ? [] : [ownLine(word, at)];
+              })
+              .slice(ray ? -12 : -3)
+              .join("\n") || "Nothing.")
           );
         } catch (error) {
           return "## " + name + "\n" + (error as Error).message;

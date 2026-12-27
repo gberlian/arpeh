@@ -1,5 +1,11 @@
 // @jsxImportSource jsx-ai
-import { isPersonal, liveState, personalTool } from "./personal-agent.ts";
+import {
+  earlierWords,
+  isPersonal,
+  languageLine,
+  liveState,
+  personalTool,
+} from "./personal-agent.ts";
 import { terminalTool, sessionPath } from "./interactive.ts";
 import { requirementLines } from "./requirement-changes.ts";
 import { remoteStatusText, serviceBindings } from "../remote-services.ts";
@@ -1119,7 +1125,12 @@ if (import.meta.main) {
       const personal = isPersonal(root);
       // The personal agent answers from the state of all work at the moment it was asked.
       const message = personal
-        ? written + "\n\n# Live state of the boards\n" + (await liveState(ray))
+        ? [
+            written,
+            earlierWords(ray),
+            "# Live state of the boards\n" + (await liveState(ray)),
+            languageLine(ray),
+          ].join("\n\n")
         : written;
       // A project's agent (one per project) runs its tools after each model response, in the board's own scheduler.
       const projectAgent = !!chat.projectId;

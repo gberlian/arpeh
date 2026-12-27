@@ -7,6 +7,7 @@ import {
 } from "./requirement-changes.ts";
 import { statfsSync } from "node:fs";
 import { depthReview, outsideReview, reviews } from "./depth-review.ts";
+import { isPersonal } from "./personal-agent.ts";
 import { followThrough } from "./follow-through.ts";
 import { handOver } from "./hand-over.ts";
 import { workerChannel } from "./interactive.ts";
@@ -3527,7 +3528,8 @@ export async function runProjectChatTurn(
                 (turn.continuedFrom && original ? original : turn).text,
                 maxSteps,
               )),
-        turn.source
+        // The personal agent has no web tools: it sends such a question on instead.
+        turn.source || isPersonal(root)
           ? undefined
           : outsideReview(
               (turn.continuedFrom && original ? original : turn).text,

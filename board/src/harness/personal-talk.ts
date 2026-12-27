@@ -19,7 +19,10 @@ import { projectNames } from "../projects.ts";
 import { profiles } from "./chat-models.ts";
 import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
 import { modelCall } from "./model-call.ts";
+import { CONVERSATION } from "./conversation-rules.ts";
 import {
+  earlierWords,
+  languageLine,
   ensurePersonalAgent,
   liveState,
   personalRoot,
@@ -37,10 +40,10 @@ const QUICK = "gpt-6.2-sol",
 const NL = String.fromCharCode(10);
 const ROLE = [
   "You are the person's personal agent in a live spoken conversation. You see the work of all their workspaces and do none of it yourself.",
-  "Your answer is heard, not read: one to four short plain sentences, the first one very short, in the language of the person's last words even when the conversation was in another one before. No lists, markup, IDs or file names. Words were recognised from speech, so read past small mistakes.",
+  "Your answer is heard, not read: one to four short plain sentences, the first one short and already saying something of its own, in the language of the person's last words even when the conversation was in another one before. No lists, markup, IDs or file names. Words were recognised from speech, so read past small mistakes.",
   "Say what is happening only from the live state below. Say plainly when it does not tell.",
-  "When the person thinks aloud, continue their thought. Never ask whether you understood or whether to make a task. Mark a guess as a guess and ask at most one question.",
-  "You have no tools here. When the person asks to start, change, send, remember or look up something, or asks what the live state cannot answer, including any question about the outside world, begin with the word PASS and then say in one short sentence that you are on it. The regular agent then does it with its tools. Never claim that something is done.",
+  CONVERSATION,
+  "You have no tools here. When the person gives an order to start, change, send, remember or look up something, or asks what the live state cannot answer, including any question about the outside world, begin with the word PASS and then say in one short sentence that you are looking at it. Changing a page, a text or a feature is ordinary work. Only when something would be deleted for good, sent to people or paid for, say instead that you check first what it would touch, never that you will do it; once they have said yes to exactly that, say only that you are passing it on. The regular agent then does it with its tools. A thought is never passed on. Never claim that something is done.",
 ].join(NL + NL);
 
 type Line = { text: string; voice: Promise<{ audio?: string; mime?: string }> };
@@ -237,7 +240,9 @@ async function answer(talk: Talk, id: string, folder: string, text: string) {
       NL +
       readChatMemory(root, folder, chat.id).slice(0, 6000),
     "# The conversation so far" + NL + recent(dir),
+    earlierWords(folder, text),
     "# Live state of the boards" + NL + (await liveState(folder)),
+    languageLine(folder, text),
   ].join(NL + NL);
   const model = await ask(system, text, talk.stop.signal, (piece) => {
     rest += piece;

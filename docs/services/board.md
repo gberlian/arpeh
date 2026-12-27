@@ -183,6 +183,24 @@ It answers from the state of every chat at the moment it is asked:
 
 ![[../../board/src/harness/personal-agent.ts#personalAgentPrompt]]
 
+Typed or spoken, it follows one set of conversation rules:
+
+![[../../board/src/harness/conversation-rules.ts#CONVERSATION]]
+
+With every message it gets what the person wrote or decided earlier that fits. Words of teammates, agents and the board are left out:
+
+![[../../board/src/harness/personal-agent.ts#earlierWords]]
+
+![[../../board/src/harness/own-words.ts#ownMessages]]
+
+![[../../board/src/harness/own-words.ts#ownDecisions]]
+
+![[../../board/src/harness/own-words.ts#fitting]]
+
+An order is sent only with sentences the person really wrote:
+
+![[../../board/src/harness/own-words.ts#notTheirs]]
+
 **Talk** in this chat starts a spoken conversation that lasts until it is pressed again. About 1.4 seconds without a new word end what the person says; speaking while the agent talks stops it:
 
 ![[../../board/src/client/conversation.ts#createConversation]]
