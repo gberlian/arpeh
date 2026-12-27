@@ -1,5 +1,6 @@
 /** @jsxImportSource tradjs/client */
 // @ts-nocheck Not typed yet: parts move from here into typed modules one at a time.
+import { NeedsYou, WhatChanged, WorkingNow } from "./overview-parts";
 import {
   cardTopicLabel,
   topicHref,
@@ -12625,14 +12626,34 @@ export async function mountWorkspaceLegacy({
     );
     // Owner 7 Dec: Inbox, Failing and Passing are three columns side by side; an empty lane keeps its heading there (no
     // "None" text) and is left out on a narrow screen, where the lanes stack.
-    const lane = (title, list) => (
+    // Owner 26 Dec: 173 passing cards made the page 57,000 characters long. A long list of passing requirements is one
+    // line until it is opened; the tree lists them too.
+    const long = passing.length > 12,
+      folded = long && !openLanes.has(project.id);
+    const lane = (title, list, fold = false) => (
       <section
         class={
-          "task-lane " + title.toLowerCase() + (list.length ? "" : " empty")
+          "task-lane " +
+          title.toLowerCase() +
+          (list.length ? "" : " empty") +
+          (fold ? " folded" : "")
         }
       >
-        {heading(title, list.length)}
-        <div class="task-items">{list}</div>
+        {heading(
+          title,
+          list.length,
+          long && list === passing ? (
+            <button
+              type="button"
+              class="quiet"
+              data-passing-toggle={project.id}
+              aria-expanded={String(!fold)}
+            >
+              {fold ? "Show" : "Hide"}
+            </button>
+          ) : null,
+        )}
+        <div class="task-items">{fold ? null : list}</div>
       </section>
     );
     const error = taskErrors.get(project.id);
@@ -12663,7 +12684,7 @@ export async function mountWorkspaceLegacy({
       </section>,
       <div class="task-lanes">
         {lane("Failing", failing)}
-        {lane("Passing", passing)}
+        {lane("Passing", passing, folded)}
       </div>,
     ];
   }
@@ -12810,6 +12831,111 @@ export async function mountWorkspaceLegacy({
     // Owner 18 Dec: the workspace view is the one map of projects; no tab row.
     deliveryNav.hidden = true;
   }
+  /** Projects whose long list of passing requirements was opened. */
+  const openLanes = new Set();
+  /** What changed recently, by project and, on a requirement, by card. */
+  const keptReplies = new Map();
+  /** Reads the recent replies again only after a chat of the project ended another one. */
+  async function loadReplies(project, card = "") {
+    const key = project + ":" + card,
+      state = JSON.stringify(
+        parallelChats
+          .filter((chat) => chat.projectId === project)
+          .map((chat) => [chat.id, chat.ended?.turn]),
+      ),
+      kept = keptReplies.get(key),
+      asked = RAY;
+    if (access || state === "[]" || kept?.reading || kept?.state === state)
+      return;
+    keptReplies.set(key, { ...kept, reading: true });
+    try {
+      const response = await fetch(
+        deliveryUrl +
+          "/" +
+          project +
+          "/replies" +
+          (card ? "?card=" + encodeURIComponent(card) : ""),
+        { cache: "no-store", signal: AbortSignal.timeout(15000) },
+      );
+      if (!response.ok) throw Error();
+      keptReplies.set(key, { state, replies: (await response.json()).replies });
+    } catch {
+      keptReplies.set(key, { replies: kept?.replies });
+      return;
+    }
+    if (asked === RAY) renderDeliveryBoard();
+  }
+  const turnLink = (project, turn) =>
+    "/board/p/" +
+    encodeURIComponent(RAY) +
+    "?project=" +
+    project +
+    "#turn-" +
+    turn;
+  const workingChats = (project) =>
+    parallelChats.filter(
+      (chat) =>
+        chat.working &&
+        chat.projectId &&
+        (!project || chat.projectId === project.id),
+    );
+  const waitingDecisions = (project) =>
+    (project ? projectDecisions(project) : P?.decisionInbox || [])
+      .filter(decisionWaits)
+      .sort((a, b) => String(b.id).localeCompare(String(a.id)));
+  /** What waits for the owner, what agents are doing and what changed, in one project or in the whole workspace. */
+  function overviewNow(project) {
+    if (access) return null;
+    const title = (id) =>
+      project
+        ? ""
+        : deliveryData?.projects.find((item) => item.id === id)?.title || "";
+    return (
+      <div class="project-now">
+        {[
+          NeedsYou({
+            questions: waitingDecisions(project).map((item) => ({
+              id: item.id,
+              title: String(item.decision.title || ""),
+              asks: decisionAsks(item),
+              day: decisionDay(item),
+              project: title(item.decision.project),
+            })),
+          }),
+          WorkingNow({
+            work: workingChats(project).map((chat) => ({
+              ...chat.working,
+              id: chat.id,
+              href: turnLink(chat.projectId, chat.working.turn),
+              project: title(chat.projectId),
+            })),
+          }),
+          project
+            ? WhatChanged({
+                replies: (keptReplies.get(project.id + ":")?.replies || []).map(
+                  (reply) => ({
+                    ...reply,
+                    href: turnLink(project.id, reply.turn),
+                  }),
+                ),
+              })
+            : null,
+        ].filter(Boolean)}
+      </div>
+    );
+  }
+  rpm.addEventListener("click", (e) => {
+    const target = e.target.closest?.(
+      "[data-overview-decision],[data-overview-all],[data-passing-toggle]",
+    );
+    if (!target) return;
+    const { overviewDecision, passingToggle } = target.dataset;
+    if (overviewDecision) void openDecision(RAY, overviewDecision);
+    else if (passingToggle) {
+      if (!openLanes.delete(passingToggle)) openLanes.add(passingToggle);
+      renderDeliveryBoard();
+    } else showProjectDetails("decisions");
+  });
   function renderDeliveryBoard() {
     const data = deliveryData;
     const projects = data?.projects || [];
@@ -12826,6 +12952,7 @@ export async function mountWorkspaceLegacy({
     // Editing rights come with the workspace data a moment after the projects; drawing before them would push the cards
     // down under the cursor. The next poll draws anyway when that data is slow.
     if (!P && loading && performance.now() - loadStarted < 1500) return;
+    if (project && !workspaceView) void loadReplies(project.id);
     const signature = JSON.stringify([
       data,
       project?.id,
@@ -12839,6 +12966,10 @@ export async function mountWorkspaceLegacy({
       P?.editEnabled,
       P?.results,
       workspaceView,
+      waitingDecisions(workspaceView ? null : project).map((item) => item.id),
+      workingChats(workspaceView ? null : project).map((chat) => chat.working),
+      keptReplies.get(project?.id + ":")?.replies,
+      [...openLanes],
     ]);
     if (signature === deliverySignature) return;
     deliverySignature = signature;
@@ -12849,6 +12980,7 @@ export async function mountWorkspaceLegacy({
           <p class="delivery-error" role="alert">
             {String(deliveryError || "")}
           </p>
+          {overviewNow(null)}
           {workspaceGridNode(projects)}
         </section>,
         grid,
@@ -12882,6 +13014,7 @@ export async function mountWorkspaceLegacy({
             </div>
             {context}
           </div>
+          {overviewNow(project)}
           {previewNode(preview, project)}
         </div>
         <div class="project-work">{projectTasksNodes(project)}</div>
@@ -12920,6 +13053,7 @@ export async function mountWorkspaceLegacy({
       for (const selector of [
         ".delivery-heading",
         ".project-context",
+        ".project-now",
         ".delivery-board > .delivery-error",
         ".task-lanes",
       ])
@@ -14345,6 +14479,22 @@ export async function mountWorkspaceLegacy({
       </p>
     ) : null;
   }
+  // What a waiting decision asks, so the list says more than its title.
+  function decisionAsks({ decision }) {
+    const questions = decision?.questions || [],
+      text = decision?.question || questions[0]?.question || "";
+    return (
+      (questions.length > 1 ? questions.length + " questions · " : "") +
+      plainText(String(text).split(String.fromCharCode(10)).join(" "))
+    );
+  }
+  // A decision's ID starts with the UTC time it was asked.
+  function decisionDay(item) {
+    const t = /^d-([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})/.exec(
+      item.id,
+    );
+    return t ? shortDate(Date.UTC(+t[1], t[2] - 1, +t[3], +t[4], +t[5])) : "";
+  }
   function projectDecisionsNodes(project) {
     const choice = ({ answer, decision }) => {
       if (answer?.key === "dismissed") return "Dismissed";
@@ -14364,22 +14514,6 @@ export async function mountWorkspaceLegacy({
         "Answered"
       );
     };
-    // What a waiting decision asks, so the list says more than its title.
-    const asks = ({ decision }) => {
-      const questions = decision?.questions || [],
-        text = decision?.question || questions[0]?.question || "";
-      return (
-        (questions.length > 1 ? questions.length + " questions · " : "") +
-        plainText(String(text).split(String.fromCharCode(10)).join(" "))
-      );
-    };
-    // A decision's ID starts with the UTC time it was asked.
-    const asked = (item) => {
-      const t = /^d-([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})/.exec(
-        item.id,
-      );
-      return t ? shortDate(Date.UTC(+t[1], t[2] - 1, +t[3], +t[4], +t[5])) : "";
-    };
     const row = (item) => {
       const open = decisionOpen(item),
         taken = open && choiceTaken(item.decision),
@@ -14394,7 +14528,7 @@ export async function mountWorkspaceLegacy({
             <span class="decision-title">
               {String(item.decision?.title || "Unavailable decision")}
             </span>
-            <small>{asked(item)}</small>
+            <small>{decisionDay(item)}</small>
             <span
               class="decision-choice"
               data-pending={open && !taken ? "1" : undefined}
@@ -14402,7 +14536,7 @@ export async function mountWorkspaceLegacy({
               {labels.length
                 ? "Taken: " + labels.join(" · ")
                 : open
-                  ? asks(item)
+                  ? decisionAsks(item)
                   : String(choice(item))}
             </span>
           </button>

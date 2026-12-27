@@ -1,6 +1,11 @@
 /** @jsxImportSource tradjs/client */
 /** Parts that the tabs of a workspace and of a project share (owner 26 Dec). */
-export type Commit = { hash: string; at: string; subject: string };
+export type Commit = {
+  hash: string;
+  at: string;
+  subject: string;
+  turn?: string;
+};
 
 const dayOf = (at: string) =>
   new Date(at).toLocaleDateString([], {
@@ -49,7 +54,31 @@ export function CommitList({
                 >
                   {commit.subject}
                 </a>
-                <small>{timeOf(commit.at)}</small>
+                <small>
+                  {commit.turn && project ? (
+                    <>
+                      <a
+                        data-open-pane={
+                          matchMedia("(min-width:1200px)").matches
+                            ? "code"
+                            : "chat"
+                        }
+                        href={
+                          "/board/p/" +
+                          encodeURIComponent(ray) +
+                          "?project=" +
+                          project +
+                          "#turn-" +
+                          commit.turn
+                        }
+                      >
+                        Reply
+                      </a>
+                      {" · "}
+                    </>
+                  ) : null}
+                  {timeOf(commit.at)}
+                </small>
               </li>
             ))}
           </ul>

@@ -1,4 +1,10 @@
 import { traceText, traceValue, safePayload } from "./trace-privacy.ts";
+import { readFile as readText } from "node:fs/promises";
+import {
+  changedCards,
+  mainChange,
+  type RequirementChange,
+} from "./requirement-changes.ts";
 import { depthReview } from "./depth-review.ts";
 import { followThrough } from "./follow-through.ts";
 import { handOver } from "./hand-over.ts";
@@ -1359,6 +1365,133 @@ export function chatUploads(root: string, ray: string, project?: string) {
     })
     .sort((a, b) => b.at.localeCompare(a.at));
 }
+/** The first line of a message as plain text, short enough for a list. */
+function firstLine(text: string) {
+  return (
+    text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find(Boolean)
+      ?.replace(/^[#>*+-]+\s*/, "")
+      .replace(/\*\*|`/g, "")
+      .slice(0, 160) ?? ""
+  );
+}
+/** A request without the note in front that says which agent passed it on. */
+function requestText(text: string) {
+  let rest = text.trim();
+  while (rest.startsWith("[") && rest.includes("]"))
+    rest = rest.slice(rest.indexOf("]") + 1).trim();
+  return rest || text;
+}
+const CARD_TOOLS = ["check_save", "board_requirement_add", "board_card"];
+type ReplyChange = {
+  cards: { id: string; change: RequirementChange }[];
+  commits: string[];
+};
+/** The files of a finished reply stay as they are, so each is read once. */
+const replyChanges = new Map<string, { stamp: string; change: ReplyChange }>();
+const replyCommits = (dir: string, id: string, project: string) =>
+  readChanged(dir, id).flatMap((entry) =>
+    entry.project === project ? (entry.commits ?? []) : [],
+  );
+async function replyChange(dir: string, id: string, project: string) {
+  const file = eventFile(dir, id),
+    stamp = [file, changedFile(dir, id)].map(stampOf).join("|"),
+    kept = replyChanges.get(file);
+  if (kept?.stamp === stamp) return kept.change;
+  const cards = new Map<string, RequirementChange>(),
+    text = await readText(file, "utf8").catch(() => "");
+  if (
+    CARD_TOOLS.some((name) =>
+      text.includes(JSON.stringify({ name }).slice(1, -1)),
+    )
+  ) {
+    const events = readEvents(dir, id),
+      outputs = new Map<string, string>();
+    for (const e of events) if (e.kind === "end") outputs.set(e.id, e.output);
+    for (const e of events) {
+      const output = e.kind === "start" ? outputs.get(e.id) : undefined;
+      if (e.kind !== "start" || output === undefined) continue;
+      for (const card of changedCards(e.name, e.input, output))
+        if ((card.projectId ?? project) === project)
+          cards.set(card.id, mainChange(cards.get(card.id), card.change));
+    }
+  }
+  const change = {
+    cards: [...cards].map(([id, change]) => ({ id, change })),
+    commits: replyCommits(dir, id, project),
+  };
+  replyChanges.set(file, { stamp, change });
+  return change;
+}
+/** Every finished reply of a project's chats, newest first. A reply that went on in another turn counts once. */
+function finishedReplies(root: string, ray: string, project: string) {
+  return entries(chatRoot(root, ray))
+    .filter((id) => CHAT_ID.test(id))
+    .flatMap((id) => {
+      const dir = directory(root, ray, id),
+        chat = read<ProjectChat>(path.join(dir, "chat.json"));
+      if (chat?.projectId !== project) return [];
+      const turns = getTurns(dir),
+        wentOn = new Set(turns.map((turn) => turn.continuedFrom));
+      return turns
+        .filter(
+          (turn) => !busy(turn) && !turn.resumedBy && !wentOn.has(turn.id),
+        )
+        .map((turn) => ({
+          dir,
+          about: chat.topic?.card,
+          turn,
+          at: turn.endedAt ?? turn.at,
+        }));
+    })
+    .sort((a, b) => b.at.localeCompare(a.at));
+}
+/** Owner 26 Dec: what changed recently in a project or in one of its requirements: the replies, each with the
+ * requirements it changed and how many commits it brought to the main branch. */
+export async function projectReplies(
+  root: string,
+  ray: string,
+  project: string,
+  card = "",
+) {
+  const out = [];
+  for (const { dir, about, turn, at } of finishedReplies(root, ray, project)) {
+    if (out.length >= (card ? 12 : 5)) break;
+    const change = await replyChange(dir, turn.id, project);
+    if (card && about !== card && !change.cards.some((c) => c.id === card))
+      continue;
+    out.push({
+      turn: turn.id,
+      at,
+      line: firstLine(turn.answer ?? turnErrorSummary(turn.error ?? "")),
+      ...(turn.answer === undefined ? { failed: true } : {}),
+      cards: change.cards,
+      commits: change.commits.length,
+    });
+  }
+  return out;
+}
+/** The commits of a list, each with the turn whose reply brought it to the main branch. */
+export function commitsWithReplies<T extends { commits: { hash: string }[] }>(
+  root: string,
+  ray: string,
+  project: string,
+  page: T,
+) {
+  const by = new Map<string, string>();
+  for (const { dir, turn } of finishedReplies(root, ray, project))
+    for (const hash of replyCommits(dir, turn.id, project))
+      by.set(hash, turn.id);
+  return {
+    ...page,
+    commits: page.commits.map((commit) => ({
+      ...commit,
+      turn: by.get(commit.hash),
+    })),
+  };
+}
 /** The files of a merge that conflicted and waits for the topic's next turn; nothing of it is on the main branch. */
 function mergeConflict(dir: string) {
   const open = Object.values(readMerges(dir)).find(
@@ -1429,6 +1562,7 @@ export function listProjectChats(root: string, ray: string, replies = false) {
 export function turnNotice(dir: string, last: Turn | undefined) {
   const out: {
     ended?: { turn: string; at: string; line: string };
+    working?: { turn: string; at: string; line: string };
     checks?: { turn: string; failed: number };
   } = {};
   if (last && !busy(last)) {
@@ -1437,16 +1571,15 @@ export function turnNotice(dir: string, last: Turn | undefined) {
     out.ended = {
       turn: last.id,
       at: last.endedAt ?? last.at,
-      line:
-        text
-          .split(/\r?\n/)
-          .map((line) => line.trim())
-          .find(Boolean)
-          ?.replace(/^[#>*+-]+\s*/, "")
-          .replace(/\*\*|`/g, "")
-          .slice(0, 160) ?? "",
+      line: firstLine(text),
     };
   }
+  if (last && busy(last))
+    out.working = {
+      turn: last.id,
+      at: last.at,
+      line: firstLine(requestText(last.text)),
+    };
   const state = read<{ checked?: string; results?: { pass: boolean }[] }>(
     path.join(dir, "turn-checks.json"),
   );

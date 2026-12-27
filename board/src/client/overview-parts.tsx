@@ -1,0 +1,103 @@
+/** @jsxImportSource tradjs/client */
+import { ago } from "./workspace-view";
+
+/** Owner 26 Dec: an Overview first says what waits for the owner, what agents are doing and what changed. */
+export type Question = {
+  id: string;
+  title: string;
+  asks: string;
+  day: string;
+  project: string;
+};
+export type Work = {
+  id: string;
+  href: string;
+  project: string;
+  line: string;
+  at: string;
+};
+export type Reply = {
+  turn: string;
+  href: string;
+  at: string;
+  line: string;
+  failed?: boolean;
+  commits: number;
+  cards: { id: string; change: string }[];
+};
+const SHOWN = 4;
+const count = (n: number, word: string) =>
+  n ? n + " " + word + (n === 1 ? "" : "s") : "";
+
+export function NeedsYou({ questions }: { questions: Question[] }) {
+  if (!questions.length) return null;
+  return (
+    <section key="needs" class="overview-part" data-overview="needs">
+      <h3>
+        Needs you <small>{questions.length}</small>
+      </h3>
+      {questions.slice(0, SHOWN).map((q) => (
+        <button
+          key={q.id}
+          type="button"
+          class="overview-row"
+          data-overview-decision={q.id}
+        >
+          <strong>{q.title}</strong>
+          <small>{q.day}</small>
+          <span class="overview-meta">
+            {[q.project, q.asks].filter(Boolean).join(" · ")}
+          </span>
+        </button>
+      ))}
+      {questions.length > SHOWN ? (
+        <button type="button" class="quiet" data-overview-all="">
+          {"All " + questions.length + " questions"}
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
+export function WorkingNow({ work }: { work: Work[] }) {
+  if (!work.length) return null;
+  return (
+    <section key="working" class="overview-part" data-overview="working">
+      <h3>Working now</h3>
+      {work.map((w) => (
+        <a key={w.id} class="overview-row" href={w.href}>
+          <span class="overview-line">
+            {w.project ? <strong>{w.project + " "}</strong> : null}
+            {w.line}
+          </span>
+          <small>{"since " + ago(w.at)}</small>
+        </a>
+      ))}
+    </section>
+  );
+}
+
+/** Recent replies, newest first; each one opens in the chat. */
+export function WhatChanged({ replies }: { replies: Reply[] }) {
+  if (!replies.length) return null;
+  return (
+    <section key="changed" class="overview-part" data-overview="changed">
+      <h3>What changed</h3>
+      {replies.map((r) => (
+        <a key={r.turn} class="overview-row" href={r.href}>
+          <span class="overview-line">{r.line}</span>
+          <small>{ago(r.at)}</small>
+          <span class="overview-meta">
+            {[
+              r.failed ? "Stopped" : "",
+              count(r.cards.length, "requirement"),
+              count(r.commits, "commit"),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        </a>
+      ))}
+    </section>
+  );
+}

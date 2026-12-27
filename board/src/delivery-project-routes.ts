@@ -1,4 +1,5 @@
 import { memberName, memberAuthor } from "./people.ts";
+import { commitsWithReplies, projectReplies } from "./harness/project-chats.ts";
 import path from "node:path";
 import { withWorkspaceSource } from "./doc-build.ts";
 import {
@@ -164,7 +165,7 @@ export function projectListSignature(root: string, ray: string) {
 }
 
 export const DELIVERY_ROUTE =
-  /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|artifacts|tasks|preview|code|skills|decisions|summary|status|topics)(?:\/(.+))?)?$/;
+  /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|artifacts|tasks|preview|code|skills|decisions|summary|replies|status|topics)(?:\/(.+))?)?$/;
 
 export async function handleDeliveryProjects(
   req: Request,
@@ -193,11 +194,16 @@ export async function handleDeliveryProjects(
         const dir = projectCodeRepository(root, ray!, id);
         return Response.json(
           dir
-            ? await repoCommits(
-                dir,
-                Number(new URL(req.url).searchParams.get("skip")) || 0,
-                undefined,
-                projectMainRef(root, ray!, id),
+            ? commitsWithReplies(
+                root,
+                ray!,
+                id,
+                await repoCommits(
+                  dir,
+                  Number(new URL(req.url).searchParams.get("skip")) || 0,
+                  undefined,
+                  projectMainRef(root, ray!, id),
+                ),
               )
             : { commits: [], more: false },
         );
@@ -217,7 +223,7 @@ export async function handleDeliveryProjects(
         return Response.json({
           repo: {
             ...row,
-            ...page,
+            ...commitsWithReplies(root, ray!, id, page),
             remote: origin?.url ?? "",
             remoteWeb: origin?.web ?? "",
             sync: origin
@@ -232,6 +238,15 @@ export async function handleDeliveryProjects(
             mainBranch: projectMainBranch(root, ray!, id) ?? null,
           },
         });
+      }
+      // What changed recently, for the Overview; with ?card= only what concerns that requirement.
+      if (id && action === "replies" && !artifact) {
+        getBoardProject(root, ray!, id);
+        const card = new URL(req.url).searchParams.get("card") ?? "";
+        return Response.json(
+          { replies: await projectReplies(root, ray!, id, card) },
+          { headers: { "cache-control": "no-store" } },
+        );
       }
       if (id && action === "skills") {
         getBoardProject(root, ray!, id);
