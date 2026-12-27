@@ -17,7 +17,7 @@ import {
   accountRequest,
   accountResponses,
 } from "./chatgpt-account.ts";
-import { responsesEfforts } from "./provider.ts";
+import { responsesEffort, responsesEfforts } from "./provider.ts";
 
 const endpoint = OPENAI_RESOURCE + "/responses";
 const namespace = "apetown";
@@ -56,7 +56,8 @@ export function chatGPTRequest(
   cwd = process.cwd(),
   effort?: unknown,
 ) {
-  const prepared = extract(prompt);
+  const prepared = extract(prompt),
+    level = responsesEffort(effort);
   const input = prepared.messages.flatMap((message): JsonObject[] => {
     if (message.role === "tool") {
       const images = imageParts(message.attachments, cwd);
@@ -106,9 +107,9 @@ export function chatGPTRequest(
     store: false,
     stream: true,
     include: ["reasoning.encrypted_content"],
-    ...(typeof effort === "string" &&
-    responsesEfforts(model).some((value) => value === effort)
-      ? { reasoning: { effort } }
+    ...(typeof level === "string" &&
+    responsesEfforts(model).some((value) => value === level)
+      ? { reasoning: { effort: level } }
       : {}),
     ...(prepared.tools.length
       ? {
@@ -179,6 +180,17 @@ const limited = (code: unknown, resetAt?: unknown) =>
     { resetAt },
   );
 
+/** What ChatGPT itself said when it refused a request, without anything that looks like a key. */
+function refusal(error: any) {
+  const code = String(error?.code ?? error?.type ?? ""),
+    said = String(error?.message ?? "")
+      .replace(/(sk-|eyJ)[A-Za-z0-9._-]+/g, "[hidden]")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 300);
+  return (code ? ", " + code : "") + ")" + (said ? ": " + said : ".");
+}
+
 async function completedResponse(
   response: Response,
   progress: () => void,
@@ -221,9 +233,11 @@ async function completedResponse(
         code ?? (payload as any).response?.incomplete_details?.reason ?? "",
       );
       const said =
-        "ChatGPT ended this response before it was complete" +
-        (why ? " (" + why + ")" : "") +
-        ".";
+        why === "invalid_prompt"
+          ? "ChatGPT refused to go on with this request because of its content (invalid_prompt). What was done before that is kept."
+          : "ChatGPT ended this response before it was complete" +
+            (why ? " (" + why + ")" : "") +
+            ".";
       throw FINAL.test(why) ? Error(said) : new Interrupted(said);
     }
   }
@@ -287,9 +301,9 @@ export function createChatGPTPlanCall(
       options.codex?.modelReasoningEffort,
     );
     const device = account !== "plan";
-    if (device && options.codex?.modelReasoningEffort && !body.reasoning) {
-      body.reasoning = { effort: options.codex.modelReasoningEffort };
-    }
+    const level = responsesEffort(options.codex?.modelReasoningEffort);
+    if (device && typeof level === "string" && level && !body.reasoning)
+      body.reasoning = { effort: level };
     const token = device ? undefined : await credential();
     const send = (init: RequestInit) =>
       device
@@ -342,15 +356,22 @@ export function createChatGPTPlanCall(
                     : Date.parse(retry)));
               throw limited(`${body?.error?.code} ${body?.error?.type}`, reset);
             }
-            await response.body?.cancel();
+            const declined = [401, 403].includes(response.status),
+              refused =
+                declined || response.status >= 500
+                  ? undefined
+                  : await response.json().catch(() => null);
+            if (refused === undefined) await response.body?.cancel();
             if (response.status >= 500)
               throw new Interrupted(
                 "ChatGPT Responses returned HTTP " + response.status + ".",
               );
             throw Error(
-              response.status === 401 || response.status === 403
+              declined
                 ? "ChatGPT declined this model or authorization. Check the workspace connection and model."
-                : "ChatGPT Responses returned HTTP " + response.status + ".",
+                : "ChatGPT refused this request (HTTP " +
+                    response.status +
+                    refusal(refused?.error),
             );
           }
           raw = await completedResponse(response, progress);

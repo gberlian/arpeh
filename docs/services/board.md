@@ -678,6 +678,15 @@ The chat picker groups Claude and GPT and offers the newest revision of each fam
 ![[../../board/src/harness/chat-models.ts#chatModels]]
 ![[../../board/src/harness/model-catalog.ts#subscriptionLists]]
 ![[../../board/src/current-models.ts#currentModels]]
+
+A chat saved on the Ultra level is sent on the highest level ChatGPT accepts:
+
+![[../../board/src/harness/provider.ts#responsesEffort]]
+
+A request ChatGPT refuses is not asked again; the chat shows its reason:
+
+![[../../board/src/harness/chatgpt-responses.ts#refusal]]
+
 ![[../../board/src/client/model-menu.ts#fillModelMenu]]
 
 The menu lists models only. Manage subscriptions in Settings. Existing documents linked under replies open in Read; History selects the turn’s changes. Deleted documents open directly in History.

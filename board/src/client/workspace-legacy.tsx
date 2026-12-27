@@ -8187,6 +8187,8 @@ export async function mountWorkspaceLegacy({
       ...efforts.map((level) => new Option(labels[level] || level, level)),
     );
     select.parentElement.hidden = !efforts.length;
+    // A chat saved on Ultra runs on the highest level ChatGPT accepts.
+    if (saved === "ultra" && !efforts.includes(saved)) saved = "max";
     select.value = efforts.includes(saved)
       ? saved
       : efforts.includes("low")

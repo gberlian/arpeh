@@ -100,6 +100,10 @@ export function responsesEfforts(model: string): ThinkingEffort[] {
   ];
 }
 
+/** Ultra was a level of the Codex program. ChatGPT itself refuses a request that names it; its highest level is max. */
+export const responsesEffort = (effort: unknown) =>
+  effort === "ultra" ? "max" : effort;
+
 export function readConfig(
   raysRoot: string,
   ray: string,
