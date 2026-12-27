@@ -80,3 +80,23 @@ test("content refused after work was done is named and never asked again", async
   expect(error).toContain("because of its content (invalid_prompt)");
   expect(sent).toHaveLength(1);
 });
+
+test("a refusal that arrives inside the answer keeps its code and reason and is asked once", async () => {
+  const { sent, reply } = ask(() =>
+    stream({
+      type: "response.failed",
+      response: {
+        status: "failed",
+        error: { code: "context_length_exceeded", message: "Too long." },
+      },
+    }),
+  );
+  const error = await reply.then(
+    () => "",
+    (e) => String(e.message),
+  );
+  expect(error).toBe(
+    "ChatGPT refused this request (context_length_exceeded): Too long.",
+  );
+  expect(sent).toHaveLength(1);
+});

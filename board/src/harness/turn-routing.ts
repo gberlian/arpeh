@@ -13,7 +13,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { installDir } from "../config.ts";
 import { profiles, type Profile } from "./chat-models.ts";
 import { customModel, customUrl, isCustomId } from "./custom-urls.ts";
-import { ModelCallError } from "./model-fetch.ts";
+import { ModelCallError, refusedRequest } from "./model-fetch.ts";
 import { accountHome } from "./chatgpt-account.ts";
 import { quotaReading, type SubscriptionUsage } from "./subscription-usage.ts";
 import { chatGPTUsage, chatGPTUsageIn } from "./chatgpt-usage.ts";
@@ -40,6 +40,8 @@ export type RouteState = {
   switched?: Switched;
   /** The computer slept during this turn: how long in all, and how many steps were asked again because of it. */
   asleep?: { ms: number; again: number; on: string };
+  /** ChatGPT refuses the Ultra level, so this turn ran on Maximum. "again": the turn before it already said so. */
+  ultraAsMax?: "first" | "again";
 };
 /** Owner 24 Dec: the model a turn was asked to run on, kept while another provider's model answers it. */
 export type Switched = {
@@ -50,6 +52,8 @@ export type Switched = {
   limited?: number;
   until: number;
   guessed?: boolean;
+  /** The model that refused the request before any work was done, and its reason. */
+  refused?: { by: string; why: string };
 };
 export type RouteUpdate = RouteState &
   Partial<Pick<HarnessConfig, "model" | "effort" | "provider" | "auth">>;
@@ -273,7 +277,9 @@ export function turnRouter(
     own = { ...NONE, limited: 0 };
   const refused = new Set<string>();
   let said: Error | undefined,
-    slow = 0;
+    slow = 0,
+    worked = false,
+    declined: { by?: string; why: string } | undefined;
   /** Asks each subscription of one provider that still has quota; answers when the first is free again if none did. */
   async function through<T>(
     route: Route,
@@ -324,7 +330,9 @@ export function turnRouter(
         running = route;
         const other = route === main ? undefined : (route as OtherRoute);
         reason = other
-          ? "Model changed · quota reached"
+          ? declined
+            ? "Model changed · request refused"
+            : "Model changed · quota reached"
           : "Resumed requested model · quota available";
         change = {
           model: want.model,
@@ -335,9 +343,19 @@ export function turnRouter(
             from: { model: cfg.model, effort: cfg.effort },
             fromName: other.fromName,
             toName: other.toName,
-            limited: own.limited,
-            until: own.until,
-            ...(own.guessed ? { guessed: true } : {}),
+            ...(declined
+              ? {
+                  until: 0,
+                  refused: {
+                    by: declined.by ?? other.fromName,
+                    why: declined.why,
+                  },
+                }
+              : {
+                  limited: own.limited,
+                  until: own.until,
+                  ...(own.guessed ? { guessed: true } : {}),
+                }),
           },
         };
       } else {
@@ -439,7 +457,7 @@ export function turnRouter(
       signal,
     );
   }
-  return async function request<T>(
+  async function ask<T>(
     invoke: (profile: Profile, cfg: HarnessConfig) => Promise<T>,
     signal?: AbortSignal,
   ): Promise<T> {
@@ -449,7 +467,7 @@ export function turnRouter(
       let limit = NONE,
         found = false,
         again = Infinity;
-      const first = running === main ? [main] : [running, main];
+      const first = declined || running === main ? [running] : [running, main];
       for (const route of first) {
         const tried = await through(route, invoke, signal);
         if ("value" in tried) return tried.value;
@@ -506,6 +524,41 @@ export function turnRouter(
         "Resumed after quota wait",
         signal,
       );
+    }
+  }
+  /** Owner 27 Dec: a request refused before this turn did anything is asked once on another model with quota. A turn
+   * that already worked stops and keeps its work, and refused content is never taken to another model. */
+  return async function request<T>(
+    invoke: (profile: Profile, cfg: HarnessConfig) => Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    try {
+      const value = await ask(invoke, signal);
+      worked = true;
+      return value;
+    } catch (error) {
+      signal?.throwIfAborted();
+      const refused = refusedRequest(error);
+      if (!refused || refused.content || worked || declined || !opts.other)
+        throw error;
+      const by = running;
+      declined = {
+        why: refused.why,
+        ...(by === main ? {} : { by: (by as OtherRoute).toName }),
+      };
+      others ??= await opts.other().catch((problem) => {
+        console.error("Could not look for another model:", problem);
+        return [];
+      });
+      for (const route of others) {
+        if (route === by) continue;
+        const tried = await through(route, invoke, signal);
+        if ("value" in tried) {
+          worked = true;
+          return tried.value;
+        }
+      }
+      throw error;
     }
   };
 }

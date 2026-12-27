@@ -37,6 +37,23 @@ export class ModelCallError extends Error {
   }
 }
 
+/** The provider read this request and refused it, so asking it the same again changes nothing. */
+export class RefusedRequest extends ModelCallError {
+  /** The provider's own reason, with its code. */
+  readonly why: string;
+  /** It refused what the request says, not how it was sent. */
+  readonly content: boolean;
+  constructor(message: string, why: string, content = false) {
+    super(message);
+    this.why = why;
+    this.content = content;
+  }
+}
+export function refusedRequest(error: unknown): RefusedRequest | undefined {
+  for (let e: any = error, n = 0; e && n < 6; e = e.cause, n++)
+    if (e instanceof RefusedRequest) return e;
+}
+
 const isModelCall = (url: string, init?: RequestInit) =>
   (init?.method ?? "GET").toUpperCase() === "POST" &&
   /\/v1\/messages(\?|$)/.test(url) &&
@@ -338,7 +355,7 @@ export function turnErrorSummary(error: string): string {
     .split(/\r?\n/)
     .map((value) => value.trim())
     .find(Boolean);
-  return line && line.length <= 240
+  return line && line.length <= (/refused this request/.test(line) ? 600 : 240)
     ? line
     : "The turn stopped before replying. See Turn details for the error.";
 }

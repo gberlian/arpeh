@@ -130,7 +130,11 @@ import {
   saveTaskCheck,
   type CardAction,
 } from "../card-actions.ts";
-import { guardedModelFetch, modelErrorMessage } from "./model-fetch.ts";
+import {
+  guardedModelFetch,
+  modelErrorMessage,
+  refusedRequest,
+} from "./model-fetch.ts";
 import {
   checkoutFingerprint,
   LiveOutput,
@@ -1104,6 +1108,13 @@ if (import.meta.main) {
               ...selected,
               effort: selected.model === model ? effort : selected.effort,
             };
+      if (cfg.provider === "codex" && cfg.effort === "ultra") {
+        cfg.effort = "max";
+        route({
+          effort: "max",
+          ultraAsMax: previous?.ultraAsMax ? "again" : "first",
+        });
+      }
       const chat = getProjectChat(root, ray, id);
       const personal = isPersonal(root);
       // The personal agent answers from the state of all work at the moment it was asked.
@@ -1384,6 +1395,7 @@ if (import.meta.main) {
           ),
           input: call.args,
         });
+        ranTool = true;
         const result = await executeWithContext(call).catch((error) => ({
           content: (error as Error).message,
           isError: true,
@@ -1403,6 +1415,7 @@ if (import.meta.main) {
         guard.toolEnded(call.name, !!result.isError);
         return result;
       };
+      let ranTool = false;
       const runScheduled = scheduleTools(runTool);
       // The model that answers now, and the step it was asked. After a switch the same step goes to the other provider,
       // with every finished tool result, shortened first when that model's window is smaller.
@@ -1504,7 +1517,8 @@ if (import.meta.main) {
                   },
                   {
                     signal,
-                    known: quotaRefused,
+                    known: (error) =>
+                      quotaRefused(error) || !!refusedRequest(error),
                     again: () => {
                       asleep.again++;
                       route({ asleep: { ...asleep } });
@@ -1705,6 +1719,11 @@ if (import.meta.main) {
             throw Error(timeLimitMessage + " What it changed so far is kept.");
           }
           const plain = modelErrorMessage(error);
+          if (plain && refusedRequest(error) && ranTool)
+            throw Error(
+              plain.replace(/[.]$/, "") +
+                ". What was done before that is kept.",
+            );
           throw plain ? Error(plain) : error;
         });
         trace.usage = result.usage;

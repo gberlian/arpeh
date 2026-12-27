@@ -706,11 +706,19 @@ The chat picker groups Claude and GPT and offers the newest revision of each fam
 ![[../../board/src/harness/model-catalog.ts#subscriptionLists]]
 ![[../../board/src/current-models.ts#currentModels]]
 
-A chat saved on the Ultra level is sent on the highest level ChatGPT accepts:
+A chat saved on the Ultra level is sent on Maximum, the highest level ChatGPT accepts. The first reply that does so says it in the chat, every one in Turn details:
 
 ![[../../board/src/harness/provider.ts#responsesEffort]]
 
-A request ChatGPT refuses is not asked again; the chat shows its reason:
+The chat shows the reason and code of a request ChatGPT refuses. The same turn never sends it to that model again:
+
+| Refused | What happens |
+|---|---|
+| Before the turn did anything | Asked once on another model with quota; the chat names both models and the reason |
+| After finished steps | The turn stops and keeps its work; **Continue** goes on from there |
+| Because of its content | The turn stops; nothing is reworded or sent to another model |
+
+![[../../board/src/harness/model-fetch.ts#RefusedRequest]]
 
 ![[../../board/src/harness/chatgpt-responses.ts#refusal]]
 

@@ -9,7 +9,7 @@
 
 A request: the owner writes in the chat of a workspace, a project or a card → that agent runs a turn (a workspace agent sends the work to the projects concerned) → the board commits, merges and runs the checks → cards move between Inbox, Failing and Passing.
 
-Claude tries the destination workspace’s preferred sign-in first. When it runs out of quota, other authorized Claude accounts get the same model and thinking level before the board tries a different model. GPT requests go directly through the destination workspace’s selected ChatGPT subscription or custom URL. Chat shows which model answered and why it changed.
+Claude tries the destination workspace’s preferred sign-in first. When it runs out of quota, other authorized Claude accounts get the same model and thinking level before the board tries a different model. GPT requests go directly through the destination workspace’s selected ChatGPT subscription or custom URL. A request the provider refuses before any work was done is asked once on another model; refused content is not. Chat shows which model answered and why it changed.
 
 ![[services/board.md]]
 

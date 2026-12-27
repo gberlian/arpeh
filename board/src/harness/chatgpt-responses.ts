@@ -18,6 +18,7 @@ import {
   accountResponses,
 } from "./chatgpt-account.ts";
 import { responsesEffort, responsesEfforts } from "./provider.ts";
+import { RefusedRequest } from "./model-fetch.ts";
 
 const endpoint = OPENAI_RESOURCE + "/responses";
 const namespace = "apetown";
@@ -180,15 +181,31 @@ const limited = (code: unknown, resetAt?: unknown) =>
     { resetAt },
   );
 
-/** What ChatGPT itself said when it refused a request, without anything that looks like a key. */
-function refusal(error: any) {
+/** ChatGPT's own words, without anything that looks like a key. */
+const ownWords = (said: unknown) =>
+  (typeof said === "string" ? said : "")
+    .replace(/(sk-|eyJ)[A-Za-z0-9._-]+/g, "[hidden]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 300);
+
+/** A refused request with the reason and code ChatGPT gave. */
+function refusal(error: any, status?: number) {
   const code = String(error?.code ?? error?.type ?? ""),
-    said = String(error?.message ?? "")
-      .replace(/(sk-|eyJ)[A-Za-z0-9._-]+/g, "[hidden]")
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 300);
-  return (code ? ", " + code : "") + ")" + (said ? ": " + said : ".");
+    said = ownWords(error?.message ?? error?.detail),
+    content = /invalid_prompt|content_policy|content_filter/.test(code),
+    about =
+      "(" +
+      [status ? "HTTP " + status : "", code].filter(Boolean).join(", ") +
+      ")";
+  return new RefusedRequest(
+    "ChatGPT refused this request " +
+      (content ? "because of its content " : "") +
+      about +
+      (said ? ": " + said : "."),
+    (said ? said + " " : "") + about,
+    content,
+  );
 }
 
 async function completedResponse(
@@ -232,12 +249,16 @@ async function completedResponse(
       const why = String(
         code ?? (payload as any).response?.incomplete_details?.reason ?? "",
       );
-      const said =
-        why === "invalid_prompt"
-          ? "ChatGPT refused to go on with this request because of its content (invalid_prompt). What was done before that is kept."
-          : "ChatGPT ended this response before it was complete" +
-            (why ? " (" + why + ")" : "") +
-            ".";
+      const error =
+          (payload as any).response?.error ?? (payload as any).error ?? payload,
+        refused = refusal({ code: why, message: error.message });
+      if (refused.content || (FINAL.test(why) && why !== "max_output_tokens"))
+        throw refused;
+      const reason = ownWords(error.message),
+        said =
+          "ChatGPT ended this response before it was complete" +
+          (why ? " (" + why + ")" : "") +
+          (reason ? ": " + reason : ".");
       throw FINAL.test(why) ? Error(said) : new Interrupted(said);
     }
   }
@@ -366,13 +387,11 @@ export function createChatGPTPlanCall(
               throw new Interrupted(
                 "ChatGPT Responses returned HTTP " + response.status + ".",
               );
-            throw Error(
-              declined
-                ? "ChatGPT declined this model or authorization. Check the workspace connection and model."
-                : "ChatGPT refused this request (HTTP " +
-                    response.status +
-                    refusal(refused?.error),
-            );
+            throw declined
+              ? Error(
+                  "ChatGPT declined this model or authorization. Check the workspace connection and model.",
+                )
+              : refusal(refused?.error ?? refused, response.status);
           }
           raw = await completedResponse(response, progress);
           signal.throwIfAborted();

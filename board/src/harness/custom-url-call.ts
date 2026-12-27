@@ -23,7 +23,12 @@ import {
   type CustomModel,
   type CustomUrl,
 } from "./custom-urls.ts";
-import { guardedModelFetch, ModelCallError } from "./model-fetch.ts";
+import {
+  guardedModelFetch,
+  ModelCallError,
+  RefusedRequest,
+  refusedRequest,
+} from "./model-fetch.ts";
 import { CLAUDE_CODE_EFFORTS, responsesEfforts } from "./provider.ts";
 
 type Target = Pick<CustomUrl, "name" | "url" | "key">;
@@ -55,6 +60,13 @@ async function said(response: Response) {
 
 /** What went wrong, in plain words and without the key. unavailable: another subscription may take the call. */
 function explain(error: unknown, target: Target): Error {
+  const refused = refusedRequest(error);
+  if (refused)
+    return new RefusedRequest(
+      target.name + ": " + refused.message.replaceAll(target.key, "[key]"),
+      refused.why.replaceAll(target.key, "[key]"),
+      refused.content,
+    );
   let status = 0,
     resetAt = 0,
     message = "";
@@ -211,7 +223,8 @@ function responses(
 ) {
   const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await stay(input, init);
-    if (response.ok || response.status === 429) return response;
+    if (response.ok || [400, 413, 422, 429].includes(response.status))
+      return response;
     throw Object.assign(
       new ModelCallError(
         (await said(response)) || "it answered HTTP " + response.status + ".",

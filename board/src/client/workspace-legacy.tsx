@@ -4548,6 +4548,13 @@ export async function mountWorkspaceLegacy({
   /** Owner 24 Dec: one plain line in the chat says which model a turn went on with, and why. */
   const switchedLine = (s) => {
     const prefix = "Switched to " + s.toName + ": ";
+    if (s.refused)
+      return (
+        prefix +
+        s.refused.by +
+        " refused this request before any work was done. Its reason: " +
+        s.refused.why
+      );
     if (s.limited > 1)
       return (
         prefix +
@@ -4580,6 +4587,8 @@ export async function mountWorkspaceLegacy({
         : "")
     );
   }
+  const ULTRA_LINE =
+    "ChatGPT does not accept the Ultra level, so this reply ran on Maximum, its highest level.";
   function switchExplained(reason, switched) {
     if (switched) return switchedLine(switched);
     if (/asked to wait|short wait/.test(reason))
@@ -5044,6 +5053,11 @@ export async function mountWorkspaceLegacy({
           {t.asleep ? (
             <p key="asleep" class="trace-meta" data-turn-asleep="">
               {asleepLine(t.asleep)}
+            </p>
+          ) : null}
+          {t.ultraAsMax ? (
+            <p key="ultra" class="trace-meta">
+              {ULTRA_LINE}
             </p>
           ) : null}
           {t.switchReason || t.switched ? (
@@ -9460,6 +9474,16 @@ export async function mountWorkspaceLegacy({
               data-turn-asleep=""
             >
               {asleepLine(turn.asleep)}
+            </p>
+          ) : null}
+          {turn.ultraAsMax === "first" ? (
+            <p
+              key="ultra"
+              class="turn-switched"
+              role="status"
+              data-ultra-as-max=""
+            >
+              {ULTRA_LINE}
             </p>
           ) : null}
           {switchNotice ? (
