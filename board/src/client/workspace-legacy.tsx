@@ -7848,7 +7848,21 @@ export async function mountWorkspaceLegacy({
   jumpLatest.onclick = followLatest;
   // Owner 10 Dec: new tool output must never move the chat the owner is reading. Only the owner's own scrolling changes
   // whether the chat follows its newest line; scroll events caused by a redraw (content that shrank or grew) are ignored.
-  let drawGuard = 0;
+  let drawGuard = 0,
+    drawnLog = { top: -1, height: -1 };
+  const nearLogEnd = () =>
+    parallelLog.scrollHeight -
+      parallelLog.scrollTop -
+      parallelLog.clientHeight <
+    60;
+  // A redraw leaves the chat at a known place. Found elsewhere at the same height, it was moved by the reader, however soon after.
+  const readerMoved = () =>
+    parallelLog.scrollHeight === drawnLog.height &&
+    Math.abs(parallelLog.scrollTop - drawnLog.top) > 1;
+  const logDrawn = () => {
+    drawGuard = performance.now() + 250;
+    drawnLog = { top: parallelLog.scrollTop, height: parallelLog.scrollHeight };
+  };
   for (const type of ["wheel", "touchmove", "pointerdown", "keydown"])
     parallelLog.addEventListener(
       type,
@@ -7860,12 +7874,8 @@ export async function mountWorkspaceLegacy({
   parallelLog.addEventListener(
     "scroll",
     () => {
-      if (performance.now() < drawGuard) return;
-      followLog =
-        parallelLog.scrollHeight -
-          parallelLog.scrollTop -
-          parallelLog.clientHeight <
-        60;
+      if (performance.now() < drawGuard && !readerMoved()) return;
+      followLog = nearLogEnd();
       jumpLatest.hidden = followLog || !logBusy || parallelLog.hidden;
     },
     { passive: true },
@@ -8741,6 +8751,9 @@ export async function mountWorkspaceLegacy({
         parallelModel.removeAttribute("data-chat");
       }
       activeChatData = data;
+      // The list of chats says who is working. When this chat already knows better, the list is read again at once.
+      const listed = parallelChats.find((chat) => chat.id === id);
+      if (listed && !!listed.busy !== !!data.busy) void loadParallelChats();
       const state = composerState(id);
       if (!state.modelSaving && parallelModel.dataset.chat !== id) {
         parallelModel.dataset.chat = id;
@@ -9825,6 +9838,8 @@ export async function mountWorkspaceLegacy({
       brief ||
       where
     );
+    // The reader may have scrolled just before this redraw, with the scroll event still to come.
+    if (readerMoved()) followLog = nearLogEnd();
     const keptTop = parallelLog.scrollTop,
       keptFollow = followLog;
     drawGuard = performance.now() + 250;
@@ -9878,13 +9893,13 @@ export async function mountWorkspaceLegacy({
       }
       // The chat stays at the linked turn when it is drawn again, instead of following its end.
       followLog = false;
-      drawGuard = performance.now() + 250;
       linked.scrollIntoView({ block: "start" });
+      logDrawn();
     } else {
       if (keptFollow) parallelLog.scrollTop = parallelLog.scrollHeight;
       else parallelLog.scrollTop = keptTop;
       followLog = keptFollow;
-      drawGuard = performance.now() + 250;
+      logDrawn();
     }
     logBusy = !!data.busy;
     jumpLatest.hidden = followLog || !logBusy || parallelLog.hidden;

@@ -397,9 +397,9 @@ export function mountReader({
     reveal(at);
     at.classList.add("hit");
   } else if (left) scroller.scrollTop = left.top;
-  // A document that finishes loading or is drawn again beside the chat never takes the keyboard from someone typing there.
+  // A document that finishes loading or is drawn again beside the chat never takes the keyboard from someone typing there or moving the divider.
   const typing = document.activeElement?.closest(
-    "input, textarea, select, [contenteditable=true]",
+    "input, textarea, select, [contenteditable=true], #chat-resize",
   );
   if (!typing || typing.closest("#panel"))
     scroller.focus({ preventScroll: true });

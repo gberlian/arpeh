@@ -607,13 +607,21 @@ Every open page of a workspace reads its shared theme every 4 s, and when it com
 
 ## Shared chats and models
 
-On phones one row of tabs sits under the header on every tab: **Board**, **Chat**, **Decisions**, then the rest. On a wider screen the same row heads the chat, without Board.
+Below 1200 px one row of tabs sits under the header, with **Chat** first. On a wider screen the row heads the middle pane, without Chat, which stands beside it.
 
 ![[../../board/src/client/workspace-legacy.tsx#paintProjectTabs]]
 
 **Chat messages** in the sidebar settings chooses Mine or Everyone. The browser keeps the choice for each person across projects, reloads and board restarts. **Mine** filters the existing chat for each teammate and the server owner. **Everyone** shows all authorized turns. A direct turn link reveals its target. Both views keep the same busy state, queue and conversation. Solo boards show all turns.
 
 ![[../../board/src/client/workspace-legacy.tsx#chatAudience]]
+
+### The place in the chat
+
+The chat follows its newest line until the reader scrolls up, and a redraw keeps the place they scrolled to.
+
+![[../../board/src/client/workspace-legacy.tsx#readerMoved]]
+
+![[../../board/src/client/workspace-legacy.tsx#logDrawn]]
 
 ### Reconnecting during a turn
 

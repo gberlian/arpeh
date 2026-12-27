@@ -205,3 +205,39 @@ test("a document that finishes loading leaves the keyboard with someone typing i
     ).toEqual({ text: "a question", focus: "chat-text", closed: false });
   });
 }, 60_000);
+
+test("a document that finishes loading leaves the keyboard on the divider", async () => {
+  await withTeam(async ({ owner, browser, dir }) => {
+    const docs = dir + "/workspaces/team/docs/";
+    mkdirSync(docs, { recursive: true });
+    writeFileSync(docs + "guide.md", "# Guide");
+    const page = await browser.newPage();
+    page.setDefaultTimeout(12500);
+    await page.setViewport({ width: 1440, height: 900 });
+    let held = true;
+    const parked: (() => void)[] = [];
+    await page.setRequestInterception(true);
+    page.on("request", (request) => {
+      const go = () => void request.continue().catch(() => {});
+      const about =
+        decodeURIComponent(request.url()) + (request.postData() || "");
+      if (held && !request.isNavigationRequest() && about.includes("guide.md"))
+        parked.push(go);
+      else go();
+    });
+    await page.goto(owner + "/board/p/team?doc=rays%3Ateam%2Fdocs%2Fguide.md", {
+      waitUntil: "domcontentloaded",
+    });
+    await page.waitForSelector("#chat-resize", { visible: true });
+    for (let i = 0; i < 200 && !parked.length; i++) await Bun.sleep(50);
+    expect(parked.length).toBeGreaterThan(0);
+    await page.focus("#chat-resize");
+    held = false;
+    for (const go of parked) go();
+    await page.waitForSelector(".document-reader", { visible: true });
+    await Bun.sleep(300);
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe(
+      "chat-resize",
+    );
+  });
+}, 60000);
