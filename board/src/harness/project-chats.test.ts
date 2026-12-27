@@ -23,6 +23,8 @@ import {
   plainGitError,
   preparingProjects,
   prepareProjectCheckout,
+  commitsWithReplies,
+  projectReplies,
   projectChatView,
 } from "./project-chats.ts";
 import { projectChatTools } from "./project-chat-agent.tsx";
@@ -381,6 +383,91 @@ test("deleting a message removes it from the chat and from the agent's context",
     expect(readChatContext(root, "museum", chat.id)).not.toContain(
       "Write the opening hours",
     );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("recent replies name the requirements, documents and commits they changed, and each commit its reply", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "apetown-replies-")),
+    project = crypto.randomUUID(),
+    card = crypto.randomUUID(),
+    hash = "a1b2c3d".padEnd(40, "0"),
+    chat = path.join(root, "museum", ".board/harness/chats", project);
+  const save = (
+    minute: number,
+    turn: object,
+    files: Record<string, object[]> = {},
+  ) => {
+    const id = crypto.randomUUID(),
+      at = `2026-12-27T04:0${minute}:00.000Z`;
+    writeFileSync(
+      path.join(chat, "turns", id + ".json"),
+      JSON.stringify({ id, at, endedAt: at, text: "Go on", ...turn }),
+    );
+    for (const [name, lines] of Object.entries(files))
+      writeFileSync(
+        path.join(chat, "turns", id + name),
+        lines.map((line) => JSON.stringify(line) + "\n").join(""),
+      );
+    return id;
+  };
+  try {
+    mkdirSync(path.join(chat, "turns"), { recursive: true });
+    writeFileSync(
+      path.join(chat, "chat.json"),
+      JSON.stringify({
+        id: project,
+        projectId: project,
+        title: "Demo",
+        createdAt: "2026-12-27T04:00:00.000Z",
+      }),
+    );
+    const oven = save(
+      1,
+      {
+        answer:
+          "2 commits by others: nothing changed.\n\nWhat I did:\n\nThe oven reaches **200 degrees**.",
+      },
+      {
+        ".jsonl": [
+          {
+            kind: "start",
+            id: "check",
+            name: "check_save",
+            title: "Save the check",
+            input: { card, script: "true" },
+          },
+          {
+            kind: "end",
+            id: "check",
+            output:
+              "Saved the check of card " +
+              card +
+              ": The oven reaches 200 degrees. It passes.",
+            failed: false,
+          },
+        ],
+        ".changed.jsonl": [
+          { project, files: ["docs/oven.md", "oven.ts"], commits: [hash] },
+        ],
+      },
+    );
+    save(2, { error: "Stopped by the owner." });
+    save(3, { answer: "The door is red." });
+    expect(
+      (await projectReplies(root, "museum", project)).map(
+        (reply) => reply.line,
+      ),
+    ).toEqual(["The door is red.", "The oven reaches 200 degrees."]);
+    expect(await projectReplies(root, "museum", project, card)).toMatchObject([
+      { turn: oven, change: "check", documents: ["docs/oven.md"], commits: 1 },
+    ]);
+    expect(
+      commitsWithReplies(root, "museum", project, {
+        commits: [{ hash: "a1b2c3d" }, { hash: "fffffff" }],
+      }).commits.map((commit) => commit.turn),
+    ).toEqual([oven, undefined]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

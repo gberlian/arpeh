@@ -134,7 +134,7 @@ You can rerun the outcome Check directly any time:
 bun site/test/e2e.mjs
 ```
 
-The managed RPM board runs supported Check declarations automatically on startup and on a ten-minute cadence, subject to cooldown. Open a card’s Check tab to inspect the verdict and actual output; the command above also verifies the outcome directly. Exit 0 and five PASS lines confirm it. The original private board ran the declared check automatically; it recorded 29 passing runs from 14:55 to 21:29 that day. Run checks again after changes and before reporting a result.
+The managed RPM board runs supported Check declarations automatically on startup and on a ten-minute cadence, subject to cooldown. Open a card to inspect the verdict and actual output; the command above also verifies the outcome directly. Exit 0 and five PASS lines confirm it. The original private board ran the declared check automatically; it recorded 29 passing runs from 14:55 to 21:29 that day. Run checks again after changes and before reporting a result.
 
 ### Answer the question on the board
 
