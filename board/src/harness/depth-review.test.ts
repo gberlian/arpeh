@@ -75,3 +75,45 @@ test("a request that starts with Do is no question", () => {
   );
   expect(asks("do i need a visa for a week in Georgia")).toBe(true);
 });
+
+const lookedBack = call("message_search");
+const readFile = call("run", { command: "cat notes.md" });
+
+test("a short everyday question goes back, also after a look at a local file", () => {
+  for (const text of [
+    "is creatine safe",
+    "creatine every day?",
+    "best mattress for back pain",
+    "tell me if melatonin is addictive",
+    "is it ok to drink coffee after 6pm?",
+    "should i buy a used thinkpad or a new macbook air",
+    "how much does it cost to register a company in Georgia?",
+    "полезно ли ходить босиком",
+    "сколько стоит страховка для мотоцикла в Таиланде?",
+  ]) {
+    expect([text, asked(text, lookedBack)]).toEqual([text, true]);
+    expect([text, asked(text, readFile)]).toEqual([text, true]);
+  }
+  for (const text of [
+    "can i bring a drone to Thailand",
+    "how do you get rid of mold",
+    "which card is better for travel, wise or revolut?",
+  ])
+    expect([text, asked(text, lookedBack)]).toEqual([text, true]);
+});
+
+test("a question about the conversation or with an everyday word inside another is left alone", () => {
+  for (const text of [
+    "is it live already?",
+    "is it safe?",
+    "what did you change in the last reply?",
+    "why it shows like this?",
+    "where is it exactly i dont see",
+    "what else is left to do here?",
+  ])
+    expect([text, asked(text, lookedBack)]).toEqual([text, false]);
+  expect(asked("what is the current syntax of the config?", readFile)).toBe(
+    false,
+  );
+  expect(asked("почему аналог работает больше часа?", readFile)).toBe(false);
+});

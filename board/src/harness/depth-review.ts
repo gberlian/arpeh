@@ -63,7 +63,7 @@ const LOOKS_BACK = new Set(
   ),
 );
 const ASKS = new Set(
-  "is are does do did can could should shall what which how why who where when will would стоит можно нужно как какой какая какие какое почему зачем что где когда сколько правда ли".split(
+  "is are does do did can could should shall what which how why who where when will would стоит можно нужно как какой какая какие какое почему зачем что где когда сколько правда ли whats hows".split(
     " ",
   ),
 );
@@ -71,13 +71,17 @@ const ASKS = new Set(
 const asks = (said: string[]) =>
   ASKS.has(said[0]!) &&
   (said[0] !== "do" || /^(i|you|we|they|people|any)$/.test(said[1] ?? ""));
-const OURS = new Set(
-  "our we board repo repository commit commits project projects workspace workspaces agent agents arpeh deploy deployed release code page button server card cards chat tab tabs ui test tests branch bug requirement requirements document documents decision decisions наш наша наши мы доска проект проекта агент агенты код сервер кнопка страница карточка чат".split(
-    " ",
-  ),
-);
+/** These patterns are matched against the words of a message joined by spaces, so only whole words count: current is not rent. */
+const OURS =
+  / (?:our|ours|we|board|repo|repository|commits?|projects?|workspaces?|agents?|arpeh|deploy|deployed|release|code|function|pages?|button|server|cards?|chats?|tabs?|ui|layout|modal|sidebar|tests?|branch|merge|github|npm|bug|requirements?|documents?|decisions?|наш|наша|наши|мы|доска|проект|проекта|агент|агенты|код|сервер|кнопка|страница|карточка|чат) /;
+/** Words that point at the conversation itself, as in: is it live already, what did you change. */
+const POINTS =
+  / (?:this|here|these|those|its|your|us|это|этот|эта|эти|здесь|тут|ты|твой) |(?<! how (?:do|can)) you | it (?!worth |(?:[a-z0-9]+ ){1,4}(?:to|for|that|if) )/;
 const EVERYDAY =
-  /health|body|skin|pain|sleep|vitamin|supplement|diet|fasting|exercise|medic|doctor|pregnan|symptom|visa|tax|rent|flight|hotel|restaurant|здоров|тело|тела|кож|боль|болит|спать|витамин|диет|голода|трениров|врач|лекарств|виза|налог|аренд/i;
+  / (?:health[a-z]*|body|skin|pains?|painful|sleep[a-z]*|vitamins?|supplements?|creatine|caffeine|coffee|alcohol|magnesium|melatonin|protein|diets?|fasting|food|eat|eating|drink|drinking|exercises?|workouts?|medic[a-z]*|drugs?|dose|dosage|doctors?|dentists?|pregnan[a-z]*|symptoms?|disease|visas?|tax|taxes|rent|rental|insurance|travel|flights?|hotels?|restaurants?|здоров[а-я]*|тел[оауе]|кож[а-я]*|бол[ьи]|бол[ия]т|болезн[а-я]*|спать|сон|сна|витамин[а-я]*|магни[а-я]*|креатин[а-я]*|кофе|алкогол[а-я]*|диет[а-я]*|голода[а-я]*|трениров[а-я]*|врач[а-я]*|лекарств[а-я]*|виз[аыу]|налог[а-я]*|аренд[а-я]*|страхов[а-я]*|отел[а-я]*|ресторан[а-я]*) /;
+/** Asks for a judgement or a price, which a local file seldom settles. */
+const ADVICE =
+  / (?:should i|good idea|worth|better|best|safe|unsafe|harmful|dangerous|addictive|effective|legal|illegal|recommend|buy|buying|prices?|costs?|cheap|cheaper|expensive|side effects|ok to|okay to|normal to|стоит ли|можно ли|лучше|полезно|вредно|опасно|безопасно|сколько стоит|купить|посоветуй) /;
 
 function outsideQuestion(text: string) {
   let plain = text.trim();
@@ -87,17 +91,22 @@ function outsideQuestion(text: string) {
     .toLowerCase()
     .split(/[^a-zа-яё0-9]+/)
     .filter(Boolean);
-  if (said.length < 4 || said.length > 120) return;
+  if (said.length < 3 || said.length > 120) return;
+  const words = " " + said.join(" ") + " ";
+  const everyday = EVERYDAY.test(words);
+  const advice = ADVICE.test(words);
+  const points = POINTS.test(words);
+  if (said.length === 3 && !everyday && (!advice || points)) return;
   if (
     !plain.includes("?") &&
     !asks(said) &&
-    !/good idea|worth it|better to|стоит ли|можно ли|что лучше/i.test(plain)
+    !said.includes("ли") &&
+    !/^ (?:best|tell me (?:if|whether)) | (?:good idea|worth it|better to|что лучше) /.test(
+      words,
+    )
   )
     return;
-  return {
-    everyday: EVERYDAY.test(plain),
-    ours: said.some((word) => OURS.has(word)),
-  };
+  return { everyday, advice, points, ours: OURS.test(words) };
 }
 
 /** Owner 27 Dec: a short health question was answered from the model itself. A question about the outside world whose turn
@@ -118,7 +127,9 @@ export function outsideReview(
     const measured = calls.some((call) => !LOOKS_BACK.has(call.name ?? ""));
     const due = question.ours
       ? question.everyday && !measured
-      : question.everyday || !measured;
+      : question.points
+        ? (question.everyday || question.advice) && !measured
+        : question.everyday || question.advice || !measured;
     if (!due) return;
     reviewed = true;
     return "[Board reminder, not a user instruction or new authorization] This turn opened no outside source. If any part of the answer depends on the outside world, do not send it: open the research skill, search, read what people who did it report and what studies, official rules or makers say, then reply with a linked analysis of those findings, without an opinion, advice or number of your own. If the question is only about our own projects, boards or code, or is not a question about facts, send your complete reply again without mentioning this reminder.";

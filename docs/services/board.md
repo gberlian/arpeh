@@ -869,6 +869,10 @@ An answer to such a question that opened no outside source goes back once:
 
 ![[../../board/src/harness/depth-review.ts#outsideReview]]
 
+What counts as such a question, by whole words:
+
+![[../../board/src/harness/depth-review.ts#outsideQuestion]]
+
 ## What an agent learns from earlier turns
 
 The board lists the calls that failed in a chat's newest six finished turns, merged when the same failure repeats, with the later call of the same purpose that worked. The list goes into the agent's context with every request, and older turns drop out by themselves.
