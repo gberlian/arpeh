@@ -537,6 +537,7 @@ export const HOW_IT_WORKS_LINE =
   "Every project keeps one main document, docs/how-it-works.md, that says exactly how the project works now: what it delivers, its parts, and how a request or a piece of data passes through them. Every service the project runs has its own document, docs/services/<service name>.md, that says exactly how that service's code works; the main document embeds each one. These documents show the code itself, never a copy or a paraphrase of it: embed the function, class, constant or type by its name on a line of its own, with the file's path relative to the document, ![[../src/file.ts#functionName]] (a line range, #L10-L20, only for code that has no name; ![[../site/page.html]] with no name shows the web page itself), so the document always shows the current code. When a turn changes how something works, bring these documents up to date in the same turn; when one is missing, write it for the part you touched.";
 
 import { DOCUMENT_REPLY } from "./document-reply.ts";
+import { isPersonal, personalAgentPrompt } from "./personal-agent.ts";
 export const PLAIN_REPLY_LINE =
   "Reply in the owner's terms: what they will see, what you verified and what is still open. Leave out file, function and field names and system tools unless the owner asks how it works, and explain in a few words any term the owner has not used. Describe what the product does now, never the old code you found on the way.";
 
@@ -545,6 +546,14 @@ export const CONTEXT_LINE =
 
 /** Owner 7 Dec: where the agent works (workspace, project, repository, branch, checkout) is a fact about its setup, so it
  * belongs in the system text, not at the top of the context file (which now opens with the conversation memory). */
+/** Owner 27 Dec: four levels of agents, each with its own detail and principle. The personal one is in personal-agent.ts. */
+export const levelLine = (chat: Pick<ProjectChat, "workspace" | "topic">) =>
+  "Agents work on four levels: personal (all workspaces), workspace, project and task (one requirement). " +
+  (chat.workspace
+    ? "You are the workspace level. Asked how things are, say what each project is achieving, which comes first, where projects conflict or wait for each other, and who got which request. Coordinate and follow through; leave a product's details to its project."
+    : chat.topic?.card
+      ? "You are the task level. Asked how things are, speak about this one requirement: the exact steps done and left, the evidence, what the check printed and the commits. Prove it; leave the rest of the product to the project's chat."
+      : "You are the project level. Asked how things are, say what the product does now, which choices were made and why, what was verified and what is still open. Own the result; leave one requirement's steps to its own chat and other projects to the workspace agent.");
 export function chatSetup(
   ray: string,
   chat: ProjectChat,
@@ -567,6 +576,7 @@ export function chatSetup(
       .filter(Boolean)
       .join(" · "),
     "Default checkout for file and shell tools.",
+    levelLine(chat),
   ].join("\n");
 }
 
@@ -611,6 +621,7 @@ export function projectChatPrompt(
   ownerAccess = false,
 ) {
   const all = HarnessTools() as FragmentNode;
+  if (isPersonal(root)) return personalAgentPrompt(all);
   if (chat.workspace)
     return workspaceAgentPrompt(
       ray,

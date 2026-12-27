@@ -38,7 +38,7 @@ aside.panel h2 { margin-right:130px; }
 body.beside #pveil { display:none; }
 body.beside aside.panel { left:var(--beside-left) !important; top:var(--beside-top) !important; width:var(--beside-width) !important; height:calc(100dvh - var(--beside-top)) !important; max-height:none !important; transform:none !important; border:0 !important; border-radius:0 !important; box-shadow:none !important; }
 #list-window .overview-part + .overview-part { margin-top:26px; }
-.tree-needs { flex:none; display:flex; align-items:center; justify-content:space-between; gap:8px; height:auto; margin:0 8px 6px; padding:8px 10px; border:1px solid var(--rule); border-radius:7px; background:var(--row); color:var(--text); font:inherit; font-weight:600; text-align:start; cursor:pointer; } .tree-needs small { color:var(--busy); }
+.tree-needs { flex:none; display:flex; align-items:center; justify-content:space-between; gap:8px; height:auto; margin:0 8px 6px; padding:8px 10px; border:1px solid var(--rule); border-radius:7px; background:var(--row); color:var(--text); font:inherit; font-weight:600; text-align:start; cursor:pointer; } .tree-needs small { color:var(--busy); } .tree-personal { flex:none; height:auto; margin:10px 10px 0; padding:8px 10px; border:1px solid var(--rule); border-radius:7px; background:var(--row); color:var(--text); font:inherit; font-weight:600; text-align:start; cursor:pointer; } .tree-personal[aria-pressed=true] { border-color:var(--text); }
 /* Beside the chat the contents open from their button, so the text keeps the width. */
 body.beside {
 ${NARROW}}

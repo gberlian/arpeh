@@ -1,0 +1,39 @@
+/** The private conversation with a person's personal agent. Its folder comes from who is signed in, never from the address. */
+import {
+  ensurePersonalAgent,
+  personalRoot,
+  personFolder,
+} from "./harness/personal-agent.ts";
+import { handleProjectChats } from "./project-chat-routes.ts";
+
+export const PERSONAL_CHAT_ROUTE =
+  /^\/api\/personal(?:\/chats(?:\/[a-z0-9-]+){0,3})?$/;
+
+export async function handlePersonalChats(
+  req: Request,
+  person: string,
+  trusted: boolean,
+) {
+  const url = new URL(req.url),
+    folder = personFolder(person);
+  if (url.pathname === "/api/personal") {
+    if (req.method !== "POST")
+      return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    if (!trusted) return Response.json({ error: "Forbidden" }, { status: 403 });
+    try {
+      return Response.json({ id: (await ensurePersonalAgent(folder)).id });
+    } catch (error) {
+      return Response.json(
+        { error: (error as Error).message },
+        { status: 409 },
+      );
+    }
+  }
+  url.pathname = url.pathname.replace("/api/personal", "/api/rays/" + folder);
+  return handleProjectChats(
+    new Request(url, req),
+    personalRoot(),
+    [folder],
+    trusted,
+  );
+}

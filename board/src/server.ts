@@ -95,6 +95,11 @@ import {
   resumeQuotaWaits,
   runningTurns,
 } from "./harness/project-chats.ts";
+import {
+  handlePersonalChats,
+  PERSONAL_CHAT_ROUTE,
+} from "./personal-chat-routes.ts";
+import { personalFolders, personalRoot } from "./harness/personal-agent.ts";
 import { endHold } from "./harness/restart-hold.ts";
 import {
   forgetQuota,
@@ -222,6 +227,11 @@ if ((s as { scheduledChecks?: boolean }).scheduledChecks !== false) {
   scan.unref();
   schedule();
 }
+/** Where replies run: every workspace, and the private conversations with a personal agent. */
+const chatPlaces = () => [
+  ...projectNames(s.root).map((ray) => [s.root, ray] as const),
+  ...personalFolders().map((folder) => [personalRoot(), folder] as const),
+];
 // APETOWN_AGENTS=off: a second board over the same workspace root (a trial next to the live one) shows everything
 // but runs no agent turns, validators or services, so the two never answer the same message twice.
 if (process.env.APETOWN_AGENTS !== "off") {
@@ -244,9 +254,9 @@ if (process.env.APETOWN_AGENTS !== "off") {
     setInterval(() => void keepClaudeCurrent(), 3_600_000).unref?.();
   }
   const startHeld = () => {
-    for (const ray of projectNames(s.root)) {
+    for (const [root, ray] of chatPlaces()) {
       try {
-        const resumed = resumeHeldTurns(s.root, ray);
+        const resumed = resumeHeldTurns(root, ray);
         if (resumed.length)
           console.log(
             "Started after the board restart: " +
@@ -270,9 +280,9 @@ if (process.env.APETOWN_AGENTS !== "off") {
   setInterval(nameCards, 900_000).unref?.();
   // Owner 7 Dec: turns a restart cut off continue by themselves once the board is back.
   setTimeout(() => {
-    for (const ray of projectNames(s.root)) {
+    for (const [root, ray] of chatPlaces()) {
       try {
-        const resumed = resumeInterruptedTurns(s.root, ray);
+        const resumed = resumeInterruptedTurns(root, ray);
         if (resumed.length)
           console.log(
             "Resumed after a board restart: " + ray + " " + resumed.join(", "),
@@ -284,9 +294,9 @@ if (process.env.APETOWN_AGENTS !== "off") {
   }, 4000).unref?.();
   // Owner 27 Dec: a reply whose program dies while the board runs goes on by itself.
   setInterval(() => {
-    for (const ray of projectNames(s.root)) {
+    for (const [root, ray] of chatPlaces()) {
       try {
-        const resumed = resumeInterruptedTurns(s.root, ray, { died: true });
+        const resumed = resumeInterruptedTurns(root, ray, { died: true });
         if (resumed.length)
           console.log(
             "Continued replies that broke off: " +
@@ -303,9 +313,9 @@ if (process.env.APETOWN_AGENTS !== "off") {
   startTurnChecks(s.root, checks);
   // Owner 21 Dec: a chat that waits for its subscription's quota starts again once the quota resets or the subscription changes.
   const quotaScan = setInterval(() => {
-    for (const ray of projectNames(s.root)) {
+    for (const [root, ray] of chatPlaces()) {
       try {
-        const resumed = resumeQuotaWaits(s.root, ray);
+        const resumed = resumeQuotaWaits(root, ray);
         if (resumed.length)
           console.log(
             "Resumed after the quota wait: " + ray + " " + resumed.join(", "),
@@ -1424,6 +1434,18 @@ async function serveBoard(
         !team && !member,
         fullAccess,
       );
+    } else if (PERSONAL_CHAT_ROUTE.test(p)) {
+      r =
+        team || member
+          ? Response.json({ error: "Forbidden" }, { status: 403 })
+          : await handlePersonalChats(
+              await request(req),
+              "owner",
+              req.headers.origin === selfOrigin &&
+                decisions.hasToken(
+                  String(req.headers["x-decision-token"] || ""),
+                ),
+            );
     } else if (PROJECT_CHAT_ROUTE.test(p)) {
       r = await handleProjectChats(
         await request(req),

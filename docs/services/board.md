@@ -159,6 +159,22 @@ On the workspace view the chat is the workspace's own agent: one fixed chat per 
 
 ![[../../board/src/harness/project-chat-prompt.ts#workspaceAgentPrompt]]
 
+Agents work on four levels. The workspace, project and task levels are told theirs here:
+
+![[../../board/src/harness/project-chat-prompt.ts#levelLine]]
+
+The personal agent stands above all workspaces. The owner opens it with the button above **Find**; teammates have none yet. Its conversation is an ordinary chat in a private folder outside every workspace:
+
+![[../../board/src/harness/personal-agent.ts#ensurePersonalAgent]]
+
+![[../../board/src/personal-chat-routes.ts#handlePersonalChats]]
+
+It answers from the state of every chat at the moment it is asked:
+
+![[../../board/src/harness/personal-agent.ts#liveWork]]
+
+![[../../board/src/harness/personal-agent.ts#personalAgentPrompt]]
+
 ![[../../board/src/harness/project-chat-prompt.ts#projectMessageTool]]
 
 Sending is instant: the message box empties and the message shows in the chat before the board answers; a failed send puts the text back. While the agent is replying the owner can still send: the sender line shows **queued**. Edit → Save replaces only the text before pickup, preserving order and attachments without interrupting the reply. Compatible messages can join one turn.

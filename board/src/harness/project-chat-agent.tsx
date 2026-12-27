@@ -1,4 +1,5 @@
 // @jsxImportSource jsx-ai
+import { isPersonal, liveState, personalTool } from "./personal-agent.ts";
 import { terminalTool, sessionPath } from "./interactive.ts";
 import { requirementLines } from "./requirement-changes.ts";
 import { remoteStatusText, serviceBindings } from "../remote-services.ts";
@@ -1076,7 +1077,7 @@ if (import.meta.main) {
       route,
       ownerAccess,
       context: opening,
-      message,
+      message: written,
       heading,
       history,
       onNoToolCalls,
@@ -1104,6 +1105,11 @@ if (import.meta.main) {
               effort: selected.model === model ? effort : selected.effort,
             };
       const chat = getProjectChat(root, ray, id);
+      const personal = isPersonal(root);
+      // The personal agent answers from the state of all work at the moment it was asked.
+      const message = personal
+        ? written + "\n\n# Live state of the boards\n" + (await liveState(ray))
+        : written;
       // A project's agent (one per project) runs its tools after each model response, in the board's own scheduler.
       const projectAgent = !!chat.projectId;
       const checkout = projectAgent
@@ -1206,8 +1212,15 @@ if (import.meta.main) {
       const executeWithContext = async (call: CanonicalToolCall) => {
         if (typeof call.args.invalid_arguments === "string")
           return { content: call.args.invalid_arguments, isError: true };
+        if (personal && call.name !== "checkpoint")
+          return personalTool(ray, call);
         if (call.name === "run") return execute(call, liveOutput.sink(call.id));
-        if (chat.workspace && !ownerAccess && call.name === "checkpoint")
+        if (
+          chat.workspace &&
+          !personal &&
+          !ownerAccess &&
+          call.name === "checkpoint"
+        )
           return {
             content: "Only the owner can change the workspace context.",
             isError: true,

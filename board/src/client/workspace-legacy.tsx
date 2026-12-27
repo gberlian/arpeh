@@ -3388,6 +3388,7 @@ export async function mountWorkspaceLegacy({
     e.preventDefault();
     if (
       workspaceView &&
+      !personalOpen &&
       !TASK_BOARD &&
       !workspaceAgentChat &&
       !workspaceTarget &&
@@ -3449,7 +3450,9 @@ export async function mountWorkspaceLegacy({
           text,
           state,
           images,
-          workspaceView && !access ? { via: "workspace" } : undefined,
+          workspaceView && !personalOpen && !access
+            ? { via: "workspace" }
+            : undefined,
         );
       } else if (!TASK_BOARD && selectedCard) {
         await sendFirstCardMessage(selectedCard, project, text, state, images);
@@ -7276,7 +7279,8 @@ export async function mountWorkspaceLegacy({
     "application/octet-stream";
   const isChatPicture = (file) => imageFormats.includes(chatFileType(file));
   const canAttachImages = () =>
-    !!access || !TASK_BOARD || !!activeChat || legacyChatAttachments;
+    !personalOpen &&
+    (!!access || !TASK_BOARD || !!activeChat || legacyChatAttachments);
   function paintChatImages(state) {
     chatAttachButton.hidden = !canAttachImages();
     chatAttachButton.disabled = state.sending;
@@ -7921,6 +7925,9 @@ export async function mountWorkspaceLegacy({
     grownText = chatText.value;
   }
   const parallelTools = new Map();
+  // Owner 27 Dec: the signed-in person's own agent, above every workspace. It opens in the chat pane; the page beside it stays.
+  let personalChat = "",
+    personalOpen = false;
   let parallelChats = [],
     activeChat = "",
     activeChatData = null,
@@ -7950,7 +7957,34 @@ export async function mountWorkspaceLegacy({
     ":" +
     selectedProject +
     (selectedCard ? ":" + selectedCard : "");
-  const thisChatUrl = (id) => chatListUrl + "/" + encodeURIComponent(id);
+  const thisChatUrl = (id) =>
+    (id && id === personalChat ? "/api/personal/chats" : chatListUrl) +
+    "/" +
+    encodeURIComponent(id);
+  async function openPersonal() {
+    if (personalOpen && chatOnScreen(personalChat)) {
+      personalOpen = false;
+      scopedChatProject = null;
+      syncProjectChat();
+      tree?.paint();
+      return;
+    }
+    try {
+      personalChat ||= (await projectAction("/api/personal", {})).id;
+      personalOpen = true;
+      syncProjectChat();
+      tree?.paint();
+      if (!wideLayout.matches) showProjectDetails("chat");
+      chatText.focus();
+    } catch (error) {
+      tradRender(
+        <p class="mute" role="status">
+          {error.message}
+        </p>,
+        parallelLog,
+      );
+    }
+  }
   if (TASK_BOARD) {
     workspaceLayout.classList.remove("delivery-layout");
     document.getElementById("workspace-services").hidden = true;
@@ -8033,6 +8067,12 @@ export async function mountWorkspaceLegacy({
   }
   function syncProjectChat() {
     if (TASK_BOARD) return;
+    if (personalOpen) {
+      chatTitle.textContent = "Personal agent";
+      if (activeChat !== personalChat) selectWorkspaceChat(personalChat);
+      else paintComposer();
+      return;
+    }
     const spot = () =>
       [RAY, workspaceView ? "" : selectedProject, selectedCard].join("/");
     // Owner 19 Dec: on the workspace view the chat is the workspace's own agent.
@@ -8323,7 +8363,11 @@ export async function mountWorkspaceLegacy({
 
   // Owner 10 Dec: an unsent message stays with its chat in this browser, so it is still there after switching workspace
   // (a page load) and coming back. Sending or emptying the box removes it.
-  const draftKey = (id) => "apetown-draft:" + RAY + ":" + id;
+  /** Words typed to the personal agent belong to no workspace; no workspace name can hold an @. */
+  function draftRay(id) {
+    return id && id === personalChat ? "@personal" : RAY;
+  }
+  const draftKey = (id) => "apetown-draft:" + draftRay(id) + ":" + id;
   function savedDraft(id) {
     if (access) return "";
     try {
@@ -8338,7 +8382,7 @@ export async function mountWorkspaceLegacy({
       return "";
     }
   }
-  function keepDraft(id, text, ray = RAY) {
+  function keepDraft(id, text, ray = draftRay(id)) {
     if (access) return;
     try {
       const key = "apetown-draft:" + ray + ":" + id;
@@ -8351,7 +8395,7 @@ export async function mountWorkspaceLegacy({
   }
   // Owner 26 Dec: a message sent just before its page closed came back as a draft although the board had it. The text
   // stays saved until the board confirms the message; a page opened before that asks the chat whether it arrived.
-  const sentDraftKey = (id, ray = RAY) =>
+  const sentDraftKey = (id, ray = draftRay(id)) =>
     "apetown-draft-sent:" + ray + ":" + id;
   function sentDraft(id) {
     try {
@@ -8414,11 +8458,11 @@ export async function mountWorkspaceLegacy({
           ? "card:" + selectedCard
           : "project:" + selectedProject),
   ) {
-    const key = RAY + " " + id;
+    const key = draftRay(id) + " " + id;
     if (!composerStates.has(key))
       composerStates.set(key, {
         id,
-        ray: RAY,
+        ray: draftRay(id),
         text: savedDraft(id),
         status: "",
         error: false,
@@ -8559,7 +8603,12 @@ export async function mountWorkspaceLegacy({
     if (!composerKept) left.text = chatText.value;
     // Typed before the chat list arrived: those words belong to the chat that opens now.
     const carry =
-      !TASK_BOARD && !composerKept && !activeChat && !!id && !left.sending;
+      !TASK_BOARD &&
+      !composerKept &&
+      !activeChat &&
+      !!id &&
+      id !== personalChat &&
+      !left.sending;
     activeChat = id;
     if (carry && (left.text.trim() || left.images?.length)) {
       const state = composerState(id);
@@ -8621,7 +8670,7 @@ export async function mountWorkspaceLegacy({
       drawParallelChat(activeChatData);
     }
     try {
-      sessionStorage.setItem("workspace-chat-" + RAY, id);
+      if (!personalOpen) sessionStorage.setItem("workspace-chat-" + RAY, id);
     } catch {}
     paintComposer();
     if (isParallel) void loadParallelChat();
@@ -8664,7 +8713,14 @@ export async function mountWorkspaceLegacy({
   function replySeen() {
     const id = activeChat,
       data = activeChatData;
-    if (!tree || !id || !data || !chatOnScreen(id) || !openRow()?.unread)
+    if (
+      personalOpen ||
+      !tree ||
+      !id ||
+      !data ||
+      !chatOnScreen(id) ||
+      !openRow()?.unread
+    )
       return;
     const at = (data.turns || [])
       .filter((turn) => turn.answer !== undefined || turn.error)
@@ -8769,7 +8825,7 @@ export async function mountWorkspaceLegacy({
       }
       paintComposer();
       drawAgentState(data);
-      if (workspaceView && !access && !workspaceAgentChat) {
+      if (workspaceView && !personalOpen && !access && !workspaceAgentChat) {
         await loadFeedChat();
         if (request !== parallelRequest) return;
       }
@@ -13565,6 +13621,7 @@ export async function mountWorkspaceLegacy({
     cancelChatDictation();
     composerState().text = chatText.value;
     composerKept = true;
+    personalOpen = false;
     const now = place(),
       same = ["ray", "project", "card"].every((key) => now[key] === next[key]),
       modal = !panel.hidden;
@@ -18166,7 +18223,9 @@ export async function mountWorkspaceLegacy({
       openNeeds: () => openList("needs"),
       go: (next) => openPlace(next),
       near: (next) => void prefetch(next),
-      reading: () => chatOnScreen(activeChat),
+      personal: () => (window.__arpehMe?.guest ? null : personalOpen),
+      openPersonal: () => void openPersonal(),
+      reading: () => !personalOpen && chatOnScreen(activeChat),
     });
   load(true);
   tabs();

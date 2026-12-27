@@ -4471,3 +4471,40 @@ export function restoreChatTurns(root: string, ray: string, id: string) {
     }
   return { restored: names.filter((name) => name.endsWith(".json")).length };
 }
+
+/** The title of the step a running reply is at, or nothing between two steps. */
+export function currentStep(
+  root: string,
+  ray: string,
+  id: string,
+  turn: string,
+) {
+  const dir = directory(root, ray, id);
+  newestLine(dir, turn);
+  return (
+    [...(heard.get(eventFile(dir, turn))?.steps.values() ?? [])].at(-1)?.line ??
+    ""
+  );
+}
+
+/** Replies of one chat that ended without an answer since the given moment, and whether the work went on. */
+export function brokenReplies(
+  root: string,
+  ray: string,
+  id: string,
+  since: number,
+) {
+  const turns = getTurns(directory(root, ray, id));
+  return turns.flatMap((turn, i) =>
+    turn.error && !turn.answer && Date.parse(turn.at) >= since
+      ? [
+          {
+            at: turn.at,
+            why: firstLine(turnErrorSummary(turn.error)),
+            wentOn: !!turn.resumedBy,
+            later: i < turns.length - 1,
+          },
+        ]
+      : [],
+  );
+}

@@ -215,6 +215,9 @@ export function mountTree(options: {
   /** Questions waiting in every workspace, and what opens them. */
   needs?: () => number;
   openNeeds?: () => void;
+  /** Whether the personal agent is open; null where the person has none. */
+  personal?: () => boolean | null;
+  openPersonal?: () => void;
   go: (place: Place) => void;
   near: (place: Place) => void;
   /** Whether the chat of the open item is on screen. */
@@ -326,6 +329,7 @@ export function mountTree(options: {
         treeRows(list, new Set(), "", reading).map((row) => row.unread ?? 0),
       ),
       needs = options.needs?.() ?? 0,
+      personal = options.personal?.() ?? null,
       sign = JSON.stringify([
         rows,
         at,
@@ -333,6 +337,7 @@ export function mountTree(options: {
         total,
         options.canCreate(),
         needs,
+        personal,
       ]);
     if (sign === drawn) return;
     drawn = sign;
@@ -345,6 +350,17 @@ export function mountTree(options: {
     );
     render(
       <>
+        {personal !== null ? (
+          <button
+            key="personal"
+            type="button"
+            class="tree-personal"
+            data-tree-personal=""
+            aria-pressed={String(personal)}
+          >
+            Personal agent
+          </button>
+        ) : null}
         <input
           key="find"
           type="search"
@@ -405,6 +421,10 @@ export function mountTree(options: {
     const key = (e.target as Element).closest<HTMLElement>("[data-tree-toggle]")
       ?.dataset.treeToggle;
     if (key) return flip(key);
+    if ((e.target as Element).closest("[data-tree-personal]")) {
+      if (phone.matches) show(false);
+      return options.openPersonal?.();
+    }
     if ((e.target as Element).closest("[data-tree-needs]")) {
       if (phone.matches) show(false);
       return options.openNeeds?.();
