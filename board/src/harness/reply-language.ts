@@ -35,7 +35,7 @@ export function replyInstruction(value: unknown): string {
 
 /** Everyday words that tell languages with Latin letters apart. */
 const COMMON: Partial<Record<ReplyLanguage, string>> = {
-  en: "the and is are was you it that this to of for with not have what please on my do don't i'm it's",
+  en: "the and is are was you it that this to of for with not have what please on my do don't i'm it's i they there then them these those about until but if be at when who which how why where would could should can just people because from your our their his her has had been i've i'd that's",
   es: "el la los las es que de y en un una por para con no se mi lo está qué",
   fr: "le la les est et que de des un une pour avec pas je tu vous il dans mon ce c'est",
   de: "der die das und ist nicht ich du sie es ein eine mit für auf zu den wie mein bitte",

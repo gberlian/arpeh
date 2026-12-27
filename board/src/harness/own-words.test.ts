@@ -160,6 +160,12 @@ test("the language to answer in is named from the newest text that tells it", ()
   expect(languageOf("сделай deploy на staging")).toBe("ru");
   expect(languageOf("Tolong ubah ini untuk saya")).toBe("id");
   expect(languageOf("ok")).toBeUndefined();
+  // Once tied with Polish on the word I, and was answered in German.
+  expect(
+    languageOf(
+      "I keep thinking about the flowers nobody picks up. They stand there until they fade.",
+    ),
+  ).toBe("en");
   expect(answerIn(["ok", "Угу.", "Thanks for that"])).toContain("Russian");
 });
 
