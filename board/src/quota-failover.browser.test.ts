@@ -215,8 +215,6 @@ test(
         await page.goto(owner + "/board/p/team", {
           waitUntil: "domcontentloaded",
         });
-        await page.waitForSelector("[data-project-board]", { visible: true });
-        await page.click("[data-project-board]");
         const card = await page
           .waitForSelector("[data-card-quota]", { visible: true })
           .then((el) => el!.evaluate((e) => e.textContent!));

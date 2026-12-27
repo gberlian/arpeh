@@ -2901,19 +2901,17 @@ test("a sent message is in the chat at once, before the board has answered", asy
   }
 }, 60000);
 
-test("a workspace project card shows its requirement counts, documents and last activity", async () => {
+test("the workspace page lists every project with its last activity", async () => {
   await withPage(false, async (page) => {
     await page.evaluate(
       'document.querySelector(".workspace-home-link").click()',
     );
     await openOverview(page);
-    await page.waitForSelector(".ws-card .ws-card-counts", { timeout: 10000 });
-    const cards = (await page.$$eval(".ws-card", (nodes: any[]) =>
+    await page.waitForSelector(".project-row", { timeout: 10000 });
+    const cards = (await page.$$eval(".project-row", (nodes: any[]) =>
       nodes.map((n) => n.textContent),
     )) as string[];
     expect(cards.length).toBe(listed.length);
-    expect(cards.some((text) => /\d+ passing/.test(text))).toBe(true);
-    expect(cards.some((text) => /\d+ documents?/.test(text))).toBe(true);
     expect(cards.some((text) => / ago|working now|just now/.test(text))).toBe(
       true,
     );

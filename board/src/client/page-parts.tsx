@@ -5,6 +5,7 @@ import {
   ago,
   byActivity,
   cardFacts,
+  quotaLine,
   type WorkspaceCard,
 } from "./workspace-view";
 
@@ -98,6 +99,11 @@ export function ProjectRows({
                 <small class="bad">{facts.failing.length + " failing"}</small>
               ) : null}
               {questions ? <small>{many(questions, "question")}</small> : null}
+              {item.quotaWait ? (
+                <small class="warn" data-card-quota="">
+                  {quotaLine(item.quotaWait)}
+                </small>
+              ) : null}
             </span>
             <small>{working ? "working now" : ago(facts.at)}</small>
             <span class="overview-meta">

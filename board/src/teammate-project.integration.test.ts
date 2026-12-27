@@ -741,8 +741,6 @@ globalThis.fetch=async (url, options)=>{
           await submit();
           expect(tab.url()).toBe(origin + page);
           await tab.waitForSelector("#chat-text", { visible: true });
-          await tab.waitForSelector("[data-project-board]", { visible: true });
-          await tab.click("[data-project-board]");
           await tab.waitForSelector(".delivery-project");
           expect(
             await tab.$$eval("[data-board-project]", (els) =>

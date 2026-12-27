@@ -89,6 +89,22 @@ export function byActivity(projects: WorkspaceCard[]) {
   return [...projects].sort((a, b) => key(b) - key(a));
 }
 
+/** What a project that waits for its subscription says. */
+export function quotaLine(wait: NonNullable<WorkspaceCard["quotaWait"]>) {
+  return (
+    (wait.slow
+      ? "Provider busy, next try "
+      : wait.guessed
+        ? "Out of quota, next try "
+        : "Out of quota until ") +
+    new Date(wait.resetsAt).toLocaleString([], {
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+  );
+}
+
 /** The project cards on the left of the workspace view, newest activity first; a card opens its project. */
 export function WorkspaceGrid({
   projects,
@@ -142,16 +158,7 @@ export function WorkspaceGrid({
                 <span class="ws-card-counts">
                   {item.quotaWait ? (
                     <span class="warn" data-card-quota="">
-                      {(item.quotaWait.slow
-                        ? "Provider busy, next try "
-                        : item.quotaWait.guessed
-                          ? "Out of quota, next try "
-                          : "Out of quota until ") +
-                        new Date(item.quotaWait.resetsAt).toLocaleString([], {
-                          weekday: "short",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                      {quotaLine(item.quotaWait)}
                     </span>
                   ) : null}
                   {facts.failing.length ? (

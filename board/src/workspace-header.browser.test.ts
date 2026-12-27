@@ -39,8 +39,6 @@ test("empty Vision and Purpose stay out of the workspace header and are filled i
       readFileSync(path.join(dir, "workspaces", "team", "GOALS.md"), "utf8"),
     ).toContain("Vision:** Everyone finds their way");
     await tab.reload({ waitUntil: "domcontentloaded" });
-    await tab.waitForSelector("[data-project-board]", { visible: true });
-    await tab.click("[data-project-board]");
     await tab.waitForSelector("#workspace-brief [data-brief-field=vision]", {
       visible: true,
       timeout: 20_000,
