@@ -157,10 +157,8 @@ test("What changed folds a long reply and offers Show all only where something i
       folds: ["3 more commits", "3 more actions"],
       inSight: true,
     });
-    expect(listed.rows[1]).toMatchObject({
-      commits: ["Paint the shelf"],
-      inSight: true,
-    });
+    // How many rows fit depends on the fonts of the computer, so only their order is fixed.
+    expect(listed.rows[1]).toMatchObject({ commits: ["Paint the shelf"] });
 
     await page.click("[data-change-more$=actions] summary");
     await page.waitForFunction(
