@@ -538,7 +538,7 @@ test("the turn details, context and subscription usage windows open with their c
 /** Owner 27 Dec: the page stands beside the chat; a narrow screen has a switch between the two. */
 async function openOverview(page: any) {
   await page.waitForFunction(
-    '[...document.querySelectorAll("[data-project-board],.delivery-project")].some(e => e.getClientRects().length > 0)',
+    '[...document.querySelectorAll("[data-project-board],.delivery-project,.project-row")].some(e => e.getClientRects().length > 0)',
     { timeout: 15000 },
   );
   await page.evaluate(
