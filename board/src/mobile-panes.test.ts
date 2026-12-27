@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { projectPage } from "./projects-page.ts";
 
 // Owner 26 Dec: every screen has one row of tabs, Chat first; a card shows Check where a project shows Overview.
-test("a project page has one row of tabs that starts with Chat, Overview, Check", () => {
+test("a project page has one row of tabs that starts with Chat and Overview", () => {
   const html = projectPage("ws");
   const row =
     /<nav class="project-detail-tabs"[^>]*>(.*?)<\/nav>/s.exec(html)?.[1] ?? "";
@@ -13,12 +13,10 @@ test("a project page has one row of tabs that starts with Chat, Overview, Check"
     [
       "Chat",
       "Overview",
-      "Check",
+      "Requirement",
       "Decisions",
       "Documents",
-      "Files",
-      "Repo",
-      "Services",
+      "Repo &amp; services",
       "Skills",
     ],
   );

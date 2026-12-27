@@ -1514,6 +1514,8 @@ export function commitsWithReplies<T extends { commits: { hash: string }[] }>(
       ...commit,
       turn: made.find((m) => m.hash.startsWith(commit.hash))?.turn,
     })),
+  } as Omit<T, "commits"> & {
+    commits: (T["commits"][number] & { turn?: string })[];
   };
 }
 /** The files of a merge that conflicted and waits for the topic's next turn; nothing of it is on the main branch. */
