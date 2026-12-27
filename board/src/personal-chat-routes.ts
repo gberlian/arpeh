@@ -4,10 +4,11 @@ import {
   personalRoot,
   personFolder,
 } from "./harness/personal-agent.ts";
+import { handleTalk } from "./harness/personal-talk.ts";
 import { handleProjectChats } from "./project-chat-routes.ts";
 
 export const PERSONAL_CHAT_ROUTE =
-  /^\/api\/personal(?:\/chats(?:\/[a-z0-9-]+){0,3})?$/;
+  /^\/api\/personal(?:\/talk|\/chats(?:\/[a-z0-9-]+){0,3})?$/;
 
 export async function handlePersonalChats(
   req: Request,
@@ -16,6 +17,8 @@ export async function handlePersonalChats(
 ) {
   const url = new URL(req.url),
     folder = personFolder(person);
+  if (url.pathname === "/api/personal/talk")
+    return handleTalk(req, folder, trusted);
   if (url.pathname === "/api/personal") {
     if (req.method !== "POST")
       return new Response(null, { status: 405, headers: { Allow: "POST" } });

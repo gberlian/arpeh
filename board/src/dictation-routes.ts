@@ -35,7 +35,7 @@ type Recording = {
 };
 const recordings = new Map<string, Recording>();
 
-function speech(): Speech | null {
+export function speech(): Speech | null {
   try {
     const own = JSON.parse(
       readFileSync(path.join(installDir(), "speech.json"), "utf8"),
@@ -131,14 +131,14 @@ function begin(id: string, person: string, rate: number, own: Speech) {
 }
 
 /** The whole recording is read once more, which spells mixed languages better. Without that answer the live text stays. */
-async function finish(r: Recording, own: Speech) {
+async function finish(r: Recording, own: Speech, quick = false) {
   if (!r.size) return "";
   const ended = Date.now(),
     phrases = r.sealed.length,
     pause = new Uint8Array(Math.round(r.rate / 10) * 2);
   // A pause makes live recognition seal the last phrase.
   for (let i = 0; i < 25; i++) r.ear?.audio(pause);
-  const audio = r.audio;
+  const audio = quick ? null : r.audio;
   r.audio = null;
   const read = audio
     ? await fishTranscribe(wav(audio, r.rate), {
@@ -234,7 +234,8 @@ export async function handleDictation(
       close(id);
       return Response.json({ state: "off", text });
     }
-    if (query.get("end") === "1") r.done = finish(r, own);
+    if (query.get("end") === "1")
+      r.done = finish(r, own, query.get("quick") === "1");
   }
   if (r.done) return Response.json({ state: "done", text: await r.done });
   return Response.json({

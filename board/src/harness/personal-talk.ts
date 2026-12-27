@@ -1,0 +1,356 @@
+/** The spoken side of the personal agent. A quick model answers from the live state and every sentence is voiced as soon as
+ * it is complete. What needs a tool goes to the regular agent of the same chat, and its reply is voiced when it is there.
+ * Both appear as text in that chat. */
+import { randomUUID } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
+import path from "node:path";
+import { jsx } from "jsx-ai/jsx-runtime";
+import { fishVoice } from "voice-jsx-ai/fish";
+import { settings } from "../config.ts";
+import { speech } from "../dictation-routes.ts";
+import { projectNames } from "../projects.ts";
+import { profiles } from "./chat-models.ts";
+import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
+import { modelCall } from "./model-call.ts";
+import {
+  ensurePersonalAgent,
+  liveState,
+  personalRoot,
+} from "./personal-agent.ts";
+import {
+  foldChatTurn,
+  projectChatFolder,
+  queueProjectChat,
+  readChatMemory,
+} from "./project-chats.ts";
+import { readConfig } from "./provider.ts";
+
+const QUICK = "gpt-6.2-sol",
+  WITHOUT_GPT = "claude-haiku-5-5";
+const NL = String.fromCharCode(10);
+const ROLE = [
+  "You are the person's personal agent in a live spoken conversation. You see the work of all their workspaces and do none of it yourself.",
+  "Your answer is heard, not read: one to four short plain sentences, the first one very short, in the language of the person's last words even when the conversation was in another one before. No lists, markup, IDs or file names. Words were recognised from speech, so read past small mistakes.",
+  "Say what is happening only from the live state below. Say plainly when it does not tell.",
+  "When the person thinks aloud, continue their thought. Never ask whether you understood or whether to make a task. Mark a guess as a guess and ask at most one question.",
+  "You have no tools here. When the person asks to start, change, send, remember or look up something, or asks what the live state cannot answer, including any question about the outside world, begin with the word PASS and then say in one short sentence that you are on it. The regular agent then does it with its tools. Never claim that something is done.",
+].join(NL + NL);
+
+type Line = { text: string; voice: Promise<{ audio?: string; mime?: string }> };
+type Talk = {
+  person: string;
+  lines: Line[];
+  over: boolean;
+  error: string;
+  stop: AbortController;
+};
+const talks = new Map<string, Talk>();
+
+/** Splits off the finished sentences of a growing text. */
+export function sentences(text: string, ended: boolean) {
+  const done: string[] = [];
+  let rest = text;
+  for (
+    let m;
+    (m = /^\s*(.{12,}?[.!?…])\s+/s.exec(rest));
+    rest = rest.slice(m[0].length)
+  )
+    done.push(m[1]!);
+  if (ended && rest.trim()) {
+    done.push(rest.trim());
+    rest = "";
+  }
+  return { done, rest };
+}
+
+/** Without a key or an answer of the voice service the page reads the sentence with the browser's voice. */
+async function voiced(text: string, signal: AbortSignal) {
+  const own = speech();
+  if (!own) return {};
+  try {
+    const made = await fishVoice({
+      apiKey: own.key,
+      baseUrl: own.url,
+      model: "s2.1-pro-free",
+    }).speak(text, AbortSignal.any([signal, AbortSignal.timeout(8000)]));
+    return {
+      audio: Buffer.from(made.bytes).toString("base64"),
+      mime: made.mime,
+    };
+  } catch {
+    return {};
+  }
+}
+function speak(talk: Talk, text: string) {
+  if (text && !talk.stop.signal.aborted)
+    talk.lines.push({ text, voice: voiced(text, talk.stop.signal) });
+}
+
+/** The answer's text as it is written. Resolves with the model that wrote it. */
+async function ask(
+  system: string,
+  text: string,
+  signal: AbortSignal,
+  heard: (piece: string) => void,
+) {
+  const root = settings().root,
+    prompt = jsx("prompt", {
+      children: [
+        jsx("system", { children: system }),
+        jsx("message", { role: "user", children: text }),
+      ],
+    });
+  const rays = projectNames(root).filter((ray) => !!readConfig(root, ray));
+  let some = false;
+  for (const ray of rays) {
+    const [profile] = await profiles(
+      ray,
+      { provider: "codex", auth: "chatgpt", model: QUICK } as any,
+      true,
+    ).catch(() => []);
+    if (!profile) continue;
+    let reading: Promise<void> = Promise.resolve();
+    const fetcher = (async (url: string, init: RequestInit) => {
+      const response = await fetch(url, init);
+      if (!response.ok || !response.body) return response;
+      const [mine, theirs] = response.body.tee();
+      reading = (async () => {
+        let buffer = "";
+        const decoder = new TextDecoder();
+        for await (const chunk of mine as unknown as AsyncIterable<Uint8Array>) {
+          buffer += decoder.decode(chunk, { stream: true });
+          const rows = buffer.split(NL);
+          buffer = rows.pop() ?? "";
+          for (const row of rows)
+            if (row.startsWith("data:") && row.includes("output_text.delta")) {
+              const piece = JSON.parse(row.slice(5)).delta;
+              if (piece) {
+                some = true;
+                heard(piece);
+              }
+            }
+        }
+      })().catch(() => {});
+      return new Response(theirs, {
+        status: response.status,
+        headers: response.headers,
+      });
+    }) as typeof fetch;
+    try {
+      const answer = await createChatGPTPlanCall({
+        account: profile.id,
+        fetcher,
+        waits: [],
+      })(prompt, {
+        model: QUICK,
+        codex: { modelReasoningEffort: "low" },
+        timeoutMs: 15_000,
+        signal,
+      } as any);
+      await reading;
+      if (!some) heard(answer.text ?? "");
+      return QUICK;
+    } catch (error) {
+      // Half an answer is not begun again by another model.
+      if (signal.aborted || some) throw error;
+      break;
+    }
+  }
+  for (const ray of rays) {
+    const cfg = readConfig(root, ray);
+    if (cfg?.provider !== "claude") continue;
+    const answer = await modelCall(cfg, ray)(prompt, {
+      model: WITHOUT_GPT,
+      codex: { modelReasoningEffort: "low" },
+      signal,
+    } as any);
+    heard(answer.text ?? "");
+    return WITHOUT_GPT;
+  }
+  throw Error(
+    "No AI subscription could answer now. Your words are back in the message box.",
+  );
+}
+
+function recent(dir: string) {
+  const turns = path.join(dir, "turns");
+  if (!existsSync(turns)) return "";
+  return readdirSync(turns)
+    .filter((file) => /^[a-f0-9-]{36}[.]json$/.test(file))
+    .flatMap((file) => {
+      try {
+        return [JSON.parse(readFileSync(path.join(turns, file), "utf8"))];
+      } catch {
+        return [];
+      }
+    })
+    .filter((turn) => turn.answer)
+    .sort((a, b) => a.at.localeCompare(b.at))
+    .slice(-6)
+    .map(
+      (turn) =>
+        "Person: " +
+        turn.text.slice(0, 600) +
+        NL +
+        "You: " +
+        turn.answer.slice(0, 600),
+    )
+    .join(NL);
+}
+
+async function answer(talk: Talk, id: string, folder: string, text: string) {
+  const at = new Date().toISOString(),
+    root = personalRoot(),
+    chat = await ensurePersonalAgent(folder),
+    dir = projectChatFolder(root, folder, chat.id),
+    file = path.join(dir, "turns", id + ".json");
+  let rest = "",
+    first = true,
+    passed = false;
+  const take = (ended: boolean) => {
+    const cut = sentences(rest, ended);
+    rest = cut.rest;
+    for (let line of cut.done) {
+      if (first && /^PASS\b/.test(line)) {
+        passed = true;
+        line = line
+          .replace(/^PASS\b[\s.:,—-]*/, "")
+          .replace(/^./u, (c) => c.toUpperCase());
+      }
+      first = false;
+      speak(talk, line);
+    }
+  };
+  const system = [
+    ROLE,
+    "# What you remember" +
+      NL +
+      readChatMemory(root, folder, chat.id).slice(0, 6000),
+    "# The conversation so far" + NL + recent(dir),
+    "# Live state of the boards" + NL + (await liveState(folder)),
+  ].join(NL + NL);
+  const model = await ask(system, text, talk.stop.signal, (piece) => {
+    rest += piece;
+    take(false);
+  });
+  take(true);
+  if (passed) {
+    queueProjectChat(root, folder, chat.id, {
+      id,
+      text,
+      queue: true,
+      ownerAccess: true,
+    });
+    // The reply is written also when nobody listens any more.
+    for (
+      const began = Date.now();
+      Date.now() - began < 170_000 && !talk.stop.signal.aborted;
+      await Bun.sleep(300)
+    ) {
+      if (!existsSync(file)) continue;
+      const turn = JSON.parse(readFileSync(file, "utf8"));
+      if (turn.error) throw Error(turn.error);
+      if (!turn.answer) continue;
+      for (const line of sentences(turn.answer.replace(/[*_`#>|]/g, ""), true)
+        .done)
+        speak(talk, line);
+      break;
+    }
+    return;
+  }
+  const said = talk.lines.map((line) => line.text).join(" ");
+  if (!said)
+    throw Error(
+      "The agent gave no answer. Your words are back in the message box.",
+    );
+  const turn = {
+    id,
+    at,
+    text,
+    answer: said,
+    model,
+    effort: "low" as const,
+    provider: model === QUICK ? ("codex" as const) : ("claude" as const),
+    ownerAccess: true as const,
+    endedAt: new Date().toISOString(),
+  };
+  foldChatTurn(dir, turn as any, []);
+  mkdirSync(path.dirname(file), { recursive: true });
+  const temp = file + "." + randomUUID() + ".tmp";
+  writeFileSync(temp, JSON.stringify(turn), { mode: 0o600 });
+  renameSync(temp, file);
+}
+
+/** POST {text}: starts an answer. POST {id, n}: its sentence n once it can be heard. POST {id, stop}: the person spoke over it. */
+export async function handleTalk(
+  req: Request,
+  folder: string,
+  trusted: boolean,
+): Promise<Response> {
+  if (req.method !== "POST")
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  if (!trusted) return Response.json({ error: "Forbidden" }, { status: 403 });
+  const body = (await req.json().catch(() => ({}))) as {
+    text?: unknown;
+    id?: unknown;
+    n?: unknown;
+    stop?: unknown;
+  };
+  if (typeof body.text === "string") {
+    const text = body.text.trim();
+    if (!text || text.length > 16_000 || text.includes(String.fromCharCode(0)))
+      return Response.json(
+        { error: "Say up to 16,000 characters." },
+        { status: 400 },
+      );
+    const id = randomUUID(),
+      talk: Talk = {
+        person: folder,
+        lines: [],
+        over: false,
+        error: "",
+        stop: new AbortController(),
+      };
+    talks.set(id, talk);
+    void answer(talk, id, folder, text)
+      .catch((error) => {
+        if (!talk.stop.signal.aborted)
+          talk.error =
+            (error as Error).message || "The agent could not answer.";
+      })
+      .finally(() => {
+        talk.over = true;
+        setTimeout(() => talks.delete(id), 300_000);
+      });
+    return Response.json({ id });
+  }
+  const talk = talks.get(String(body.id)),
+    n = Number(body.n);
+  if (!talk || talk.person !== folder)
+    return Response.json({ error: "This answer is gone." }, { status: 404 });
+  if (body.stop) {
+    // A written answer is kept; only its voice ends.
+    if (talk.over) talk.stop.abort();
+    return Response.json({ over: true });
+  }
+  if (!Number.isSafeInteger(n) || n < 0)
+    return Response.json({ error: "No such sentence." }, { status: 400 });
+  for (
+    const began = Date.now();
+    !talk.lines[n] && !talk.over;
+    await Bun.sleep(25)
+  )
+    if (Date.now() - began > 20_000) return Response.json({ wait: true });
+  const line = talk.lines[n];
+  if (line) return Response.json({ text: line.text, ...(await line.voice) });
+  return talk.error
+    ? Response.json({ error: talk.error }, { status: 502 })
+    : Response.json({ over: true });
+}

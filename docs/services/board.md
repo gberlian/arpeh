@@ -183,6 +183,18 @@ It answers from the state of every chat at the moment it is asked:
 
 ![[../../board/src/harness/personal-agent.ts#personalAgentPrompt]]
 
+**Talk** in this chat starts a spoken conversation that lasts until it is pressed again. About 1.4 seconds without a new word end what the person says; speaking while the agent talks stops it:
+
+![[../../board/src/client/conversation.ts#createConversation]]
+
+A quick model answers from the live state, and each sentence is voiced as soon as it is complete. What needs a tool goes to the regular agent of the same chat, and its reply is voiced when it is there:
+
+![[../../board/src/harness/personal-talk.ts#answer]]
+
+![[../../board/src/harness/personal-talk.ts#ask]]
+
+![[../../board/src/harness/personal-talk.ts#handleTalk]]
+
 ![[../../board/src/harness/project-chat-prompt.ts#projectMessageTool]]
 
 Sending is instant: the message box empties and the message shows in the chat before the board answers; a failed send puts the text back. While the agent is replying the owner can still send: the sender line shows **queued**. Edit → Save replaces only the text before pickup, preserving order and attachments without interrupting the reply. Compatible messages can join one turn.

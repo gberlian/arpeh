@@ -69,6 +69,7 @@ import {
 import { openFileExplorer } from "./file-explorer";
 import { openNewWorkspace } from "./new-workspace";
 import { createDictation, showDictation } from "./dictation";
+import { createConversation } from "./conversation";
 import { overAnswerLimit } from "../decision-limits.ts";
 import { enterAddsLine } from "./touch";
 import { mountTree, placeOf, placeUrl } from "./board-tree";
@@ -7549,9 +7550,9 @@ export async function mountWorkspaceLegacy({
     )
       cancelChatDictation();
   }
-  dictateButton.onclick = () => {
+  const dictationTarget = () => {
     const owner = composerState();
-    dictation.toggle({
+    return {
       field: chatText,
       button: dictateButton,
       status: dictationStatus,
@@ -7563,13 +7564,44 @@ export async function mountWorkspaceLegacy({
         owner.text = chatText.value;
         owner.retry = null;
       },
-    });
+    };
+  };
+  const talkButton = document.getElementById("chat-talk");
+  const conversation = createConversation({
+    dictation,
+    target: dictationTarget,
+    dictating: chatDictating,
+    button: talkButton,
+    post: async (body, signal) => {
+      const r = await withPageToken(
+          "/api/personal/talk",
+          JSON.stringify(body),
+          signal,
+        ),
+        data = await r.json().catch(() => ({}));
+      if (!r.ok) throw Error(data.error || "The board did not answer.");
+      return data;
+    },
+    saved: () => {
+      if (personalOpen) void loadParallelChat();
+    },
+  });
+  talkButton.onclick = () => conversation.toggle();
+  dictateButton.onclick = () => {
+    if (conversation.on()) conversation.stop();
+    else dictation.toggle(dictationTarget());
   };
   // Send pressed while speaking waits for the last words, then sends the whole message.
   let sendAfterDictation = false;
   compose.addEventListener(
     "submit",
     (e) => {
+      if (conversation.on() && chatDictating()) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        void conversation.answer();
+        return;
+      }
       if (!chatDictating()) {
         cancelChatDictation();
         return;
@@ -8127,6 +8159,8 @@ export async function mountWorkspaceLegacy({
   }
   function syncProjectChat() {
     if (TASK_BOARD) return;
+    talkButton.hidden = !personalOpen;
+    if (!personalOpen) conversation.stop();
     if (personalOpen) {
       chatTitle.textContent = "Personal agent";
       if (activeChat !== personalChat) selectWorkspaceChat(personalChat);

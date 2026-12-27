@@ -31,6 +31,10 @@ export type DictationTarget = {
   owner?: unknown;
   current?: () => boolean;
   written?: () => void;
+  /** A microphone that is already open, with what it heard just before. */
+  open?: typeof openMicrophone;
+  /** The recording is over, with the line that is shown. */
+  ended?: (message: string) => void;
 };
 export type SpeechService = {
   state(): Promise<{ set: boolean; ready: boolean }>;
@@ -55,6 +59,8 @@ type Session = {
   text: string;
   own: boolean;
   stopping: boolean;
+  /** A conversation does not wait for the second reading of the whole recording. */
+  quick?: boolean;
   note: string;
   hint?: ReturnType<typeof setTimeout>;
   quiet?: ReturnType<typeof setTimeout>;
@@ -142,17 +148,19 @@ export function createDictation(
     ended.target.button.title = ended.target.idle;
     showDictation(ended.target.status, message || ended.note);
     ended.resolve(whole);
+    ended.target.ended?.(message || ended.note);
     if (ended.own) refresh();
   }
   function cancel(message = "") {
     if (session) end(session, message);
   }
   /** Ends the recording with its last words. Resolves true when all of them are in the field. */
-  function finish(note = ""): Promise<boolean> {
+  function finish(note = "", quick = false): Promise<boolean> {
     const now = session;
     if (!now) return Promise.resolve(true);
     if (!now.stopping) {
       now.stopping = true;
+      now.quick = quick;
       now.note = note;
       clearTimeout(now.hint);
       clearTimeout(now.quiet);
@@ -383,7 +391,9 @@ export function createDictation(
         };
         try {
           const response = await service!.post(
-            query(last ? { end: "1" } : {}),
+            query(
+              last ? { end: "1", ...(now.quick ? { quick: "1" } : {}) } : {},
+            ),
             cut(sent, to),
             AbortSignal.timeout(last ? 15_000 : 8000),
           );
@@ -440,7 +450,7 @@ export function createDictation(
         }
       }
     };
-    openMicrophone(
+    (now.target.open ?? openMicrophone)(
       (pcm) => {
         if (!closed) {
           pieces.push(pcm);
