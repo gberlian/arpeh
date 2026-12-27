@@ -3,7 +3,7 @@ set -eu
 files=()
 while IFS= read -r -d '' file; do
   case "$file" in
-    plugins/*|*/node_modules/*|*/dist/*) continue ;;
+    plugins/*|board/src/bundled-skills/*|*/node_modules/*|*/dist/*) continue ;;
     *.js|*.jsx|*.ts|*.tsx|*.mjs|*.cjs|*.css) ;;
     *) continue ;;
   esac

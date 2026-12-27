@@ -185,123 +185,66 @@ async function body(response: Response) {
   const bytes = await response.arrayBuffer();
   const head = new TextDecoder("latin1").decode(bytes.slice(0, 4000));
   const name =
-    /charset=["']?([\w-]+)/i.exec(
-      response.headers.get("content-type") ?? "",
-    )?.[1] ??
+    /charset=["']?([\w-]+)/i.exec(response.headers.get("content-type") ?? "")?.[1] ??
     /<meta[^>]+charset=["']?([\w-]+)/i.exec(head)?.[1] ??
     "utf-8";
   if (/^utf-?8$/i.test(name)) return new TextDecoder().decode(bytes);
   // Bun's TextDecoder lacks windows-1251 and koi8-r; iconv has them.
-  const run = Bun.spawnSync(["iconv", "-c", "-f", name, "-t", "UTF-8"], {
-    stdin: new Uint8Array(bytes),
-  });
-  return run.stdout.length
-    ? run.stdout.toString()
-    : new TextDecoder().decode(bytes);
+  const run = Bun.spawnSync(["iconv", "-c", "-f", name, "-t", "UTF-8"], { stdin: new Uint8Array(bytes) });
+  return run.stdout.length ? run.stdout.toString() : new TextDecoder().decode(bytes);
 }
 
 // Reddit refuses scripts and headless browsers, so it is read from the public PullPush archive.
 const ARCHIVE = "https://api.pullpush.io/reddit/search/";
 // The archive is slow and sometimes drops a request: one more try.
 async function archive(kind: string, query: string): Promise<any[]> {
-  const ask = async () =>
-    ((await (await get(ARCHIVE + kind + "/?" + query, 45_000)).json()) as any)
-      .data;
+  const ask = async () => ((await (await get(ARCHIVE + kind + "/?" + query, 45_000)).json()) as any).data;
   return ask().catch(async () => (await Bun.sleep(3000), ask()));
 }
-const day = (seconds: unknown) =>
-  new Date(Number(seconds) * 1000).toISOString().slice(0, 10);
+const day = (seconds: unknown) => new Date(Number(seconds) * 1000).toISOString().slice(0, 10);
 const link = (item: any) =>
   "https://www.reddit.com" +
-  (item.permalink ??
-    "/r/" +
-      item.subreddit +
-      "/comments/" +
-      String(item.link_id).slice(3) +
-      "/");
+  (item.permalink ?? "/r/" + item.subreddit + "/comments/" + String(item.link_id).slice(3) + "/");
 async function redditSearch(kind: string, query: string): Promise<Hit[]> {
   const data = await archive(kind, "size=25&q=" + encodeURIComponent(query));
   return data.map((item) => ({
-    title:
-      "r/" + item.subreddit + (item.title ? " · " + plain(item.title) : ""),
+    title: "r/" + item.subreddit + (item.title ? " · " + plain(item.title) : ""),
     url: link(item),
-    note: facts(
-      day(item.created_utc),
-      "u/" + item.author,
-      plain(item.body ?? item.selftext).slice(0, 700),
-    ),
+    note: facts(day(item.created_utc), "u/" + item.author, plain(item.body ?? item.selftext).slice(0, 700)),
   }));
 }
 async function redditThread(id: string) {
   const posts = await archive("submission", "ids=" + id);
   const comments = await archive("comment", "size=100&link_id=" + id);
   return [...posts, ...comments]
-    .map(
-      (item) =>
-        facts(day(item.created_utc), "u/" + item.author) +
-        "\n" +
-        decode(
-          String(
-            item.title ? item.title + "\n" + (item.selftext ?? "") : item.body,
-          ),
-        ),
-    )
+    .map((item) => facts(day(item.created_utc), "u/" + item.author) + "\n" + decode(String(item.title ? item.title + "\n" + (item.selftext ?? "") : item.body)))
     .join("\n\n");
 }
 
 function ytdlp(args: string[]) {
-  if (!Bun.which("yt-dlp"))
-    throw new Error(
-      "yt-dlp is not installed here: video comments cannot be read.",
-    );
+  if (!Bun.which("yt-dlp")) throw new Error("yt-dlp is not installed here: video comments cannot be read.");
   const run = Bun.spawnSync(["yt-dlp", ...args], { timeout: 60_000 });
-  if (!run.success)
-    throw new Error(
-      run.stderr.toString().trim().split("\n").at(-1) || "yt-dlp failed",
-    );
+  if (!run.success) throw new Error(run.stderr.toString().trim().split("\n").at(-1) || "yt-dlp failed");
   return run.stdout.toString();
 }
 async function videoSearch(query: string): Promise<Hit[]> {
-  return ytdlp([
-    "--flat-playlist",
-    "--print",
-    "%(id)s\t%(view_count)s\t%(title)s",
-    "ytsearch8:" + query,
-  ])
+  return ytdlp(["--flat-playlist", "--print", "%(id)s\t%(view_count)s\t%(title)s", "ytsearch8:" + query])
     .split("\n")
     .filter(Boolean)
     .map((line) => {
       const [id, views, title] = line.split("\t");
-      return {
-        title: title ?? "",
-        url: "https://www.youtube.com/watch?v=" + id,
-        note: views + " views",
-      };
+      return { title: title ?? "", url: "https://www.youtube.com/watch?v=" + id, note: views + " views" };
     });
 }
 function videoComments(url: string) {
   const info = JSON.parse(
-    ytdlp([
-      "--skip-download",
-      "--write-comments",
-      "-J",
-      "--extractor-args",
-      "youtube:max_comments=100,100,0,0;comment_sort=top",
-      url,
-    ]),
+    ytdlp(["--skip-download", "--write-comments", "-J", "--extractor-args", "youtube:max_comments=100,100,0,0;comment_sort=top", url]),
   );
   return [
-    facts(
-      info.title,
-      info.channel,
-      info.upload_date,
-      info.view_count + " views",
-    ),
+    facts(info.title, info.channel, info.upload_date, info.view_count + " views"),
     info.description ?? "",
     "COMMENTS (" + (info.comments?.length ?? 0) + ", top first)",
-    ...(info.comments ?? []).map(
-      (c: any) => facts(c.author, c._time_text) + "\n" + c.text,
-    ),
+    ...(info.comments ?? []).map((c: any) => facts(c.author, c._time_text) + "\n" + c.text),
   ].join("\n\n");
 }
 
@@ -314,12 +257,7 @@ const mainPart = (html: string) => {
 async function page(url: string) {
   const thread = /reddit\.com\/r\/[^/]+\/comments\/([a-z0-9]+)/i.exec(url)?.[1];
   if (thread) return redditThread(thread);
-  if (
-    /^https?:\/\/(www\.|m\.)?(youtube\.com\/(watch|shorts)|youtu\.be\/)/.test(
-      url,
-    )
-  )
-    return videoComments(url);
+  if (/^https?:\/\/(www\.|m\.)?(youtube\.com\/(watch|shorts)|youtu\.be\/)/.test(url)) return videoComments(url);
   // Wikipedia's article alone, without its menus and list of languages.
   const response = await get(
     url.replace(

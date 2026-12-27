@@ -669,6 +669,10 @@ The chat follows its newest line until the reader scrolls up, and a redraw keeps
 
 ![[../../board/src/harness/project-chats.ts#resumeInterruptedTurns]]
 
+The same function continues a reply whose program ended while the board kept running. Nothing is started while the disk is full:
+
+![[../../board/src/harness/project-chats.ts#diskFull]]
+
 The chat picker groups Claude and GPT and offers the newest revision of each family that any signed-in subscription this workspace may use lists, also when its quota is used up. A sign-in check that does not answer keeps its last result. **Refresh models** rebuilds the list. An older selection stays visible in its chat; refreshing never rewrites a chat, a thinking level or a past turn. Choosing a model changes this chat only; a model sent with an agent request applies only to that request. Queued requests with overrides or different authors stay separate.
 
 ![[../../board/src/harness/chat-models.ts#chatModels]]
@@ -800,6 +804,14 @@ The board recognises this work by the opening of the message and has the agent l
 ![[../../board/src/harness/depth-review.ts#depthKind]]
 
 ![[../../board/src/harness/depth-review.ts#depthReview]]
+
+Every agent answers questions about the outside world from sources:
+
+![[../../board/src/harness/project-chat-prompt.ts#RESEARCH_LINE]]
+
+An answer to such a question that opened no outside source goes back once:
+
+![[../../board/src/harness/depth-review.ts#outsideReview]]
 
 ## What an agent learns from earlier turns
 
