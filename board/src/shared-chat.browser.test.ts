@@ -270,7 +270,7 @@ test(
           expect(layout).toEqual({
             fits: true,
             under: true,
-            first: ["Chat", "Overview", "Decisions"],
+            first: ["Chat", "Overview", "Documents"],
             selected: ["Chat"],
             switches: 0,
             overflow: false,
@@ -311,7 +311,7 @@ test(
           for (const [tabName, content] of [
             [board, ".main-pane"],
             [detail("chat"), "#parallel-log"],
-            [detail("decisions"), "#project-details"],
+            [detail("code"), "#project-details"],
             [detail("documents"), "#project-details"],
             [board, ".main-pane"],
           ] as const) {

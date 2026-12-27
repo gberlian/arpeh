@@ -17251,7 +17251,12 @@ export async function mountWorkspaceLegacy({
       if (bar) bar.after(uploadsHost);
       else projectDetails.prepend(uploadsHost);
     }
-    showUploads(uploadsHost, RAY, workspaceView ? "" : project.id, access?.api);
+    showUploads(
+      uploadsHost,
+      RAY,
+      workspaceView ? "" : project.id,
+      access ? "/api/team/project" : undefined,
+    );
   }
   function servicesNodes(project) {
     const groups = new Map();

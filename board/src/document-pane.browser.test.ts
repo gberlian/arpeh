@@ -72,20 +72,20 @@ test("a document opens beside the chat on a wide screen and over the page on a n
     await page.click("[data-doc-tab=source]");
     await page.waitForSelector(".document-edit textarea", { visible: true });
     await page.type(".document-edit textarea", "More. ");
-    await page.click("[data-project-detail=decisions]");
+    await page.click("[data-project-detail=code]");
     expect(asked).toEqual(["Close this document without saving your changes?"]);
     expect(await page.$eval("#panel", (e) => (e as HTMLElement).hidden)).toBe(
       false,
     );
     leave = true;
     // A tab puts the document away and shows itself; the draft stays.
-    await page.click("[data-project-detail=decisions]");
+    await page.click("[data-project-detail=code]");
     await page.waitForFunction(() => document.getElementById("panel")!.hidden);
     expect(
       await page.$eval("#project-detail-tabs [aria-pressed=true]", (tab) =>
         tab.getAttribute("data-project-detail"),
       ),
-    ).toBe("decisions");
+    ).toBe("code");
     expect(
       await page.$eval(
         "#chat-text",
