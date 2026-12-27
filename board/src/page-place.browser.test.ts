@@ -52,5 +52,21 @@ test("closing a question opened from Needs you leaves the page where it was", as
       await Bun.sleep(500);
       expect([round, await place()]).toEqual([round, 90]);
     }
+    // In a window too low for the question, nothing scrolls through below the bar with Submit.
+    await page.setViewport({ width: 1440, height: 400 });
+    await page.$eval("#rpm [data-overview-decision]", (e) =>
+      (e as HTMLElement).click(),
+    );
+    await page.waitForSelector("#panel .dec-bar", { visible: true });
+    await Bun.sleep(500);
+    const bar = await page.$eval("#panel", (panel) => ({
+      scrolls: panel.scrollHeight > panel.clientHeight + 40,
+      below: Math.round(
+        panel.getBoundingClientRect().bottom -
+          panel.querySelector(".dec-bar")!.getBoundingClientRect().bottom,
+      ),
+    }));
+    expect(bar.scrolls).toBe(true);
+    expect(bar.below).toBeLessThanOrEqual(1);
   });
 }, 60_000);

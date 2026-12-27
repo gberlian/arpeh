@@ -649,7 +649,7 @@ aside.panel h2 { font-size:calc(18px * var(--font-scale)); font-weight:500; marg
 .card-decision img { width:min(100%,240px); display:block; margin:6px 0; }
 /* The line being typed stays above the button bar. */
 aside.panel:has(.dec-bar) { scroll-padding-bottom:90px; }
-.card-decision .dec-bar { display:flex; align-items:center; gap:12px; margin-top:20px; position:sticky; bottom:-16px; padding:10px 0; background:var(--row); }
+.card-decision .dec-bar { display:flex; align-items:center; gap:12px; margin-top:20px; position:sticky; bottom:-24px; padding:10px 0 18px; background:var(--row); }
 .card-decision .dec-bar output { flex:1; color:var(--hot); }
 .card-decision .dec-bar button[type=submit] { border:0; border-radius:6px; padding:7px 18px; background:var(--done); color:var(--ink); font-weight:600; }
 .card-decision .dec-bar button[type=submit]:disabled { opacity:.5; }
