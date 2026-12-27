@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { installDir } from "../config.ts";
+import { guardCommand, memoryReport } from "./command-guard.ts";
 import { stripVTControlCharacters } from "node:util";
 
 // Never send arbitrary subprocess bytes to a provider (including split URLs,
@@ -33,11 +34,12 @@ function publicLog(text: string) {
 type Args = Record<string, unknown>;
 export function runInteractiveSession(command: string, cwd: string) {
   const win = process.platform === "win32";
-  const proc = spawn("bash", ["-c", command], {
+  const watch = guardCommand({ title: "A terminal opened in the chat" });
+  const proc = spawn("bash", ["-c", watch.before + command], {
     cwd,
     detached: !win,
     stdio: "pipe",
-    env: { ...process.env, NO_COLOR: "1", TERM: "dumb" },
+    env: { ...process.env, NO_COLOR: "1", TERM: "dumb", ...watch.env },
   });
   const session = randomUUID();
   let log = "",
@@ -70,15 +72,23 @@ export function runInteractiveSession(command: string, cwd: string) {
     result = status;
     revision++;
   }
+  if (proc.pid) watch.started(proc.pid, () => stop(true));
   proc.once("error", () => finish("Launch failed"));
   proc.once("exit", () => {
     if (!win) stop(true);
   });
-  proc.once("close", (code, signal) =>
+  proc.once("close", async (code, signal) => {
+    const after = await watch.ended(code !== 0, true).catch(() => undefined);
     finish(
-      stopping ? "Cancelled" : signal ? "Signal " + signal : "Exit " + code,
-    ),
-  );
+      after?.stopped
+        ? "Stopped: " + memoryReport(after.stopped)
+        : stopping
+          ? "Cancelled"
+          : signal
+            ? "Signal " + signal
+            : "Exit " + code,
+    );
+  });
   proc.stdin.on("error", () => {});
   for (const stream of [proc.stdout, proc.stderr])
     stream.setEncoding("utf8").on("data", (part: string) => {

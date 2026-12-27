@@ -70,6 +70,11 @@ import {
 } from "./workspace-messages.ts";
 import { Confined, executeTool } from "./tool-execution.ts";
 import {
+  COMMAND_MARK,
+  commandsBelongTo,
+  endCommands,
+} from "./command-guard.ts";
+import {
   capturePayload,
   mixedEstimate,
   modelUsage,
@@ -1059,6 +1064,8 @@ if (import.meta.main) {
     string,
     string,
   ];
+  delete process.env[COMMAND_MARK];
+  commandsBelongTo(turnId);
   await runProjectChatTurn(
     root,
     ray,
@@ -1721,6 +1728,7 @@ if (import.meta.main) {
       } finally {
         stopWatching();
         ended.abort();
+        await endCommands();
         trace.ms = Date.now() - started;
         if (new Set(trace.steps.flatMap((step) => step?.model ?? [])).size > 1)
           trace.estimate = mixedEstimate(trace.steps);

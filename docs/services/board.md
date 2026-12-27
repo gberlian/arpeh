@@ -294,6 +294,38 @@ When the connection to the model fails after waking, or stays quiet for 90 secon
 
 The chat and Turn details say how long the computer slept. The board does not keep it awake.
 
+## Memory of commands and programs they leave running
+
+Every command of a reply, a terminal in the chat or a requirement check is watched together with all programs it starts. Real memory counts, including what was moved to swap; reserved addresses do not.
+
+| | All commands of all replies together | One command |
+|---|---|---|
+| Linux, the board's service has a memory limit | That limit less 700 MB, at least 40% of it | 80% of the shared amount |
+| Mac, or no limit on the service | Half of the computer's memory | 80% of the shared amount |
+| Windows | Not limited | Not limited |
+
+![[../../board/src/harness/command-guard.ts#commandLimits]]
+
+A command over its limit is stopped with everything it started. When all commands together are over, the largest one is stopped. A build or test waits up to ten minutes while the running ones leave no room.
+
+![[../../board/src/harness/command-guard.ts#measure]]
+
+![[../../board/src/harness/command-guard.ts#waitForRoom]]
+
+Memory is read several times a second, so a program that grows faster can pass the limit for a moment. On Linux the kernel then ends that program before the board; a Mac has no such order.
+
+What a command leaves running is named to the agent and ends with the reply, also when it ignores a polite stop. Services of bgrun, a release of the board and apps opened on the Mac go on. While bgrun does not say which programs are its services, nothing is ended and the board asks again within a minute. The board ends what a stopped or dead reply left within a minute.
+
+![[../../board/src/harness/command-guard.ts#find]]
+
+![[../../board/src/harness/command-guard.ts#endPrograms]]
+
+![[../../board/src/harness/command-guard.ts#sweep]]
+
+A reply that continues after a restart is told which commands were open and whether memory had run out.
+
+![[../../board/src/harness/command-guard.ts#openCommandsNote]]
+
 ## Shortening a long turn
 
 Near the model's context limit, tool output from earlier steps is replaced by one line each. The size is the model's own count of the last request where it reports one, else the readable text; encrypted reasoning is left out. It happens only when it frees at least a twentieth of the limit, stays out of the chat and shows as one line in turn details.
@@ -997,6 +1029,10 @@ The rollout does these steps itself.
 | Wait with chats open, then briefly hold new turns | `bun board/src/wait-idle.ts --port 5197 --timeout 7200 --hold` |
 | Exit 0: restart | `bgrun --restart arpeh-board` |
 | The restart failed: start what waited | `bun board/src/wait-idle.ts --release` |
+
+On a Mac that still runs an older bgrun, the release first tries to move it to 4.3.2. While an agent replies, or on battery below 40%, nothing is changed and the next release tries again.
+
+![[../../scripts/rollout/start.ts#upgradeBgrun]]
 
 On the Mac a running reply goes on across the restart and is not waited for: it runs outside the processes of the board, and the new board finds it, its Stop and its open terminal again. Open sign-ins finish first. On Linux and Windows the restart also waits for running replies. Meanwhile idle chats start immediately. Updates included in the same restart share it and run their own checks. Only when nothing is left to wait for does the board close admission and check again. If work appeared it reopens immediately. During the handoff a new request waits in its chat, marked **The board is updating. Your message is saved and will start by itself.**, and the restarted board starts it with the same sender, model and files. The hold ends by itself after 30 seconds.
 

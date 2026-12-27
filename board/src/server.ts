@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { sweepCommands } from "./harness/command-guard.ts";
 import { boardTree } from "./board-tree.ts";
 import {
   createServer,
@@ -228,6 +229,13 @@ if (process.env.APETOWN_AGENTS !== "off") {
   startServiceManager(s.root, config.features);
   // Owner 22 Dec: this start is the restart new turns waited for; they start now, and each minute any that arrived late.
   endHold(s.root);
+  // Owner 27 Dec: what the commands of a stopped or dead reply left running ends too.
+  const sweepLeftovers = () =>
+    void sweepCommands().catch((e) =>
+      console.error("Leftover programs:", (e as Error).message),
+    );
+  sweepLeftovers();
+  setInterval(sweepLeftovers, 60_000).unref?.();
   void clearInterruptedSignIns().catch((e) =>
     console.error("Interrupted sign-ins:", (e as Error).message),
   );

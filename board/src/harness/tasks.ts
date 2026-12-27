@@ -404,6 +404,8 @@ export function spawnAsync(
     signal?: AbortSignal;
     /** Every chunk of stdout and stderr as it arrives, for the live view of a running command (owner 7 Dec). */
     onData?: (chunk: string) => void;
+    /** Told the main process as soon as it runs, with the way to stop the command and give the reason. */
+    onStart?: (pid: number, stop: (error: Error) => void) => void;
     /** 7 Dec (fastsh): a background child that inherited stdout or stderr kept the pipes open, so a command that had
      * exited waited for its whole timeout. With settleMs, output is collected for at most that long after the main
      * process exits; then the pipes are closed and `lingering` is set. The background child keeps running. */
@@ -485,6 +487,7 @@ export function spawnAsync(
     );
     child.once("error", (error) => finish(null, error));
     child.once("close", (status) => finish(status));
+    if (child.pid) opts.onStart?.(child.pid, stop);
     if (opts.settleMs != null)
       child.once("exit", (status) => {
         settle = setTimeout(() => {

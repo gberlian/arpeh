@@ -127,7 +127,10 @@ function start() {
   // The report starts a turn from this process, so it must not carry this turn's own subscription and folders.
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env))
-    if (!/^(APETOWN_|BGR|JSX_AI_|CLAUDE)/.test(key)) env[key] = value;
+    if (!/^(APETOWN_|BGR|JSX_AI_|CLAUDE|ARPEH_COMMAND)/.test(key))
+      env[key] = value;
+  // The guard of agent commands lets a release go on after the reply that started it.
+  env.ARPEH_RELEASE = short + "-" + process.pid;
   env.APETOWN_TEST_DIR = installDir();
   env.PATH = [
     "/opt/homebrew/bin",
@@ -165,6 +168,40 @@ function start() {
       "/rollout.log\nScreenshots: " +
       plan.shots,
   );
+}
+
+/** Owner 26 Dec: after a restart of the Mac every guarded service has to come back, which bgrun 4.3.2 does. Its own script
+ * moves this Mac to it once and starts the board itself. It changes nothing while an agent replies: then the board starts
+ * as usual and the next release tries again. */
+function upgradeBgrun(start: string, board: string) {
+  const script = path.join(homedir(), "Projects/bgrun/tools/mac-upgrade.sh"),
+    entry = path.join(
+      homedir(),
+      "Library/LaunchAgents/xyz.arpeh.apetown-board.plist",
+    );
+  if (
+    process.platform !== "darwin" ||
+    !existsSync(script) ||
+    !existsSync(entry)
+  )
+    return;
+  const power =
+      spawnSync("pmset", ["-g", "batt"], { encoding: "utf8" }).stdout ?? "",
+    charge = Number(/([0-9]+)%/.exec(power)?.[1] ?? 100);
+  if (power.includes("Battery Power") && charge < 40) {
+    console.log(
+      "bgrun is not upgraded now: the battery is at " + charge + "%.",
+    );
+    return;
+  }
+  const done = spawnSync("/bin/sh", [script], {
+    encoding: "utf8",
+    env: { ...process.env, BOARD_START: start, BOARD_URL: board },
+  });
+  console.log((done.stdout ?? "") + (done.stderr ?? ""));
+  return done.status === 1 && done.stdout.includes("Nothing was changed")
+    ? undefined
+    : done;
 }
 
 async function run(p: Plan) {
@@ -282,11 +319,10 @@ async function run(p: Plan) {
       const version = git(p.main, "rev-parse", "HEAD").out;
       const before = pid();
       if (!before) throw Error("arpeh-board was not found.");
-      const launch = spawnSync(
-        "/bin/sh",
-        ["-e", path.join(installDir(), "board-bgrun-start.sh")],
-        { stdio: "inherit" },
-      );
+      const start = path.join(installDir(), "board-bgrun-start.sh");
+      const launch =
+        upgradeBgrun(start, p.base) ??
+        spawnSync("/bin/sh", ["-e", start], { stdio: "inherit" });
       if (launch.error) throw launch.error;
       if (launch.status !== 0)
         throw Error(

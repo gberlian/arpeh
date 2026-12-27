@@ -18,6 +18,7 @@ import {
   projectCodeRepository,
 } from "./delivery-projects.ts";
 import { atomicWrite, spawnAsync } from "./harness/tasks.ts";
+import { memoryCause, watchCommand } from "./harness/command-guard.ts";
 import { laneTitle, taskLane } from "./card-lane.ts";
 
 export type TaskVerdict = {
@@ -435,27 +436,36 @@ export async function runBoardValidation(
   );
   const started = Date.now();
   // The whole output is read (a test run prints its summary last) and its last 8,000 characters are kept.
-  const result = await spawnAsync(CHECK_SHELL, ["-c", script], {
+  const watch = await watchCommand({ title: "A requirement check" });
+  const result = await spawnAsync(CHECK_SHELL, ["-c", watch.before + script], {
     cwd,
     timeout: CHECK_TIMEOUT_MS,
-    env,
+    env: { ...env, ...watch.env },
     max: 4 * 1024 * 1024,
+    onStart: watch.started,
   });
+  // Nothing a check started keeps running after it.
+  const { stopped } = await watch.ended(result.status !== 0, true);
   const ms = Date.now() - started;
-  const why =
-    result.error &&
-    (/ timed out$/.test(result.error.message)
-      ? "The check ran longer than " +
-        CHECK_TIMEOUT_MS / 1000 +
-        " s and was stopped."
-      : result.error.message);
+  const why = stopped
+    ? "The check " + memoryCause(stopped)
+    : result.error &&
+      (/ timed out$/.test(result.error.message)
+        ? "The check ran longer than " +
+          CHECK_TIMEOUT_MS / 1000 +
+          " s and was stopped."
+        : result.error.message);
   const output = [result.stdout.trimEnd(), result.stderr.trimEnd(), why]
     .filter(Boolean)
     .join("\n")
     .trim()
     .slice(-8000);
   const exit =
-    result.error || result.status == null ? 2 : result.status === 0 ? 0 : 1;
+    stopped || result.error || result.status == null
+      ? 2
+      : result.status === 0
+        ? 0
+        : 1;
   if (exit === 0 && agent) {
     const status = await spawnAsync("git", ["status", "--porcelain"], {
       cwd,

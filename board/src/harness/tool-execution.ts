@@ -76,6 +76,7 @@ import type { MessageAttachment } from "jsx-ai";
 import { serviceAdd, serviceRestart, statusText } from "./service-tools.ts";
 import { skillRead } from "./skills.ts";
 import { keepUntilTurnEnds, leftovers } from "./run-background.ts";
+import { memoryReport, watchCommand } from "./command-guard.ts";
 
 const OUT_MAX = 8_000;
 const tail = (s: string) => (s.length > OUT_MAX ? "…" + s.slice(-OUT_MAX) : s);
@@ -156,6 +157,7 @@ async function runCommand(
   timeout: number,
   signal?: AbortSignal,
   onOutput?: (chunk: string) => void,
+  about: { title?: string; heavy?: boolean } = {},
 ): Promise<ToolOutput> {
   const gitBash = "C:/Program Files/Git/bin/bash.exe";
   const shell =
@@ -173,9 +175,10 @@ async function runCommand(
           .join(tmpdir(), "apetown-run-" + randomUUID() + ".pid")
           .replace(/\\/g, "/")
       : "";
+  const watch = await watchCommand({ ...about, signal, say: onOutput });
   const script = pidFile
     ? `printf %s $$ >'${pidFile}' 2>/dev/null; ${command}`
-    : command;
+    : watch.before + command;
   const started = performance.now(),
     since = Date.now(),
     mark = sleepMark();
@@ -184,19 +187,33 @@ async function runCommand(
     [loginVars ? "-c" : "-lc", script],
     {
       cwd,
-      env: loginVars ?? env,
+      env: { ...(loginVars ?? env), ...watch.env },
       timeout,
       max: OUT_MAX * 4,
       signal,
       onData: onOutput,
+      onStart: watch.started,
       settleMs: RUN_SETTLE_MS,
     },
   );
   const elapsed = ((performance.now() - started) / 1000).toFixed(1) + " s";
   const timedOut = !!error?.message.endsWith(" timed out");
-  const code = timedOut ? 124 : (status ?? 1);
+  // Found wherever its output goes; a command that was stopped leaves nothing behind.
+  const after = await watch.ended(status !== 0, !!error);
+  const code = after.stopped ? 137 : timedOut ? 124 : (status ?? 1);
   let detail = tail(stdout + stderr);
-  if (lingering && pid) {
+  if (after.left.length || (lingering && process.platform !== "win32"))
+    detail +=
+      (detail && !detail.endsWith(String.fromCharCode(10))
+        ? String.fromCharCode(10)
+        : "") +
+      (lingering
+        ? "A background process the command started still holds its output open, so output after the command exited is not shown. "
+        : "") +
+      (after.left.length
+        ? `Still running: ${after.left.map((p) => `${p.name} (PID ${p.pid})`).join(", ")}; it ends when the turn ends or is stopped. What must go on after the turn belongs in serve_preview or bgrun.`
+        : "");
+  if (process.platform === "win32" && lingering && pid) {
     let msysPid: number | undefined;
     try {
       msysPid = Number(readFileSync(pidFile, "utf8")) || undefined;
@@ -226,11 +243,18 @@ async function runCommand(
       Math.max(1, Math.round(asleep / 60_000)) +
       " min while this command ran. That time did not count towards its limit.";
   if (pidFile) rmSync(pidFile, { force: true });
-  const head = timedOut
-    ? `exit 124 · timed out after ${elapsed}: the command reached its ${timeout / 1000} s timeout and was stopped. If it is a build or test, run it again with a larger timeout_seconds (up to ${RUN_MAX_S}) and reason; if it was installing or downloading a tool for a small question, stop and reply with what you found or ask the owner.`
-    : `exit ${code} · ${elapsed}`;
+  const head = after.stopped
+    ? `exit 137 · stopped after ${elapsed}: ${memoryReport(after.stopped)}`
+    : timedOut
+      ? `exit 124 · timed out after ${elapsed}: the command reached its ${timeout / 1000} s timeout and was stopped. If it is a build or test, run it again with a larger timeout_seconds (up to ${RUN_MAX_S}) and reason; if it was installing or downloading a tool for a small question, stop and reply with what you found or ask the owner.`
+      : `exit ${code} · ${elapsed}`;
   return {
-    content: [head, detail, timedOut ? "" : error?.message]
+    content: [
+      head,
+      detail,
+      timedOut || after.stopped ? "" : error?.message,
+      ...after.earlier,
+    ]
       .filter(Boolean)
       .join("\n"),
     ...(code !== 0 ? { isError: true } : {}),
@@ -573,6 +597,10 @@ ${pre.output.slice(-2000)}`,
           Math.round(seconds * 1000),
           signal,
           onOutput,
+          {
+            title: String(a.description ?? ""),
+            heavy: seconds > RUN_SHORT_S,
+          },
         );
       }
       default:

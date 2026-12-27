@@ -1,3 +1,5 @@
+import { COMMAND_MARK } from "./command-guard.ts";
+
 /** Owner 24 Dec: a board update neither cuts off a running reply nor waits for it. bgrun ends a service together with
  * everything the service started, so a reply starts outside the board's process tree: bash puts it in a process group of
  * its own and ends at once, and bgrun's marks are left out. Only a Mac is known to leave such a reply alone: on Linux a
@@ -8,7 +10,9 @@ export function handOver(
 ): { pid: number; outlives?: true } {
   const cwd = options.cwd,
     env = Object.fromEntries(
-      Object.entries(options.env).filter(([key]) => !key.startsWith("BGR_")),
+      Object.entries(options.env).filter(
+        ([key]) => !key.startsWith("BGR_") && key !== COMMAND_MARK,
+      ),
     );
   if (process.platform === "win32") {
     const child = Bun.spawn(command, {

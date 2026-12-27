@@ -53,6 +53,7 @@ import { RECHECK, quotaOutOf, type RouteUpdate } from "./turn-routing.ts";
 import { restartHold } from "./restart-hold.ts";
 import type { RouteState } from "./turn-routing.ts";
 import { killProcessTree, spawnAsync } from "./tasks.ts";
+import { openCommandsNote, sweepCommands } from "./command-guard.ts";
 import {
   capturedUsage,
   modelUsage,
@@ -3670,6 +3671,8 @@ export async function stopProjectChatTurn(
     await Bun.sleep(poll);
   }
   if (turn.pid) await killProcessTree(turn.pid);
+  // What its commands started on their own ends too.
+  void sweepCommands().catch(() => {});
   const t = ended();
   if (t) return done(t);
   const record = await recordStoppedTurn(
@@ -3907,6 +3910,7 @@ export function resumeInterruptedTurns(
           " steps):\n" +
           ran.join("\n")
         : "Nothing had run in it yet.",
+      ...[openCommandsNote(raw.id)].filter(Boolean),
       "Check what is already done, finish the work, and reply to the message it was answering:",
       raw.text.length > MAX_RESUMED_TEXT
         ? raw.text.slice(0, MAX_RESUMED_TEXT) +
