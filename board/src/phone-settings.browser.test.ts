@@ -14,7 +14,7 @@ test("on a phone the personal settings open from the foot of the tree and nothin
       await page.goto(owner + "/board/p/team?project=" + project, {
         waitUntil: "domcontentloaded",
       });
-      await page.waitForSelector("[data-project-detail=documents]", {
+      await page.waitForSelector("[data-project-board]", {
         visible: true,
       });
       await Bun.sleep(1200);

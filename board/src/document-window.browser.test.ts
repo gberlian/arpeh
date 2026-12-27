@@ -120,10 +120,10 @@ test("a document clicked in the list of documents opens in the window, and closi
     await page.goto(owner + "/board/p/team?project=" + project, {
       waitUntil: "domcontentloaded",
     });
-    await page.waitForSelector("[data-project-detail=documents]", {
+    await page.waitForSelector("[data-open-list=documents]", {
       visible: true,
     });
-    await page.click("[data-project-detail=documents]");
+    await page.click("[data-open-list=documents]");
     const row = ".project-document-row ::-p-text(Plan for spring)";
     await page.waitForSelector(row, { visible: true });
     await page.click(row);

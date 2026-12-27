@@ -270,7 +270,7 @@ test(
           expect(layout).toEqual({
             fits: true,
             under: true,
-            first: ["Chat", "Overview", "Documents"],
+            first: ["Chat", "Page"],
             selected: ["Chat"],
             switches: 0,
             overflow: false,
@@ -311,8 +311,6 @@ test(
           for (const [tabName, content] of [
             [board, ".main-pane"],
             [detail("chat"), "#parallel-log"],
-            [detail("code"), "#project-details"],
-            [detail("documents"), "#project-details"],
             [board, ".main-pane"],
           ] as const) {
             await tab.click(tabName);
@@ -382,7 +380,7 @@ test(
           visible: true,
         });
         await tab.waitForSelector("#parallel-log .turn-by");
-        // On a wide screen the chat is a pane of its own beside the tabs, so it has no tab.
+        // On a wide screen the chat is a pane of its own beside the page, so there is no switch.
         await tab.setViewport({ width: 1280, height: 720 });
         await tab.waitForSelector("[data-project-detail=chat]", {
           hidden: true,
@@ -398,7 +396,7 @@ test(
             "[data-project-board]",
             (e) => e.getClientRects().length,
           ),
-        ).toBe(1);
+        ).toBe(0);
         await tab.waitForFunction(() =>
           document
             .getElementById("project-detail-tabs")!

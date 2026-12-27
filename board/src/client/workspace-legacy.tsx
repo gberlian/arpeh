@@ -1,11 +1,7 @@
 /** @jsxImportSource tradjs/client */
 // @ts-nocheck Not typed yet: parts move from here into typed modules one at a time.
-import {
-  NeedsYou,
-  RequirementState,
-  WhatChanged,
-  WorkingNow,
-} from "./overview-parts";
+import { NeedsYou, WhatChanged, WorkingNow } from "./overview-parts";
+import { Facts, LISTS, NeedsEverywhere, ProjectRows } from "./page-parts";
 import {
   cardTopicLabel,
   topicHref,
@@ -2748,6 +2744,7 @@ export async function mountWorkspaceLegacy({
   function showPanel() {
     panel.hidden = false;
     pveil.hidden = false;
+    discussButton.hidden = !canTalk();
     panel.scrollTop = 0;
     prepareAnswerForm();
   }
@@ -3166,6 +3163,7 @@ export async function mountWorkspaceLegacy({
     panel.classList.toggle("card-modal", false);
     panel.hidden = true;
     pveil.hidden = true;
+    document.body.classList.remove("beside");
     panelCard = null;
     pbody.replaceChildren();
     load(true);
@@ -3328,7 +3326,14 @@ export async function mountWorkspaceLegacy({
     openChatLink(e, d);
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !panel.hidden) {
+    if (
+      e.key === "Escape" &&
+      !panel.hidden &&
+      !(
+        document.body.classList.contains("beside") &&
+        document.activeElement?.closest(".chat")
+      )
+    ) {
       e.preventDefault();
       closePanel();
     }
@@ -7893,6 +7898,9 @@ export async function mountWorkspaceLegacy({
   const newDecision = document.getElementById("new-project-decision");
   newDecision.onclick = () =>
     openProjectRecordForm(selectedProject, "decision");
+  // The first note of a project that has no document yet.
+  const newNote = document.getElementById("new-project-note");
+  newNote.onclick = () => openNoteForm(selectedProject);
   const noProjectAgent = document.getElementById("no-project-agent");
   const chatTitle = workspaceLayout.querySelector(".chat-title");
   const sidebarProjectHeading = document.getElementById(
@@ -7968,10 +7976,15 @@ export async function mountWorkspaceLegacy({
   }
   // Phone width: the board or the chat side fills the screen; the last one chosen comes back on the next visit.
   let MOBILE_PANE_KEY = "apetown-pane:" + RAY;
+  // Owner 27 Dec: no tabs. The page holds what matters; a full list opens in a window over it.
+  let listKind = "",
+    listUnder = null;
   const paneName = () =>
-    workspaceLayout.classList.contains("agents-view")
-      ? projectDetail
-      : "overview";
+    listKind
+      ? listUnder.pane
+      : workspaceLayout.classList.contains("agents-view")
+        ? projectDetail
+        : "overview";
   // Owner 26 Dec: on a wide screen the chat is a pane of its own beside the tabs, so no tab hides it.
   const wideLayout = matchMedia("(min-width:1200px)");
   /** What the tabs show. Beside an open chat that is the item's first tab: a card's check, otherwise the overview. */
@@ -9908,7 +9921,9 @@ export async function mountWorkspaceLegacy({
       deleted: "Deleted",
     }[item.change];
     const text = String(task?.text || item.text),
-      start = text.length > 72 ? text.slice(0, 72).trimEnd() + "…" : text;
+      start =
+        task?.name ||
+        (text.length > 72 ? text.slice(0, 72).trimEnd() + "…" : text);
     const state = gone
       ? item.change === "deleted"
         ? null
@@ -10223,7 +10238,8 @@ export async function mountWorkspaceLegacy({
     }
     return html;
   }
-  parallelLog.addEventListener("click", (event) => {
+  /** A link under a reply, in the chat and in What changed. */
+  function openReplyLink(event) {
     const link = event.target.closest("a[href]");
     if (
       !link ||
@@ -10274,7 +10290,8 @@ export async function mountWorkspaceLegacy({
       return;
     }
     openChatLink(event, link);
-  });
+  }
+  parallelLog.addEventListener("click", openReplyLink);
   // A copied reference is a link to the message (#turn-<id>); opening it scrolls the chat to that message once.
   let linkedTurnShown = "";
   const turnHash = () => /^#turn-([a-f0-9-]{36})$/.exec(location.hash)?.[1];
@@ -12858,10 +12875,10 @@ export async function mountWorkspaceLegacy({
   const keptReplies = new Map();
   /** Reads the recent replies again only after a chat of the project ended another one. */
   async function loadReplies(project, card = "") {
-    const key = project + ":" + card,
+    const key = (project === "all" ? RAY : project) + ":" + card,
       state = JSON.stringify(
         parallelChats
-          .filter((chat) => chat.projectId === project)
+          .filter((chat) => project === "all" || chat.projectId === project)
           .map((chat) => [chat.id, chat.ended?.turn]),
       ),
       kept = keptReplies.get(key),
@@ -12911,72 +12928,249 @@ export async function mountWorkspaceLegacy({
       .filter(decisionWaits)
       .sort((a, b) => String(b.id).localeCompare(String(a.id)));
   /** What waits for the owner, what agents are doing and what changed, in one project or in the whole workspace. */
-  function overviewNow(project) {
-    const lanes = { failing: 0, passing: 0, inbox: 0 };
-    for (const task of project?.tasks || [])
-      if (!task.archived) lanes[access ? task.lane : taskLane(task)]++;
-    if (access) return <div class="project-now">{RequirementState(lanes)}</div>;
-    const title = (id) =>
-      project
-        ? ""
-        : deliveryData?.projects.find((item) => item.id === id)?.title || "";
-    return (
-      <div class="project-now">
-        {[
-          RequirementState(lanes),
-          NeedsYou({
-            questions: waitingDecisions(project).map((item) => ({
+  // The open questions of every workspace, for the one place above the tree.
+  let allQuestions = [];
+  async function loadNeeds() {
+    if (access || window.__arpehMe?.guest) return;
+    try {
+      const response = await fetch("/api/decisions", {
+        cache: "no-store",
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) return;
+      const by = new Map();
+      for (const item of (await response.json()).items)
+        if (item.decision && decisionWaits(item))
+          by.set(item.ray, [...(by.get(item.ray) || []), item]);
+      allQuestions = [...by]
+        .map(([ray, items]) => ({
+          ray,
+          questions: items
+            .sort((a, b) => String(b.id).localeCompare(String(a.id)))
+            .map((item) => ({
               id: item.id,
               title: String(item.decision.title || ""),
               asks: decisionAsks(item),
               day: decisionDay(item),
-              project: title(item.decision.project),
+              project: "",
             })),
-          }),
-          WorkingNow({
-            work: workingChats(project).map((chat) => ({
-              ...chat.working,
-              id: chat.id,
-              href: turnLink(
-                chat.projectId,
-                chat.working.turn,
-                chat.topic?.card,
-              ),
-              project: title(chat.projectId),
-            })),
-          }),
-          project
-            ? WhatChanged({
-                replies: (keptReplies.get(project.id + ":")?.replies || []).map(
-                  (reply) => ({
-                    ...reply,
-                    href: turnLink(project.id, reply.turn, reply.card),
-                  }),
-                ),
-              })
-            : null,
-        ].filter(Boolean)}
+        }))
+        .sort((a, b) => b.questions[0].id.localeCompare(a.questions[0].id));
+      tree?.paint();
+    } catch {}
+  }
+  const openChanges = new Set(),
+    CARD_NOTES = {
+      added: "Requirement added",
+      edited: "Wording changed",
+      check: "Check changed",
+    };
+  /** The name of a project where several stand together. */
+  const namedIn = (project) => (id) =>
+    project
+      ? ""
+      : deliveryData?.projects.find((item) => item.id === id)?.title || "";
+  /** What came of the latest replies, with the links that stand under them in the chat. */
+  function changesOf(project, card = "") {
+    const title = namedIn(project);
+    return (
+      keptReplies.get((project?.id || RAY) + ":" + card)?.replies || []
+    ).map((reply) => {
+      // The page of a requirement need not link to itself.
+      const items = reply.items.filter((item) => !card || item.id !== card);
+      return {
+        turn: reply.turn,
+        at: reply.at,
+        href: turnLink(reply.project, reply.turn, reply.card),
+        project: title(reply.project),
+        note: CARD_NOTES[reply.change] || "",
+        commits: reply.commits.map((commit) => ({
+          ...commit,
+          href:
+            "/board/diff?" +
+            new URLSearchParams({
+              ray: RAY,
+              project: reply.project,
+              hash: commit.hash,
+            }),
+        })),
+        actions: items.length ? producedNode(items) : null,
+      };
+    });
+  }
+  const changedNode = (project) => (
+    <div class="project-changed">
+      {WhatChanged({ changes: changesOf(project), open: openChanges })}
+    </div>
+  );
+  function pageLists(project) {
+    const projects = project ? [project] : deliveryData?.projects || [],
+      documents = projects.reduce(
+        (sum, item) => sum + projectDocuments(item).length,
+        0,
+      ),
+      services = access ? [] : placeServices(project),
+      down = services.filter(
+        ({ service }) => service.status !== "running",
+      ).length,
+      notes = {
+        documents: documents || "",
+        files: (uploads && placeUploads(project).length) || "",
+        services: down ? down + " not running" : services.length || "",
+      };
+    return ["documents", "decisions", "code", "services", "files"]
+      .filter(
+        (kind) =>
+          tabStands(kind, project) &&
+          (kind !== "documents" || documents || access),
+      )
+      .map((kind) => ({
+        kind,
+        label: LISTS[kind],
+        note: String(notes[kind] ?? ""),
+        bad: kind === "services" && down > 0,
+      }));
+  }
+  function pageFacts(project) {
+    const lanes = { failing: 0, passing: 0, inbox: 0 };
+    for (const task of project?.tasks || [])
+      if (!task.archived) lanes[access ? task.lane : taskLane(task)]++;
+    return Facts({ lanes, lists: pageLists(project) });
+  }
+  function overviewNow(project) {
+    const title = namedIn(project);
+    return (
+      <div class="project-now">
+        {access
+          ? null
+          : NeedsYou({
+              questions: waitingDecisions(project).map((item) => ({
+                id: item.id,
+                title: String(item.decision.title || ""),
+                asks: decisionAsks(item),
+                day: decisionDay(item),
+                project: title(item.decision.project),
+              })),
+            })}
       </div>
     );
   }
+  /** Drawn apart from the questions, because its line changes every few seconds. */
+  function workingNode(project, card = "") {
+    const title = namedIn(project);
+    return (
+      <div key="working-now" class="project-working">
+        {access
+          ? null
+          : WorkingNow({
+              work: workingChats(project)
+                .filter((chat) => !card || chat.topic?.card === card)
+                .map((chat) => ({
+                  ...chat.working,
+                  id: chat.id,
+                  href: turnLink(
+                    chat.projectId,
+                    chat.working.turn,
+                    chat.topic?.card,
+                  ),
+                  project: title(chat.projectId),
+                })),
+            })}
+      </div>
+    );
+  }
+  /** Under the name of a project: what its agent does now, otherwise what it changed last. */
+  function latestLines() {
+    const lines = {};
+    for (const chat of workingChats(null))
+      lines[chat.projectId] ||= chat.working.line;
+    for (const { project, commits, items } of keptReplies.get(RAY + ":")
+      ?.replies || [])
+      lines[project] ||=
+        commits[0]?.subject ||
+        items[0]?.title ||
+        items[0]?.name ||
+        items[0]?.text ||
+        "";
+    return lines;
+  }
+  let needsState = "";
+  /** Every open question is read again when one of this workspace was asked or answered. */
+  function keepNeeds() {
+    if (!P || access) return;
+    const state =
+      RAY +
+      waitingDecisions(null)
+        .map((item) => item.id)
+        .join();
+    if (state === needsState) return;
+    needsState = state;
+    void loadNeeds();
+  }
+  const drawnParts = new WeakMap();
+  /** Only a part that changed is swapped in, and it keeps its scroll. A status written into a link later is no change. */
+  function swapPart(next, selector) {
+    const current = rpm.querySelector(selector),
+      fresh = next.querySelector(selector);
+    if (
+      !current ||
+      !fresh ||
+      current.querySelector(".inline-input,.row-menu[open]")
+    )
+      return;
+    const html = fresh.outerHTML;
+    if (
+      drawnParts.has(current)
+        ? drawnParts.get(current) === html
+        : current.isEqualNode(fresh)
+    )
+      return;
+    drawnParts.set(fresh, html);
+    keepScroll(rpm, () => current.replaceWith(fresh));
+  }
+  /** The links of What changed do on a page and in the window what they do under the reply in the chat. */
+  function watchChanges(root) {
+    root?.addEventListener(
+      "toggle",
+      (e) => {
+        const id = e.target.dataset?.changeMore;
+        if (!id) return;
+        if (e.target.open) openChanges.add(id);
+        else openChanges.delete(id);
+      },
+      true,
+    );
+    root?.addEventListener("click", (e) => {
+      const list = e.target.closest?.("[data-open-list]"),
+        commit = e.target.closest?.("[data-change-commit]");
+      if (list) return openList(list.dataset.openList);
+      if (commit) {
+        if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)
+          return;
+        e.preventDefault();
+        e.stopPropagation();
+        openCommitDiff(commit);
+      } else if (e.target.closest?.(".change-row .turn-produced a[href]"))
+        openReplyLink(e);
+    });
+  }
+  watchChanges(rpm);
+  watchChanges(document.getElementById("project-details"));
   rpm.addEventListener("click", (e) => {
     const target = e.target.closest?.(
-      "[data-overview-decision],[data-overview-all],[data-passing-toggle],[data-overview-requirements]",
+      "[data-overview-decision],[data-passing-toggle],[data-overview-requirements]",
     );
     if (!target) return;
-    if ("overviewRequirements" in target.dataset) {
-      (
-        rpm.querySelector(".task-lane.failing:not(.empty)") ||
-        rpm.querySelector(".project-work")
-      )?.scrollIntoView({ block: "start" });
-      return;
-    }
     const { overviewDecision, passingToggle } = target.dataset;
     if (overviewDecision) void openDecision(RAY, overviewDecision);
     else if (passingToggle) {
       if (!openLanes.delete(passingToggle)) openLanes.add(passingToggle);
       renderDeliveryBoard();
-    } else showProjectDetails("decisions");
+    } else
+      (
+        rpm.querySelector(".task-lane.failing:not(.empty)") ||
+        rpm.querySelector(".project-work")
+      )?.scrollIntoView({ block: "start" });
   });
   function renderDeliveryBoard() {
     const data = deliveryData;
@@ -12994,7 +13188,9 @@ export async function mountWorkspaceLegacy({
     // Editing rights come with the workspace data a moment after the projects; drawing before them would push the cards
     // down under the cursor. The next poll draws anyway when that data is slow.
     if (!P && loading && performance.now() - loadStarted < 1500) return;
-    if (project && !workspaceView) void loadReplies(project.id);
+    if (workspaceView || project)
+      void loadReplies(workspaceView ? "all" : project.id);
+    keepNeeds();
     const signature = JSON.stringify([
       data,
       project?.id,
@@ -13010,7 +13206,11 @@ export async function mountWorkspaceLegacy({
       workspaceView,
       waitingDecisions(workspaceView ? null : project).map((item) => item.id),
       workingChats(workspaceView ? null : project).map((chat) => chat.working),
-      keptReplies.get(project?.id + ":")?.replies,
+      keptReplies.get((workspaceView ? RAY : project?.id) + ":")?.replies,
+      [...openChanges],
+      // The times on the page go on.
+      Math.floor(Date.now() / 60000),
+      deliveryData ? pageLists(workspaceView ? null : project) : 0,
       [...openLanes],
     ]);
     if (signature === deliverySignature) return;
@@ -13018,16 +13218,29 @@ export async function mountWorkspaceLegacy({
     if (workspaceView) {
       const grid = document.createElement("div");
       tradRender(
-        <section class="delivery-board ws-board">
+        <section class="delivery-board ws-board" data-ray={RAY}>
           <p class="delivery-error" role="alert">
             {String(deliveryError || "")}
           </p>
+          {pageFacts(null)}
           {overviewNow(null)}
+          {workingNode(null)}
           {workspaceGridNode(projects)}
+          {changedNode(null)}
         </section>,
         grid,
       );
-      rpm.replaceChildren(...grid.childNodes);
+      if (rpm.querySelector(".ws-board")?.dataset.ray === RAY)
+        for (const selector of [
+          ".delivery-error",
+          ".page-facts",
+          ".project-now",
+          ".project-working",
+          "[data-overview=projects]",
+          ".project-changed",
+        ])
+          swapPart(grid, selector);
+      else rpm.replaceChildren(...grid.childNodes);
       return;
     }
 
@@ -13055,9 +13268,12 @@ export async function mountWorkspaceLegacy({
               </h1>
             </div>
             {context}
+            {pageFacts(project)}
           </div>
           {overviewNow(project)}
+          {workingNode(project)}
           {previewNode(preview, project)}
+          {changedNode(project)}
         </div>
         <div class="project-work">{projectTasksNodes(project)}</div>
       </article>
@@ -13081,21 +13297,14 @@ export async function mountWorkspaceLegacy({
       project &&
       rpm.querySelector(".delivery-project")?.id === "delivery-" + project.id
     ) {
-      const update = (selector) => {
-        const current = rpm.querySelector(selector),
-          fresh = next.querySelector(selector);
-        if (
-          current &&
-          fresh &&
-          !current.querySelector(".inline-input,.row-menu[open]") &&
-          !current.isEqualNode(fresh)
-        )
-          current.replaceWith(fresh);
-      };
+      const update = (selector) => swapPart(next, selector);
       for (const selector of [
         ".delivery-heading",
         ".project-context",
         ".project-now",
+        ".project-working",
+        ".page-facts",
+        ".project-changed",
         ".delivery-board > .delivery-error",
         ".task-lanes",
       ])
@@ -13353,6 +13562,7 @@ export async function mountWorkspaceLegacy({
     { push = true, pane = "chat", topic = next?.topic || "" } = {},
   ) {
     if (TASK_BOARD || access || !next) return;
+    closeList();
     cancelChatDictation();
     composerState().text = chatText.value;
     composerKept = true;
@@ -13475,15 +13685,15 @@ export async function mountWorkspaceLegacy({
     select.value = workspaceTarget;
   }
   function workspaceGridNode(projects) {
-    return WorkspaceGrid({
+    return ProjectRows({
       projects,
-      selected: selectedProject,
       waiting: Object.fromEntries(
         projects.map((item) => [
           item.id,
           projectDecisions(item).filter(decisionWaits).length,
         ]),
       ),
+      latest: latestLines(),
       canCreate: !!(
         P?.editEnabled ||
         (window.__arpehMe?.guest && !window.__arpehMe.projectId)
@@ -14016,6 +14226,9 @@ export async function mountWorkspaceLegacy({
       checkSession.own = own;
       drawTask(task, projectDetails, checkSession);
     }
+    const now = projectDetails.querySelector(".project-working"),
+      [fresh] = tradNodes(workingNode({ id: task.project }, task.id));
+    if (now && !now.isEqualNode(fresh)) now.replaceWith(fresh);
   }
   /** What belongs to this requirement alone: its decisions, the replies that worked on it and the documents they wrote. */
   function ownNodes(task) {
@@ -14029,24 +14242,17 @@ export async function mountWorkspaceLegacy({
       documents = projectDocuments(project)
         .filter((doc) => written.has(doc.name))
         .slice(0, 6),
-      decisions = projectDecisionsNodes(project, true),
-      did = {
-        added: "Requirement added",
-        edited: "Wording changed",
-        check: "Check changed",
-      };
+      decisions = projectDecisionsNodes(project, true);
     return [
+      workingNode(project, task.id),
       decisions.length ? (
         <div key="own-decisions" class="own-decisions">
           {decisions}
         </div>
       ) : null,
       WhatChanged({
-        replies: replies.map((reply) => ({
-          ...reply,
-          note: did[reply.change] || "",
-          href: turnLink(project.id, reply.turn, reply.card),
-        })),
+        changes: changesOf(project, task.id),
+        open: openChanges,
       }),
       documents.length ? (
         <section
@@ -14174,7 +14380,7 @@ export async function mountWorkspaceLegacy({
             <h3 key="h">Check</h3>
             {scriptActions}
           </div>
-          {task.script && task.proves ? (
+          {root === pbody && task.script && task.proves ? (
             <p key="proves" class="check-proves">
               {String(task.proves)}
             </p>
@@ -14234,6 +14440,18 @@ export async function mountWorkspaceLegacy({
         <h2 key="title">
           {task.name ? brief("Edit name", "name", task.name) : words}
         </h2>
+        {root === pbody ? null : (
+          <div key="state" class="task-state">
+            {result}
+            {verdict?.at ? (
+              <small key="at">{"checked " + plainTime(verdict.at)}</small>
+            ) : null}
+            {rerun}
+            <button type="button" class="quiet" data-copy-task-ref="1">
+              Copy reference
+            </button>
+          </div>
+        )}
         {task.name ? (
           <p key="words" class="task-words">
             {words}
@@ -14244,18 +14462,26 @@ export async function mountWorkspaceLegacy({
             {String(task.details)}
           </p>
         ) : null}
-        {result}
-        <div key="rerun" class="task-detail-actions">
-          {rerun}
-          {canTalk() && root === pbody ? (
-            <button type="button" data-discuss-card="1">
-              {cardTopicLabel(cardTopic(task.id))}
+        {root !== pbody && task.script && task.proves ? (
+          <p key="proves" class="check-proves">
+            <strong>What a pass shows </strong>
+            {String(task.proves)}
+          </p>
+        ) : null}
+        {root === pbody ? result : null}
+        {root === pbody ? (
+          <div key="rerun" class="task-detail-actions">
+            {rerun}
+            {canTalk() ? (
+              <button type="button" data-discuss-card="1">
+                {cardTopicLabel(cardTopic(task.id))}
+              </button>
+            ) : null}
+            <button type="button" class="quiet" data-copy-task-ref="1">
+              Copy reference
             </button>
-          ) : null}
-          <button type="button" class="quiet" data-copy-task-ref="1">
-            Copy reference
-          </button>
-        </div>
+          </div>
+        ) : null}
         <output
           key="error"
           class="delivery-error task-error-line"
@@ -14268,11 +14494,16 @@ export async function mountWorkspaceLegacy({
           <div key="grid" class="check-grid">
             {(root === pbody
               ? [scriptColumn, outputColumn]
-              : [outputColumn, scriptColumn]
+              : [outputColumn]
             ).filter(Boolean)}
           </div>
         ) : null}
         {root === pbody ? null : ownNodes(task)}
+        {root !== pbody && scriptColumn ? (
+          <div key="command" class="check-grid">
+            {scriptColumn}
+          </div>
+        ) : null}
         {runs.length > 1 ? <h3 key="runs-title">Runs</h3> : null}
         {runs.length > 1 ? (
           <div key="runs" class="check-runs">
@@ -14547,6 +14778,104 @@ export async function mountWorkspaceLegacy({
 
   const detailTabs = document.getElementById("project-detail-tabs");
   const projectDetails = document.getElementById("project-details");
+  const detailsHome = document.createComment("project details"),
+    discussButton = document.createElement("button"),
+    listVeil = document.createElement("div"),
+    listWindow = document.createElement("section"),
+    listBody = document.createElement("div");
+  {
+    const head = document.createElement("header"),
+      close = document.createElement("button");
+    listVeil.id = "list-veil";
+    listWindow.id = "list-window";
+    listWindow.setAttribute("role", "dialog");
+    listWindow.setAttribute("aria-modal", "true");
+    listVeil.hidden = listWindow.hidden = true;
+    close.type = "button";
+    close.className = "close";
+    close.textContent = "×";
+    close.setAttribute("aria-label", "Close");
+    close.onclick = listVeil.onclick = () => closeList();
+    head.append(document.createElement("h2"), close);
+    listBody.className = "project-details";
+    listBody.hidden = true;
+    watchChanges(listBody);
+    listWindow.append(head, listBody);
+    projectDetails?.before(detailsHome);
+    workspaceLayout.append(listVeil, listWindow);
+    // Discuss puts what the window shows in the page's place, so the chat stands beside it; closing gives the page back.
+    const placeBeside = () => {
+      if (!document.body.classList.contains("beside")) return;
+      const area = (
+        projectDetails.hidden || listKind ? rpm.parentElement : projectDetails
+      ).getBoundingClientRect();
+      for (const side of ["left", "top", "width"])
+        panel.style.setProperty("--beside-" + side, area[side] + "px");
+    };
+    const mention = () => {
+      const title = pbody.querySelector("h2")?.textContent.trim();
+      if (title && !chatText.value.trim()) {
+        chatText.value = "About " + title + ": ";
+        chatText.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      return () => chatText.focus();
+    };
+    discussButton.type = "button";
+    discussButton.id = "pdiscuss";
+    discussButton.textContent = "Discuss";
+    discussButton.onclick = () => {
+      const write = mention();
+      if (wideLayout.matches) {
+        document.body.classList.add("beside");
+        placeBeside();
+        write();
+        return;
+      }
+      window.addEventListener(
+        "popstate",
+        () =>
+          setTimeout(() => {
+            closeList();
+            showProjectDetails("chat");
+            write();
+          }),
+        { once: true },
+      );
+      closePanel();
+    };
+    document.getElementById("pclose").after(discussButton);
+    const watch = new ResizeObserver(placeBeside);
+    for (const area of [rpm.parentElement, projectDetails]) watch.observe(area);
+    listWindow.addEventListener("click", (e) => {
+      const one = e.target.closest("[data-any-decision]"),
+        all = e.target.closest("[data-any-all]");
+      if (one) void openDecision(one.dataset.ray, one.dataset.anyDecision);
+      else if (all) {
+        openPlace(
+          { ray: all.dataset.anyAll, project: "", card: "" },
+          { pane: "overview" },
+        );
+        openList("decisions");
+      }
+    });
+    // Escape closes what lies on top: a document or decision opened from the list first, then the list.
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        if (
+          e.key !== "Escape" ||
+          !listKind ||
+          !panel.hidden ||
+          document.querySelector("dialog[open]")
+        )
+          return;
+        e.preventDefault();
+        e.stopPropagation();
+        closeList();
+      },
+      true,
+    );
+  }
   const uploadsHost = Object.assign(document.createElement("section"), {
     className: "uploads",
   });
@@ -15585,15 +15914,15 @@ export async function mountWorkspaceLegacy({
     const card = !workspaceView && !!selectedCard;
     if (kind === "chat") return !wideLayout.matches;
     if (kind === "check") return card;
-    if (card) return false;
-    if (kind === "overview") return true;
-    if (deliveryData && !deliveryData.projects.length) return false;
-    return (
-      ["decisions", "documents", "files", "code", "services"].includes(kind) ||
-      (kind === "skills" && !workspaceView)
-    );
+    return kind === "overview" && !card;
   }
-  /** Whether an item had something for a tab when this browser last saw it, so the tab neither vanishes nor arrives late on load. */
+  function listFits(kind) {
+    if (access && !["documents", "files"].includes(kind)) return false;
+    if (kind === "changed") return true;
+    if (!LISTS[kind] || (!workspaceView && selectedCard)) return false;
+    if (deliveryData && !deliveryData.projects.length) return false;
+    return kind !== "skills" || !workspaceView;
+  }
   function heldBefore(tab, place, now) {
     const key = "board-has-" + tab;
     let kept = [];
@@ -15634,9 +15963,7 @@ export async function mountWorkspaceLegacy({
    * of their own, only where there is something in them; Skills is in the project's menu. While a workspace loads its row
    * stays as it is. */
   function tabStands(tab, project) {
-    if (!paneFits(tab)) return false;
-    if (tab === shownPane()) return true;
-    if (tab === "skills") return false;
+    if (!listFits(tab) || tab === "skills") return false;
     if (!["decisions", "files", "services"].includes(tab)) return true;
     const place = workspaceView ? RAY : project?.id || selectedProject;
     return !!place && heldBefore(tab, place, tabHolds(tab, project));
@@ -15693,33 +16020,29 @@ export async function mountWorkspaceLegacy({
     const tabs = [...detailTabs.querySelectorAll("button")];
     for (const button of tabs) {
       const tab = button.dataset.projectDetail || "overview";
-      button.hidden = !tabStands(tab, project);
+      button.hidden = !paneFits(tab);
     }
-    openSkills.hidden = !paneFits("skills");
+    openSkills.hidden = !listFits("skills");
     newDecision.hidden =
-      !project || workspaceView || !P?.editEnabled || !paneFits("decisions");
+      !project || workspaceView || !P?.editEnabled || !listFits("decisions");
+    newNote.hidden = newDecision.hidden;
     agentMenuTrigger.hidden = !activeChatData && openSkills.hidden;
     // A requirement is one page: beside its chat there is nothing to choose between.
     if (tabs.filter((button) => !button.hidden).length < 2)
       detailTabs.hidden = true;
-    if (project)
-      detailTabs.setAttribute("aria-label", project.title + " sidebar");
-    const count = document.getElementById("project-decision-count");
-    const pending = workspaceView
-      ? (P?.decisionInbox || []).filter(decisionWaits).length
-      : project
-        ? placeDecisions(project).filter(decisionWaits).length
-        : 0;
-    count.textContent = pending || "";
-    count.hidden = !pending;
     paintProjectTabs();
-    const kind = shownPane(),
+    if (ownList()) drawOwnList();
+    const moved = !!listKind && !ownList(),
+      kind = moved ? listKind : shownPane(),
       show = !!project && kind !== "chat" && kind !== "overview";
     projectDetails.hidden = !show;
-    workspaceLayout.classList.toggle("details-view", show);
+    workspaceLayout.classList.toggle("details-view", show && !moved);
     parallelLog
       .closest(".chat")
-      .classList.toggle("has-project-details", show && !wideLayout.matches);
+      .classList.toggle(
+        "has-project-details",
+        show && !moved && !wideLayout.matches,
+      );
     paintFolderButtons();
     if (kind !== "check") checkSession = null;
     if (!show) return;
@@ -15834,7 +16157,89 @@ export async function mountWorkspaceLegacy({
       renderProjectDetails();
     }
   }
+  /** The full list of one kind in its window; closing it gives the page back as it was. */
+  /** These two are drawn in the window itself; for the other lists the details of the page move into it. */
+  function ownList() {
+    return listKind === "needs" || listKind === "changed";
+  }
+  function drawOwnList() {
+    const host = document.createElement("div"),
+      project = workspaceView
+        ? null
+        : deliveryData?.projects.find((item) => item.id === selectedProject);
+    tradRender(
+      <div>
+        {listKind === "needs"
+          ? NeedsEverywhere({ groups: allQuestions })
+          : WhatChanged({
+              changes: changesOf(project, project ? selectedCard : ""),
+              open: openChanges,
+            })}
+      </div>,
+      host,
+    );
+    if (listBody.drawn === host.innerHTML) return;
+    listBody.drawn = host.innerHTML;
+    listBody.replaceChildren(...host.childNodes);
+  }
+  function detailsBack() {
+    if (projectDetails.parentElement !== listWindow) return;
+    projectDetail = listUnder.detail;
+    detailsHome.after(projectDetails);
+    projectDetails.replaceChildren();
+    projectDetails.rendered = null;
+  }
+  function openList(kind) {
+    if (kind !== "needs" && !listFits(kind)) return;
+    if (!listKind)
+      listUnder = {
+        pane: paneName(),
+        detail: projectDetail,
+        focus: document.activeElement,
+      };
+    listKind = kind;
+    const project = deliveryData?.projects.find(
+        (item) => item.id === selectedProject,
+      ),
+      place = workspaceView ? RAY : openTask()?.name || project?.title || "";
+    listWindow.querySelector("h2").textContent =
+      kind === "needs" ? "Needs you" : LISTS[kind] + " · " + place;
+    listWindow.dataset.list = kind;
+    listWindow.hidden = listVeil.hidden = false;
+    listWindow.querySelector(".close").focus();
+    listBody.hidden = !ownList();
+    if (ownList()) {
+      detailsBack();
+      renderProjectDetails();
+      listBody.scrollTop = 0;
+      return;
+    }
+    listWindow.append(projectDetails);
+    projectDetail = kind;
+    renderProjectDetails();
+    projectDetails.scrollTop = 0;
+    void loadProjectDetail(true);
+  }
+  function closeList() {
+    if (!listKind) return;
+    const { focus } = listUnder,
+      again = () =>
+        (projectDetails.hidden ? rpm : projectDetails).querySelector(
+          "[data-open-list=" + kind + "]",
+        ),
+      kind = listKind;
+    detailsBack();
+    listKind = "";
+    listUnder = null;
+    listBody.drawn = "";
+    listBody.replaceChildren();
+    listWindow.hidden = listVeil.hidden = true;
+    renderProjectDetails();
+    // The page may have been drawn again under the window.
+    (focus?.isConnected ? focus : again())?.focus({ preventScroll: true });
+  }
   function showProjectDetails(kind) {
+    if (LISTS[kind]) return openList(kind);
     const beside = !TASK_BOARD && wideLayout.matches;
     // The chat is already beside the tabs, so the open tab stays.
     if (kind === "chat" && beside) return;
@@ -17757,6 +18162,9 @@ export async function mountWorkspaceLegacy({
       toggle: pickBtn,
       place: () => ({ ...place(), topic: workspaceView ? "" : ownRowChat() }),
       canCreate: () => !!P?.editEnabled,
+      needs: () =>
+        allQuestions.reduce((sum, group) => sum + group.questions.length, 0),
+      openNeeds: () => openList("needs"),
       go: (next) => openPlace(next),
       near: (next) => void prefetch(next),
       reading: () => chatOnScreen(activeChat),
@@ -17792,6 +18200,8 @@ export async function mountWorkspaceLegacy({
   }
   loadTabFacts();
   setInterval(whenShown(loadTabFacts), 15000);
+  void loadNeeds();
+  setInterval(whenShown(loadNeeds), 60000);
   setInterval(whenShown(load), 15000);
   setInterval(whenShown(loadDeliveryBoard), 2000);
   setInterval(

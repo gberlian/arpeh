@@ -453,15 +453,68 @@ test("recent replies name the requirements, documents and commits they changed, 
         ],
       },
     );
-    save(2, { error: "Stopped by the owner." });
+    // Owner 27 Dec: only replies that did something, with the real messages of their commits.
+    const repository = path.join(root, "oven"),
+      git = (...args: string[]) =>
+        execFileSync(
+          "git",
+          [
+            "-C",
+            repository,
+            "-c",
+            "user.name=Tests",
+            "-c",
+            "user.email=tests@localhost",
+            ...args,
+          ],
+          { encoding: "utf8" },
+        ).trim();
+    mkdirSync(repository);
+    git("init", "-q", "-b", "main");
+    git("commit", "-q", "--allow-empty", "-m", "Heat the oven faster");
+    const faster = git("rev-parse", "HEAD");
+    git("checkout", "-q", "-b", "door");
+    git("commit", "-q", "--allow-empty", "-m", "Paint the door");
+    git("checkout", "-q", "main");
+    git("merge", "-q", "--no-ff", "-m", "Merge door", "door");
+    const merge = git("rev-parse", "HEAD"),
+      gone = "e".repeat(40);
+    const stopped = save(
+      2,
+      { error: "Stopped by the owner." },
+      {
+        ".changed.jsonl": [
+          { project, files: ["oven.ts"], commits: [faster, merge, gone] },
+        ],
+      },
+    );
     save(3, { answer: "The door is red." });
+    const replies = await projectReplies(root, "museum", project, "", {
+      repository,
+    });
     expect(
-      (await projectReplies(root, "museum", project)).map(
-        (reply) => reply.line,
-      ),
-    ).toEqual(["The door is red.", "The oven reaches 200 degrees."]);
-    expect(await projectReplies(root, "museum", project, card)).toMatchObject([
-      { turn: oven, change: "check", documents: ["docs/oven.md"], commits: 1 },
+      replies.map((reply) => [
+        reply.turn,
+        reply.commits.map((commit) => commit.subject),
+        reply.items.map((item) => item.kind),
+      ]),
+    ).toEqual([
+      [stopped, ["Heat the oven faster"], []],
+      [oven, [], ["requirement", "document"]],
+    ]);
+    // Plain answers do not use up the list.
+    expect(
+      (
+        await projectReplies(root, "museum", project, "", {
+          repository,
+          limit: 1,
+        })
+      ).map((reply) => reply.turn),
+    ).toEqual([stopped]);
+    expect(
+      await projectReplies(root, "museum", project, card, { repository }),
+    ).toMatchObject([
+      { turn: oven, change: "check", documents: ["docs/oven.md"], commits: [] },
     ]);
     expect(
       commitsWithReplies(root, "museum", project, {

@@ -14,7 +14,7 @@ const counts = (page: Page) =>
   );
 
 test(
-  "on a wide screen the chat stays beside every tab and keeps its dragged width",
+  "on a wide screen the chat stays beside the page and keeps its dragged width",
   async () =>
     withTeam(async ({ owner, browser, project }) => {
       const page = await browser.newPage();
@@ -44,19 +44,17 @@ test(
         });
       await page.type("#chat-text", "draft");
       const first = await look();
-      for (const [selector, tab] of [
-        ["[data-project-board]", "Overview"],
-        ["[data-project-detail=documents]", "Documents"],
-        ["[data-project-detail=code]", "Repo"],
-      ] as const) {
-        await page.click(selector);
-        await Bun.sleep(300);
-        expect(await look()).toEqual({
-          tab,
-          touching: true,
-          chat: first.chat,
-          draft: "draft",
-        });
+      await page.waitForSelector("[data-open-list=code]", { visible: true });
+      const lists = await page.$$eval(".page-facts [data-open-list]", (all) =>
+        all.map((e) => (e as HTMLElement).dataset.openList!),
+      );
+      expect(lists).toContain("code");
+      for (const list of lists) {
+        await page.click(`[data-open-list=${list}]`);
+        await page.waitForSelector("#list-window", { visible: true });
+        await page.keyboard.press("Escape");
+        await page.waitForSelector("#list-window", { hidden: true });
+        expect(await look()).toEqual(first);
       }
       await page.focus("#chat-resize");
       await page.keyboard.press("ArrowLeft");

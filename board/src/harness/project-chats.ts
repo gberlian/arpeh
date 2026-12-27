@@ -24,6 +24,9 @@ import {
   rmSync,
   statSync,
   writeFileSync,
+  closeSync,
+  openSync,
+  readSync,
 } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1440,47 +1443,47 @@ function requestText(text: string) {
   return rest || text;
 }
 const CARD_TOOLS = ["check_save", "board_requirement_add", "board_card"];
-type ReplyChange = {
-  documents: string[];
-  cards: { id: string; change: RequirementChange }[];
-  commits: string[];
-};
 /** The files of a finished reply stay as they are, so each is read once. */
+type ReplyChange = {
+  items: ReturnType<typeof turnProduced>;
+  commits: string[];
+  documents: string[];
+};
 const replyChanges = new Map<string, { stamp: string; change: ReplyChange }>();
 const replyCommits = (dir: string, id: string, project: string) =>
   readChanged(dir, id).flatMap((entry) =>
     entry.project === project ? (entry.commits ?? []) : [],
   );
-async function replyChange(dir: string, id: string, project: string) {
+async function replyChange(
+  root: string,
+  ray: string,
+  dir: string,
+  chat: ProjectChat,
+  id: string,
+): Promise<ReplyChange> {
   const file = eventFile(dir, id),
     stamp = [file, changedFile(dir, id)].map(stampOf).join("|"),
     kept = replyChanges.get(file);
   if (kept?.stamp === stamp) return kept.change;
-  const cards = new Map<string, RequirementChange>(),
-    text = await readText(file, "utf8").catch(() => "");
-  if (
-    CARD_TOOLS.some((name) =>
-      text.includes(JSON.stringify({ name }).slice(1, -1)),
-    )
-  ) {
-    const events = readEvents(dir, id),
-      outputs = new Map<string, string>();
-    for (const e of events) if (e.kind === "end") outputs.set(e.id, e.output);
-    for (const e of events) {
-      const output = e.kind === "start" ? outputs.get(e.id) : undefined;
-      if (e.kind !== "start" || output === undefined) continue;
-      for (const card of changedCards(e.name, e.input, output))
-        if ((card.projectId ?? project) === project)
-          cards.set(card.id, mainChange(cards.get(card.id), card.change));
-    }
-  }
+  const changed = readChanged(dir, id),
+    text = await readText(file, "utf8").catch(() => ""),
+    acted =
+      changed.length > 0 ||
+      [
+        ...CARD_TOOLS,
+        "ask_decision",
+        "project_message",
+        "workspace_message",
+      ].some((name) => text.includes(JSON.stringify({ name }).slice(1, -1)));
   const change = {
-    cards: [...cards].map(([id, change]) => ({ id, change })),
-    commits: replyCommits(dir, id, project),
-    documents: readChanged(dir, id).flatMap((entry) =>
-      entry.project === project
+    items: acted
+      ? producedBy(root, ray, dir, chat, id, readEvents(dir, id))
+      : [],
+    commits: [...new Set(replyCommits(dir, id, chat.projectId!))],
+    documents: changed.flatMap((entry) =>
+      entry.project === chat.projectId
         ? (entry.files ?? []).filter(
-            (file) => isDocument(file) && !entry.deleted?.includes(file),
+            (name) => isDocument(name) && !entry.deleted?.includes(name),
           )
         : [],
     ),
@@ -1488,8 +1491,56 @@ async function replyChange(dir: string, id: string, project: string) {
   replyChanges.set(file, { stamp, change });
   return change;
 }
+const commitWords = new Map<
+  string,
+  { subject: string; merge: boolean } | null
+>();
+/** The messages of these commits, without bare merges and without commits the repository no longer has. */
+async function commitMessages(
+  repository: string | null | undefined,
+  hashes: string[],
+) {
+  const asked = hashes.filter(
+    (hash) => /^[0-9a-f]{40}$/.test(hash) && !commitWords.has(hash),
+  );
+  if (repository && asked.length) {
+    const log = await spawnAsync(
+      "git",
+      [
+        "-C",
+        repository,
+        "log",
+        "--no-walk",
+        "--ignore-missing",
+        "--format=%H%x09%P%x09%s",
+        ...asked,
+      ],
+      { timeout: 8000 },
+    );
+    if (log.status === 0) {
+      for (const hash of asked) commitWords.set(hash, null);
+      for (const row of log.stdout.split("\n")) {
+        const [hash = "", parents = "", ...subject] = row.split("\t");
+        if (commitWords.get(hash) === null)
+          commitWords.set(hash, {
+            subject: subject.join(" "),
+            merge: parents.includes(" "),
+          });
+      }
+    }
+  }
+  return hashes.flatMap((hash) => {
+    const words = commitWords.get(hash);
+    return words && !words.merge ? [{ hash, subject: words.subject }] : [];
+  });
+}
 /** Every finished reply of a project's chats, newest first. A reply that went on in another turn counts once. */
-function finishedReplies(root: string, ray: string, project: string) {
+function finishedReplies(
+  root: string,
+  ray: string,
+  project: string,
+  every = false,
+) {
   return entries(chatRoot(root, ray))
     .filter((id) => CHAT_ID.test(id))
     .flatMap((id) => {
@@ -1500,10 +1551,12 @@ function finishedReplies(root: string, ray: string, project: string) {
         wentOn = new Set(turns.map((turn) => turn.continuedFrom));
       return turns
         .filter(
-          (turn) => !busy(turn) && !turn.resumedBy && !wentOn.has(turn.id),
+          (turn) =>
+            !busy(turn) && (every || (!turn.resumedBy && !wentOn.has(turn.id))),
         )
         .map((turn) => ({
           dir,
+          chat,
           about: chat.topic?.card,
           turn,
           at: turn.endedAt ?? turn.at,
@@ -1518,23 +1571,41 @@ export async function projectReplies(
   ray: string,
   project: string,
   card = "",
+  {
+    limit = card ? 8 : 12,
+    repository,
+  }: { limit?: number; repository?: string | null } = {},
 ) {
   const out = [];
-  for (const { dir, about, turn, at } of finishedReplies(root, ray, project)) {
-    if (out.length >= (card ? 8 : 5)) break;
-    // A stopped reply says why it stopped, not what changed.
-    if (turn.answer === undefined) continue;
-    const change = await replyChange(dir, turn.id, project),
-      mine = change.cards.find((c) => c.id === card);
+  // Also a reply that was stopped or continued later: what it did stands.
+  for (const { dir, chat, about, turn, at } of finishedReplies(
+    root,
+    ray,
+    project,
+    true,
+  )) {
+    if (out.length >= limit) break;
+    const change = await replyChange(root, ray, dir, chat, turn.id),
+      mine = change.items.find(
+        (item) => item.kind === "requirement" && item.id === card,
+      );
     if (card && about !== card && !mine) continue;
+    const commits = await commitMessages(repository, change.commits);
+    // Reading an answer alone changes nothing.
+    if (
+      !commits.length &&
+      !change.items.some((item) => item.kind !== "decision" || !item.answered)
+    )
+      continue;
     out.push({
       turn: turn.id,
       at,
-      line: firstLine(turn.answer, 240),
+      project,
       ...(about ? { card: about } : {}),
-      ...(card ? { change: mine?.change, documents: change.documents } : {}),
-      cards: change.cards,
-      commits: change.commits.length,
+      ...(mine?.kind === "requirement" ? { change: mine.change } : {}),
+      commits,
+      items: change.items,
+      documents: change.documents,
     });
   }
   return out;
@@ -1628,6 +1699,53 @@ export function listProjectChats(root: string, ray: string, replies = false) {
     })
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
+type Heard = {
+  read: number;
+  said?: { line: string; at?: string };
+  steps: Map<string, { line: string; at?: string }>;
+};
+const heard = new Map<string, Heard>();
+/** Owner 27 Dec: what a running reply is doing: the newest line its agent wrote, or the step that runs now when it has
+ * written none yet. Its log grows to megabytes, so only what was added since the last look is read. */
+function newestLine(dir: string, id: string): { line: string; at?: string } {
+  const file = eventFile(dir, id);
+  let size = 0;
+  try {
+    size = statSync(file).size;
+  } catch {}
+  let now = heard.get(file);
+  if (!now || size < now.read)
+    heard.set(file, (now = { read: 0, steps: new Map() }));
+  if (size > now.read) {
+    const added = Buffer.alloc(size - now.read),
+      fd = openSync(file, "r");
+    try {
+      readSync(fd, added, 0, added.length, now.read);
+    } finally {
+      closeSync(fd);
+    }
+    const end = added.lastIndexOf(10) + 1;
+    now.read += end;
+    for (const row of added.subarray(0, end).toString("utf8").split("\n")) {
+      let event: ChatEvent;
+      try {
+        event = JSON.parse(row);
+      } catch {
+        continue;
+      }
+      if (event.kind === "say") {
+        const line = firstLine(event.text);
+        if (line) now.said = { line, at: event.at };
+      } else if (event.kind === "start")
+        now.steps.set(event.id, {
+          line: event.title || event.name,
+          at: event.at,
+        });
+      else now.steps.delete(event.id);
+    }
+  }
+  return now.said ?? [...now.steps.values()].at(-1) ?? { line: "" };
+}
 /** Owner 7 Dec (browser notifications): the newest finished turn and its reply's first line, and the failed count of
  * the checks run after a turn, so an open board can tell when a turn ended or its checks failed. */
 export function turnNotice(dir: string, last: Turn | undefined) {
@@ -1637,6 +1755,7 @@ export function turnNotice(dir: string, last: Turn | undefined) {
     checks?: { turn: string; failed: number };
   } = {};
   if (last && !busy(last)) {
+    heard.delete(eventFile(dir, last.id));
     const text =
       last.answer ?? (last.error ? turnErrorSummary(last.error) : "");
     out.ended = {
@@ -1645,12 +1764,10 @@ export function turnNotice(dir: string, last: Turn | undefined) {
       line: firstLine(text),
     };
   }
-  if (last && busy(last))
-    out.working = {
-      turn: last.id,
-      at: last.at,
-      line: firstLine(requestText(last.text)).replace(/^["“]+|["”]+$/g, ""),
-    };
+  if (last && busy(last)) {
+    const now = newestLine(dir, last.id);
+    out.working = { turn: last.id, at: now.at ?? last.at, line: now.line };
+  }
   const state = read<{ checked?: string; results?: { pass: boolean }[] }>(
     path.join(dir, "turn-checks.json"),
   );
@@ -1912,6 +2029,37 @@ export function projectChatTool(
       : { ok: null }),
   };
 }
+/** The links under a reply: what it did. The chat and What changed show the same ones. */
+function producedBy(
+  root: string,
+  ray: string,
+  dir: string,
+  chat: ProjectChat,
+  id: string,
+  events: ChatEvent[],
+) {
+  return turnProduced(
+    events,
+    readChanged(dir, id),
+    ray,
+    chat.projectId,
+    () => {
+      try {
+        return boardProjects(root, ray);
+      } catch {
+        return [];
+      }
+    },
+    (project, text) => forwardedTurn(root, ray, project, text),
+    (project) => {
+      try {
+        return boardTasks(root, ray, project, true);
+      } catch {
+        return [];
+      }
+    },
+  );
+}
 /** What a finished turn adds to the chat, built once and kept until one of its files changes. */
 type TurnRow = {
   facts?: TraceFacts;
@@ -1960,27 +2108,7 @@ function turnRow(
     toolCount: events.filter(
       (e) => e.kind === "start" && !NOT_TOOLS.includes(e.name),
     ).length,
-    produced: turnProduced(
-      events,
-      readChanged(dir, id),
-      ray,
-      chat.projectId,
-      () => {
-        try {
-          return boardProjects(root, ray);
-        } catch {
-          return [];
-        }
-      },
-      (project, text) => forwardedTurn(root, ray, project, text),
-      (project) => {
-        try {
-          return boardTasks(root, ray, project, true);
-        } catch {
-          return [];
-        }
-      },
-    ),
+    produced: producedBy(root, ray, dir, chat, id, events),
     commits: read<OutsideCommits>(turnCommitsFile(dir, id)) ?? undefined,
   };
   if (live) turnRows.delete(place);

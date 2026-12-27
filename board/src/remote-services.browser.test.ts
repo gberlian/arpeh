@@ -287,10 +287,10 @@ async function check(
     await page.goto(`${origin}/board/p/${ray}?project=${project}`, {
       waitUntil: "domcontentloaded",
     });
-    await page.waitForSelector("[data-project-detail=services]", {
+    await page.waitForSelector("[data-open-list=services]", {
       visible: true,
     });
-    await page.click("[data-project-detail=services]");
+    await page.click("[data-open-list=services]");
     if (!fixture && ray === "gamedev") {
       await wait(row("public"), "Live").catch(async (error) => {
         console.log(await page.$eval("#project-details", (x) => x.textContent));

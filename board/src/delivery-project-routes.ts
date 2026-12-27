@@ -242,12 +242,35 @@ export async function handleDeliveryProjects(
           },
         });
       }
+      // The same for a whole workspace.
+      if (id === "all" && action === "replies" && !artifact) {
+        const lists = await Promise.all(
+          boardProjects(root, ray!).map((project) =>
+            projectReplies(root, ray!, project.id, "", {
+              repository: projectCodeRepository(root, ray!, project.id),
+            }),
+          ),
+        );
+        return Response.json(
+          {
+            replies: lists
+              .flat()
+              .sort((a, b) => b.at.localeCompare(a.at))
+              .slice(0, 16),
+          },
+          { headers: { "cache-control": "no-store" } },
+        );
+      }
       // What changed recently, for the Overview; with ?card= only what concerns that requirement.
       if (id && action === "replies" && !artifact) {
         getBoardProject(root, ray!, id);
         const card = new URL(req.url).searchParams.get("card") ?? "";
         return Response.json(
-          { replies: await projectReplies(root, ray!, id, card) },
+          {
+            replies: await projectReplies(root, ray!, id, card, {
+              repository: projectCodeRepository(root, ray!, id),
+            }),
+          },
           { headers: { "cache-control": "no-store" } },
         );
       }

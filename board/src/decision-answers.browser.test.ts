@@ -517,7 +517,11 @@ test("every answered decision can be answered again, keeps its earlier answers a
     ] as const) {
       await page.setViewport(view);
       await page.goto(owner + url, { waitUntil: "load" });
-      await (await page.waitForSelector("[data-project-detail=decisions]", {
+      if (view === phone)
+        await (await page.waitForSelector("[data-project-board]", {
+          visible: true,
+        }))!.click();
+      await (await page.waitForSelector("[data-open-list=decisions]", {
         visible: true,
       }))!.click();
       const button = await page.waitForSelector("[data-project-change=own]", {

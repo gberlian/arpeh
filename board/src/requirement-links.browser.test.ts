@@ -271,7 +271,7 @@ test(
         await page.goto(owner + "/board/p/team?project=" + project, {
           waitUntil: "domcontentloaded",
         });
-        // On a wide screen the chat is beside the tabs and has no tab of its own.
+        // On a wide screen the chat is beside the page and there is no switch.
         const target =
           view.width >= 1200 && pane === "[data-project-detail=chat]"
             ? "#chat-text"

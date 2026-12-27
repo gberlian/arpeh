@@ -786,10 +786,10 @@ globalThis.fetch=async (url, options)=>{
             ),
           ).toBeGreaterThan(0);
           const ownerActions =
-            "#open-workspace-settings,#workspace-location,.task-add,[data-new-delivery],.card-menu,#project-connect,[data-project-detail=code],[data-project-detail=services],[data-project-detail=skills],#reset-project-chat,#result-edit-tab,.gear";
+            "#open-workspace-settings,#workspace-location,.task-add,[data-new-delivery],.card-menu,#project-connect,[data-open-list=code],[data-open-list=services],[data-open-list=skills],#reset-project-chat,#result-edit-tab,.gear";
           // Both the chat and Overview are in sight at once on desktop.
           {
-            await tab.click("[data-project-board]");
+            await tab.waitForSelector(".delivery-project", { visible: true });
             expect(
               await tab.$$eval(ownerActions, (nodes) =>
                 nodes
@@ -813,7 +813,7 @@ globalThis.fetch=async (url, options)=>{
             ),
           ).toBe("https://app.example.test/");
           await tab.click("#pclose");
-          await tab.click("[data-project-detail=documents]");
+          await tab.click("[data-open-list=documents]");
           await tab.waitForSelector("[data-project-document]");
           await tab.click("[data-project-document]");
           await tab.waitForFunction(
@@ -825,6 +825,8 @@ globalThis.fetch=async (url, options)=>{
             stageMarker,
           );
           await tab.click("#pclose");
+          await tab.keyboard.press("Escape");
+          await tab.waitForSelector("#list-window", { hidden: true });
           await tab.type(
             "#chat-text",
             "Change Start to Begin and make the background red.",
@@ -840,7 +842,6 @@ globalThis.fetch=async (url, options)=>{
               .querySelector("#parallel-log .owner")
               ?.textContent?.includes("Change Start"),
           );
-          await tab.click("[data-project-board]");
           for (let i = 0; i < 30; i++) {
             if (
               await tab
@@ -892,7 +893,7 @@ globalThis.fetch=async (url, options)=>{
                 .filter((e) => e.getClientRects().length)
                 .map((e) => e.firstChild!.textContent),
             ),
-          ).toEqual(["Chat", "Overview", "Documents"]);
+          ).toEqual(["Chat", "Page"]);
           await tab.click("[data-project-board]");
           await tab.waitForSelector(".main-pane", { visible: true });
           await tab.click("[data-project-detail=chat]");

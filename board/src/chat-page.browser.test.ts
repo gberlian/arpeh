@@ -535,13 +535,15 @@ test("the turn details, context and subscription usage windows open with their c
   });
 }, 90000);
 
-/** Owner 26 Dec: objective, purpose, Result and the requirement board are the Overview tab beside Chat. */
+/** Owner 27 Dec: the page stands beside the chat; a narrow screen has a switch between the two. */
 async function openOverview(page: any) {
   await page.waitForFunction(
-    'document.querySelector("[data-project-board]")?.getClientRects().length > 0',
+    '[...document.querySelectorAll("[data-project-board],.delivery-project")].some(e => e.getClientRects().length > 0)',
     { timeout: 15000 },
   );
-  await page.click("[data-project-board]");
+  await page.evaluate(
+    '(e => { if (e.getClientRects().length) e.click(); })(document.querySelector("[data-project-board]"))',
+  );
 }
 
 test("the requirement board draws its lanes and cards, and a card opens its window with the check and its output", async () => {
@@ -1290,16 +1292,19 @@ test("Repo is a tab of its own, Skills opens from the project menu and Settings 
           'getComputedStyle(document.getElementById("open-workspace-settings")).display',
         ),
       ).toBe("none");
+      await page.waitForSelector(".page-facts [data-open-list=code]", {
+        timeout: 15000,
+      });
       // Decisions, Files and Services stand only where there is something in them, so this test holds with and without them.
       expect(
         (
           (await page.evaluate(
-            'Array.from(document.querySelectorAll("#project-detail-tabs button")).filter(e => e.getClientRects().length).map(e => e.dataset.projectDetail || "overview")',
+            'Array.from(document.querySelectorAll(".page-facts [data-open-list]")).map(e => e.dataset.openList)',
           )) as string[]
         ).filter((tab) => !["decisions", "files", "services"].includes(tab)),
-      ).toEqual(["overview", "documents", "code"]);
+      ).toEqual(["documents", "code"]);
       await page.evaluate(
-        'document.querySelector("[data-project-detail=code]").click()',
+        'document.querySelector("[data-open-list=code]").click()',
       );
       await page.waitForFunction(
         '!!document.querySelector("#project-details .repo-facts")',
@@ -1309,7 +1314,7 @@ test("Repo is a tab of its own, Skills opens from the project menu and Settings 
         'document.getElementById("open-project-skills").click()',
       );
       await page.waitForFunction(
-        'document.querySelector("[data-project-detail=skills]").getClientRects().length > 0',
+        '!!document.querySelector("#list-window[data-list=skills]:not([hidden])")',
         { timeout: 15000 },
       );
       await page.evaluate(
@@ -1325,7 +1330,7 @@ test("Repo is a tab of its own, Skills opens from the project menu and Settings 
         ),
       ).not.toBe("none");
       await page.evaluate(
-        'document.querySelector("[data-project-detail=code]").click()',
+        'document.querySelector("[data-open-list=code]").click()',
       );
       await page.waitForFunction(
         'document.querySelector("#project-details a[data-project-commit]")?.textContent === "Add the plan"',
@@ -1563,8 +1568,11 @@ test("the Add note window imports a chosen file into its fields", async () => {
       ),
     );
     try {
+      await page.waitForSelector("[data-open-list=documents]", {
+        timeout: 20000,
+      });
       await page.evaluate(
-        'document.querySelector("[data-project-detail=documents]").click()',
+        'document.querySelector("[data-open-list=documents]").click()',
       );
       await page.waitForSelector("[data-project-create=note]", {
         timeout: 10000,
@@ -1899,8 +1907,11 @@ test("the project documents tab sorts by date by default and by size on request"
   };
   await withPage(false, async (page) => {
     try {
+      await page.waitForSelector("[data-open-list=documents]", {
+        timeout: 20000,
+      });
       await page.evaluate(
-        'document.querySelector("[data-project-detail=documents]").click()',
+        'document.querySelector("[data-open-list=documents]").click()',
       );
       await page.waitForSelector("#project-details [data-docs-sort=size]", {
         timeout: 20000,

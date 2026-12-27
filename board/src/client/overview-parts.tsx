@@ -16,20 +16,20 @@ export type Work = {
   line: string;
   at: string;
 };
-export type Reply = {
+type Drawn = ReturnType<typeof meta>;
+/** A reply that did something: the messages of its commits and the links that stand under it in the chat. */
+export type Change = {
   turn: string;
   href: string;
   at: string;
-  line: string;
-  commits: number;
-  cards: { id: string; change: string }[];
-  /** What the reply did to the requirement whose page shows it. */
+  project: string;
+  /** What it did to the requirement whose page shows it. */
   note?: string;
+  commits: { hash: string; subject: string; href: string }[];
+  actions: Drawn | null;
 };
 export type Lanes = { failing: number; passing: number; inbox: number };
-const SHOWN = 4;
-const count = (n: number, word: string) =>
-  n ? n + " " + word + (n === 1 ? "" : "s") : "";
+const SHOWN = 3;
 
 /** Each part is its own text, so its label can be translated. */
 function meta(parts: string[]) {
@@ -45,85 +45,124 @@ function meta(parts: string[]) {
   );
 }
 
-/** How many requirements fail and pass; a click goes down to them. */
-export function RequirementState({ failing, passing, inbox }: Lanes) {
-  if (!failing && !passing && !inbox) return null;
+/** Owner 27 Dec: a part with more rows than fit scrolls in place, and its button opens all of them in a window. */
+function part(
+  name: string,
+  title: string,
+  rows: Drawn[],
+  list = "",
+  counted = false,
+) {
+  const more = rows.length > SHOWN;
   return (
-    <button
-      key="state"
-      type="button"
-      class="overview-state"
-      data-overview-requirements=""
-    >
-      {failing ? <span class="bad">{failing + " failing"}</span> : null}
-      {passing ? <span>{passing + " passing"}</span> : null}
-      {inbox ? <span>{inbox + " in Inbox"}</span> : null}
-    </button>
+    <section key={name} class="overview-part" data-overview={name}>
+      <h3>
+        <span>{title}</span>
+        {counted ? <small>{rows.length}</small> : null}
+        {list && more ? (
+          <button type="button" class="quiet" data-open-list={list}>
+            Show all
+          </button>
+        ) : null}
+      </h3>
+      <div
+        class="overview-scroll"
+        data-scroll-key={"part-" + name}
+        tabindex={more ? "0" : undefined}
+      >
+        {rows}
+      </div>
+    </section>
   );
 }
 
 export function NeedsYou({ questions }: { questions: Question[] }) {
   if (!questions.length) return null;
-  return (
-    <section key="needs" class="overview-part" data-overview="needs">
-      <h3>
-        Needs you <small>{questions.length}</small>
-      </h3>
-      {questions.slice(0, SHOWN).map((q) => (
-        <button
-          key={q.id}
-          type="button"
-          class="overview-row"
-          data-overview-decision={q.id}
-        >
-          <strong>{q.title}</strong>
-          <small>{q.day}</small>
-          {meta([q.project, q.asks])}
-        </button>
-      ))}
-      {questions.length > SHOWN ? (
-        <button type="button" class="quiet" data-overview-all="">
-          {"All " + questions.length + " questions"}
-        </button>
-      ) : null}
-    </section>
+  return part(
+    "needs",
+    "Needs you",
+    questions.map((q) => (
+      <button
+        key={q.id}
+        type="button"
+        class="overview-row"
+        data-overview-decision={q.id}
+      >
+        <strong>{q.title}</strong>
+        <small>{q.day}</small>
+        {meta([q.project, q.asks])}
+      </button>
+    )),
+    "decisions",
+    true,
   );
 }
 
+/** Only while a reply runs: what its agent wrote last, or the step that runs now. */
 export function WorkingNow({ work }: { work: Work[] }) {
   if (!work.length) return null;
-  return (
-    <section key="working" class="overview-part" data-overview="working">
-      <h3>Working now</h3>
-      {work.map((w) => (
-        <a key={w.id} class="overview-row" href={w.href}>
-          <span class="overview-line">
-            {w.project ? <strong>{w.project + " "}</strong> : null}
-            {w.line}
-          </span>
-          <small>{ago(w.at)}</small>
-        </a>
-      ))}
-    </section>
+  return part(
+    "working",
+    "Working now",
+    work.map((w) => (
+      <a key={w.id} class="overview-row" href={w.href}>
+        <span class="overview-line">
+          {w.project ? <strong>{w.project + " "}</strong> : null}
+          <span>{w.line || "Thinking"}</span>
+        </span>
+        <small>{ago(w.at)}</small>
+      </a>
+    )),
   );
 }
 
-/** Recent replies, newest first; each one opens in the chat. */
-export function WhatChanged({ replies }: { replies: Reply[] }) {
-  if (!replies.length) return null;
+const COMMITS = 3;
+function changeRow(change: Change, open: Set<string>) {
+  const all = change.commits,
+    fits = all.length <= COMMITS + 1 ? all.length : COMMITS,
+    line = (one: Change["commits"][number]) => (
+      <a
+        key={one.hash}
+        class="change-commit"
+        data-change-commit=""
+        href={one.href}
+      >
+        {one.subject}
+      </a>
+    );
   return (
-    <section key="changed" class="overview-part" data-overview="changed">
-      <h3>What changed</h3>
-      {replies.map((r) => (
-        <a key={r.turn} class="overview-row" href={r.href}>
-          <span class="overview-line">{r.line}</span>
-          <small>{ago(r.at)}</small>
-          {meta([
-            r.note ?? count(r.cards.length, "requirement"),
-            count(r.commits, "commit"),
-          ])}
-        </a>
-      ))}
-    </section>
+    <div key={change.turn} class="change-row" data-change={change.turn}>
+      <div class="change-what">
+        {change.project ? <strong>{change.project}</strong> : null}
+        {change.note ? <small>{change.note}</small> : null}
+        {all.slice(0, fits).map(line)}
+        {all.length > fits ? (
+          <details data-change-more={change.turn} open={open.has(change.turn)}>
+            <summary>{all.length - fits + " more commits"}</summary>
+            {all.slice(fits).map(line)}
+          </details>
+        ) : null}
+        {change.actions}
+      </div>
+      <a class="change-reply" href={change.href}>
+        <span>Reply</span> <small>{ago(change.at)}</small>
+      </a>
+    </div>
+  );
+}
+/** Newest first: only replies that did something, with their commit messages and actions, never the text of the reply. */
+export function WhatChanged({
+  changes,
+  open,
+}: {
+  changes: Change[];
+  open: Set<string>;
+}) {
+  if (!changes.length) return null;
+  return part(
+    "changed",
+    "What changed",
+    changes.map((change) => changeRow(change, open)),
+    "changed",
   );
 }

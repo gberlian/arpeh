@@ -19,7 +19,7 @@ const face = (file: string) => {
   return `@font-face{font-family:'Source Serif 4';src:url(/board/vendor/fonts/${file}) format('woff2');font-style:${style};font-weight:200 900;font-display:swap;unicode-range:${RANGES[script]}}`;
 };
 /** A narrow window, or a document beside the chat: the contents open from a button instead of standing beside the text. */
-const NARROW = `  .document-reader { grid-template-columns:minmax(0, 1fr); }
+export const NARROW = `  .document-reader { grid-template-columns:minmax(0, 1fr); }
   .reader-bar { grid-column:1; gap:8px; padding:6px 4px; } .reader-bar button > span { display:none; } .reader-bar [data-reader=prev], .reader-bar [data-reader=next] { flex:none; min-width:44px; justify-content:center; }
   .document-reader:not(.single) .reader-contents { display:inline-flex !important; }
   .reader-nav { display:none; position:absolute; inset:0 0 48px 0; z-index:2; border:0; background:var(--row); padding:10px 4px; } .document-reader.contents-open .reader-nav { display:block; } .reader-nav a { padding-top:9px; padding-bottom:9px; }

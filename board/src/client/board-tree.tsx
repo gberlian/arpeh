@@ -212,6 +212,9 @@ export function mountTree(options: {
   toggle: HTMLElement;
   place: () => Place;
   canCreate: () => boolean;
+  /** Questions waiting in every workspace, and what opens them. */
+  needs?: () => number;
+  openNeeds?: () => void;
   go: (place: Place) => void;
   near: (place: Place) => void;
   /** Whether the chat of the open item is on screen. */
@@ -322,7 +325,15 @@ export function mountTree(options: {
       total = sum(
         treeRows(list, new Set(), "", reading).map((row) => row.unread ?? 0),
       ),
-      sign = JSON.stringify([rows, at, find, total, options.canCreate()]);
+      needs = options.needs?.() ?? 0,
+      sign = JSON.stringify([
+        rows,
+        at,
+        find,
+        total,
+        options.canCreate(),
+        needs,
+      ]);
     if (sign === drawn) return;
     drawn = sign;
     // While the tree is out of sight its button carries the total.
@@ -341,6 +352,17 @@ export function mountTree(options: {
           placeholder="Find"
           aria-label="Find a workspace, project or requirement"
         />
+        {needs ? (
+          <button
+            key="needs"
+            type="button"
+            class="tree-needs"
+            data-tree-needs=""
+          >
+            <span>Needs you</span>
+            <small>{String(needs)}</small>
+          </button>
+        ) : null}
         <nav key="list" class="tree-list" aria-label="Workspaces">
           {rows.map((row) => rowNode(row, at))}
           {find && !rows.length ? <p class="mute">Nothing found</p> : null}
@@ -383,6 +405,10 @@ export function mountTree(options: {
     const key = (e.target as Element).closest<HTMLElement>("[data-tree-toggle]")
       ?.dataset.treeToggle;
     if (key) return flip(key);
+    if ((e.target as Element).closest("[data-tree-needs]")) {
+      if (phone.matches) show(false);
+      return options.openNeeds?.();
+    }
     const next = placeAt(e.target);
     if (!next || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button)
       return;
