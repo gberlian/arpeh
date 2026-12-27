@@ -1088,7 +1088,9 @@ The rollout does these steps itself.
 
 On a Mac that still runs an older bgrun, the release moves it to 4.3.2 in place of the ordinary restart. No agent may be replying then: the release waits up to 45 minutes for such a moment, and when only the chat that started it still replies, it holds new turns for up to 5 minutes. Without that moment, or on battery below 40%, the board restarts as usual and the next release tries again.
 
-![[../../scripts/rollout/start.ts#upgradeBgrun]]
+![[../../scripts/rollout/bgrun-upgrade.ts#upgradeBgrun]]
+
+![[../../scripts/rollout/bgrun-upgrade.ts#finishUpgrade]]
 
 On the Mac a running reply goes on across the restart and is not waited for: it runs outside the processes of the board, and the new board finds it, its Stop and its open terminal again. Open sign-ins finish first. On Linux and Windows the restart also waits for running replies. Meanwhile idle chats start immediately. Updates included in the same restart share it and run their own checks. Only when nothing is left to wait for does the board close admission and check again. If work appeared it reopens immediately. During the handoff a new request waits in its chat, marked **The board is updating. Your message is saved and will start by itself.**, and the restarted board starts it with the same sender, model and files. The hold ends by itself after 30 seconds.
 

@@ -20,6 +20,12 @@ import {
 import { homedir } from "node:os";
 import path from "node:path";
 import { installDir, settings } from "../../board/src/config.ts";
+import {
+  services,
+  upgradeBgrun,
+  upgradeDue,
+  upgradeResult,
+} from "./bgrun-upgrade.ts";
 import { boardFolder, git, liveCheck, rollout } from "./ready.ts";
 
 type Plan = {
@@ -167,87 +173,6 @@ function start() {
       stage +
       "/rollout.log\nScreenshots: " +
       plan.shots,
-  );
-}
-
-function upgradeScript() {
-  return path.join(homedir(), "Projects/bgrun/tools/mac-upgrade.sh");
-}
-/** This Mac still runs the older bgrun and has enough power to change that now. */
-function upgradeDue(): boolean {
-  const entry = path.join(
-    homedir(),
-    "Library/LaunchAgents/xyz.arpeh.apetown-board.plist",
-  );
-  if (
-    process.platform !== "darwin" ||
-    !existsSync(upgradeScript()) ||
-    !existsSync(entry)
-  )
-    return false;
-  const power =
-      spawnSync("pmset", ["-g", "batt"], { encoding: "utf8" }).stdout ?? "",
-    charge = Number(/([0-9]+)%/.exec(power)?.[1] ?? 100);
-  if (!power.includes("Battery Power") || charge >= 40) return true;
-  console.log("bgrun is not upgraded now: the battery is at " + charge + "%.");
-  return false;
-}
-/** Owner 26 Dec: after a restart of the Mac every guarded service has to come back, which bgrun 4.3.2 does. Its own script
- * moves this Mac to it once and starts the board itself. It changes nothing while an agent replies, so the release waits
- * for such a moment first; without one the board starts as usual and the next release tries again. */
-function upgradeBgrun(start: string, board: string) {
-  if (!upgradeDue()) return;
-  const done = spawnSync("/bin/sh", [upgradeScript()], {
-    encoding: "utf8",
-    env: { ...process.env, BOARD_START: start, BOARD_URL: board },
-  });
-  console.log((done.stdout ?? "") + (done.stderr ?? ""));
-  return done.status === 1 && done.stdout.includes("Nothing was changed")
-    ? undefined
-    : done;
-}
-/** The other running services and their processes. */
-function services(): Map<string, string> {
-  const found = new Map<string, string>();
-  try {
-    const rows = JSON.parse(
-      spawnSync("bgrun", ["--json"], { encoding: "utf8" }).stdout,
-    ) as { name: string; pid?: number; status?: string }[];
-    for (const row of rows)
-      if (row.status === "running" && row.name !== "arpeh-board")
-        found.set(row.name, String(row.pid));
-  } catch {}
-  return found;
-}
-/** What the upgrade left, for the report. */
-function upgradeResult(before: Map<string, string>): string {
-  const ask = (...args: string[]) =>
-    spawnSync("bgrun", args, { encoding: "utf8" }).stdout ?? "";
-  const version =
-    /[0-9]+[.][0-9.]+/.exec(ask("--version"))?.[0] ?? "of an unknown version";
-  // bgrun 3 takes a command it does not know for a service to start.
-  const boot = version.startsWith("4") ? ask("boot", "status") : "",
-    now = services(),
-    changed = [...before]
-      .filter(([name, pid]) => now.get(name) !== pid)
-      .map(([name]) => name),
-    back = [...now.keys()].filter((name) => !before.has(name));
-  return (
-    [
-      "bgrun " +
-        version +
-        ", login entry " +
-        (/boot entry +installed/.test(boot) ? "installed" : "NOT installed") +
-        ".",
-      changed.length
-        ? "Services that stopped or restarted: " + changed.join(", ") + "."
-        : "Other services running before, all with the same process now: " +
-          before.size +
-          ".",
-      back.length ? "Services it started: " + back.join(", ") + "." : "",
-    ]
-      .filter(Boolean)
-      .join(" ") + " "
   );
 }
 
