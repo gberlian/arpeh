@@ -13220,7 +13220,7 @@ export async function mountWorkspaceLegacy({
       }
       const over = target.scrollHeight > target.clientHeight + 1,
         all = target.previousElementSibling?.querySelector("[data-open-list]");
-      if (all) all.hidden = !over;
+      if (all) all.hidden = !over && !target.dataset.more;
       if (over) target.setAttribute("tabindex", "0");
       else target.removeAttribute("tabindex");
     }
@@ -13653,15 +13653,14 @@ export async function mountWorkspaceLegacy({
       next = placeOf(url);
     if (!next) return;
     const topic = url.searchParams.get("topic") || "",
-      pane = history.state?.pane || "chat",
       now = place(),
-      open = parallelChats.find((chat) => chat.id === activeChat);
-    if (
-      ["ray", "project", "card"].every((key) => now[key] === next[key]) &&
-      topic === (open?.topic ? activeChat : "") &&
-      pane === paneName()
-    )
-      return;
+      open = parallelChats.find((chat) => chat.id === activeChat),
+      same =
+        ["ray", "project", "card"].every((key) => now[key] === next[key]) &&
+        topic === (open?.topic ? activeChat : ""),
+      // An address opened directly names no pane: closing a window over it leaves the page where it is.
+      pane = history.state?.pane || (same ? paneName() : "chat");
+    if (same && pane === paneName()) return;
     openPlace(next, { push: false, topic, pane });
   });
   function openPlace(
@@ -16281,6 +16280,7 @@ export async function mountWorkspaceLegacy({
         {listKind === "needs"
           ? NeedsEverywhere({ groups: allQuestions })
           : WhatChanged({
+              all: true,
               changes: changesOf(project, project ? selectedCard : ""),
               open: openChanges,
               links: producedNode,

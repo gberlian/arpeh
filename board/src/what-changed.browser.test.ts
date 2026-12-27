@@ -150,7 +150,8 @@ test("What changed folds a long reply and offers Show all only where something i
       });
     }
     expect(listed.all).toBe(true);
-    expect(listed.rows.length).toBe(6);
+    // The page holds the four newest; the window below holds all six.
+    expect(listed.rows.length).toBe(4);
     expect(listed.rows[0]).toEqual({
       commits: ["Fix shelf 1", "Fix shelf 2", "Fix shelf 3"],
       actions: 6,

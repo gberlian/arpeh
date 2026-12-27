@@ -56,6 +56,7 @@ function part(
   rows: Drawn[],
   list = "",
   counted = false,
+  more = false,
 ) {
   return (
     <section key={name} class="overview-part" data-overview={name}>
@@ -73,7 +74,11 @@ function part(
           </button>
         ) : null}
       </h3>
-      <div class="overview-scroll" data-scroll-key={"part-" + name}>
+      <div
+        class="overview-scroll"
+        data-scroll-key={"part-" + name}
+        data-more={more ? "1" : undefined}
+      >
         {rows}
       </div>
     </section>
@@ -186,20 +191,27 @@ function changeRow(change: Change, open: Set<string>, links: Links) {
   );
 }
 /** Newest first: only replies that did something, with their commit messages and actions, never the text of the reply. */
+/** A page holds the newest few, so that a phone gets past them in a few swipes; the window holds all. */
+const NEWEST = 4;
 export function WhatChanged({
   changes,
   open,
   links,
+  all = false,
 }: {
   changes: Change[];
   open: Set<string>;
   links: Links;
+  all?: boolean;
 }) {
   if (!changes.length) return null;
+  const shown = all ? changes : changes.slice(0, NEWEST);
   return part(
     "changed",
     "What changed",
-    changes.map((change) => changeRow(change, open, links)),
+    shown.map((change) => changeRow(change, open, links)),
     "changed",
+    false,
+    shown.length < changes.length,
   );
 }
