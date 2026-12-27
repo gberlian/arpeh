@@ -2,10 +2,9 @@
  *  bun search.ts 'first query' 'second query'                  the web and Wikipedia
  *  bun search.ts --lang es 'query'                             the same, with the Wikipedia of that language
  *  bun search.ts --studies 'query'                             studies and preprints, with abstracts
- *  bun search.ts --reddit 'words'                              Reddit posts and comments, from a public archive
  *  bun search.ts --videos 'words'                              YouTube videos (needs yt-dlp)
- *  bun search.ts --read https://a.example/page [--from 14000]  the text of a page, PDF, Reddit thread
- *                                                              or YouTube video with its top comments */
+ *  bun search.ts --read https://a.example/page [--from 14000]  the text of a page, PDF
+ *                                                              or a YouTube video with its top comments */
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -21,17 +20,16 @@ const from = Number(take("--from", 1)?.[1]) || 0;
 const lang = /^[a-z-]{2,12}$/.exec(take("--lang", 1)?.[1] ?? "")?.[0] ?? "en";
 const read = take("--read");
 const studies = take("--studies");
-const reddit = take("--reddit");
 const videos = take("--videos");
 if (!args.length) {
   console.error("Give a query, or --read and an address.");
   process.exit(2);
 }
 
-async function get(url: string, wait = 15_000) {
+async function get(url: string) {
   const response = await fetch(url, {
     headers: { "user-agent": "research-client" },
-    signal: AbortSignal.timeout(wait),
+    signal: AbortSignal.timeout(15_000),
   });
   if ([401, 402, 403, 429, 451].includes(response.status))
     throw new Error(
@@ -194,33 +192,6 @@ async function body(response: Response) {
   return run.stdout.length ? run.stdout.toString() : new TextDecoder().decode(bytes);
 }
 
-// Reddit refuses scripts and headless browsers, so it is read from the public PullPush archive.
-const ARCHIVE = "https://api.pullpush.io/reddit/search/";
-// The archive is slow and sometimes drops a request: one more try.
-async function archive(kind: string, query: string): Promise<any[]> {
-  const ask = async () => ((await (await get(ARCHIVE + kind + "/?" + query, 45_000)).json()) as any).data;
-  return ask().catch(async () => (await Bun.sleep(3000), ask()));
-}
-const day = (seconds: unknown) => new Date(Number(seconds) * 1000).toISOString().slice(0, 10);
-const link = (item: any) =>
-  "https://www.reddit.com" +
-  (item.permalink ?? "/r/" + item.subreddit + "/comments/" + String(item.link_id).slice(3) + "/");
-async function redditSearch(kind: string, query: string): Promise<Hit[]> {
-  const data = await archive(kind, "size=25&q=" + encodeURIComponent(query));
-  return data.map((item) => ({
-    title: "r/" + item.subreddit + (item.title ? " · " + plain(item.title) : ""),
-    url: link(item),
-    note: facts(day(item.created_utc), "u/" + item.author, plain(item.body ?? item.selftext).slice(0, 700)),
-  }));
-}
-async function redditThread(id: string) {
-  const posts = await archive("submission", "ids=" + id);
-  const comments = await archive("comment", "size=100&link_id=" + id);
-  return [...posts, ...comments]
-    .map((item) => facts(day(item.created_utc), "u/" + item.author) + "\n" + decode(String(item.title ? item.title + "\n" + (item.selftext ?? "") : item.body)))
-    .join("\n\n");
-}
-
 function ytdlp(args: string[]) {
   if (!Bun.which("yt-dlp")) throw new Error("yt-dlp is not installed here: video comments cannot be read.");
   const run = Bun.spawnSync(["yt-dlp", ...args], { timeout: 60_000 });
@@ -255,8 +226,8 @@ const mainPart = (html: string) => {
   return main.length > 2000 ? main : html;
 };
 async function page(url: string) {
-  const thread = /reddit\.com\/r\/[^/]+\/comments\/([a-z0-9]+)/i.exec(url)?.[1];
-  if (thread) return redditThread(thread);
+  if (/^https?:\/\/([a-z]+\.)?(reddit\.com|redd\.it)\//i.test(url))
+    throw new Error("Reddit refuses automated readers. Use other forums, reviews and video comments, and name Reddit as a gap.");
   if (/^https?:\/\/(www\.|m\.)?(youtube\.com\/(watch|shorts)|youtu\.be\/)/.test(url)) return videoComments(url);
   // Wikipedia's article alone, without its menus and list of languages.
   const response = await get(
@@ -318,12 +289,7 @@ for (const item of args) {
   console.log("\n## " + item);
   const sources: Record<string, (query: string) => Promise<Hit[]>> = studies
     ? { "Europe PMC": europePmc, Crossref: crossref, arXiv: arxiv }
-    : reddit
-      ? {
-          "Reddit posts": (q) => redditSearch("submission", q),
-          "Reddit comments": (q) => redditSearch("comment", q),
-        }
-      : videos
+    : videos
         ? { YouTube: videoSearch }
         : { Web: web, Wikipedia: wikipedia };
   const results = await Promise.all(

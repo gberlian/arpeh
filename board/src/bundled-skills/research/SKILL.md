@@ -38,9 +38,8 @@ A short question is still searched. Do not hold it back to ask questions first: 
 ```sh
 bun <skill folder>/search.ts 'first query' 'second query'      # web and Wikipedia (--lang ru for another Wikipedia)
 bun <skill folder>/search.ts --studies 'query'                 # studies and preprints, with abstracts
-bun <skill folder>/search.ts --reddit 'two or three words'     # Reddit posts and comments
 bun <skill folder>/search.ts --videos 'query'                  # YouTube videos
-bun <skill folder>/search.ts --read https://… [--from 14000]   # a page, PDF, Reddit thread, or video with top comments
+bun <skill folder>/search.ts --read https://… [--from 14000]   # a page, PDF, or video with top comments
 ```
 
 - Word each question at least three ways: the expert's term, the everyday one and the opposite claim ("… problems", "… did not work", "… stopped using"). Search in every language where people do the thing (Russian: отзывы, форум, опыт, вред).
@@ -51,13 +50,13 @@ bun <skill folder>/search.ts --read https://… [--from 14000]   # a page, PDF, 
 
 ### First-hand experiences
 
-A main source for every question about doing, using or visiting something, next to studies, official rules and makers' instructions. Look in forums, Reddit, long reviews, video comments and practitioners' own write-ups. Search for good and bad experiences equally.
+A main source for every question about doing, using or visiting something, next to studies, official rules and makers' instructions. Look in forums, long reviews, video comments and practitioners' own write-ups. Search for good and bad experiences equally.
 
 For each account note what the person did, for how long and what happened. The answer says how many accounts you read and from where, and states their limits once: self-selected, unverified, sometimes paid.
 
 ### When a site refuses
 
-- Reddit blocks readers: `--reddit` and `--read` use a public archive. It is slow, its search sometimes times out, the newest posts may be missing and a thread gives at most 100 comments. If the search fails, find thread addresses with a web search (`reddit <words>`) and read them with `--read`.
+- Reddit and the public archives of it refuse automated readers. Do not work around a refusal (another mirror, a disguised reader, the owner's signed-in browser unasked). Use other forums, reviews and video comments, and say in the answer that Reddit was not read.
 - A web search that returns nothing may be rate limited: use your own web search tool if you have one, else reword once and use the other routes.
 - Some sites (irecommend.ru among them) refuse this reader. Use another site, and name the gap if it mattered.
 
