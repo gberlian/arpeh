@@ -25,3 +25,42 @@ test("checking slides that exist is not making them", () => {
   expect(depthKind("Make slides for the investors")).toBe("presentation");
   expect(depthKind("Check competitors and their prices")).toBe("research");
 });
+
+import { outsideReview } from "./depth-review.ts";
+
+const call = (name: string, input: unknown = {}) => ({
+  kind: "start",
+  name,
+  input,
+});
+const asked = (text: string, ...ran: ReturnType<typeof call>[]) =>
+  !!outsideReview(text, 100, () => ran)?.({ text: "A draft" }, { step: 1 });
+
+test("an outside question answered without an outside source goes back once", () => {
+  const nails = "is it good idea to use flexible nails over my body entire day";
+  expect(asked(nails, call("message_search"))).toBe(true);
+  expect(asked("[Igor] Стоит ли пить магний перед сном каждый день?")).toBe(
+    true,
+  );
+  expect(
+    asked(nails, call("run", { command: "bun /x/research/search.ts nails" })),
+  ).toBe(false);
+  expect(
+    asked(nails, call("run", { command: "curl -s https://example.org/a" })),
+  ).toBe(false);
+  const review = outsideReview(nails, 100, () => [])!;
+  expect(review({ text: "" }, { step: 1 })).toContain("research skill");
+  expect(review({ text: "" }, { step: 2 })).toBeUndefined();
+});
+
+test("questions and requests about our own work are left alone", () => {
+  expect(asked("why does our board restart after each release?")).toBe(false);
+  expect(asked("where?")).toBe(false);
+  expect(asked("Fix the login button and publish it")).toBe(false);
+  expect(
+    asked(
+      "what does the retry function return on a timeout?",
+      call("run", { command: "cat src/retry.ts" }),
+    ),
+  ).toBe(false);
+});

@@ -10408,8 +10408,21 @@ export async function mountWorkspaceLegacy({
   });
   function agentEventHtml(turn) {
     // Owner 7 Dec: a turn cut off by a board restart is continued by itself when the board is back.
-    if (turn.source === "restart")
-      return '<div class="agent-event"><small>The board restarted; the agent continued.</small></div>';
+    if (turn.source === "restart") {
+      const broke =
+        /^Your previous turn broke off before it replied because ([^.]+)[.]/.exec(
+          turn.text,
+        );
+      return (
+        '<div class="agent-event"><small>' +
+        (broke
+          ? "The reply broke off because " +
+            esc(broke[1]) +
+            "; the agent continued."
+          : "The board restarted; the agent continued.") +
+        "</small></div>"
+      );
+    }
     return (
       '<div class="agent-event"><small>Board event</small>' +
       "<p>" +

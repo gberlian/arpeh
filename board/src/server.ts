@@ -282,6 +282,23 @@ if (process.env.APETOWN_AGENTS !== "off") {
       }
     }
   }, 4000).unref?.();
+  // Owner 27 Dec: a reply whose program dies while the board runs goes on by itself.
+  setInterval(() => {
+    for (const ray of projectNames(s.root)) {
+      try {
+        const resumed = resumeInterruptedTurns(s.root, ray, { died: true });
+        if (resumed.length)
+          console.log(
+            "Continued replies that broke off: " +
+              ray +
+              " " +
+              resumed.join(", "),
+          );
+      } catch (error) {
+        console.error("Continuing broken replies in " + ray + ":", error);
+      }
+    }
+  }, 20_000).unref?.();
   // Owner 6 Dec: every project's checks run after each agent turn; a failure starts the next turn.
   startTurnChecks(s.root, checks);
   // Owner 21 Dec: a chat that waits for its subscription's quota starts again once the quota resets or the subscription changes.

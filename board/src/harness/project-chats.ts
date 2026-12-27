@@ -5,7 +5,8 @@ import {
   mainChange,
   type RequirementChange,
 } from "./requirement-changes.ts";
-import { depthReview } from "./depth-review.ts";
+import { statfsSync } from "node:fs";
+import { depthReview, outsideReview, reviews } from "./depth-review.ts";
 import { followThrough } from "./follow-through.ts";
 import { handOver } from "./hand-over.ts";
 import { workerChannel } from "./interactive.ts";
@@ -517,6 +518,48 @@ function save(file: string, data: unknown) {
     renameSync(temp, file);
   } finally {
     rmSync(temp, { force: true });
+  }
+}
+/** Below this a reply cannot save its work: on 27 Dec a full disk ended three replies without an answer. */
+const DISK_FLOOR = 200 * 1024 * 1024;
+const disk = { checked: 0, full: false, seen: 0 };
+/** Whether the disk that holds the chats is full; asked at most every 5 s. */
+export function diskFull(dir: string, now = Date.now()) {
+  if (now - disk.checked < 5000) return disk.full;
+  disk.checked = now;
+  try {
+    const { bavail, bsize } = statfsSync(dir);
+    disk.full = bavail * bsize < DISK_FLOOR;
+  } catch {
+    disk.full = false;
+  }
+  if (disk.full) disk.seen = now;
+  return disk.full;
+}
+const noRoom = (error: unknown) =>
+  (error as NodeJS.ErrnoException)?.code === "ENOSPC" ||
+  /ENOSPC|no space left/i.test(String((error as Error)?.message ?? error));
+/** A record of the work may be missing after a full disk; the reply itself goes on. */
+function unlessFull(write: () => void) {
+  try {
+    write();
+  } catch (error) {
+    if (!noRoom(error)) throw error;
+    console.warn("The disk is full; a record of this reply was not saved.");
+  }
+}
+const appendUnlessFull = (file: string, text: string) =>
+  unlessFull(() => appendFileSync(file, text));
+/** A finished reply waits for free space instead of being lost. */
+async function saveWhenRoom(file: string, data: unknown, waitMs = 1_800_000) {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    try {
+      return save(file, data);
+    } catch (error) {
+      if (!noRoom(error) || Date.now() > until) throw error;
+      await Bun.sleep(5000);
+    }
   }
 }
 function entries(dir: string): string[] {
@@ -1328,8 +1371,9 @@ function readTurn(dir: string, id: string): Turn | undefined {
   if (turn.pid ? !isAlive(turn.pid) : Date.now() - Date.parse(turn.at) > 5000) {
     return {
       ...turn,
-      error:
-        "This run stopped before it replied. You can send another message to continue.",
+      error: diskFull(dir)
+        ? "This computer's disk is full, so the reply stopped. Free some space and it continues by itself."
+        : "This run stopped before it replied. You can send another message to continue.",
     };
   }
   return turn;
@@ -3344,14 +3388,22 @@ export async function runProjectChatTurn(
     const maxSteps = readWorkspaceSettings(path.join(root, ray)).maxSteps;
     let answer = await reply({
       // The workspace agent passes such work on; the project's agent, which makes it, looks at it once more.
-      onNoToolCalls:
+      onNoToolCalls: reviews(
         followThrough(turn, earlier, maxSteps) ??
-        (getProjectChat(root, ray, id).workspace
+          (getProjectChat(root, ray, id).workspace
+            ? undefined
+            : depthReview(
+                (turn.continuedFrom && original ? original : turn).text,
+                maxSteps,
+              )),
+        turn.source
           ? undefined
-          : depthReview(
+          : outsideReview(
               (turn.continuedFrom && original ? original : turn).text,
               maxSteps,
-            )),
+              () => readEvents(dir, turnId),
+            ),
+      ),
       ownerAccess: turn.ownerAccess === true && !turn.by,
       context,
       message,
@@ -3367,13 +3419,13 @@ export async function runProjectChatTurn(
       previous: earlier.at(-1),
       route: (state) => {
         Object.assign(turn!, state);
-        save(file, turn!);
+        unlessFull(() => save(file, turn!));
       },
       turnStarted: Date.parse(turn.at),
       attachments,
       stop: stop.signal,
       record: (event) =>
-        appendFileSync(eventFile(dir, turnId), JSON.stringify(event) + "\n"),
+        appendUnlessFull(eventFile(dir, turnId), JSON.stringify(event) + "\n"),
       recordStep: (trace, index) => {
         try {
           const entry = trace.steps[index]!;
@@ -3386,19 +3438,29 @@ export async function runProjectChatTurn(
       },
       recordTrace: (trace) => {
         traced = trace;
-        save(factsFile(dir, turnId), factsOf(trace));
-        save(traceFile(dir, turnId), trace);
-        save(stepsFile(dir, turnId), stepsOf(trace));
+        unlessFull(() => {
+          save(factsFile(dir, turnId), factsOf(trace));
+          save(traceFile(dir, turnId), trace);
+          save(stepsFile(dir, turnId), stepsOf(trace));
+        });
         for (const step of trace.steps)
           if (step.rawVersion)
             rmSync(runningCapture(dir, turnId, step.index), { force: true });
       },
       live: (map) => {
-        saveProgress(dir, turnId, map);
+        unlessFull(() => saveProgress(dir, turnId, map));
       },
     });
     clearInterval(stopTimer);
-    answer = await mergeAtTurnEnd(root, ray, id, dir, turnId, answer);
+    try {
+      answer = await mergeAtTurnEnd(root, ray, id, dir, turnId, answer);
+    } catch (error) {
+      if (!noRoom(error)) throw error;
+      answer = [
+        answer,
+        "This computer's disk is full, so the changes of this reply are not merged yet. They are kept.",
+      ].join(String.fromCharCode(10, 10));
+    }
     try {
       const project = getProjectChat(root, ray, id).projectId;
       if (project)
@@ -3445,7 +3507,7 @@ export async function runProjectChatTurn(
     }
   }
   if (turn) delete turn.waitUntil;
-  saveProgress(dir, turnId, {});
+  unlessFull(() => saveProgress(dir, turnId, {}));
   // Fold the finished turn into the context file before the board sees it finished, so the next turn reads it.
   try {
     foldChatTurn(
@@ -3457,7 +3519,7 @@ export async function runProjectChatTurn(
   } catch (error) {
     console.error("Could not fold the turn into the context file:", error);
   }
-  save(file, turn);
+  await saveWhenRoom(file, turn);
   // Owner 21 Dec: a rename the workspace agent asked for happens once its turn has ended.
   let here = ray;
   try {
@@ -3861,11 +3923,20 @@ export function runningTurns(root: string, ray: string) {
 /** Owner 7 Dec: a board restart killed a running turn (20 tools in, about to reply). When the board starts again it
  * continues every turn that was cut off that way: the turn is marked as interrupted, and a new turn tells the agent the
  * board restarted, lists what had already run, and asks it to finish. The chat shows "Resumed after a board restart".
- * Only a chat's newest turn younger than `maxAgeMs` is resumed, and only once. */
+ * Only a chat's newest turn younger than `maxAgeMs` is resumed, and only once.
+ * Owner 27 Dec: a reply that died while the board kept running was never noticed and its chat stood still. With `died`
+ * the board asks every 20 s: the reply goes on with the reason named, and after three deaths what waits starts instead. */
+const BROKE_OFF = "This reply broke off";
 export function resumeInterruptedTurns(
   root: string,
   ray: string,
-  { maxAgeMs = 6 * 3_600_000, now = Date.now(), queue = queueProjectChat } = {},
+  {
+    maxAgeMs = 6 * 3_600_000,
+    now = Date.now(),
+    queue = queueProjectChat,
+    died = false,
+    full = diskFull(path.join(root, ray)),
+  } = {},
 ) {
   const resumed: string[] = [];
   for (const id of entries(chatRoot(root, ray)).filter((id) =>
@@ -3875,10 +3946,10 @@ export function resumeInterruptedTurns(
     const files = entries(path.join(dir, "turns")).filter(
       (file) => file.endsWith(".json") && CHAT_ID.test(file.slice(0, -5)),
     );
-    const raw = files
-      .flatMap((file) => read<Turn>(path.join(dir, "turns", file)) ?? [])
-      .sort((a, b) => a.at.localeCompare(b.at))
-      .at(-1);
+    const turns = files
+      .flatMap((file) => storedTurn(path.join(dir, "turns", file)) ?? [])
+      .sort((a, b) => a.at.localeCompare(b.at));
+    const raw = turns.at(-1);
     if (
       !raw ||
       raw.answer !== undefined ||
@@ -3889,6 +3960,44 @@ export function resumeInterruptedTurns(
     )
       continue;
     if (now - Date.parse(raw.at) > maxAgeMs) continue;
+    const why =
+      disk.seen >= Date.parse(raw.at)
+        ? "this computer's disk was full"
+        : "its program ended unexpectedly";
+    if (died) {
+      // It may have replied a moment ago, be stopped by the owner, or have no room to go on yet.
+      const last = storedTurn(turnFile(dir, raw.id));
+      if (
+        !last ||
+        last.answer !== undefined ||
+        last.error ||
+        existsSync(stopFile(dir, raw.id)) ||
+        full ||
+        restartHold(root)
+      )
+        continue;
+      let deaths = 1;
+      for (let turn: Turn | undefined = raw; turn;) {
+        const next: Turn = turn;
+        turn = turns.find(
+          (t) => t.resumedBy === next.id && t.error?.startsWith(BROKE_OFF),
+        );
+        if (turn) deaths++;
+      }
+      if (deaths >= 3) {
+        save(turnFile(dir, raw.id), {
+          ...raw,
+          error:
+            BROKE_OFF +
+            " three times because " +
+            why +
+            ". What it changed so far is kept.",
+          endedAt: new Date(now).toISOString(),
+        });
+        startQueuedTurn(root, ray, id, queue);
+        continue;
+      }
+    }
     const ran = readEvents(dir, raw.id)
       .filter(
         (event) => event.kind === "start" && event.name !== "context_fold",
@@ -3903,7 +4012,9 @@ export function resumeInterruptedTurns(
       )
       .slice(-40);
     const text = [
-      "The board restarted while your previous turn was running, so that turn stopped before it replied.",
+      died
+        ? "Your previous turn broke off before it replied because " + why + "."
+        : "The board restarted while your previous turn was running, so that turn stopped before it replied.",
       ran.length
         ? "What had already run in it (" +
           ran.length +
@@ -3922,7 +4033,9 @@ export function resumeInterruptedTurns(
     const next = randomUUID();
     save(turnFile(dir, raw.id), {
       ...raw,
-      error: "Interrupted by a board restart; it continues in the next turn.",
+      error: died
+        ? BROKE_OFF + " because " + why + "; it continues in the next turn."
+        : "Interrupted by a board restart; it continues in the next turn.",
       resumedBy: next,
     });
     try {

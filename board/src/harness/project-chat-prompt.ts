@@ -509,6 +509,10 @@ export const depthLine = (canAsk: boolean) =>
     : "State the assumptions that would change the result if they are wrong. ") +
   "Make the whole thing, not an outline of it. Then open it as its reader would, criticise it as a demanding specialist, fix what you find and look again. There is no step target: stop when another pass would not improve it. Never invent a fact, a number or a source to fill a gap; name the gap.";
 
+/** Owner 27 Dec: an everyday health question was answered from the model itself, with invented durations. */
+export const RESEARCH_LINE =
+  "Questions about the outside world (health, the body, products, places, prices, law, methods, money, whether something works or is a good idea), however short or casual, are never answered from your own knowledge or opinion. First open the research skill, search, and open what people who did it report as well as studies, official rules or the maker's instructions; then reply with a linked analysis of those findings. Give no view of your own, and no advice, limit, duration or number without its source. Report every warning a source gives and who gives it; where you found little, say so. A short question gets a real search and a short sourced answer in chat. This comes before any line that asks you for a recommendation. Questions about our own projects, boards and code are different: read or measure the real thing, and a proposal about our own work says which of that evidence it rests on.";
+
 /** Owner 26 Dec: a request forwarded in one thin sentence comes back as thin work. */
 export const BRIEF_LINE =
   "A short message can be big work. When the owner asks for a presentation, research, a plan, a design or a feature, first read what the project and earlier messages already say about it, then write the request as a brief: the owner's own words, who it is for, what it must achieve, the material to use and where it is, what would make it fail, and what is still unknown so the project's agent asks about it. Never shrink the request, set a step limit or prescribe a format the owner did not ask for. When you answer a question yourself, read enough to be right and say what you did not check.";
@@ -651,6 +655,7 @@ export function projectChatPrompt(
       topicCard(root, ray, projectId, chat.topic?.card),
       FOLLOW_THROUGH,
       depthLine(true),
+      RESEARCH_LINE,
       BATCH_LINE,
       DELIVERY_LINE,
       APP_SERVICE_LINE,
@@ -714,6 +719,7 @@ export function projectChatPrompt(
       : "Use the supplied tools for files and commands. Keep code and document changes in this checkout. Other chats may be working in parallel.",
     FOLLOW_THROUGH,
     depthLine(false),
+    RESEARCH_LINE,
     BATCH_LINE,
     DOCUMENT_REPLY,
     "For completed code or document edits, run the relevant checks, commit only your changes on this chat's branch, and report what you verified. Leave integration and card status to the workspace.",
@@ -997,6 +1003,7 @@ function workspaceAgentPrompt(
     "When the owner asks for work, send each project concerned one project_message, rewritten so it stands alone for that agent. Then reply in a few lines: what you answered, or which project got which request. Each project's agent replies in its own chat.",
     FOLLOW_THROUGH,
     BRIEF_LINE,
+    RESEARCH_LINE,
     BATCH_LINE,
     PLAIN_REPLY_LINE,
     DOCUMENT_REPLY,
