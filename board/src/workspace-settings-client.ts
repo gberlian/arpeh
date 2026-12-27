@@ -45,6 +45,10 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
     <div class="model-default-row"><span>Claude</span><select name="claude-model" aria-label="Claude model for new workspaces" data-no-translate></select><select name="claude-effort" aria-label="Claude thinking level for new workspaces"></select></div>
     <div class="model-default-row"><span>GPT</span><select name="codex-model" aria-label="GPT model for new workspaces" data-no-translate></select><select name="codex-effort" aria-label="GPT thinking level for new workspaces"></select></div>
     <output role="status"></output></form>
+  <form id="speech-service" hidden><p>Dictation</p>
+    <span data-speech-state></span>
+    <div class="speech-service-row"><input name="key" type="password" autocomplete="new-password" aria-label="Fish Audio key" placeholder="Fish Audio key"><button type="submit">Save key</button><button type="button" class="quiet" data-speech-remove hidden>Remove key</button></div>
+    <output role="status"></output></form>
 </section>
 <section id="settings-sharing" role="tabpanel" aria-labelledby="settings-sharing-tab" hidden>
 <form id="team-address-form"><div class="settings-fields">
@@ -155,6 +159,11 @@ body.in-project nav.top #open-workspace-settings { display:none; }
 #workspace-model-lists dt { overflow-wrap:anywhere; }
 #workspace-model-lists dd { margin:0 0 8px; color:var(--mute); }
 #model-defaults:not([hidden]) { display:grid; gap:6px; margin-top:16px; padding-top:12px; border-top:1px solid var(--rule); }
+#speech-service:not([hidden]) { display:grid; gap:6px; margin-top:16px; padding-top:12px; border-top:1px solid var(--rule); }
+#speech-service p { margin:0 0 2px; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
+.speech-service-row { display:flex; flex-wrap:wrap; gap:8px; }
+.speech-service-row input { flex:1 1 180px; min-width:0; box-sizing:border-box; padding:5px 8px; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:6px; font:inherit; }
+@media (pointer:coarse) { .speech-service-row input { font-size:16px; } }
 #model-defaults p { margin:0 0 2px; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
 .model-default-row { display:grid; grid-template-columns:6ch minmax(0,1fr) minmax(0,9rem); gap:8px; align-items:center; }
 #model-defaults select { min-width:0; padding:4px; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; }

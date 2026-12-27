@@ -1028,9 +1028,27 @@ In the chat box, the requirement box, a card's words and the New workspace form,
 
 ## Dictating a message or a decision answer
 
-The chat box and every answer field in the decision window use one microphone, so starting a recording in one field ends the one in another.
+The chat box and every answer field in the decision window use one microphone, so starting a recording in one field ends the one in another. The recording lasts until the microphone is pressed again, the page is left, the text is changed by hand, or 10 minutes pass without a new word. Send pressed while speaking waits for the last words.
 
 ![[../../board/src/client/dictation.ts#createDictation]]
+
+The page sends the microphone to the board in numbered pieces. A piece the board did not confirm is sent again, and after a board restart the unfinished phrase is too.
+
+![[../../board/src/client/microphone.ts#openMicrophone]]
+
+![[../../board/src/dictation-routes.ts#handleDictation]]
+
+The board passes the audio to Fish Audio through the voice-jsx-ai package. A recording of up to 5 minutes is read once more as a whole when it ends.
+
+![[../../board/src/dictation-routes.ts#finish]]
+
+The browser's own recognition takes over without a key, when Fish Audio refuses, or when the account has no more than the reserve left for the bots that share it.
+
+![[../../board/src/dictation-routes.ts#creditOf]]
+
+The owner saves the key in Settings › Subscriptions › Dictation. It is kept in `speech.json` in the board's installation folder.
+
+![[../../board/src/dictation-routes.ts#handleSpeechService]]
 
 ## Answering and changing a decision
 

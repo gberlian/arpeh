@@ -17186,6 +17186,7 @@ export async function mountWorkspaceLegacy({
     workspaceConnection = connection;
     workspaceModelTools.hidden = !connection.provider;
     if (connection.provider) void loadModelDefaults();
+    void loadSpeechService();
     drawWorkspaceSubscriptions();
   }
   // Owner 11 Dec: one shared list of every connected subscription, Claude and ChatGPT together; adding one asks the provider.
@@ -18117,6 +18118,70 @@ export async function mountWorkspaceLegacy({
         out.classList.add("bad");
       }
     };
+  }
+  // The key of the speech service: only the owner of the board sees this form, and the key never comes back.
+  const speechForm = () => document.getElementById("speech-service");
+  function drawSpeechService(data) {
+    const form = speechForm();
+    form.hidden = false;
+    form.querySelector("[data-speech-state]").textContent = !data.set
+      ? "Uses the browser's own recognition. Add a Fish Audio key to use the recognition VelenieBot has."
+      : {
+          ready: "Uses Fish Audio.",
+          low: "The Fish Audio account is low on credit, so dictation uses the browser's own recognition.",
+          refused:
+            "Fish Audio does not accept the saved key, so dictation uses the browser's own recognition.",
+        }[data.state] ||
+        "Fish Audio does not answer now, so dictation uses the browser's own recognition.";
+    form.querySelector("[data-speech-remove]").hidden = !data.set;
+  }
+  async function loadSpeechService() {
+    const form = speechForm();
+    if (!form || access) return;
+    try {
+      const r = await fetch("/api/board/speech-service", { cache: "no-store" });
+      if (!r.ok) throw Error();
+      drawSpeechService(await r.json());
+    } catch {
+      form.hidden = true;
+    }
+  }
+  async function saveSpeechKey(key, done) {
+    const form = speechForm(),
+      out = form.querySelector("output"),
+      buttons = form.querySelectorAll("button");
+    out.classList.remove("bad");
+    out.textContent = key ? "Testing the key\u2026" : "Removing\u2026";
+    buttons.forEach((b) => (b.disabled = true));
+    try {
+      const r = await withPageToken(
+        "/api/board/speech-service",
+        JSON.stringify({ key }),
+        AbortSignal.timeout(20000),
+      );
+      const data = await r.json();
+      if (!r.ok) throw Error(data.error || "Could not save the key.");
+      form.elements.namedItem("key").value = "";
+      drawSpeechService(data);
+      dictation.refresh();
+      out.textContent = done;
+    } catch (error) {
+      out.textContent = error.message;
+      out.classList.add("bad");
+    } finally {
+      buttons.forEach((b) => (b.disabled = false));
+    }
+  }
+  if (speechForm()) {
+    speechForm().onsubmit = (e) => {
+      e.preventDefault();
+      const field = speechForm().elements.namedItem("key"),
+        key = field.value.trim();
+      if (!key) return field.focus();
+      void saveSpeechKey(key, "Fish Audio accepted the key. It is saved.");
+    };
+    speechForm().querySelector("[data-speech-remove]").onclick = () =>
+      void saveSpeechKey("", "The key is removed.");
   }
   workspaceChatSettings.onsubmit = (e) => e.preventDefault();
   workspaceChatSettings.onchange = async (e) => {

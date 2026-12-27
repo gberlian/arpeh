@@ -99,7 +99,12 @@ import {
   handlePersonalChats,
   PERSONAL_CHAT_ROUTE,
 } from "./personal-chat-routes.ts";
-import { DICTATION_ROUTE, handleDictation } from "./dictation-routes.ts";
+import {
+  DICTATION_ROUTE,
+  handleDictation,
+  handleSpeechService,
+  SPEECH_SERVICE_ROUTE,
+} from "./dictation-routes.ts";
 import { personalFolders, personalRoot } from "./harness/personal-agent.ts";
 import { endHold } from "./harness/restart-hold.ts";
 import {
@@ -1439,6 +1444,17 @@ async function serveBoard(
         !team && !member,
         fullAccess,
       );
+    } else if (p === SPEECH_SERVICE_ROUTE) {
+      r =
+        team || member
+          ? Response.json({ error: "Forbidden" }, { status: 403 })
+          : await handleSpeechService(
+              await request(req),
+              req.headers.origin === selfOrigin &&
+                decisions.hasToken(
+                  String(req.headers["x-decision-token"] || ""),
+                ),
+            );
     } else if (p === DICTATION_ROUTE) {
       r = await handleDictation(
         await request(req),

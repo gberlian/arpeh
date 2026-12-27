@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -447,6 +448,65 @@ test("dictation keeps every word through faults, falls back to the browser and n
         expect(sent()).toEqual(["W1 W2 W3"]);
         expect(await value(page)).toBe("");
         console.log("send while speaking: ok");
+
+        // The owner's key in Settings: a wrong one changes nothing, a good one is saved and never shown, a teammate has no access.
+        const saved = path.join(board, "../../../data/speech.json");
+        const kept = () => JSON.parse(readFileSync(saved, "utf8")).key;
+        expect(kept()).toBe(KEY);
+        expect(
+          await mate.evaluate(
+            async () => (await fetch("/api/board/speech-service")).status,
+          ),
+        ).toBe(403);
+        await page.$eval("#open-workspace-settings", (e) =>
+          (e as HTMLElement).click(),
+        );
+        await page.locator("#settings-subscriptions-tab").click();
+        await page.waitForSelector("#speech-service", { visible: true });
+        const says = (selector: string, text: string) =>
+          page.waitForFunction(
+            (q, t) => document.querySelector(q)?.textContent?.includes(t),
+            { timeout: 15_000 },
+            "#speech-service " + selector,
+            text,
+          );
+        await says("[data-speech-state]", "Uses Fish Audio.");
+        const enter = async (key: string) => {
+          await page.$eval("#speech-service input", (e) => {
+            (e as HTMLInputElement).value = "";
+          });
+          await page.type("#speech-service input", key);
+          await page.locator("#speech-service button[type=submit]").click();
+        };
+        await enter("a-wrong-key");
+        await says("output", "did not accept this key");
+        expect(kept()).toBe(KEY);
+        await enter(KEY);
+        await says("output", "It is saved");
+        expect(kept()).toBe(KEY);
+        expect(statSync(saved).mode & 0o777).toBe(0o600);
+        expect(
+          await page.$eval(
+            "#speech-service input",
+            (e) => (e as HTMLInputElement).value,
+          ),
+        ).toBe("");
+        expect(await page.content()).not.toContain(KEY);
+        expect(
+          await page.evaluate(async () =>
+            (await fetch("/api/board/speech-service")).text(),
+          ),
+        ).toBe('{"set":true,"state":"ready"}');
+        await page.$eval("#speech-service", (e) => e.scrollIntoView());
+        await page.screenshot({ path: path.join(shots, "settings.png") });
+        await page.setViewport({ width: 390, height: 844 });
+        await page.$eval("#speech-service", (e) => e.scrollIntoView());
+        await page.screenshot({ path: path.join(shots, "settings-phone.png") });
+        await page.setViewport({ width: 1280, height: 800 });
+        await page.locator("#speech-service [data-speech-remove]").click();
+        await says("[data-speech-state]", "browser's own recognition");
+        expect(existsSync(saved)).toBe(false);
+        console.log("key in settings: ok");
         expect(errors).toEqual([]);
       },
       {

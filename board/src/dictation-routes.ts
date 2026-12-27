@@ -1,11 +1,12 @@
 /** Dictation through the speech service VelenieBot uses. The page sends its microphone here in small pieces and gets the
  * text so far with every answer, so a dropped connection only delays words: what was not received is sent again.
  * The key stays in speech.json of this installation and never reaches the page. */
-import { readFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { steadyEar, type EarSession } from "voice-jsx-ai";
 import { fishEar, fishTranscribe } from "voice-jsx-ai/fish";
 import { installDir } from "./config.ts";
+import { customKey } from "./harness/custom-urls.ts";
 
 export const DICTATION_ROUTE = "/api/board/dictation";
 /** Dollars left for the bots that use the same speech account. */
@@ -45,7 +46,7 @@ function speech(): Speech | null {
   }
 }
 
-type Credit = "ready" | "low" | "unknown";
+type Credit = "ready" | "low" | "refused" | "unknown";
 let credit: { key: string; at: number; state: Promise<Credit> } | undefined;
 /** Whether the account has more than the reserve, asked at most once a minute. */
 function creditOf(own: Speech): Promise<Credit> {
@@ -61,7 +62,8 @@ function creditOf(own: Speech): Promise<Credit> {
         },
       )
         .then(async (r): Promise<Credit> => {
-          if (r.status === 401 || r.status === 402) return "low";
+          if (r.status === 401 || r.status === 403) return "refused";
+          if (r.status === 402) return "low";
           const left = Number(((await r.json()) as { credit?: string }).credit);
           if (!r.ok || !Number.isFinite(left)) return "unknown";
           return left > (own.reserve ?? RESERVE) ? "ready" : "low";
@@ -221,7 +223,13 @@ export async function handleDictation(
       r.audio?.push(audio);
       r.ear?.audio(audio);
     }
-    if (!own || r.off || state === "low" || r.size > LONGEST * r.rate * 2) {
+    if (
+      !own ||
+      r.off ||
+      state === "low" ||
+      state === "refused" ||
+      r.size > LONGEST * r.rate * 2
+    ) {
       const text = textOf(r);
       close(id);
       return Response.json({ state: "off", text });
@@ -236,4 +244,53 @@ export async function handleDictation(
     sealedAt: r.sealedAt,
     draft: r.draft,
   });
+}
+
+export const SPEECH_SERVICE_ROUTE = "/api/board/speech-service";
+
+/** The owner's Settings. GET: whether a key is saved and usable. POST {key}: saved only after the service accepts it; an
+ * empty key removes it. No answer contains the key. */
+export async function handleSpeechService(
+  req: Request,
+  trusted: boolean,
+): Promise<Response> {
+  const status = async () => {
+    const own = speech();
+    return Response.json({
+      set: !!own,
+      state: own ? await creditOf(own) : "unknown",
+    });
+  };
+  if (req.method === "GET") return status();
+  if (req.method !== "POST")
+    return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
+  if (!trusted) return Response.json({ error: "Forbidden" }, { status: 403 });
+  const file = path.join(installDir(), "speech.json"),
+    old = speech();
+  try {
+    const body = (await req.json().catch(() => ({}))) as { key?: unknown };
+    if (body.key === "") {
+      rmSync(file, { force: true });
+      return status();
+    }
+    const next: Speech = { ...old, key: customKey(body.key) };
+    const answer = await fetch(
+      (next.url ?? "https://api.fish.audio") + "/wallet/self/api-credit",
+      {
+        headers: { Authorization: "Bearer " + next.key },
+        signal: AbortSignal.timeout(8000),
+      },
+    ).catch(() => null);
+    if (answer?.status === 401 || answer?.status === 403)
+      throw Error("Fish Audio did not accept this key. Nothing was saved.");
+    if (!answer || (!answer.ok && answer.status !== 402))
+      throw Error("Fish Audio did not answer. Nothing was saved; try again.");
+    const temp = file + "." + crypto.randomUUID();
+    writeFileSync(temp, JSON.stringify(next) + "\n", { mode: 0o600 });
+    renameSync(temp, file);
+    credit = undefined;
+    return status();
+  } catch (error) {
+    return Response.json({ error: (error as Error).message }, { status: 400 });
+  }
 }

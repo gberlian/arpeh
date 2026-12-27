@@ -567,6 +567,7 @@ export function createDictation(
     cancel,
     finish,
     languageChanged,
+    refresh,
     target: () => session?.target,
   };
 }
