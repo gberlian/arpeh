@@ -81,10 +81,7 @@ export const DELIVERY_BOARD_CSS = `
 .project-details .pane-bar .pane-heading { margin:0; }
 .fold-head { cursor:pointer; list-style:none; } .fold-head::-webkit-details-marker { display:none; }
 .fold-head::before { content:"▸"; width:12px; color:var(--mute); } details[open] > .fold-head::before { content:"▾"; }
-.uploads { margin:0 0 14px; } .uploads[hidden], [data-services-pane][hidden] { display:none; }
-.uploads > details { border-bottom:1px solid var(--rule); padding-bottom:8px; } .uploads .pane-heading { margin:6px 0; }
-.uploads input[type=search] { width:100%; height:34px; padding:0 11px; font:inherit; color:var(--text); background:var(--ink); border:1px solid var(--rule); border-radius:7px; }
-[data-services-pane] { margin-bottom:28px; }
+.uploads input[type=search] { width:100%; margin:0 0 8px; height:34px; padding:0 11px; font:inherit; color:var(--text); background:var(--ink); border:1px solid var(--rule); border-radius:7px; }
 .project-details .ws-group-title { margin:0 0 2px; color:var(--text); font-size:calc(17px * var(--font-scale)); font-weight:600; letter-spacing:0; text-transform:none; }
 .project-details .ws-group + .ws-group { margin-top:28px; }
 .project-details .pane-bar + .ws-group { margin-top:20px; }

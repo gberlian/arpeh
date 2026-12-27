@@ -47,7 +47,7 @@ test(
       for (const [selector, tab] of [
         ["[data-project-board]", "Overview"],
         ["[data-project-detail=documents]", "Documents"],
-        ["[data-project-detail=code]", "Repo & services"],
+        ["[data-project-detail=code]", "Repo"],
       ] as const) {
         await page.click(selector);
         await Bun.sleep(300);

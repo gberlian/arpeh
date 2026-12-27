@@ -14,7 +14,7 @@ import {
 } from "./topics.tsx";
 import { clock, silent, watchCommand, showOutput } from "./live-command";
 import { watchAssignments, assignPicker } from "./assignments";
-import { showUploads } from "./uploads";
+import { readUploads, showUploads } from "./uploads";
 import { CommitList } from "./pane-parts";
 import { documentSummary, plainText } from "./document-summary";
 import { watchSent } from "./sent-status";
@@ -11443,6 +11443,7 @@ export async function mountWorkspaceLegacy({
       await loadParallelChat();
     }
     void loadParallelChats();
+    if (images?.length) void loadUploads();
   }
   /** A card's topic is made by the first message about it, so looking through cards leaves nothing behind. */
   async function sendFirstCardMessage(card, project, text, state, images) {
@@ -13239,7 +13240,12 @@ export async function mountWorkspaceLegacy({
     parallelLoading = 0;
     activeChat = chatSignature = producedStates = linkedTurnShown = "";
     activeChatData = lastFeed = null;
-    loading = docsBusy = servicesLoading = false;
+    loading =
+      docsBusy =
+      servicesLoading =
+      uploadsLoading =
+      uploadsFailed =
+        false;
     refill(taskDrafts, kept.tasks);
     refill(detailCache, kept.details);
     for (const map of [taskErrors, detailRequests, documentPreviews])
@@ -13248,11 +13254,11 @@ export async function mountWorkspaceLegacy({
     closedResults = storedSet("board-closed-" + ray);
     SHARED = {};
     sharedBusy = {};
-    DOCS = workspaceRepo = boardServices = quotaData = null;
+    DOCS = workspaceRepo = boardServices = uploads = quotaData = null;
     workspaceRepoError = boardServicesError = serverError = quotaProvider = "";
     serverServices = [];
     publicApps = [];
-    servicesCheckedAt = 0;
+    servicesCheckedAt = uploadsCheckedAt = 0;
     selectedProject = "";
     try {
       selectedProject = sessionStorage.getItem("board-project-" + ray) || "";
@@ -13280,6 +13286,7 @@ export async function mountWorkspaceLegacy({
     void loadWorkspaceAgent();
     void loadParallelChats();
     void loadQuota();
+    loadTabFacts();
   }
   /** Owner 26 Dec: a workspace, a project or a card opens here, in its chat unless another tab is asked for. The page
    * stays, so nothing on the left moves and what was typed waits in the item it was typed in. */
@@ -14536,10 +14543,22 @@ export async function mountWorkspaceLegacy({
   const uploadsHost = Object.assign(document.createElement("section"), {
     className: "uploads",
   });
+  // What the Files and Services tabs hold, read when a workspace opens.
+  let uploads = null,
+    uploadsFailed = false,
+    uploadsLoading = false,
+    uploadsCheckedAt = 0,
+    publicApps = [],
+    boardServices = null,
+    boardServicesError = "",
+    serverServices = [],
+    serverError = "",
+    servicesLoading = false,
+    servicesCheckedAt = 0;
   let projectDetail =
       !history.state?.pane || history.state.pane === "overview"
         ? "chat"
-        : movedPane(history.state.pane),
+        : history.state.pane,
     checkSession = null;
   const detailCache = new Map();
   const detailRequests = new Set();
@@ -15554,10 +15573,6 @@ export async function mountWorkspaceLegacy({
       <p class="bad" id="project-skills-error" role="status" />,
     ];
   }
-  /** Files and Services had tabs of their own until 26 Dec; an older link opens the tab that holds them now. */
-  function movedPane(kind) {
-    return kind === "files" ? "documents" : kind === "services" ? "code" : kind;
-  }
   /** What the selected item can show. A requirement is one page, with its own decisions and documents on it. */
   function paneFits(kind) {
     const card = !workspaceView && !!selectedCard;
@@ -15567,21 +15582,22 @@ export async function mountWorkspaceLegacy({
     if (kind === "overview") return true;
     if (deliveryData && !deliveryData.projects.length) return false;
     return (
-      ["decisions", "documents", "code"].includes(kind) ||
+      ["decisions", "documents", "files", "code", "services"].includes(kind) ||
       (kind === "skills" && !workspaceView)
     );
   }
-  /** Whether an item had a decision when this browser last saw it, so its tab neither vanishes nor arrives late on load. */
-  function hadDecisions(place, now) {
+  /** Whether an item had something for a tab when this browser last saw it, so the tab neither vanishes nor arrives late on load. */
+  function heldBefore(tab, place, now) {
+    const key = "board-has-" + tab;
     let kept = [];
     try {
-      kept = JSON.parse(localStorage.getItem("board-has-decisions") || "[]");
+      kept = JSON.parse(localStorage.getItem(key) || "[]");
     } catch {}
     const before = kept.includes(place);
     if (now === undefined || now === before) return before;
     try {
       localStorage.setItem(
-        "board-has-decisions",
+        key,
         JSON.stringify(
           now
             ? [...kept, place].slice(-300)
@@ -15591,29 +15607,39 @@ export async function mountWorkspaceLegacy({
     } catch {}
     return now;
   }
-  /** A tab stands in the row while it has something to show or is the one open. Owner 26 Dec: 20 of 56 projects had no
-   * decision, and Skills is opened rarely; both are in the project's menu. While a workspace loads its row stays as it is. */
+  /** Whether the selected item has something for a tab; undefined while that is not known. */
+  function tabHolds(tab, project) {
+    if (!workspaceView && !project) return undefined;
+    if (tab === "decisions")
+      return !P || P.loading
+        ? undefined
+        : workspaceView
+          ? (P.decisionInbox || []).some((item) => item.decision)
+          : projectDecisions(project).length > 0;
+    if (tab === "files")
+      return uploads ? placeUploads(project).length > 0 : undefined;
+    if (placeServices(project).length) return true;
+    return servicesCheckedAt && !boardServicesError && !serverError
+      ? false
+      : undefined;
+  }
+  /** A tab stands in the row while it has something to show or is the one open. Owner 27 Dec: Files and Services are tabs
+   * of their own, only where there is something in them; Skills is in the project's menu. While a workspace loads its row
+   * stays as it is. */
   function tabStands(tab, project) {
     if (!paneFits(tab)) return false;
     if (tab === shownPane()) return true;
     if (tab === "skills") return false;
-    if (tab !== "decisions") return true;
-    const place = workspaceView ? RAY : project?.id;
-    if (!place || !P || P.loading) return !!place && hadDecisions(place);
-    return hadDecisions(
-      place,
-      workspaceView
-        ? (P.decisionInbox || []).some((item) => item.decision)
-        : projectDecisions(project).length > 0,
-    );
+    if (!["decisions", "files", "services"].includes(tab)) return true;
+    const place = workspaceView ? RAY : project?.id || selectedProject;
+    return !!place && heldBefore(tab, place, tabHolds(tab, project));
   }
-  function fitPane(pane) {
-    const kind = movedPane(pane);
+  function fitPane(kind) {
     if (paneFits(kind)) return kind;
     if (kind === "check") return "overview";
     return !workspaceView &&
       selectedCard &&
-      ["overview", "decisions", "documents"].includes(kind)
+      ["overview", "decisions", "documents", "files"].includes(kind)
       ? "check"
       : "chat";
   }
@@ -15696,8 +15722,12 @@ export async function mountWorkspaceLegacy({
       else projectDetails.replaceChildren();
       return;
     }
-    if (kind === "code") {
-      drawRepoPane(project);
+    if (kind === "services") {
+      drawServices(project);
+      return;
+    }
+    if (kind === "files") {
+      drawUploads(project);
       return;
     }
     const nodes = tradNodes(...detailNodes(project, kind));
@@ -15725,7 +15755,6 @@ export async function mountWorkspaceLegacy({
         }
       }
     }
-    if (kind === "documents") drawUploads(project);
     if (!access && kind === "documents") {
       if (workspaceView)
         for (const group of projectDetails.querySelectorAll(
@@ -15745,13 +15774,14 @@ export async function mountWorkspaceLegacy({
     project = selectedProject,
     one = false,
   ) {
-    // What runs from the repository is read together with it.
-    if (
-      kind === "code" &&
-      !one &&
-      (force || Date.now() - servicesCheckedAt > 15000)
-    )
-      void loadServices();
+    if (kind === "services") {
+      if (force || Date.now() - servicesCheckedAt > 15000) void loadServices();
+      return;
+    }
+    if (kind === "files") {
+      if (force || Date.now() - uploadsCheckedAt > 4000) void loadUploads();
+      return;
+    }
     // Owner 19 Dec: the workspace view's Repo tab is the workspace repository plus one line per project.
     if (kind === "code" && workspaceView && !one) {
       void loadWorkspaceRepo();
@@ -15803,7 +15833,7 @@ export async function mountWorkspaceLegacy({
     if (kind === "chat" && beside) return;
     if (kind !== "chat" && !beside) cancelChatDictation();
     if (TASK_BOARD) return;
-    projectDetail = movedPane(kind);
+    projectDetail = kind;
     projectDetails.scrollTop = 0;
     setMobilePane("agents");
     void loadProjectDetail(true);
@@ -17131,13 +17161,6 @@ export async function mountWorkspaceLegacy({
       }),
     ];
   }
-  let publicApps = [],
-    boardServices = null,
-    boardServicesError = "",
-    serverServices = [],
-    serverError = "",
-    servicesLoading = false,
-    servicesCheckedAt = 0;
   async function loadServices() {
     if (servicesLoading) return;
     servicesLoading = true;
@@ -17235,55 +17258,83 @@ export async function mountWorkspaceLegacy({
     );
   }
   // Owner 26 Dec: a status check replaced the whole list up to three times, and a click made in that moment was lost.
-  // What runs and the repository it runs from share this tab; each half keeps its rows in place while the other loads.
-  function drawRepoPane(project) {
-    let services = projectDetails.querySelector(
-        ":scope > [data-services-pane]",
-      ),
-      repo = projectDetails.querySelector(":scope > [data-repo-pane]");
-    if (!services || !repo) {
-      services = document.createElement("div");
-      services.setAttribute("data-services-pane", "");
-      repo = document.createElement("div");
-      repo.setAttribute("data-repo-pane", "");
-      projectDetails.replaceChildren(services, repo);
+  // The rows stay in place and only what changed in them is drawn.
+  function drawServices(project) {
+    let list = projectDetails.firstElementChild;
+    if (!list?.hasAttribute("data-services-pane")) {
+      list = document.createElement("div");
+      list.setAttribute("data-services-pane", "");
+      projectDetails.replaceChildren(list);
     }
     projectDetails.rendered = null;
-    const rows = servicesNodes(project).filter(Boolean);
-    services.hidden = !rows.length;
-    tradRender(<div>{rows}</div>, services);
-    const nodes = tradNodes(...detailNodes(project, "code")),
-      drawn = nodesSignature(nodes);
-    if (repo.rendered !== drawn) {
-      repo.replaceChildren(...nodes);
-      repo.rendered = drawn;
+    tradRender(<div>{servicesNodes(project).filter(Boolean)}</div>, list);
+  }
+  const uploadsScope = () =>
+    access ? "/api/team/project" : "/api/rays/" + encodeURIComponent(RAY);
+  async function loadUploads() {
+    if (uploadsLoading) return;
+    uploadsLoading = true;
+    const at = RAY;
+    try {
+      const items = await readUploads(uploadsScope());
+      if (at !== RAY) return;
+      uploads = items;
+      uploadsFailed = false;
+    } catch {
+      if (at === RAY) uploadsFailed = true;
+    } finally {
+      if (at === RAY) {
+        uploadsLoading = false;
+        uploadsCheckedAt = Date.now();
+        renderProjectDetails();
+      }
     }
   }
-  /** Documents tab: the files people attached in chat, folded under its bar. */
-  function drawUploads(project) {
-    if (uploadsHost.parentElement !== projectDetails) {
-      const bar = projectDetails.querySelector(":scope > .pane-bar");
-      if (bar) bar.after(uploadsHost);
-      else projectDetails.prepend(uploadsHost);
-    }
-    showUploads(
-      uploadsHost,
-      RAY,
-      workspaceView ? "" : project.id,
-      access ? "/api/team/project" : undefined,
+  /** Reads what the Files and Services tabs would hold, so each stands in the row only where it has something. */
+  function loadTabFacts() {
+    if (TASK_BOARD) return;
+    if (Date.now() - uploadsCheckedAt > 14000) void loadUploads();
+    if (!access && Date.now() - servicesCheckedAt > 60000) void loadServices();
+  }
+  /** The files attached in the chats of the selected project, or of the whole workspace. */
+  function placeUploads(project) {
+    return (uploads || []).filter(
+      (item) => workspaceView || item.project === project?.id,
     );
   }
-  function servicesNodes(project) {
-    const groups = new Map();
-    for (const service of foldForwards(
+  function drawUploads(project) {
+    if (projectDetails.firstElementChild !== uploadsHost)
+      projectDetails.replaceChildren(uploadsHost);
+    projectDetails.rendered = null;
+    showUploads(uploadsHost, {
+      place: workspaceView ? RAY : project.id,
+      ray: RAY,
+      scope: uploadsScope(),
+      items: uploads && placeUploads(project),
+      failed: uploadsFailed,
+      projectTitle: (id) =>
+        (workspaceView &&
+          deliveryData?.projects.find((item) => item.id === id)?.title) ||
+        "",
+    });
+  }
+  /** What runs from the selected project, or from the whole workspace, each with the project it belongs to. */
+  function placeServices(project) {
+    return foldForwards(
       foldPublished([
         ...publicApps,
         ...serverServices,
         ...(boardServices || []),
       ]),
-    )) {
-      const owner = serviceProject(service);
-      if (!workspaceView && owner?.id !== project.id) continue;
+    )
+      .map((service) => ({ service, owner: serviceProject(service) }))
+      .filter(
+        ({ owner }) => workspaceView || (!!project && owner?.id === project.id),
+      );
+  }
+  function servicesNodes(project) {
+    const groups = new Map();
+    for (const { service, owner } of placeServices(project)) {
       const key = owner?.id || "workspace";
       if (!groups.has(key))
         groups.set(key, {
@@ -17293,15 +17344,8 @@ export async function mountWorkspaceLegacy({
         });
       groups.get(key).services.push(service);
     }
-    if (!groups.size && !boardServicesError && !serverError) return [];
     const nodes = [
       <div key="bar" class="pane-bar">
-        <h3 key="title" class="pane-heading">
-          Services{" "}
-          <small>
-            {[...groups.values()].reduce((n, g) => n + g.services.length, 0)}
-          </small>
-        </h3>
         {servicesChecked() && !servicesLoading ? (
           <small key="checked" class="mute">
             {"Checked " +
@@ -17327,7 +17371,10 @@ export async function mountWorkspaceLegacy({
           {[boardServicesError, serverError].filter(Boolean).join(" ")}
         </p>,
       );
-    if (groups.size)
+    if (
+      groups.size ||
+      (!servicesLoading && boardServices && !boardServicesError && !serverError)
+    )
       nodes.push(
         ...serviceGroups([...groups.values()], (list) =>
           serviceRowNodes({ projects: [{ ray: list[0].ray, services: list }] }),
@@ -17747,6 +17794,8 @@ export async function mountWorkspaceLegacy({
     loadShared("workers");
     setInterval(whenShown(loadChat), 2000);
   }
+  loadTabFacts();
+  setInterval(whenShown(loadTabFacts), 15000);
   setInterval(whenShown(load), 15000);
   setInterval(whenShown(loadDeliveryBoard), 2000);
   setInterval(

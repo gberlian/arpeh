@@ -786,7 +786,7 @@ globalThis.fetch=async (url, options)=>{
             ),
           ).toBeGreaterThan(0);
           const ownerActions =
-            "#open-workspace-settings,#workspace-location,.task-add,[data-new-delivery],.card-menu,#project-connect,[data-project-detail=code],[data-project-detail=skills],#reset-project-chat,#result-edit-tab,.gear";
+            "#open-workspace-settings,#workspace-location,.task-add,[data-new-delivery],.card-menu,#project-connect,[data-project-detail=code],[data-project-detail=services],[data-project-detail=skills],#reset-project-chat,#result-edit-tab,.gear";
           // Both the chat and Overview are in sight at once on desktop.
           {
             await tab.click("[data-project-board]");

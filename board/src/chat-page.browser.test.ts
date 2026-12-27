@@ -1252,7 +1252,7 @@ test("switches subscription in place and keeps the draft and explicit thinking c
   }
 }, 35000);
 
-test("Repo & services is one tab, Skills opens from the project menu and Settings opens only on the workspace view", async () => {
+test("Repo is a tab of its own, Skills opens from the project menu and Settings opens only on the workspace view", async () => {
   intercept = async (r, u) => {
     if (!/\/api\/rays\/[^/]+\/repo(\?|$)/.test(u)) return false;
     r.respond({
@@ -1290,13 +1290,13 @@ test("Repo & services is one tab, Skills opens from the project menu and Setting
           'getComputedStyle(document.getElementById("open-workspace-settings")).display',
         ),
       ).toBe("none");
-      // A board without decisions has no Decisions tab, so this test holds with and without it.
+      // Decisions, Files and Services stand only where there is something in them, so this test holds with and without them.
       expect(
         (
           (await page.evaluate(
             'Array.from(document.querySelectorAll("#project-detail-tabs button")).filter(e => e.getClientRects().length).map(e => e.dataset.projectDetail || "overview")',
           )) as string[]
-        ).filter((tab) => tab !== "decisions"),
+        ).filter((tab) => !["decisions", "files", "services"].includes(tab)),
       ).toEqual(["overview", "documents", "code"]);
       await page.evaluate(
         'document.querySelector("[data-project-detail=code]").click()',

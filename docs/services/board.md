@@ -18,16 +18,20 @@ On the left, one tree lists the workspaces the signed-in person can open, their 
 |---|---|---|
 | Overview | Purpose, questions that need you, agents at work, projects | Objective, purpose, failing and passing counts, questions that need you, agents at work, what recent replies changed, Result, requirements |
 | Decisions | The same three groups for every project | Questions waiting for you, choices already taken, answered |
-| Documents | Every project's documents and uploads | Its documents, with the files uploaded in chat folded above them |
-| Repo & services | What runs, the workspace repository, each project's last commit | What runs from it, its repository, its commits with a link to the reply that made each |
+| Documents | Every project's documents | Its documents |
+| Files | Files attached in any chat, with their project | Files attached in its chats |
+| Repo | The workspace repository, each project's last commit | Its repository, its commits with a link to the reply that made each |
+| Services | What runs from every project | What runs from it |
 
-A requirement card is one page: its text and status, the latest output, what the check proves, the command, the card's own decisions, changes and documents, and its runs. Decisions stands in the row once there is one. **Skills** and **New decision** are in the project's ⋯ menu.
+A requirement card is one page: its text and status, the latest output, what the check proves, the command, the card's own decisions, changes and documents, and its runs. Decisions, Files and Services stand in the row only where there is something in them. **Skills** and **New decision** are in the project's ⋯ menu.
 
 ![[../../board/src/client/workspace-legacy.tsx#paneFits]]
 
 ![[../../board/src/client/workspace-legacy.tsx#tabStands]]
 
-![[../../board/src/client/workspace-legacy.tsx#movedPane]]
+![[../../board/src/client/workspace-legacy.tsx#tabHolds]]
+
+![[../../board/src/client/workspace-legacy.tsx#loadTabFacts]]
 
 ![[../../board/src/client/workspace-legacy.tsx#shownPane]]
 
@@ -49,13 +53,9 @@ Documents finds a document by its title, file name or first lines. A row shows t
 
 ![[../../board/src/client/document-summary.ts#documentSummary]]
 
-Files uploaded in chat stand folded above the documents, and nothing shows when there are none:
+Services keeps its rows in place while their status is read again:
 
-![[../../board/src/client/uploads.tsx#showUploads]]
-
-What runs from a repository stands above it, only when something runs:
-
-![[../../board/src/client/workspace-legacy.tsx#drawRepoPane]]
+![[../../board/src/client/workspace-legacy.tsx#drawServices]]
 
 Commits are listed under the day they were made, each with the reply that made it:
 
@@ -862,7 +862,7 @@ The board runs its git commands one after another. On Bun 1.2.21 the end of a fi
 
 ![[../../board/src/git-queue.ts#next]]
 
-A Repo & services or Skills tab that gets no answer within 8 seconds says so and offers **Retry**.
+A Repo or Skills tab that gets no answer within 8 seconds says so and offers **Retry**.
 
 ![[../../board/src/client/workspace-legacy.tsx#loadProjectDetail]]
 
