@@ -230,17 +230,24 @@ function upgradeResult(before: Map<string, string>): string {
     now = services(),
     changed = [...before]
       .filter(([name, pid]) => now.get(name) !== pid)
-      .map(([name]) => name);
+      .map(([name]) => name),
+    back = [...now.keys()].filter((name) => !before.has(name));
   return (
-    "bgrun " +
-    version +
-    ", login entry " +
-    (/boot entry +installed/.test(boot) ? "installed" : "NOT installed") +
-    ", " +
-    (changed.length
-      ? "services with another process than before: " + changed.join(", ")
-      : "all " + before.size + " other services kept their process") +
-    ". "
+    [
+      "bgrun " +
+        version +
+        ", login entry " +
+        (/boot entry +installed/.test(boot) ? "installed" : "NOT installed") +
+        ".",
+      changed.length
+        ? "Services that stopped or restarted: " + changed.join(", ") + "."
+        : "Other services running before, all with the same process now: " +
+          before.size +
+          ".",
+      back.length ? "Services it started: " + back.join(", ") + "." : "",
+    ]
+      .filter(Boolean)
+      .join(" ") + " "
   );
 }
 
@@ -283,7 +290,7 @@ async function run(p: Plan) {
   const release = () =>
     bun(["board/src/wait-idle.ts", "--release", "--root", p.root]);
   let reused = "",
-    upgrade = "";
+    othersBefore: Map<string, string> | undefined;
   const unlock = await withRestartLock(installDir());
   const receipt = path.join(installDir(), "rollout-running.json");
   const alreadyLive = () => {
@@ -414,7 +421,7 @@ async function run(p: Plan) {
           );
           unlock();
           console.log("Board PID " + before + " -> " + after);
-          if (moved) console.log((upgrade = upgradeResult(others)));
+          if (moved) othersBefore = others;
           return after;
         }
       }
@@ -432,7 +439,7 @@ async function run(p: Plan) {
       await Bun.sleep(45_000);
       await bun(["scripts/rollout/measure.ts", p.base, p.ray, p.chat]);
       return (
-        upgrade +
+        (othersBefore ? upgradeResult(othersBefore) : "") +
         "Log and page times: " +
         p.stage +
         "/rollout.log, screenshots: " +
