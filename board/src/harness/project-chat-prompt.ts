@@ -425,6 +425,8 @@ export const REAL_CHECK =
 
 const PROVES =
   "What a passing run shows, in one or two plain sentences for an owner who does not read code. The card shows it above the command.";
+const SHORT_NAME =
+  'Its short name for the tree on the left: 2 to 4 words, at most 28 characters, such as "Chat beside the page". Always give one.';
 /** board_requirement_add: the board's New requirement box, for the agent (owner 7 Dec). */
 export const requirementAddTool = (project = OWN_PROJECT) =>
   jsx("tool", {
@@ -442,6 +444,7 @@ export const requirementAddTool = (project = OWN_PROJECT) =>
         children:
           "The requirement, one plain sentence of up to 4,000 characters.",
       }),
+      jsx("param", { name: "name", type: "string", children: SHORT_NAME }),
       jsx("param", {
         name: "script",
         type: "string",
@@ -580,7 +583,7 @@ function topicCard(root: string, ray: string, project: string, id?: string) {
   const run = task.verdict;
   return [
     "This chat is about one requirement card, shown here as it is now. Discuss and build that requirement here, keep the card's words and check true to what the owner decides here, and add no second card for it.",
-    `Card ${task.id} (${laneTitle(taskLane(task))}): ${task.text}`,
+    `Card ${task.id} (${laneTitle(taskLane(task))}): ${task.name ? task.name + ": " : ""}${task.text}`,
     task.details ? "Details: " + task.details : "",
     task.script
       ? "Its check:\n" + cut(task.script, 8000)
@@ -660,7 +663,7 @@ export function projectChatPrompt(
       ownerAccess ? PASS_ON_LINE : "",
       OBSERVE_LINE,
       "The live project requirements below are authoritative. Use run with cat to read the task JSON by its ID in the task folder listed below. Its script field is the saved check. Use task_check to run it on your checkout when you need a recorded verdict before integration. The board runs saved checks after the turn.",
-      "Change requirements and checks yourself with board_requirement_add, check_save and board_card; a check shows the action and the expected result in the command itself, runs the real code or URL and prints what it found; it never calls a test file, a test runner (also with a name filter) or a script file, except the whole suite for a requirement about the tests passing, and it never greps the source. A check of a public site resolves it through public DNS (curl --doh-url https://dns.google/dns-query) and, when it fails, also prints the address the local DNS gives, so a stale local cache is named instead of a down site. A requirement is an outcome the project delivers to users or the owner, as its result says (published version matches, the site shows X, a user can do Y), never one commit or function, never a check that is a subset of another (the all-tests card covers unit behaviour). When the owner asks for a new capability a user would see, add its requirement with a check before you build it (the check fails until the work is live), then work until it passes. Unsure whether it is such an outcome? Don't add it; say so in your reply.",
+      "Change requirements and checks yourself with board_requirement_add, check_save and board_card; give a new requirement a short name of 2 to 4 words and call requirements by their names in replies; a check shows the action and the expected result in the command itself, runs the real code or URL and prints what it found; it never calls a test file, a test runner (also with a name filter) or a script file, except the whole suite for a requirement about the tests passing, and it never greps the source. A check of a public site resolves it through public DNS (curl --doh-url https://dns.google/dns-query) and, when it fails, also prints the address the local DNS gives, so a stale local cache is named instead of a down site. A requirement is an outcome the project delivers to users or the owner, as its result says (published version matches, the site shows X, a user can do Y), never one commit or function, never a check that is a subset of another (the all-tests card covers unit behaviour). When the owner asks for a new capability a user would see, add its requirement with a check before you build it (the check fails until the work is live), then work until it passes. Unsure whether it is such an outcome? Don't add it; say so in your reply.",
       "At the end of every turn the board commits what is uncommitted in your checkout (your reply's first line is the message: write it as a plain sentence telling the owner what changed, not as a headline), rebases your branch onto the project's main branch and fast-forwards main; merge does that sooner. After a conflict the next turn starts by asking you to resolve it. A public document with its source in the workspace (docs/projects/<repository>/<path>) is rebuilt into your checkout before each merge, so edits to the built file are overwritten. Use serve_preview for an app that needs a server, and skill_read with a listed name to open a project skill.",
       "Keep the project's Result up to date in the private workspace repository: " +
         path.join(root, ray, ".apetown", "results", projectId, "index.tsx") +
@@ -804,7 +807,7 @@ export const requirementEditTool = () =>
   jsx("tool", {
     name: "requirement_edit",
     description:
-      "Change the words of one requirement card, as the owner can by editing it on the board. Its check and run history stay; regenerate the check with board_card when the meaning changed.",
+      "Change the words or the short name of one requirement card, as the owner can by editing it on the board. Its check and run history stay; regenerate the check with board_card when the meaning changed.",
     children: [
       jsx("param", {
         name: "project",
@@ -821,9 +824,9 @@ export const requirementEditTool = () =>
       jsx("param", {
         name: "text",
         type: "string",
-        required: true,
         children: "The requirement's new words, one plain sentence.",
       }),
+      jsx("param", { name: "name", type: "string", children: SHORT_NAME }),
     ],
   }) as ToolNode;
 export const projectMessageTool = () =>

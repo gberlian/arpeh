@@ -3,8 +3,8 @@ import { render } from "tradjs/client";
 import { quoteActions } from "./quote";
 import { wireDocumentLinks } from "./document-markdown.js";
 
-// Owner 24 Dec: one Read tab instead of Book and PDF. Every page is in the window from the start, so turning one only
-// shows another; hidden=until-found lets the browser's own Find reach the pages that are out of view.
+// Owner 27 Dec: the whole document is one text to scroll, with its contents beside it. A page is only a place in that
+// text: the arrow keys and the bar under it go from one to the next.
 type Options = {
   host: HTMLElement;
   /** The rendered documents, one element each; data-ref names the source its links are relative to. */
@@ -156,13 +156,25 @@ export function mountReader({
   );
   const links = [...nav.querySelectorAll("a")];
   let current = 0,
-    marked = -1;
+    marked = -1,
+    drawing = 0;
+  /** Where the last jump ended. The end of the text can stop it short of a last page, which is still the one asked for. */
+  let aimed: { page: number; top: number; target?: Element } | undefined;
 
   const folds = () => [
-    ...pages[current]!.querySelectorAll<HTMLDetailsElement>(
-      "details.reader-embed",
-    ),
+    ...text.querySelectorAll<HTMLDetailsElement>("details.reader-embed"),
   ];
+  const startOf = (element: Element) =>
+    element.getBoundingClientRect().top -
+    scroller.getBoundingClientRect().top +
+    scroller.scrollTop;
+  /** Folding changes the height of the text above the line being read; the line stays where it was. */
+  function keepPlace(change: () => void) {
+    const target = entries[marked]?.target ?? pages[current]!,
+      before = target.getBoundingClientRect().top;
+    change();
+    scroller.scrollTop += target.getBoundingClientRect().top - before;
+  }
   function drawBar() {
     const all = folds(),
       opened = all.every((fold) => fold.open),
@@ -207,7 +219,9 @@ export function mountReader({
             type="button"
             data-reader="folds"
             onClick={() => {
-              for (const fold of all) fold.open = !opened;
+              keepPlace(() => {
+                for (const fold of all) fold.open = !opened;
+              });
             }}
           >
             {opened ? "Fold all" : "Open all"}
@@ -217,19 +231,38 @@ export function mountReader({
       bar,
     );
   }
-  /** Marks the heading being read in the list and keeps it in the list's view. */
+  /** Marks the page and the heading being read in the list and keeps it in the list's view. */
   function mark() {
-    const top = scroller.getBoundingClientRect().top + 90;
-    let now = entries.findIndex((entry) => entry.page === current);
-    entries.forEach((entry, index) => {
-      if (
-        entry.page === current &&
-        entry.target !== pages[current] &&
-        entry.target.getBoundingClientRect().top <= top
-      )
-        now = index;
-    });
-    if (place) places.set(place, { page: current, top: scroller.scrollTop });
+    const top = scroller.getBoundingClientRect().top + 90,
+      at = scroller.scrollTop;
+    if (aimed && Math.abs(at - aimed.top) > 2) aimed = undefined;
+    let page = aimed?.page ?? 0;
+    if (!aimed && at > 0) {
+      if (at + scroller.clientHeight >= scroller.scrollHeight - 2)
+        page = pages.length - 1;
+      else
+        pages.forEach((item, index) => {
+          if (item.getBoundingClientRect().top <= top) page = index;
+        });
+    }
+    if (page !== current) {
+      current = page;
+      drawBar();
+    }
+    const asked = entries.findIndex((entry) => entry.target === aimed?.target);
+    let now =
+      asked >= 0 ? asked : entries.findIndex((entry) => entry.page === current);
+    if (asked < 0)
+      entries.forEach((entry, index) => {
+        if (
+          entry.page === current &&
+          entry.target !== pages[current] &&
+          entry.target.getBoundingClientRect().top <= top
+        )
+          now = index;
+      });
+    if (place)
+      places.set(place, { page: current, top: at - startOf(pages[current]!) });
     if (now === marked) return;
     links[marked]?.removeAttribute("aria-current");
     marked = now;
@@ -245,23 +278,20 @@ export function mountReader({
       nav.scrollTop =
         link.offsetTop + link.offsetHeight - nav.clientHeight + 40;
   }
+  function go(page: number, top: number, target?: Element) {
+    scroller.scrollTop = top;
+    aimed = { page, top: scroller.scrollTop, target };
+    host.classList.remove("contents-open");
+    mark();
+  }
   function show(index: number) {
     if (index < 0 || index >= pages.length) return;
-    current = index;
-    pages.forEach((page, at) => {
-      if (at === index) page.removeAttribute("hidden");
-      else page.setAttribute("hidden", "until-found");
-    });
-    scroller.scrollTop = 0;
-    host.classList.remove("contents-open");
-    drawBar();
-    mark();
+    go(index, index ? startOf(pages[index]!) - 20 : 0);
   }
   function reveal(target: Element) {
     const index = pages.findIndex((page) => page.contains(target));
     if (index < 0) return;
-    show(index);
-    if (target === pages[index]) return;
+    if (target === pages[index]) return show(index);
     for (
       let fold = target.closest("details");
       fold;
@@ -276,11 +306,7 @@ export function mountReader({
         target.getBoundingClientRect().top -
         frame.getBoundingClientRect().top -
         12;
-    scroller.scrollTop +=
-      (frame ?? target).getBoundingClientRect().top -
-      scroller.getBoundingClientRect().top -
-      20;
-    mark();
+    go(index, startOf(frame ?? target) - 20, target);
   }
 
   async function follow(link: HTMLAnchorElement) {
@@ -351,11 +377,15 @@ export function mountReader({
     reveal(entry.target);
     scroller.focus({ preventScroll: true });
   });
-  pages.forEach((page, index) =>
-    page.addEventListener("beforematch", () => show(index)),
-  );
   scroller.addEventListener("scroll", mark, { passive: true });
-  scroller.addEventListener("toggle", drawBar, true);
+  scroller.addEventListener(
+    "toggle",
+    () => {
+      clearTimeout(drawing);
+      drawing = window.setTimeout(drawBar);
+    },
+    true,
+  );
   document.addEventListener("keydown", function turn(event) {
     if (!host.isConnected) return document.removeEventListener("keydown", turn);
     const step =
@@ -392,15 +422,18 @@ export function mountReader({
           )
           .at(-1)
       : undefined;
-  show(!at && left && left.page < pages.length ? left.page : 0);
+  drawBar();
+  mark();
   if (at) {
     reveal(at);
     at.classList.add("hit");
-  } else if (left) scroller.scrollTop = left.top;
-  // A document that finishes loading or is drawn again beside the chat never takes the keyboard from someone typing there or moving the divider.
-  const typing = document.activeElement?.closest(
-    "input, textarea, select, [contenteditable=true], #chat-resize",
-  );
-  if (!typing || typing.closest("#panel"))
+  } else if (left && pages[left.page])
+    go(left.page, startOf(pages[left.page]!) + left.top);
+  // The window lies over the chat, so the keyboard belongs to the text; only a field inside the window keeps it.
+  if (
+    !document.activeElement?.closest(
+      "#panel :is(input, textarea, select, [contenteditable=true])",
+    )
+  )
     scroller.focus({ preventScroll: true });
 }

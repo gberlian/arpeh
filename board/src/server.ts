@@ -250,6 +250,13 @@ if (process.env.APETOWN_AGENTS !== "off") {
   };
   setTimeout(startHeld, 5000).unref?.();
   setInterval(startHeld, 60_000).unref?.();
+  // Owner 27 Dec: requirements without a short name get one once the board is up, and later ones within a quarter hour.
+  const nameCards = () =>
+    void import("./board-validator.ts")
+      .then((validator) => validator.nameEveryRequirement(s.root))
+      .catch((error) => console.error("Naming requirements:", error));
+  setTimeout(nameCards, 90_000).unref?.();
+  setInterval(nameCards, 900_000).unref?.();
   // Owner 7 Dec: turns a restart cut off continue by themselves once the board is back.
   setTimeout(() => {
     for (const ray of projectNames(s.root)) {

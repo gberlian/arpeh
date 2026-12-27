@@ -98,6 +98,8 @@ import {
 import {
   applyBoardVerdict,
   findBoardTask,
+  NAME_MOST,
+  requirementName,
   reviseInboxTask,
   runBoardValidation,
   saveBoardTask,
@@ -423,6 +425,7 @@ export function projectChatTools(
                 project,
                 String(call.args.text ?? ""),
                 script.trim() ? { script, proves } : undefined,
+                call.args.name,
               );
         const head =
           (call.name === "check_save"
@@ -750,7 +753,19 @@ export function projectChatTools(
           project.id,
           card.id,
           async (task) => {
-            const next = reviseInboxTask(task, call.args.text);
+            const name = requirementName(call.args.name);
+            if (call.args.text == null && !name)
+              throw Error(
+                "Give the new words, or a short name of up to " +
+                  NAME_MOST +
+                  " characters.",
+              );
+            const next = {
+              ...(call.args.text == null
+                ? task
+                : reviseInboxTask(task, call.args.text)),
+              ...(name ? { name } : {}),
+            };
             saveBoardTask(root, ray, next);
             return next;
           },
@@ -762,6 +777,7 @@ export function projectChatTools(
             " of " +
             project.title +
             " now reads: " +
+            (revised.name ? revised.name + ": " : "") +
             revised.text.slice(0, 300) +
             (revised.script
               ? "\nIts check is unchanged; regenerate it with board_card if the meaning changed."

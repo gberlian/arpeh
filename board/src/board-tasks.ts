@@ -32,6 +32,8 @@ export type BoardTask = {
   id: string;
   project: string;
   text: string;
+  /** A few words that stand for it in the tree and in lists. */
+  name?: string;
   at: string;
   script?: string;
   /** What a passing run shows, in plain words, for an owner who does not read commands. */
@@ -51,6 +53,15 @@ export type BoardTask = {
   planCheck?: string;
   failures: { id: string; at: string; output: string }[];
 };
+/** Owner 27 Dec: a requirement has a short name, so its whole row fits in the tree. Anything longer is not a name. */
+export const NAME_MOST = 40;
+export function requirementName(value: unknown) {
+  const name =
+    typeof value === "string"
+      ? value.split(/\s+/).join(" ").trim().replace(/[.]+$/, "")
+      : "";
+  return name && name.length <= NAME_MOST ? name : undefined;
+}
 /** The plain words of a check as one line, or nothing when nobody gave any. */
 export function provesLine(value: unknown) {
   const line =
@@ -169,6 +180,10 @@ export function findBoardTask(
   const tasks = boardTasks(root, ray, project, true);
   const byId = tasks.find((task) => task.id === key);
   if (byId) return byId;
+  const named = tasks.filter(
+    (task) => task.name?.toLowerCase() === key.toLowerCase(),
+  );
+  if (named.length === 1) return named[0]!;
   const found = tasks.filter((task) => task.text.startsWith(key));
   if (found.length !== 1)
     throw new DeliveryError(
@@ -220,7 +235,8 @@ export function addBoardTask(
 ) {
   getBoardProject(root, ray, project);
   const { id } = body,
-    text = taskText(body.text);
+    text = taskText(body.text),
+    name = requirementName(body.name);
   if (typeof id !== "string" || !DELIVERY_ID.test(id))
     throw new DeliveryError("Invalid task ID.");
   const file = fileFor(root, ray, project, id),
@@ -231,6 +247,7 @@ export function addBoardTask(
     id,
     project,
     text,
+    ...(name ? { name } : {}),
     at: new Date().toISOString(),
     failures: [],
   };

@@ -70,6 +70,7 @@ export function projectAgentContext(
           " " +
           task.id +
           " " +
+          (task.name ? task.name + ": " : "") +
           task.text.slice(0, 700),
       ),
     ...listArtifacts(root, ray, project.id)

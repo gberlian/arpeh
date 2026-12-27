@@ -209,6 +209,9 @@ export const DELIVERY_BOARD_CSS = `
 .task-detail .task-detail-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 0 18px; }
 aside.panel .pcard.task-detail h2 .inline-value { font:inherit; color:inherit; height:auto; padding:0; border:0 !important; border-radius:0; background:none !important; min-height:0; text-align:start; }
 .pcard.task-detail h2 .inline-input { font:inherit; }
+.task-words { margin:6px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+aside.panel .pcard.task-detail .task-words .inline-value { font:inherit; color:inherit; height:auto; padding:0; border:0 !important; border-radius:0; background:none !important; min-height:0; text-align:start; }
+.task-card-name { display:block; font-weight:600; overflow-wrap:anywhere; } .task-card-name + .task-card-title { -webkit-line-clamp:2; color:var(--soft); }
 .task-details { margin:4px 0 0; color:var(--soft); white-space:pre-wrap; overflow-wrap:anywhere; }
 .task-needs-detail { margin:12px 0 0; }
 .task-needs-detail p { margin:0 0 8px; }

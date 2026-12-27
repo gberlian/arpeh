@@ -50,7 +50,7 @@ export function boardStatus(root: string, ray: string, projectId: string) {
       (task) => task.archived,
     );
   const taskLine = (task: (typeof tasks)[number], detail = "") =>
-    `- ${task.id}: ${firstLine(task.text)}${detail}`;
+    `- ${task.id}: ${task.name ? task.name + ": " : ""}${firstLine(task.text)}${detail}`;
   const rows: Row[] = [
     ...tasks.map((task) => {
       const lane = taskColumn(task);

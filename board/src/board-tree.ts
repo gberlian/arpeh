@@ -79,6 +79,7 @@ function buildBranch(root: string, ray: string): Branch {
           .filter((task) => !("archived" in task && task.archived))
           .map((task) => ({
             id: task.id,
+            ...(task.name ? { name: String(task.name) } : {}),
             text: String(task.text).split("\n", 1)[0]!.slice(0, 160),
             lane: taskLane(task),
             ...light(running.some((chat) => chat.topic?.card === task.id)),

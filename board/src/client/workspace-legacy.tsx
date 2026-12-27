@@ -2744,32 +2744,10 @@ export async function mountWorkspaceLegacy({
     if (typeof history !== "undefined" && !history.state?.boardModal)
       history.pushState({ ...history.state, boardModal: true }, "");
   }
-  /** Owner 26 Dec: on a wide screen a document opens in the middle pane, under the tabs, so the chat beside it stays usable. */
-  function dockPanel() {
-    const layout = document.getElementById("project-layout"),
-      docked =
-        !panel.hidden &&
-        !!layout?.classList.contains("delivery-layout") &&
-        panel.classList.contains("wide") &&
-        matchMedia("(min-width:1200px)").matches &&
-        !!pbody.querySelector(
-          ":scope > .pcard > :is(.board-document,.doc-body,.document-reader)",
-        );
-    panel.classList.toggle("docked", docked);
-    panel.setAttribute("aria-modal", String(!docked));
-    pveil.hidden = panel.hidden || docked;
-    if (!docked) return;
-    const pane = layout.querySelector(".left-pane").getBoundingClientRect(),
-      tabs = document
-        .getElementById("project-detail-tabs")
-        .getBoundingClientRect();
-    panel.style.setProperty("--dock-top", tabs.bottom + "px");
-    panel.style.setProperty("--dock-left", pane.left + "px");
-    panel.style.setProperty("--dock-width", pane.width + "px");
-  }
+  // Owner 27 Dec: a document opens in its window over the page at every width, never in the middle pane.
   function showPanel() {
     panel.hidden = false;
-    dockPanel();
+    pveil.hidden = false;
     panel.scrollTop = 0;
     prepareAnswerForm();
   }
@@ -3187,13 +3165,20 @@ export async function mountWorkspaceLegacy({
     panel.classList.toggle("wide", false);
     panel.classList.toggle("card-modal", false);
     panel.hidden = true;
-    dockPanel();
+    pveil.hidden = true;
     panelCard = null;
     pbody.replaceChildren();
     load(true);
   }
   function closePanel() {
     if (panel.hidden) return;
+    const source = pbody.querySelector(".document-edit textarea");
+    if (
+      source?.defaultValue &&
+      source.value !== source.defaultValue.replace(/\r\n?/g, "\n") &&
+      !confirm("Close this document without saving your changes?")
+    )
+      return;
     if (typeof history !== "undefined" && history.state?.boardModal)
       history.back();
     else hidePanel();
@@ -3223,15 +3208,6 @@ export async function mountWorkspaceLegacy({
   document.getElementById("pclose").onclick = closePanel;
   const pveil = document.getElementById("pveil");
   pveil.onclick = closePanel;
-  if (typeof ResizeObserver !== "undefined") {
-    const dock = new ResizeObserver(() => {
-      if (!panel.hidden) dockPanel();
-    });
-    for (const part of document.querySelectorAll(
-      "#project-layout > .left-pane, .project-top, #project-detail-tabs",
-    ))
-      dock.observe(part);
-  }
   // Owner 10 Dec: every window closes on a click outside it. A window that is busy saving keeps itself open through its cancel handler.
   let dialogPress = null;
   document.addEventListener("mousedown", (e) => {
@@ -3352,15 +3328,7 @@ export async function mountWorkspaceLegacy({
     openChatLink(e, d);
   });
   document.addEventListener("keydown", (e) => {
-    // Escape in the chat beside an open document belongs to the chat.
-    if (
-      e.key === "Escape" &&
-      !panel.hidden &&
-      !(
-        panel.classList.contains("docked") &&
-        e.target.closest?.(".chat, dialog")
-      )
-    ) {
+    if (e.key === "Escape" && !panel.hidden) {
       e.preventDefault();
       closePanel();
     }
@@ -12239,6 +12207,9 @@ export async function mountWorkspaceLegacy({
           { "data-task-ref": task.id, "data-task-project": task.project },
           task.text,
         )}
+        {task.name ? (
+          <strong class="task-card-name">{String(task.name)}</strong>
+        ) : null}
         <span class="task-card-title">{String(task.text)}</span>
         {info ? (
           <small
@@ -13642,7 +13613,7 @@ export async function mountWorkspaceLegacy({
     // A task's title in its window edits in place with this same control (owner 7 Dec: no separate Edit task button).
     const taskId = button.dataset.briefTask,
       taskProject = button.dataset.briefProject,
-      session = panelCard;
+      session = pbody.contains(button) ? panelCard : checkSession;
     const workspace =
       !taskId &&
       (workspaceBrief.contains(button) ||
@@ -13656,17 +13627,20 @@ export async function mountWorkspaceLegacy({
     if (taskId && session) session.editing = true;
     const original = button.dataset.value;
     const input = document.createElement(
-      field === "title" && !taskId ? "input" : "textarea",
+      field === "name" || (field === "title" && !taskId) ? "input" : "textarea",
     );
     input.className = "inline-input";
     input.setAttribute("aria-label", button.getAttribute("aria-label"));
-    input.maxLength = taskId
-      ? 4000
-      : field === "title"
-        ? 160
-        : field === "expectations" && !project.legacy
-          ? 8000
-          : 4000;
+    input.maxLength =
+      field === "name"
+        ? 40
+        : taskId
+          ? 4000
+          : field === "title"
+            ? 160
+            : field === "expectations" && !project.legacy
+              ? 8000
+              : 4000;
     if (taskId)
       input.rows = Math.min(6, Math.max(1, Math.ceil(original.length / 60)));
     else if (field !== "title")
@@ -13712,7 +13686,7 @@ export async function mountWorkspaceLegacy({
         try {
           const next = await projectAction(
             deliveryUrl + "/" + taskProject + "/tasks/" + taskId,
-            { text: value },
+            field === "name" ? { name: value } : { text: value },
           );
           const tasks = deliveryData?.projects.find(
             (item) => item.id === taskProject,
@@ -13722,7 +13696,7 @@ export async function mountWorkspaceLegacy({
             : -1;
           if (index >= 0) tasks[index] = { ...tasks[index], ...next };
           if (session) session.editing = false;
-          if (panelCard === session)
+          if (session && panelCard === session)
             inspectBoardTask(index >= 0 ? tasks[index] : next, true);
           deliverySignature = "";
           renderDeliveryBoard();
@@ -14214,6 +14188,17 @@ export async function mountWorkspaceLegacy({
         )}
       </div>
     ) : null;
+    // Owner 27 Dec: the short name heads the page and the requirement's full words are its text.
+    const brief = (label, field, value) =>
+        inlineBriefNode(
+          label,
+          field,
+          value,
+          value,
+          P?.editEnabled && !task.checking,
+          { "data-brief-task": task.id, "data-brief-project": task.project },
+        ),
+      words = brief("Edit task", "title", task.text);
     replaceScrollNodes(
       root,
       <div class="pcard task-detail">
@@ -14223,15 +14208,13 @@ export async function mountWorkspaceLegacy({
           </p>
         ) : null}
         <h2 key="title">
-          {inlineBriefNode(
-            "Edit task",
-            "title",
-            task.text,
-            task.text,
-            P?.editEnabled && !task.checking,
-            { "data-brief-task": task.id, "data-brief-project": task.project },
-          )}
+          {task.name ? brief("Edit name", "name", task.name) : words}
         </h2>
+        {task.name ? (
+          <p key="words" class="task-words">
+            {words}
+          </p>
+        ) : null}
         {task.details ? (
           <p key="details" class="task-details">
             {String(task.details)}
@@ -15681,8 +15664,8 @@ export async function mountWorkspaceLegacy({
     title.textContent = workspaceView ? "" : project?.title || "";
     if (project && !access)
       title.href = placeUrl({ ray: RAY, project: project.id });
-    cardTitle.textContent = task ? String(task.text) : "";
-    cardTitle.title = cardTitle.textContent;
+    cardTitle.textContent = task ? String(task.name || task.text) : "";
+    cardTitle.title = task ? String(task.text) : "";
     const tabs = [...detailTabs.querySelectorAll("button")];
     for (const button of tabs) {
       const tab = button.dataset.projectDetail || "overview";
@@ -15872,19 +15855,6 @@ export async function mountWorkspaceLegacy({
   });
   document.addEventListener("visibilitychange", replySeen);
   detailTabs.onclick = (e) => {
-    // A document lies over what the tabs show; choosing a tab puts it away.
-    if (panel.classList.contains("docked") && e.target.closest("button")) {
-      const source = pbody.querySelector(".document-edit textarea");
-      if (
-        source?.defaultValue &&
-        source.value !== source.defaultValue.replace(/\r\n?/g, "\n") &&
-        !confirm("Close this document without saving your changes?")
-      )
-        return;
-      hidePanel();
-      if (history.state?.boardModal)
-        history.replaceState({ ...history.state, boardModal: false }, "");
-    }
     if (e.target.closest("[data-project-board]")) {
       if (VIEW !== "project") showView("project", true);
       setMobilePane("board");

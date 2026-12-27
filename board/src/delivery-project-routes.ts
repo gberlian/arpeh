@@ -81,6 +81,8 @@ import {
   saveBoardTask,
   withTaskCheck,
   type BoardTask,
+  NAME_MOST,
+  requirementName,
 } from "./board-tasks.ts";
 import { regenerateTaskCheck, saveTaskCheck } from "./card-actions.ts";
 import {
@@ -668,6 +670,18 @@ export async function handleDeliveryProjects(
         return Response.json(
           { ...boardTask(root, ray!, id, artifact), checking: true },
           { status: 202 },
+        );
+      }
+      if (input && Object.hasOwn(input, "name")) {
+        const name = requirementName(input.name);
+        if (!name)
+          throw new DeliveryError(
+            "Enter a name of up to " + NAME_MOST + " characters.",
+          );
+        return Response.json(
+          await withTaskCheck(root, ray!, id, artifact, async (task) =>
+            saveBoardTask(root, ray!, { ...task, name }),
+          ),
         );
       }
       // A check without its plain words is explained once, when the owner asks.

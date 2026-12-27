@@ -19,6 +19,8 @@ type Row = {
   key: string;
   level: number;
   label: string;
+  /** All of a requirement's words, shown over its short name. */
+  full?: string;
   place?: Place;
   open?: boolean;
   lane?: TreeCard["lane"];
@@ -98,7 +100,9 @@ export function treeRows(
       .map((project) => ({
         project,
         cards: words
-          ? project.cards.filter((card) => hit(card.text))
+          ? project.cards.filter(
+              (card) => hit(card.name ?? "") || hit(card.text),
+            )
           : project.cards,
         chats: words
           ? (project.chats ?? []).filter((chat) => hit(chat.title))
@@ -159,7 +163,8 @@ export function treeRows(
       const row = (card: TreeCard): Row => ({
         key: key + "/" + card.id,
         level: 3,
-        label: card.text,
+        label: card.name || card.text,
+        full: card.text,
         place: { ray, project: project.id, card: card.id },
         lane: card.lane,
         working: card.working,
@@ -280,7 +285,7 @@ export function mountTree(options: {
           <a
             href={placeUrl(row.place)}
             data-tree={row.key}
-            title={row.label}
+            title={row.full ?? row.label}
             aria-current={on ? "page" : undefined}
           >
             {row.lane ? (

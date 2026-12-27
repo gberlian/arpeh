@@ -50,8 +50,7 @@ aside.panel.wide:has(.document-reader:not([hidden])) #pbody { flex:1; min-height
 .reader-text { max-width:var(--my-document-width, 70ch); margin:0 auto; color:var(--document-text, var(--text)); overflow-wrap:break-word;
   font:400 calc(18px * var(--font-scale, 1) * var(--my-document-scale, 1))/var(--document-line-height, 1.62) var(--my-document-font, var(--document-font, 'Source Serif 4', Charter, Georgia, serif)); font-optical-sizing:auto; font-kerning:normal; text-wrap:pretty; }
 aside.panel .document-reader .reader-scroll:focus-visible { outline:none !important; box-shadow:none !important; }
-.reader-page[hidden] { display:none; }
-@supports (content-visibility:hidden) { .reader-page[hidden] { display:block !important; content-visibility:hidden; } }
+.reader-page + .reader-page { margin-top:2.5em; }
 .document-reader .reader-text :is(h1,h2,h3,h4,h5,h6) { font-family:inherit; color:var(--text); font-weight:600; line-height:1.2; letter-spacing:-.008em; margin:1.7em 0 .5em; text-wrap:balance; overflow-wrap:anywhere; }
 .document-reader .reader-text h1 { font-size:2em; } .document-reader .reader-text h2 { font-size:1.5em; } .document-reader .reader-text h3 { font-size:1.2em; } .document-reader .reader-text :is(h4,h5,h6) { font-size:1em; }
 .document-reader .reader-page > :first-child { margin-top:0; } .document-reader .reader-page > h1:first-child + h2 { margin-top:1em; }
@@ -100,10 +99,5 @@ aside.panel .document-reader .reader-bar button[data-reader]:is(:hover,:focus-vi
 .reader-contents { display:none !important; }
 @media(max-width:760px) {
   aside.panel.wide:not([hidden]):has(.document-reader:not([hidden])) { top:0; width:100vw; height:100dvh; max-height:100dvh; border-radius:0; border-width:0; }
-${NARROW}}
-/* Beside the chat a document fills the middle pane under the tabs. */
-#panel.docked { top:var(--dock-top); bottom:0; left:var(--dock-left); width:var(--dock-width); height:auto; max-height:none; transform:none; z-index:4; padding:14px 16px 0; border:0; border-radius:0; box-shadow:none; }
-#panel.docked #pbody { container:docpane / inline-size; }
-@container docpane (max-width:820px) {
 ${NARROW}}
 `;

@@ -1,0 +1,142 @@
+import { expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { withTeam } from "./shared-chat-fixture.ts";
+
+const gap = String.fromCharCode(10, 10);
+const long = Array(12)
+  .fill("Every part of the guide is in one text. ".repeat(8))
+  .join(gap);
+
+// Owner 27 Dec: a document opens in its window over the page, never in the middle pane.
+test("a document opens in a window over the page at every width, and closing it keeps the draft in the chat", async () => {
+  await withTeam(async ({ owner, browser, dir }) => {
+    const docs = dir + "/workspaces/team/docs/";
+    mkdirSync(docs, { recursive: true });
+    writeFileSync(
+      docs + "guide.md",
+      ["# Guide", long, "## Last", long].join(gap),
+    );
+    const page = await browser.newPage();
+    page.setDefaultTimeout(9000);
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    await page.setViewport({ width: 1440, height: 900 });
+    await page.goto(owner + "/board/p/team", { waitUntil: "domcontentloaded" });
+    await page.waitForSelector("#chat-text", { visible: true });
+    await page.type("#chat-text", "a question");
+    const address = owner + "/board/p/team?doc=rays%3Ateam%2Fdocs%2Fguide.md";
+    for (const [width, height] of [
+      [390, 844],
+      [1000, 800],
+      [1440, 900],
+    ] as const) {
+      await page.setViewport({ width, height });
+      await page.goto(address, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector(".document-reader .reader-page", {
+        visible: true,
+      });
+      const seen = await page.evaluate(() => {
+        const box = document.getElementById("panel")!.getBoundingClientRect();
+        return {
+          left: Math.round(box.left),
+          right: Math.round(innerWidth - box.right),
+          veil: !document.getElementById("pveil")!.hidden,
+          modal: document.getElementById("panel")!.getAttribute("aria-modal"),
+        };
+      });
+      console.log(width + " px wide:", JSON.stringify(seen));
+      expect([seen.veil, seen.modal]).toEqual([true, "true"]);
+      expect(Math.abs(seen.left - seen.right)).toBeLessThan(3);
+      // The keyboard belongs to the text at once: an arrow goes to the next page without a click.
+      await page.waitForFunction(() =>
+        document.activeElement?.classList.contains("reader-scroll"),
+      );
+      await page.keyboard.press("ArrowRight");
+      expect(
+        await page.$eval("[data-reader=place]", (place) => place.textContent),
+      ).toBe("2 / 2");
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(
+        () => document.getElementById("panel")!.hidden,
+      );
+    }
+    await page.waitForFunction(
+      () =>
+        (document.querySelector("#chat-text") as HTMLTextAreaElement).value ===
+        "a question",
+    );
+    // Unsaved changes are never dropped without asking.
+    let leave = false;
+    const asked: string[] = [];
+    page.on("dialog", (dialog) => {
+      asked.push(dialog.message());
+      void (leave ? dialog.accept() : dialog.dismiss());
+    });
+    await page.goto(address, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector(".document-reader .reader-page");
+    await page.click("[data-doc-tab=source]");
+    await page.waitForSelector(".document-edit textarea", { visible: true });
+    await page.type(".document-edit textarea", "More. ");
+    await page.keyboard.press("Escape");
+    expect(asked).toEqual(["Close this document without saving your changes?"]);
+    expect(
+      await page.$eval("#panel", (panel) => (panel as HTMLElement).hidden),
+    ).toBe(false);
+    leave = true;
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.getElementById("panel")!.hidden);
+    expect(errors).toEqual([]);
+  });
+}, 60_000);
+
+test("a document clicked in the list of documents opens in the window, and closing it returns to the list", async () => {
+  await withTeam(async ({ owner, browser, project }) => {
+    const { projects } = (await (
+      await fetch(owner + "/api/rays/team/projects")
+    ).json()) as { projects: { id: string; repository: string }[] };
+    const repo = projects.find((item) => item.id === project)!.repository;
+    mkdirSync(repo + "/docs", { recursive: true });
+    writeFileSync(
+      repo + "/docs/plan.md",
+      ["# Plan for spring", "Plant in March."].join(gap),
+    );
+    for (const args of [
+      ["add", "docs/plan.md"],
+      ["commit", "-qm", "Add a plan"],
+    ])
+      execFileSync("git", [
+        "-C",
+        repo,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=tests@localhost",
+        ...args,
+      ]);
+    const page = await browser.newPage();
+    page.setDefaultTimeout(9000);
+    await page.setViewport({ width: 1440, height: 900 });
+    await page.goto(owner + "/board/p/team?project=" + project, {
+      waitUntil: "domcontentloaded",
+    });
+    await page.waitForSelector("[data-project-detail=documents]", {
+      visible: true,
+    });
+    await page.click("[data-project-detail=documents]");
+    const row = ".project-document-row ::-p-text(Plan for spring)";
+    await page.waitForSelector(row, { visible: true });
+    await page.click(row);
+    await page.waitForFunction(() =>
+      document
+        .querySelector("#panel .document-reader")
+        ?.textContent?.includes("Plant in March."),
+    );
+    expect(
+      await page.$eval("#pveil", (veil) => (veil as HTMLElement).hidden),
+    ).toBe(false);
+    await page.click("#pclose");
+    await page.waitForFunction(() => document.getElementById("panel")!.hidden);
+    await page.waitForSelector(row, { visible: true });
+  });
+}, 60_000);

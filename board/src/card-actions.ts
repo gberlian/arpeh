@@ -100,11 +100,16 @@ export async function addRequirement(
   project: string,
   text: string,
   check?: { script: string; proves?: string },
+  name?: unknown,
 ) {
   // A refused check leaves no half-made card behind.
   if (check?.script?.trim())
     assertCheckAllowed(root, ray, { project, text }, check.script);
-  const task = addBoardTask(root, ray, project, { id: randomUUID(), text });
+  const task = addBoardTask(root, ray, project, {
+    id: randomUUID(),
+    text,
+    name,
+  });
   if (check?.script?.trim())
     return saveTaskCheck(
       root,

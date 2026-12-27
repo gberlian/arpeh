@@ -14,6 +14,14 @@ A clean installation opens the Welcome to Arpeh project on Home. The example fil
 
 On the left, one tree lists the workspaces the signed-in person can open, their projects and each project's requirement cards with their status. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its tabs in the middle and its own chat on the right. The edge between them can be dragged, and the browser remembers the chat's width. Below 1200 pixels Chat is the first tab instead. On a phone, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
 
+A requirement has a short name of two to four words, which the tree shows. Its page has the name first and the full words under it. The agent that adds a requirement names it, or the check writer does; a person can change the name on the page. The board names the ones without:
+
+![[../../board/src/board-tasks.ts#requirementName]]
+
+![[../../board/src/board-validator.ts#nameRequirements]]
+
+![[../../board/src/board-validator.ts#nameEveryRequirement]]
+
 | Tab | Workspace | Project |
 |---|---|---|
 | Overview | Purpose, questions that need you, agents at work, projects | Objective, purpose, failing and passing counts, questions that need you, agents at work, what recent replies changed, Result, requirements |
@@ -45,7 +53,7 @@ A choice an agent already took is not a question:
 
 ![[../../board/src/decision-kind.ts#choiceTaken]]
 
-A document opens in the middle pane under the tabs, so the chat beside it stays usable. Choosing a tab puts it away. Below 1200 pixels it opens over the page.
+A document opens in a window over the page, and closing it returns to the same place. The window asks before it drops unsaved changes.
 
 ![[../../board/src/client/workspace-legacy.tsx#dockPanel]]
 
@@ -505,7 +513,7 @@ A document opens in Read. The server renders it once, with its transclusions and
 
 ![[../../board/src/doc-book.ts#readingHtml]]
 
-The browser divides that into pages at the headings and holds them all, so turning a page loads nothing:
+It is one text to scroll, with its contents beside it. The headings divide it into pages, which the ← and → keys and the bar under the text step through:
 
 ![[../../board/src/client/document-reader.tsx#splitPages]]
 

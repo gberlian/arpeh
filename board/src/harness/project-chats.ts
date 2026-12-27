@@ -1178,7 +1178,7 @@ export async function openCardTopic(
     (chat) => chat.projectId === project.id && chat.topic?.card === card.id,
   );
   if (made) return getProjectChat(root, ray, made.id);
-  const words = card.text.replace(/\s+/g, " ").trim();
+  const words = card.name ?? card.text.replace(/\s+/g, " ").trim();
   const start = createProjectTopic(
     root,
     ray,
