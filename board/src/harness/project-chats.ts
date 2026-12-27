@@ -124,7 +124,7 @@ import {
 } from "./chat-images.ts";
 import { taskToolTitle } from "../board-tasks.ts";
 import { turnErrorSummary } from "./model-fetch.ts";
-import { turnProduced, type Changed } from "./turn-produced.ts";
+import { isDocument, turnProduced, type Changed } from "./turn-produced.ts";
 import { boardTask, boardTasks } from "../board-tasks.ts";
 
 export const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -1386,6 +1386,7 @@ function requestText(text: string) {
 }
 const CARD_TOOLS = ["check_save", "board_requirement_add", "board_card"];
 type ReplyChange = {
+  documents: string[];
   cards: { id: string; change: RequirementChange }[];
   commits: string[];
 };
@@ -1421,6 +1422,13 @@ async function replyChange(dir: string, id: string, project: string) {
   const change = {
     cards: [...cards].map(([id, change]) => ({ id, change })),
     commits: replyCommits(dir, id, project),
+    documents: readChanged(dir, id).flatMap((entry) =>
+      entry.project === project
+        ? (entry.files ?? []).filter(
+            (file) => isDocument(file) && !entry.deleted?.includes(file),
+          )
+        : [],
+    ),
   };
   replyChanges.set(file, { stamp, change });
   return change;
@@ -1458,15 +1466,17 @@ export async function projectReplies(
 ) {
   const out = [];
   for (const { dir, about, turn, at } of finishedReplies(root, ray, project)) {
-    if (out.length >= (card ? 12 : 5)) break;
-    const change = await replyChange(dir, turn.id, project);
-    if (card && about !== card && !change.cards.some((c) => c.id === card))
-      continue;
+    if (out.length >= (card ? 8 : 5)) break;
+    const change = await replyChange(dir, turn.id, project),
+      mine = change.cards.find((c) => c.id === card);
+    if (card && about !== card && !mine) continue;
     out.push({
       turn: turn.id,
       at,
       line: firstLine(turn.answer ?? turnErrorSummary(turn.error ?? "")),
       ...(turn.answer === undefined ? { failed: true } : {}),
+      ...(about ? { card: about } : {}),
+      ...(card ? { change: mine?.change, documents: change.documents } : {}),
       cards: change.cards,
       commits: change.commits.length,
     });
@@ -1480,15 +1490,18 @@ export function commitsWithReplies<T extends { commits: { hash: string }[] }>(
   project: string,
   page: T,
 ) {
-  const by = new Map<string, string>();
-  for (const { dir, turn } of finishedReplies(root, ray, project))
-    for (const hash of replyCommits(dir, turn.id, project))
-      by.set(hash, turn.id);
+  // The list has short hashes, a reply's record the full ones.
+  const made = finishedReplies(root, ray, project).flatMap(({ dir, turn }) =>
+    replyCommits(dir, turn.id, project).map((hash) => ({
+      hash,
+      turn: turn.id,
+    })),
+  );
   return {
     ...page,
     commits: page.commits.map((commit) => ({
       ...commit,
-      turn: by.get(commit.hash),
+      turn: made.find((m) => m.hash.startsWith(commit.hash))?.turn,
     })),
   };
 }

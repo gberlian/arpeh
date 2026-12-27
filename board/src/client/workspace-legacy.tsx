@@ -7905,6 +7905,8 @@ export async function mountWorkspaceLegacy({
     }
   };
   const resetProjectChat = document.getElementById("reset-project-chat");
+  const openSkills = document.getElementById("open-project-skills");
+  openSkills.onclick = () => showProjectDetails("skills");
   const noProjectAgent = document.getElementById("no-project-agent");
   const chatTitle = workspaceLayout.querySelector(".chat-title");
   const sidebarProjectHeading = document.getElementById(
@@ -8444,7 +8446,7 @@ export async function mountWorkspaceLegacy({
       // Owner 6 Dec: the message box stays at the bottom of an empty chat, and Context is there before the first message.
       parallelLog.hidden = !activeChat && !ready && !!deliveryData && !finding;
       contextButton.hidden = !activeChat && !ready;
-      agentMenuTrigger.hidden = !activeChatData;
+      agentMenuTrigger.hidden = !activeChatData && !paneFits("skills");
     }
     resetProjectChat.hidden = !activeChatData?.projectId || !P?.editEnabled;
     resetProjectChat.disabled = !!(
@@ -12865,11 +12867,17 @@ export async function mountWorkspaceLegacy({
     }
     if (asked === RAY) renderDeliveryBoard();
   }
-  const turnLink = (project, turn) =>
-    "/board/p/" +
-    encodeURIComponent(RAY) +
-    "?project=" +
-    project +
+  /** A reply opens with the item whose chat it is in. */
+  const turnLink = (project, turn, card) =>
+    placeUrl({
+      ray: RAY,
+      project,
+      card: deliveryData?.projects
+        .find((item) => item.id === project)
+        ?.tasks?.some((task) => task.id === card)
+        ? card
+        : "",
+    }) +
     "#turn-" +
     turn;
   const workingChats = (project) =>
@@ -12906,7 +12914,11 @@ export async function mountWorkspaceLegacy({
             work: workingChats(project).map((chat) => ({
               ...chat.working,
               id: chat.id,
-              href: turnLink(chat.projectId, chat.working.turn),
+              href: turnLink(
+                chat.projectId,
+                chat.working.turn,
+                chat.topic?.card,
+              ),
               project: title(chat.projectId),
             })),
           }),
@@ -12915,7 +12927,7 @@ export async function mountWorkspaceLegacy({
                 replies: (keptReplies.get(project.id + ":")?.replies || []).map(
                   (reply) => ({
                     ...reply,
-                    href: turnLink(project.id, reply.turn),
+                    href: turnLink(project.id, reply.turn, reply.card),
                   }),
                 ),
               })
@@ -13948,11 +13960,77 @@ export async function mountWorkspaceLegacy({
     if (checkSession?.boardTask !== task.id)
       checkSession = { boardTask: task.id, project: task.project };
     if (checkSession.editing || checkSession.checking) return;
+    void loadReplies(task.project, task.id);
+    const own = JSON.stringify([
+      keptReplies.get(task.project + ":" + task.id)?.replies,
+      placeDecisions({ id: task.project }).map((item) => [
+        item.id,
+        item.state,
+        item.answer?.at,
+      ]),
+    ]);
     if (
       checkSession.signature !== cardSignature(task) ||
+      checkSession.own !== own ||
       !projectDetails.querySelector(".task-detail")
-    )
+    ) {
+      checkSession.own = own;
       drawTask(task, projectDetails, checkSession);
+    }
+  }
+  /** What belongs to this requirement alone: its decisions, the replies that worked on it and the documents they wrote. */
+  function ownNodes(task) {
+    const project = deliveryData?.projects.find(
+      (item) => item.id === task.project,
+    );
+    if (!project) return [];
+    const replies =
+        keptReplies.get(task.project + ":" + task.id)?.replies || [],
+      written = new Set(replies.flatMap((reply) => reply.documents || [])),
+      documents = projectDocuments(project)
+        .filter((doc) => written.has(doc.name))
+        .slice(0, 6),
+      decisions = projectDecisionsNodes(project, true),
+      did = {
+        added: "Requirement added",
+        edited: "Wording changed",
+        check: "Check changed",
+      };
+    return [
+      decisions.length ? (
+        <div key="own-decisions" class="own-decisions">
+          {decisions}
+        </div>
+      ) : null,
+      WhatChanged({
+        replies: replies.map((reply) => ({
+          ...reply,
+          note: did[reply.change] || "",
+          href: turnLink(project.id, reply.turn, reply.card),
+        })),
+      }),
+      documents.length ? (
+        <section
+          key="own-documents"
+          class="overview-part"
+          data-overview="documents"
+        >
+          <h3>Documents</h3>
+          {documents.map((doc) => (
+            <button
+              key={doc.key}
+              type="button"
+              class="overview-row"
+              data-project-document={doc.key}
+            >
+              <span class="overview-line">{String(documentTitle(doc))}</span>
+              <small>{doc.mtime ? shortDate(doc.mtime) : ""}</small>
+              <span class="overview-meta">{String(doc.name)}</span>
+            </button>
+          ))}
+        </section>
+      ) : null,
+    ].filter(Boolean);
   }
   function drawTask(task, root, session) {
     const live = () =>
@@ -14125,10 +14203,13 @@ export async function mountWorkspaceLegacy({
         {needsDetail}
         {scriptColumn || outputColumn ? (
           <div key="grid" class="check-grid">
-            {scriptColumn}
-            {outputColumn}
+            {(root === pbody
+              ? [scriptColumn, outputColumn]
+              : [outputColumn, scriptColumn]
+            ).filter(Boolean)}
           </div>
         ) : null}
+        {root === pbody ? null : ownNodes(task)}
         {runs.length > 1 ? <h3 key="runs-title">Runs</h3> : null}
         {runs.length > 1 ? (
           <div key="runs" class="check-runs">
@@ -14466,19 +14547,6 @@ export async function mountWorkspaceLegacy({
       (item) => !!topic && item.decision?.chat === topic,
     );
   }
-  /** From a card's tab to the same tab of its project. */
-  function wholeProjectNode(project, pane, text) {
-    return openTask() ? (
-      <p>
-        <a
-          href={placeUrl({ ray: RAY, project: project.id, card: "" })}
-          data-open-pane={pane}
-        >
-          {text + project.title}
-        </a>
-      </p>
-    ) : null;
-  }
   // What a waiting decision asks, so the list says more than its title.
   function decisionAsks({ decision }) {
     const questions = decision?.questions || [],
@@ -14495,7 +14563,7 @@ export async function mountWorkspaceLegacy({
     );
     return t ? shortDate(Date.UTC(+t[1], t[2] - 1, +t[3], +t[4], +t[5])) : "";
   }
-  function projectDecisionsNodes(project) {
+  function projectDecisionsNodes(project, own = false) {
     const choice = ({ answer, decision }) => {
       if (answer?.key === "dismissed") return "Dismissed";
       const label = (options, key) =>
@@ -14579,7 +14647,10 @@ export async function mountWorkspaceLegacy({
       ],
       ["Answered", "answered", all.filter((item) => !decisionOpen(item))],
     ].filter(([, , items]) => items.length);
-    const action = projectDetailActionNode("decision", "New decision");
+    if (own && !all.length) return [];
+    const action = own
+      ? null
+      : projectDetailActionNode("decision", "New decision");
     return [
       action || all.length ? (
         <div class="pane-bar">
@@ -14594,7 +14665,6 @@ export async function mountWorkspaceLegacy({
         </div>,
       ]),
       all.length ? null : <p class="mute">No decisions yet.</p>,
-      wholeProjectNode(project, "decisions", "All decisions in "),
     ];
   }
   /** A section of a tab: its name and how many rows it has. */
@@ -15489,6 +15559,8 @@ export async function mountWorkspaceLegacy({
       button.hidden =
         !paneFits(tab) || (tab === "skills" && shownPane() !== "skills");
     }
+    openSkills.hidden = !paneFits("skills");
+    agentMenuTrigger.hidden = !activeChatData && openSkills.hidden;
     // A requirement is one page: beside its chat there is nothing to choose between.
     if (tabs.filter((button) => !button.hidden).length < 2)
       detailTabs.hidden = true;

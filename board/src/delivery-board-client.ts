@@ -155,6 +155,8 @@ export const DELIVERY_BOARD_CSS = `
 .overview-row small { color:var(--mute); font-size:calc(12px * var(--font-scale)); white-space:nowrap; }
 .overview-row .overview-meta { grid-column:1 / -1; color:var(--mute); font-size:calc(14px * var(--font-scale)); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; } .overview-meta:empty { display:none; }
 .overview-part > .quiet { margin-top:8px; }
+.project-details .check-grid { grid-template-columns:minmax(0,1fr); gap:0; } .project-details .check-grid pre.check-log { max-height:min(38dvh,300px); }
+.project-details .task-detail > :is(.overview-part,.own-decisions) { margin-top:24px; }
 /* Owner 17 Dec: one column at every width: the brief, the Result across the whole row, then Inbox, Failing and Passing. */
 .task-lane.empty { display:none; }
 .summary-tabs a { margin-inline-start:auto; align-self:center; }

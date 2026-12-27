@@ -24,6 +24,8 @@ export type Reply = {
   failed?: boolean;
   commits: number;
   cards: { id: string; change: string }[];
+  /** What the reply did to the requirement whose page shows it. */
+  note?: string;
 };
 const SHOWN = 4;
 const count = (n: number, word: string) =>
@@ -90,7 +92,7 @@ export function WhatChanged({ replies }: { replies: Reply[] }) {
           <span class="overview-meta">
             {[
               r.failed ? "Stopped" : "",
-              count(r.cards.length, "requirement"),
+              r.note ?? count(r.cards.length, "requirement"),
               count(r.commits, "commit"),
             ]
               .filter(Boolean)
