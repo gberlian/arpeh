@@ -857,6 +857,7 @@ In a message the owner typed in a workspace's own chat, project_move also takes 
 
 ![[../../board/src/workspace-admin.ts#moveProject]]
 ![[../../board/src/workspace-admin.ts#movedProjectLocation]]
+![[../../board/src/workspace-admin.ts#renamedWorkspaceLocation]]
 
 ## Git commands of the board
 

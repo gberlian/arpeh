@@ -127,7 +127,10 @@ import {
 } from "./harness/claude-code.ts";
 import { handleWorkspaceChat, WORKSPACE_CHAT_ROUTE } from "./workspace-chat.ts";
 import { remoteTurn } from "./remote-turn.ts";
-import { movedProjectLocation, workspaceAlias } from "./workspace-admin.ts";
+import {
+  movedProjectLocation,
+  renamedWorkspaceLocation,
+} from "./workspace-admin.ts";
 import { startTurnChecks } from "./turn-checks.ts";
 import { handleTasksApi, handleTaskRecheck } from "./harness/tasks-api.ts";
 import {
@@ -703,27 +706,11 @@ async function serveBoard(
       // Downstream workspace routes only run after the teammate allowlist.
       tailnet = true;
     }
-    // Owner 21 Dec: a renamed workspace's old address forwards to its new name.
-    if (req.method === "GET") {
-      const old = /^\/board\/([pw])\/([a-z0-9][a-z0-9-]{0,63})(\/.*)?$/.exec(p);
-      const moved =
-        old && !projectNames(s.root).includes(old[2]!)
-          ? workspaceAlias(s.root, old[2]!)
-          : null;
-      if (old && moved) {
-        res
-          .writeHead(302, {
-            location:
-              "/board/" + old[1] + "/" + moved + (old[3] ?? "") + u.search,
-            "cache-control": "no-store",
-          })
-          .end();
-        return;
-      }
-    }
     // Owner 22 Dec: a moved project's old links (its page, turns, documents, Result) forward to its new workspace.
     if (req.method === "GET" || req.method === "HEAD") {
-      const to = movedProjectLocation(s.root, p, u.search);
+      const to =
+        movedProjectLocation(s.root, p, u.search) ??
+        renamedWorkspaceLocation(s.root, p, u.search);
       if (to) {
         res.writeHead(302, { location: to, "cache-control": "no-store" }).end();
         return;

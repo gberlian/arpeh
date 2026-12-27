@@ -123,6 +123,34 @@ export function workspaceAlias(root: string, name: string): string | null {
     ? to
     : null;
 }
+/** A workspace as it is called now, from any name it had. */
+const nowCalled = (root: string, name: string) =>
+  existsSync(path.join(root, name))
+    ? name
+    : (workspaceAlias(root, name) ?? name);
+/** Owner 21 Dec: a renamed workspace's old address forwards to its new name; so do its data and its documents. */
+export function renamedWorkspaceLocation(
+  root: string,
+  pathname: string,
+  search: string,
+): string | null {
+  const [, area, name, rest = ""] =
+    /^\/(board\/[pw]|api\/rays)\/([a-z0-9][a-z0-9-]{0,63})(\/.*)?$/.exec(
+      pathname,
+    ) ?? [];
+  if (!name) return null;
+  const to = nowCalled(root, name);
+  if (to === name) return null;
+  const documents = new RegExp("(rays(?:%3A|:))" + name + "(?=%2F|/)", "gi");
+  return (
+    "/" +
+    area +
+    "/" +
+    to +
+    rest +
+    search.replace(documents, (_all, before: string) => before + to)
+  );
+}
 function checkName(root: string, ray: string, value: unknown) {
   const to = String(value ?? "")
     .trim()
@@ -185,6 +213,13 @@ export function renameWorkspace(root: string, ray: string, value: unknown) {
   writeWorkspaceSettings(dest, { displayName: to });
   repairCheckouts(chatsOf(dest), from, dest);
   rewritePaths(path.join(dest, ".board"), from, dest);
+  // Checks and records that name the workspace's board addresses follow it.
+  const records = path.join(dest, ".board");
+  rewritePaths(records, "/api/rays/" + ray, "/api/rays/" + to);
+  for (const page of ["/board/p/", "/board/w/"]) {
+    rewritePaths(records, page + ray, page + to);
+    rewritePaths(records, page + ray + "?", page + to + "?", true);
+  }
   const registry = path.join(root, "rays.txt");
   if (existsSync(registry))
     writeFileSync(
@@ -371,7 +406,13 @@ export function carryLeftAnswers(root: string) {
   return carried;
 }
 /** Everything that would stop a move, read before anything is touched. */
-function checkMove(root: string, ray: string, id: string, target: unknown) {
+function checkMove(
+  root: string,
+  ray: string,
+  id: string,
+  target: unknown,
+  carry = false,
+) {
   const to = String(target ?? "").trim();
   if (to === ray) throw Error("The project is already in " + ray + ".");
   if (!projectNames(root).includes(to))
@@ -397,7 +438,7 @@ function checkMove(root: string, ray: string, id: string, target: unknown) {
     chatsTo = chatsOf(toWs),
     decided = projectDecisions(fromWs, id);
   const waiting = chats.reduce((n, chat) => n + queuedIn(root, ray, chat), 0);
-  if (waiting)
+  if (waiting && !carry)
     throw Error(
       "The project's agent has " +
         waiting +
@@ -439,6 +480,8 @@ export function moveProject(
   ray: string,
   id: string,
   target: unknown,
+  /** Waiting messages go along only while the caller holds new replies, so none of them starts halfway. */
+  carry = false,
 ) {
   const {
     to,
@@ -451,7 +494,7 @@ export function moveProject(
     chatsTo,
     decided,
     rel,
-  } = checkMove(root, ray, id, target);
+  } = checkMove(root, ray, id, target, carry);
   mkdirSync(path.dirname(dest), { recursive: true });
   moveServiceStates(folder, fromWs, toWs);
   renameSync(folder, dest);
@@ -667,17 +710,21 @@ export function movedProjectLocation(
       ? (params.get("project") ??
         /^repo:([0-9a-f-]{36})\//.exec(params.get("doc") ?? "")?.[1])
       : undefined);
-  const ws = api?.[1] ?? page?.[2],
+  const named = api?.[1] ?? page?.[2],
     move = id ? moves[id] : undefined;
-  if (!id || !ws || !move || move.from !== ws || move.to === ws) return null;
+  if (!id || !named || !move) return null;
+  // Either workspace may have been renamed since the move.
+  const ws = nowCalled(root, named),
+    to = nowCalled(root, move.to);
+  if (nowCalled(root, move.from) !== ws || to === ws) return null;
   if (
     existsSync(deliveryProjectFolder(root, ws, id)) ||
-    !existsSync(deliveryProjectFolder(root, move.to, id))
+    !existsSync(deliveryProjectFolder(root, to, id))
   )
     return null;
   return api
-    ? "/api/rays/" + move.to + "/projects/" + id + (api[3] ?? "") + search
-    : "/board/" + page![1] + "/" + move.to + search;
+    ? "/api/rays/" + to + "/projects/" + id + (api[3] ?? "") + search
+    : "/board/" + page![1] + "/" + to + search;
 }
 /** A project named (by ID or title) in the workspace it moved away from: where it is now. */
 export function movedProject(
@@ -688,8 +735,8 @@ export function movedProject(
   const moves = readJson<Record<string, Move>>(movesFile(root)) ?? {};
   const hit = Object.entries(moves).find(
     ([id, m]) =>
-      m.from === from &&
+      nowCalled(root, m.from) === nowCalled(root, from) &&
       (id === named || m.title?.toLowerCase() === named.toLowerCase()),
   );
-  return hit ? { id: hit[0], to: hit[1].to } : null;
+  return hit ? { id: hit[0], to: nowCalled(root, hit[1].to) } : null;
 }
