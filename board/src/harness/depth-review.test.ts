@@ -64,3 +64,14 @@ test("questions and requests about our own work are left alone", () => {
     ),
   ).toBe(false);
 });
+
+test("a request that starts with Do is no question", () => {
+  const asks = (text: string) => !!outsideReview(text, 100, () => []);
+  expect(
+    asks("Do each one, commit it as soon as it works and send the result"),
+  ).toBe(false);
+  expect(asks("Do the next part first and tell me when it is live")).toBe(
+    false,
+  );
+  expect(asks("do i need a visa for a week in Georgia")).toBe(true);
+});

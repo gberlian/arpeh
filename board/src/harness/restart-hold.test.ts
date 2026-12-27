@@ -367,3 +367,67 @@ test("an update waits for a sign-in, but not for replies that go on across the r
     rmSync(root, { recursive: true, force: true });
   }
 }, 30_000);
+
+test("moving bgrun waits for every reply and keeps the next message of its own chat back", async () => {
+  const { root } = workspace();
+  const turn = (chat: string) => ({
+    ray: "museum",
+    chat,
+    turn: "t",
+    at: "now",
+    outlives: true,
+  });
+  let answers = [
+    [turn("own"), turn("other")],
+    [turn("own")],
+    [turn("own")],
+    [],
+  ];
+  const held: boolean[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => {
+      held.push(!!restartHold(root));
+      return Response.json({
+        turns: answers.length > 1 ? answers.shift() : answers[0],
+      });
+    },
+  });
+  const wait = (...args: string[]) =>
+    Bun.spawn(
+      [
+        process.execPath,
+        fileURLToPath(new URL("../wait-idle.ts", import.meta.url)),
+        "--port",
+        String(server.port),
+        "--root",
+        root,
+        "--timeout",
+        "60",
+        "--hold",
+        "--every-reply",
+        "--own-chat",
+        "own",
+        "--hold-for",
+        "180",
+        ...args,
+      ],
+      { stdout: "ignore", stderr: "inherit" },
+    ).exited;
+  try {
+    expect(await wait()).toBe(0);
+    // Chats stay open while another one replies; the hold begins when only its own reply is left.
+    expect(held).toEqual([false, false, true, true, true]);
+    expect(Date.parse(restartHold(root)!.until) - Date.now()).toBeGreaterThan(
+      60_000,
+    );
+    endHold(root);
+    answers = [[turn("own")]];
+    expect(await wait("--own-wait", "2")).toBe(1);
+    expect(restartHold(root)).toBeNull();
+  } finally {
+    server.stop(true);
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 60_000);

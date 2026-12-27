@@ -1086,7 +1086,7 @@ The rollout does these steps itself.
 | Exit 0: restart | `bgrun --restart arpeh-board` |
 | The restart failed: start what waited | `bun board/src/wait-idle.ts --release` |
 
-On a Mac that still runs an older bgrun, the release first tries to move it to 4.3.2. While an agent replies, or on battery below 40%, nothing is changed and the next release tries again.
+On a Mac that still runs an older bgrun, the release moves it to 4.3.2 in place of the ordinary restart. No agent may be replying then: the release waits up to 45 minutes for such a moment, and when only the chat that started it still replies, it holds new turns for up to 5 minutes. Without that moment, or on battery below 40%, the board restarts as usual and the next release tries again.
 
 ![[../../scripts/rollout/start.ts#upgradeBgrun]]
 

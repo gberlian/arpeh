@@ -170,31 +170,34 @@ function start() {
   );
 }
 
-/** Owner 26 Dec: after a restart of the Mac every guarded service has to come back, which bgrun 4.3.2 does. Its own script
- * moves this Mac to it once and starts the board itself. It changes nothing while an agent replies: then the board starts
- * as usual and the next release tries again. */
-function upgradeBgrun(start: string, board: string) {
-  const script = path.join(homedir(), "Projects/bgrun/tools/mac-upgrade.sh"),
-    entry = path.join(
-      homedir(),
-      "Library/LaunchAgents/xyz.arpeh.apetown-board.plist",
-    );
+function upgradeScript() {
+  return path.join(homedir(), "Projects/bgrun/tools/mac-upgrade.sh");
+}
+/** This Mac still runs the older bgrun and has enough power to change that now. */
+function upgradeDue(): boolean {
+  const entry = path.join(
+    homedir(),
+    "Library/LaunchAgents/xyz.arpeh.apetown-board.plist",
+  );
   if (
     process.platform !== "darwin" ||
-    !existsSync(script) ||
+    !existsSync(upgradeScript()) ||
     !existsSync(entry)
   )
-    return;
+    return false;
   const power =
       spawnSync("pmset", ["-g", "batt"], { encoding: "utf8" }).stdout ?? "",
     charge = Number(/([0-9]+)%/.exec(power)?.[1] ?? 100);
-  if (power.includes("Battery Power") && charge < 40) {
-    console.log(
-      "bgrun is not upgraded now: the battery is at " + charge + "%.",
-    );
-    return;
-  }
-  const done = spawnSync("/bin/sh", [script], {
+  if (!power.includes("Battery Power") || charge >= 40) return true;
+  console.log("bgrun is not upgraded now: the battery is at " + charge + "%.");
+  return false;
+}
+/** Owner 26 Dec: after a restart of the Mac every guarded service has to come back, which bgrun 4.3.2 does. Its own script
+ * moves this Mac to it once and starts the board itself. It changes nothing while an agent replies, so the release waits
+ * for such a moment first; without one the board starts as usual and the next release tries again. */
+function upgradeBgrun(start: string, board: string) {
+  if (!upgradeDue()) return;
+  const done = spawnSync("/bin/sh", [upgradeScript()], {
     encoding: "utf8",
     env: { ...process.env, BOARD_START: start, BOARD_URL: board },
   });
@@ -202,6 +205,43 @@ function upgradeBgrun(start: string, board: string) {
   return done.status === 1 && done.stdout.includes("Nothing was changed")
     ? undefined
     : done;
+}
+/** The other running services and their processes. */
+function services(): Map<string, string> {
+  const found = new Map<string, string>();
+  try {
+    const rows = JSON.parse(
+      spawnSync("bgrun", ["--json"], { encoding: "utf8" }).stdout,
+    ) as { name: string; pid?: number; status?: string }[];
+    for (const row of rows)
+      if (row.status === "running" && row.name !== "arpeh-board")
+        found.set(row.name, String(row.pid));
+  } catch {}
+  return found;
+}
+/** What the upgrade left, for the report. */
+function upgradeResult(before: Map<string, string>): string {
+  const ask = (...args: string[]) =>
+    spawnSync("bgrun", args, { encoding: "utf8" }).stdout ?? "";
+  const version =
+    /[0-9]+[.][0-9.]+/.exec(ask("--version"))?.[0] ?? "of an unknown version";
+  // bgrun 3 takes a command it does not know for a service to start.
+  const boot = version.startsWith("4") ? ask("boot", "status") : "",
+    now = services(),
+    changed = [...before]
+      .filter(([name, pid]) => now.get(name) !== pid)
+      .map(([name]) => name);
+  return (
+    "bgrun " +
+    version +
+    ", login entry " +
+    (/boot entry +installed/.test(boot) ? "installed" : "NOT installed") +
+    ", " +
+    (changed.length
+      ? "services with another process than before: " + changed.join(", ")
+      : "all " + before.size + " other services kept their process") +
+    ". "
+  );
 }
 
 async function run(p: Plan) {
@@ -242,7 +282,8 @@ async function run(p: Plan) {
   const { withRestartLock } = await import("./restart-lock.ts");
   const release = () =>
     bun(["board/src/wait-idle.ts", "--release", "--root", p.root]);
-  let reused = "";
+  let reused = "",
+    upgrade = "";
   const unlock = await withRestartLock(installDir());
   const receipt = path.join(installDir(), "rollout-running.json");
   const alreadyLive = () => {
@@ -265,6 +306,27 @@ async function run(p: Plan) {
     async hold() {
       reused = alreadyLive();
       if (reused) return;
+      if (upgradeDue()) {
+        const waited = await bun([
+          "board/src/wait-idle.ts",
+          "--port",
+          String(p.port),
+          "--timeout",
+          "2700",
+          "--hold",
+          "--every-reply",
+          "--own-chat",
+          p.chat,
+          "--hold-for",
+          "180",
+          "--root",
+          p.root,
+        ]);
+        if (waited === 0) return;
+        console.log(
+          "bgrun is not upgraded now: there was no moment without a running reply.",
+        );
+      }
       for (
         const end = Date.now() + 7_200_000;
         Date.now() < end;
@@ -320,9 +382,10 @@ async function run(p: Plan) {
       const before = pid();
       if (!before) throw Error("arpeh-board was not found.");
       const start = path.join(installDir(), "board-bgrun-start.sh");
+      const others = services(),
+        moved = upgradeBgrun(start, p.base);
       const launch =
-        upgradeBgrun(start, p.base) ??
-        spawnSync("/bin/sh", ["-e", start], { stdio: "inherit" });
+        moved ?? spawnSync("/bin/sh", ["-e", start], { stdio: "inherit" });
       if (launch.error) throw launch.error;
       if (launch.status !== 0)
         throw Error(
@@ -351,6 +414,7 @@ async function run(p: Plan) {
           );
           unlock();
           console.log("Board PID " + before + " -> " + after);
+          if (moved) console.log((upgrade = upgradeResult(others)));
           return after;
         }
       }
@@ -368,6 +432,7 @@ async function run(p: Plan) {
       await Bun.sleep(45_000);
       await bun(["scripts/rollout/measure.ts", p.base, p.ray, p.chat]);
       return (
+        upgrade +
         "Log and page times: " +
         p.stage +
         "/rollout.log, screenshots: " +

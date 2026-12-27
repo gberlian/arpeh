@@ -4,6 +4,9 @@
  *
  * A turn the board handed over (harness/hand-over.ts) goes on across the restart, so it is not waited for.
  * --replies-outlive says the same of every turn: this restart ends only the board process. Sign-ins always finish first.
+ * --every-reply waits for all of them, because bgrun is not moved to a new version while a reply runs. When only the chat
+ * named with --own-chat still replies, new turns are held for up to --own-wait seconds (300): its next message would start
+ * the moment that reply ends. --hold-for is how long the last hold may last (30 s).
  *
  *   bun C:/Code/arpe/board/src/wait-idle.ts [--port 5195] [--timeout 300] [--hold]
  *   bun C:/Code/arpe/board/src/wait-idle.ts --release
@@ -62,9 +65,14 @@ type Running = {
   outlives?: boolean;
 };
 let goingOn = 0;
-const allOutlive = Bun.argv.includes("--replies-outlive");
+const allOutlive = Bun.argv.includes("--replies-outlive"),
+  everyReply = Bun.argv.includes("--every-reply"),
+  ownAt = Bun.argv.indexOf("--own-chat"),
+  own = ownAt > 0 ? Bun.argv[ownAt + 1] : undefined;
+let ownLeft = arg("own-wait", 300) * 1000,
+  holding = 0;
 const outlives = (turn: Running) =>
-  turn.outlives || (allOutlive && turn.chat !== "sign-in");
+  !everyReply && (turn.outlives || (allOutlive && turn.chat !== "sign-in"));
 
 async function running(): Promise<Running[] | null> {
   try {
@@ -108,7 +116,7 @@ for (;;) {
   }
   if (!turns.length) {
     if (hold) {
-      holdTurns(root, 30_000);
+      holdTurns(root, arg("hold-for", 30) * 1000);
       const confirmed = await running();
       if (!confirmed || confirmed.length) {
         release();
@@ -127,6 +135,22 @@ for (;;) {
         ".",
     );
     process.exit(0);
+  }
+  if (hold && own && turns.every((turn) => turn.chat === own)) {
+    const now = Date.now();
+    ownLeft -= holding ? now - holding : 0;
+    holding = now;
+    if (ownLeft <= 0) {
+      console.log(
+        "The reply of this chat went on; new turns are not held for it any longer.",
+      );
+      release();
+      process.exit(1);
+    }
+    holdTurns(root, 30_000);
+  } else if (holding) {
+    holding = 0;
+    release();
   }
   const line = turns
     .map((t) => t.ray + "/" + t.chat.slice(0, 8) + " since " + t.at)

@@ -67,6 +67,10 @@ const ASKS = new Set(
     " ",
   ),
 );
+/** "Do I need a visa" asks; "Do each one and report" is a request. */
+const asks = (said: string[]) =>
+  ASKS.has(said[0]!) &&
+  (said[0] !== "do" || /^(i|you|we|they|people|any)$/.test(said[1] ?? ""));
 const OURS = new Set(
   "our we board repo repository commit commits project projects workspace workspaces agent agents arpeh deploy deployed release code page button server card cards chat tab tabs ui test tests branch bug requirement requirements document documents decision decisions наш наша наши мы доска проект проекта агент агенты код сервер кнопка страница карточка чат".split(
     " ",
@@ -86,7 +90,7 @@ function outsideQuestion(text: string) {
   if (said.length < 4 || said.length > 120) return;
   if (
     !plain.includes("?") &&
-    !ASKS.has(said[0]!) &&
+    !asks(said) &&
     !/good idea|worth it|better to|стоит ли|можно ли|что лучше/i.test(plain)
   )
     return;
