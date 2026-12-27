@@ -150,7 +150,7 @@ export const DELIVERY_BOARD_CSS = `
 .project-work .task-lanes { display:contents; }
 .project-now { display:grid; gap:20px; min-width:0; } .project-now:empty { display:none; } .ws-board > .project-now { margin-bottom:28px; }
 .overview-part { min-width:0; } .overview-part h3 { margin:0 0 2px; color:var(--mute); font-size:calc(13px * var(--font-scale)); font-weight:600; } .overview-part h3 small { font-size:1em; font-weight:400; }
-.overview-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 14px; align-items:baseline; width:100%; padding:9px 0; border:0; border-bottom:1px solid var(--rule); background:none; color:var(--text); font:inherit; line-height:1.4; text-align:start; text-decoration:none; cursor:pointer; overflow-wrap:anywhere; }
+.overview-row { border-radius:0; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 14px; align-items:baseline; width:100%; padding:9px 0; border:0; border-bottom:1px solid var(--rule); background:none; color:var(--text); font:inherit; line-height:1.4; text-align:start; text-decoration:none; cursor:pointer; overflow-wrap:anywhere; }
 .overview-row strong { font-weight:600; } .overview-row:is(:hover,:focus-visible) :is(strong,.overview-line) { text-decoration:underline; text-underline-offset:3px; }
 .overview-row small { color:var(--mute); font-size:calc(12px * var(--font-scale)); white-space:nowrap; }
 .overview-row .overview-meta { grid-column:1 / -1; color:var(--mute); font-size:calc(14px * var(--font-scale)); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; } .overview-meta:empty { display:none; }

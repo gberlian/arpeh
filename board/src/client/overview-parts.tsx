@@ -31,6 +31,20 @@ const SHOWN = 4;
 const count = (n: number, word: string) =>
   n ? n + " " + word + (n === 1 ? "" : "s") : "";
 
+/** Each part is its own text, so its label can be translated. */
+function meta(parts: string[]) {
+  return (
+    <span class="overview-meta">
+      {parts.filter(Boolean).map((part, index) => (
+        <span key={part}>
+          {index ? " · " : null}
+          <span>{part}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /** How many requirements fail and pass; a click goes down to them. */
 export function RequirementState({ failing, passing, inbox }: Lanes) {
   if (!failing && !passing && !inbox) return null;
@@ -64,9 +78,7 @@ export function NeedsYou({ questions }: { questions: Question[] }) {
         >
           <strong>{q.title}</strong>
           <small>{q.day}</small>
-          <span class="overview-meta">
-            {[q.project, q.asks].filter(Boolean).join(" · ")}
-          </span>
+          {meta([q.project, q.asks])}
         </button>
       ))}
       {questions.length > SHOWN ? (
@@ -106,14 +118,10 @@ export function WhatChanged({ replies }: { replies: Reply[] }) {
         <a key={r.turn} class="overview-row" href={r.href}>
           <span class="overview-line">{r.line}</span>
           <small>{ago(r.at)}</small>
-          <span class="overview-meta">
-            {[
-              r.note ?? count(r.cards.length, "requirement"),
-              count(r.commits, "commit"),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
+          {meta([
+            r.note ?? count(r.cards.length, "requirement"),
+            count(r.commits, "commit"),
+          ])}
         </a>
       ))}
     </section>

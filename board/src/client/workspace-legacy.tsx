@@ -13974,7 +13974,7 @@ export async function mountWorkspaceLegacy({
     drawTask(task, pbody, panelCard);
     if (!reopen) showPanel();
   }
-  /** Owner 26 Dec: beside a card's chat its Check tab shows the script and the result of its runs. */
+  /** Owner 26 Dec: beside a card's chat its page shows the script and the result of its runs. */
   function drawCheckTab(task) {
     if (checkSession?.boardTask !== task.id)
       checkSession = { boardTask: task.id, project: task.project };
@@ -15556,17 +15556,41 @@ export async function mountWorkspaceLegacy({
       (kind === "skills" && !workspaceView)
     );
   }
+  /** Whether an item had a decision when this browser last saw it, so its tab neither vanishes nor arrives late on load. */
+  function hadDecisions(place, now) {
+    let kept = [];
+    try {
+      kept = JSON.parse(localStorage.getItem("board-has-decisions") || "[]");
+    } catch {}
+    const before = kept.includes(place);
+    if (now === undefined || now === before) return before;
+    try {
+      localStorage.setItem(
+        "board-has-decisions",
+        JSON.stringify(
+          now
+            ? [...kept, place].slice(-300)
+            : kept.filter((item) => item !== place),
+        ),
+      );
+    } catch {}
+    return now;
+  }
   /** A tab stands in the row while it has something to show or is the one open. Owner 26 Dec: 20 of 56 projects had no
    * decision, and Skills is opened rarely; both are in the project's menu. While a workspace loads its row stays as it is. */
-  function tabStands(tab, button, project) {
+  function tabStands(tab, project) {
     if (!paneFits(tab)) return false;
     if (tab === shownPane()) return true;
     if (tab === "skills") return false;
     if (tab !== "decisions") return true;
-    if (!P || P.loading) return !button.hidden;
-    if (workspaceView)
-      return (P.decisionInbox || []).some((item) => item.decision);
-    return !!project && projectDecisions(project).length > 0;
+    const place = workspaceView ? RAY : project?.id;
+    if (!place || !P || P.loading) return !!place && hadDecisions(place);
+    return hadDecisions(
+      place,
+      workspaceView
+        ? (P.decisionInbox || []).some((item) => item.decision)
+        : projectDecisions(project).length > 0,
+    );
   }
   function fitPane(pane) {
     const kind = movedPane(pane);
@@ -15621,7 +15645,7 @@ export async function mountWorkspaceLegacy({
     const tabs = [...detailTabs.querySelectorAll("button")];
     for (const button of tabs) {
       const tab = button.dataset.projectDetail || "overview";
-      button.hidden = !tabStands(tab, button, project);
+      button.hidden = !tabStands(tab, project);
     }
     openSkills.hidden = !paneFits("skills");
     newDecision.hidden =

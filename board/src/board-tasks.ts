@@ -55,7 +55,12 @@ export type BoardTask = {
 export function provesLine(value: unknown) {
   const line =
     typeof value === "string" ? value.split(/\s+/).join(" ").trim() : "";
-  return line ? line.slice(0, 500) : undefined;
+  if (line.length <= 700) return line || undefined;
+  // A long answer ends with a whole sentence.
+  const end = line.slice(0, 700).lastIndexOf(". ");
+  return end > 0
+    ? line.slice(0, end + 1)
+    : line.slice(0, 700).replace(/\s+\S*$/, "") + "…";
 }
 export type TaskRun = { at: string; exit: number; ms?: number; output: string };
 /** Runs kept per task. */

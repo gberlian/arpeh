@@ -1007,7 +1007,7 @@ A row starts with the service's name, then where it runs. During a check the row
 
 ![[../../board/src/client/workspace-legacy.tsx#serviceInfo]]
 
-![[../../board/src/client/workspace-legacy.tsx#drawServices]]
+![[../../board/src/client/workspace-legacy.tsx#servicesNodes]]
 
 ![[../../board/src/client/workspace-legacy.tsx#loadServices]]
 
