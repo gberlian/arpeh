@@ -254,8 +254,8 @@ test("board: stats, notes, long transcript export and Dismiss", async (t) => {
   for (const [, js] of html.matchAll(/<script>([\s\S]*?)<\/script>/g))
     new Script(js);
   assert.match(html, /-webkit-line-clamp:5/);
-  assert.match(html, /data-project-detail="documents"/);
-  assert.match(html, /data-project-detail="decisions"/);
+  assert.match(html, /data-project-detail="chat"/);
+  assert.match(html, /data-project-board/);
   const token = JSON.parse(/id="board-page-data">([^<]+)/.exec(html)[1]).token;
   assert.ok(token);
   const chat = await (
