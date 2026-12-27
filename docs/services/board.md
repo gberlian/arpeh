@@ -55,8 +55,6 @@ A choice an agent already took is not a question:
 
 A document opens in a window over the page, and closing it returns to the same place. The window asks before it drops unsaved changes.
 
-![[../../board/src/client/workspace-legacy.tsx#dockPanel]]
-
 Documents finds a document by its title, file name or first lines. A row shows the document's opening prose:
 
 ![[../../board/src/client/document-summary.ts#documentSummary]]

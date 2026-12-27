@@ -16052,6 +16052,8 @@ export async function mountWorkspaceLegacy({
   function repoListen(fn) {
     projectDetails.addEventListener("click", fn);
   }
+  // A requirement's name and words are changed on its page as in its window.
+  projectDetails.addEventListener("click", editInlineBrief);
   function repoShown() {
     return projectDetail === "code" && !workspaceView;
   }
