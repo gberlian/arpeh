@@ -13,14 +13,14 @@ Each decision is a `.json` file in the workspace's `decisions` folder: `pending`
 
 ## Who asks
 
-The project's agent asks with its `ask_decision` tool, for the project it is working on, and names the decision by its title in the chat. You can also add a decision yourself from the project's **Decisions** tab, to record a choice you made elsewhere so the agent sees it.
+The project's agent asks with its `ask_decision` tool, for the project it is working on, and names the decision by its title in the chat. You can also add a decision yourself with **New decision** in the ⋯ menu beside the project's name, to record a choice you made elsewhere so the agent sees it.
 
 ## Answering
 
-Open the project's **Decisions** tab; the number beside the tab counts open questions. Pick an option and add a note if the reason matters. **Dismiss** records that none of the options apply; the agent then drops the question or asks a better one.
+Open questions stand under **Needs you** on the project's page; **Decisions** there opens all of them in a window. Pick an option and add a note if the reason matters. **Dismiss** records that none of the options apply; the agent then drops the question or asks a better one.
 
 When you answer, the project's agent gets a turn of its own (reactions are on by default) that names the decision, and it reads your answer with `decision_answer_read`. The answer stays in the files, so a later turn or a fresh chat can read it too.
 
 ## Changing your mind
 
-Press **Change answer** in the decision window or beside the decision in the **Decisions** tab. The form opens with your current answer. The agent that asked gets one message with the new and the old answer, and the earlier answers stay readable in the window with their times.
+Press **Change answer** in the decision window or beside the decision in the **Decisions** window. The form opens with your current answer. The agent that asked gets one message with the new and the old answer, and the earlier answers stay readable in the window with their times.

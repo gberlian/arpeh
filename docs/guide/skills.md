@@ -2,9 +2,9 @@
 
 A skill is a folder with a `SKILL.md` file: instructions for one kind of work, with a name and a one-line description at the top. The agent sees the names and descriptions of the skills switched on for its project and opens a skill's full text only when it needs it.
 
-## The Skills tab
+## The Skills window
 
-A project's **Skills** tab lists every skill installed on the computer, in alphabetical order, each with a switch. A skill is off for a project until you switch it on there. Switching it on in one project leaves every other project as it was.
+**Skills** in the ⋯ menu beside the project's name lists every skill installed on the computer, in alphabetical order, each with a switch. A skill is off for a project until you switch it on there. Switching it on in one project leaves every other project as it was.
 
 The agent can open only the skills switched on for its project. Asking for any other skill returns an error that says it is switched off.
 

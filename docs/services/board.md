@@ -12,7 +12,7 @@ A clean installation opens the Welcome to Arpeh project on Home. The example fil
 
 ## The tree and the pane
 
-On the left, one tree lists the workspaces the signed-in person can open, their projects and each project's requirement cards with their status. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its tabs in the middle and its own chat on the right. The edge between them can be dragged, and the browser remembers the chat's width. Below 1200 pixels Chat is the first tab instead. On a phone, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
+On the left, one tree lists the workspaces the signed-in person can open, their projects and each project's requirement cards with their status. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its page in the middle and its own chat on the right. The edge between them can be dragged, and the browser remembers the chat's width. Below 1200 pixels a switch shows either Chat or the page. On a phone, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
 
 A requirement has a short name of two to four words, which the tree shows. Its page has the name first and the full words under it. The agent that adds a requirement names it, or the check writer does; a person can change the name on the page. The board names the ones without:
 
@@ -22,16 +22,25 @@ A requirement has a short name of two to four words, which the tree shows. Its p
 
 ![[../../board/src/board-validator.ts#nameEveryRequirement]]
 
-| Tab | Workspace | Project |
-|---|---|---|
-| Overview | Purpose, questions that need you, agents at work, projects | Objective, purpose, failing and passing counts, questions that need you, agents at work, what recent replies changed, Result, requirements |
-| Decisions | The same three groups for every project | Questions waiting for you, choices already taken, answered |
-| Documents | Every project's documents | Its documents |
-| Files | Files attached in any chat, with their project | Files attached in its chats |
-| Repo | The workspace repository, each project's last commit | Its repository, its commits with a link to the reply that made each |
-| Services | What runs from every project | What runs from it |
+Each item has one page without tabs. Sections and links appear only when there is something in them.
 
-A requirement card is one page: its text and status, the latest output, what the check proves, the command, the card's own decisions, changes and documents, and its runs. Decisions, Files and Services stand in the row only where there is something in them. **Skills** and **New decision** are in the project's ⋯ menu.
+| On the page | Workspace | Project |
+|---|---|---|
+| Needs you | Questions of every project | Its questions |
+| Working now | The newest line of every running reply | The newest line of its running replies |
+| What changed | What replies in every project did | What its replies did, with their commits |
+| Below | Projects | Result, requirements |
+| Opens in a window | Documents, decisions, repository, services and files of every project | Its own |
+
+A requirement is one page too: its name, status and text, the latest output, what the check proves, the command, its own decisions, changes and documents, and its runs. **Skills** and **New decision** are in the project's ⋯ menu.
+
+A full list opens over the page; closing it returns to the same place:
+
+![[../../board/src/client/workspace-legacy.tsx#openList]]
+
+![[../../board/src/client/workspace-legacy.tsx#closeList]]
+
+![[../../board/src/client/workspace-legacy.tsx#drawOwnList]]
 
 ![[../../board/src/client/workspace-legacy.tsx#paneFits]]
 
@@ -43,9 +52,11 @@ A requirement card is one page: its text and status, the latest output, what the
 
 ![[../../board/src/client/workspace-legacy.tsx#shownPane]]
 
-An Overview starts with what needs you, who is working and what changed:
+A page starts with what needs you, who is working and what changed:
 
 ![[../../board/src/client/workspace-legacy.tsx#overviewNow]]
+
+![[../../board/src/client/workspace-legacy.tsx#workingNode]]
 
 ![[../../board/src/harness/project-chats.ts#projectReplies]]
 
@@ -113,15 +124,15 @@ Whoever writes a check also writes what it proves in plain words. For an older c
 
 ## Workspace
 
-`/board/p/<workspace>` without a project opens the workspace (`/board/w/<workspace>` redirects there). Its Overview holds the project cards under what needs you and who is working.
+`/board/p/<workspace>` without a project opens the workspace (`/board/w/<workspace>` redirects there). Its page lists the projects under what needs you, who is working and what changed.
 
 ![[../../board/src/client/workspace-legacy.tsx#workspaceGridNode]]
 
-On the workspace view, Decisions and Documents list every project's, grouped under its title. Decisions of no project, or of one that no longer exists, stand under Workspace. The folder path in the top bar is the open project's repository folder (the workspace folder on the workspace view) and opens its Repository window: remote, Pull, Push, branch and commits. Services and People are tabs of workspace Settings. The workspace view's cards and groups are TSX:
+On the workspace view, Decisions and Documents list every project's, grouped under its title. Decisions of no project, or of one that no longer exists, stand under Workspace. The folder path in the top bar is the open project's repository folder (the workspace folder on the workspace view) and opens its Repository window: remote, Pull, Push, branch and commits. Services and People are tabs of workspace Settings. The rows of the project list:
 
-![[../../board/src/client/workspace-view.tsx#WorkspaceGrid]]
+![[../../board/src/client/page-parts.tsx#ProjectRows]]
 
-A card shows the working light, title, last activity, purpose, requirement counts (failing, passing, inbox), decisions waiting, documents and the first line of the last reply. Cards are ordered with a working agent first, then by the newest activity the card shows:
+Rows are ordered with a working agent first, then by the newest activity:
 
 ![[../../board/src/client/workspace-view.tsx#byActivity]]
 
@@ -645,7 +656,7 @@ Every open page of a workspace reads its shared theme every 4 s, and when it com
 
 ## Shared chats and models
 
-Below 1200 px one row of tabs sits under the header, with **Chat** first. On a wider screen the row heads the middle pane, without Chat, which stands beside it.
+Below 1200 px a switch under the header shows **Chat** or **Page**. On a wider screen both stand side by side.
 
 ![[../../board/src/client/workspace-legacy.tsx#paintProjectTabs]]
 
@@ -922,7 +933,7 @@ The board runs its git commands one after another. On Bun 1.2.21 the end of a fi
 
 ![[../../board/src/git-queue.ts#next]]
 
-A Repo or Skills tab that gets no answer within 8 seconds says so and offers **Retry**.
+A Repository or Skills window that gets no answer within 8 seconds says so and offers **Retry**.
 
 ![[../../board/src/client/workspace-legacy.tsx#loadProjectDetail]]
 

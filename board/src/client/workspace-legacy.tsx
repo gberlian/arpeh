@@ -56,7 +56,6 @@ import { highlightLines } from "./file-explorer";
 import { mountDocumentTabs } from "./document-tabs";
 import { mountReader } from "./document-reader";
 import {
-  WorkspaceGrid,
   workspaceGroups,
   feedChat,
   WorkspaceRepo,

@@ -4,7 +4,7 @@ A workspace holds projects. Each project has one agent and one repository.
 
 ## One agent per project
 
-A project gets its agent when the workspace has a signed-in provider. The agent works in its own checkout of the project's repository, so its work never mixes with another project's. Its chat, its context file and its skills belong to that project. The chat can have several topics, each with its own history, context file and checkout; up to three work at the same time.
+A project gets its agent when the workspace has a signed-in provider. The agent works in its own checkout of the project's repository, so its work never mixes with another project's. Its chat, its context file and its skills belong to that project. Each requirement card has a chat of its own too, with its own history, context file and checkout; up to three chats work at the same time.
 
 ![[context-file.md]]
 
@@ -24,9 +24,9 @@ A project gets its agent when the workspace has a signed-in provider. The agent 
 
 A repository that another project already uses, in any workspace, is refused: each project has its own. For GitHub this is checked by the remote address, so two clones of the same repository are refused too.
 
-## The Repo tab
+## The Repository window
 
-The project's **Repo** tab shows where the repository is:
+**Repository** on the project page opens a window that shows where the repository is:
 
 - the folder on disk;
 - its remote, when it has one;
@@ -53,7 +53,7 @@ The agent keeps its own checkout of the project's repository, on its own branch,
 
 ![[documents.md#Public documents]]
 
-The agent can do the same mid-turn with its **merge** tool. The turn shows a **Merge into main** step with the commits and files it brought in; the Repo tab lists them.
+The agent can do the same mid-turn with its **merge** tool. The turn shows a **Merge into main** step with the commits and files it brought in; the Repository window lists them.
 
 The board never overwrites your own work. When your uncommitted edits touch a file the merge would change, or the main branch cannot fast-forward, it skips the merge, says so under the reply in one line, and tries again at the end of the next turn. When the agent's changes and yours conflict line by line, the board undoes the attempt and the next turn starts by asking the agent to resolve the conflict in its checkout and merge.
 

@@ -1,6 +1,6 @@
 # Documents and embeds
 
-A project's documents are files in its repository: the `README.md` and the Markdown, text and `.csv` files in its `docs` folder, plus notes added on the board and files the agent published. The **Documents** tab lists them by their first heading, with the first lines of each.
+A project's documents are files in its repository: the `README.md` and the Markdown, text and `.csv` files in its `docs` folder, plus notes added on the board and files the agent published. **Documents** on the project page opens a window that lists them by their first heading, with the first lines of each.
 
 ## Reading and editing
 
