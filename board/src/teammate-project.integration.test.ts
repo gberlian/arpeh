@@ -914,6 +914,35 @@ globalThis.fetch=async (url, options)=>{
             ),
           ).toEqual([]);
           expect(failures).toEqual([]);
+          // Dictation is open to this login; the speech key is not, nor is a recording from another site.
+          const recording =
+            "/api/board/dictation?at=0&rate=16000&id=" + crypto.randomUUID();
+          expect(
+            await tab.evaluate(async (url) => {
+              const post = await fetch(url, {
+                method: "POST",
+                body: new Uint8Array(2),
+              });
+              return [
+                (await fetch("/api/board/dictation")).status,
+                post.status,
+                (await post.json()).state,
+                (await fetch("/api/board/speech-service")).status,
+              ];
+            }, recording),
+          ).toEqual([200, 200, "off", 403]);
+          const session = (await tab.cookies())
+            .map((c) => c.name + "=" + c.value)
+            .join("; ");
+          expect(
+            (
+              await team(recording, {
+                method: "POST",
+                headers: { cookie: session, origin: "https://other.example" },
+                body: new Uint8Array(2),
+              })
+            ).status,
+          ).toBe(403);
         } catch (error) {
           console.error(
             tab.url(),

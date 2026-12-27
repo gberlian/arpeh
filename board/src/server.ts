@@ -688,6 +688,20 @@ async function serveBoard(
         !current.also?.length
       );
     };
+    // Dictation opens nothing of the project, so a project-only login has it too; its page holds no decision token.
+    if (member?.projectId !== undefined && p === DICTATION_ROUTE) {
+      await send(
+        res,
+        member.mustChange
+          ? Response.json({ error: "Forbidden" }, { status: 403 })
+          : await handleDictation(
+              await request(req, "https"),
+              member.id,
+              sameOrigin,
+            ),
+      );
+      return;
+    }
     if (member?.projectId !== undefined) {
       await send(
         res,
