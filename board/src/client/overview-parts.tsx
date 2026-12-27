@@ -17,6 +17,10 @@ export type Work = {
   at: string;
 };
 type Drawn = ReturnType<typeof meta>;
+/** A link under a reply; after many documents the last one only says how many more there are. */
+type Item = { kind: string; count?: number };
+/** Draws links the way they stand under the reply in the chat. */
+type Links = (items: Item[]) => Drawn;
 /** A reply that did something: the messages of its commits and the links that stand under it in the chat. */
 export type Change = {
   turn: string;
@@ -26,10 +30,9 @@ export type Change = {
   /** What it did to the requirement whose page shows it. */
   note?: string;
   commits: { hash: string; subject: string; href: string }[];
-  actions: Drawn | null;
+  items: Item[];
 };
 export type Lanes = { failing: number; passing: number; inbox: number };
-const SHOWN = 3;
 
 /** Each part is its own text, so its label can be translated. */
 function meta(parts: string[]) {
@@ -45,7 +48,8 @@ function meta(parts: string[]) {
   );
 }
 
-/** Owner 27 Dec: a part with more rows than fit scrolls in place, and its button opens all of them in a window. */
+/** Owner 27 Dec: a part with more rows than fit scrolls in place, and its button opens all of them in a window.
+ * The page measures the part and shows the button only where something is out of sight. */
 function part(
   name: string,
   title: string,
@@ -53,23 +57,23 @@ function part(
   list = "",
   counted = false,
 ) {
-  const more = rows.length > SHOWN;
   return (
     <section key={name} class="overview-part" data-overview={name}>
       <h3>
         <span>{title}</span>
         {counted ? <small>{rows.length}</small> : null}
-        {list && more ? (
-          <button type="button" class="quiet" data-open-list={list}>
+        {list ? (
+          <button
+            type="button"
+            class="quiet"
+            data-open-list={list}
+            hidden={true}
+          >
             Show all
           </button>
         ) : null}
       </h3>
-      <div
-        class="overview-scroll"
-        data-scroll-key={"part-" + name}
-        tabindex={more ? "0" : undefined}
-      >
+      <div class="overview-scroll" data-scroll-key={"part-" + name}>
         {rows}
       </div>
     </section>
@@ -116,10 +120,30 @@ export function WorkingNow({ work }: { work: Work[] }) {
   );
 }
 
-const COMMITS = 3;
-function changeRow(change: Change, open: Set<string>) {
-  const all = change.commits,
-    fits = all.length <= COMMITS + 1 ? all.length : COMMITS,
+const COMMITS = 3,
+  ACTIONS = 6;
+/** How many stand in the row itself; a single one is never folded away. */
+const fitting = (all: unknown[], limit: number) =>
+  all.length <= limit + 1 ? all.length : limit;
+/** The rest of a long row, one click away; it stays open when the page is drawn again. */
+function folded(
+  id: string,
+  label: string,
+  open: Set<string>,
+  rest: Drawn | Drawn[],
+) {
+  return (
+    <details data-change-more={id} open={open.has(id)}>
+      <summary>{label}</summary>
+      {rest}
+    </details>
+  );
+}
+function changeRow(change: Change, open: Set<string>, links: Links) {
+  const { turn, commits, items } = change,
+    messages = fitting(commits, COMMITS),
+    actions = fitting(items, ACTIONS),
+    rest = items.slice(actions),
     line = (one: Change["commits"][number]) => (
       <a
         key={one.hash}
@@ -131,18 +155,29 @@ function changeRow(change: Change, open: Set<string>) {
       </a>
     );
   return (
-    <div key={change.turn} class="change-row" data-change={change.turn}>
+    <div key={turn} class="change-row" data-change={turn}>
       <div class="change-what">
         {change.project ? <strong>{change.project}</strong> : null}
         {change.note ? <small>{change.note}</small> : null}
-        {all.slice(0, fits).map(line)}
-        {all.length > fits ? (
-          <details data-change-more={change.turn} open={open.has(change.turn)}>
-            <summary>{all.length - fits + " more commits"}</summary>
-            {all.slice(fits).map(line)}
-          </details>
-        ) : null}
-        {change.actions}
+        {commits.slice(0, messages).map(line)}
+        {commits.length > messages
+          ? folded(
+              turn,
+              commits.length - messages + " more commits",
+              open,
+              commits.slice(messages).map(line),
+            )
+          : null}
+        {items.length ? links(items.slice(0, actions)) : null}
+        {rest.length
+          ? folded(
+              turn + ":actions",
+              rest.reduce((sum, item) => sum + (item.count ?? 1), 0) +
+                " more actions",
+              open,
+              links(rest),
+            )
+          : null}
       </div>
       <a class="change-reply" href={change.href}>
         <span>Reply</span> <small>{ago(change.at)}</small>
@@ -154,15 +189,17 @@ function changeRow(change: Change, open: Set<string>) {
 export function WhatChanged({
   changes,
   open,
+  links,
 }: {
   changes: Change[];
   open: Set<string>;
+  links: Links;
 }) {
   if (!changes.length) return null;
   return part(
     "changed",
     "What changed",
-    changes.map((change) => changeRow(change, open)),
+    changes.map((change) => changeRow(change, open, links)),
     "changed",
   );
 }

@@ -323,8 +323,8 @@ test(
         expect(await settled(++count)).toBe("First line\nSecond line");
       }
       await open(phone, "[data-project-board]");
-      await page.waitForSelector(".task-add textarea", { visible: true });
-      await page.tap(".task-add textarea");
+      // The lists are drawn again while the page loads; the locator waits until the box stands still.
+      await page.locator(".task-add textarea").click();
       await page.keyboard.type("Guests see");
       await page.keyboard.press("Enter");
       await page.keyboard.type("the menu");

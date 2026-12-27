@@ -13073,13 +13073,17 @@ export async function mountWorkspaceLegacy({
               hash: commit.hash,
             }),
         })),
-        actions: items.length ? producedNode(items) : null,
+        items,
       };
     });
   }
   const changedNode = (project) => (
     <div class="project-changed">
-      {WhatChanged({ changes: changesOf(project), open: openChanges })}
+      {WhatChanged({
+        changes: changesOf(project),
+        open: openChanges,
+        links: producedNode,
+      })}
     </div>
   );
   function pageLists(project) {
@@ -13207,8 +13211,32 @@ export async function mountWorkspaceLegacy({
     drawnParts.set(fresh, html);
     keepScroll(rpm, () => current.replaceWith(fresh));
   }
+  /** Show all stands only beside a part that holds more than it shows. Measured before the page is painted. */
+  const partFits = new ResizeObserver((parts) => {
+    for (const { target } of parts) {
+      if (!target.isConnected) {
+        partFits.unobserve(target);
+        continue;
+      }
+      const over = target.scrollHeight > target.clientHeight + 1,
+        all = target.previousElementSibling?.querySelector("[data-open-list]");
+      if (all) all.hidden = !over;
+      if (over) target.setAttribute("tabindex", "0");
+      else target.removeAttribute("tabindex");
+    }
+  });
   /** The links of What changed do on a page and in the window what they do under the reply in the chat. */
   function watchChanges(root) {
+    if (!root) return;
+    const measure = () => {
+      for (const part of root.querySelectorAll(".overview-scroll"))
+        partFits.observe(part);
+    };
+    new MutationObserver(measure).observe(root, {
+      childList: true,
+      subtree: true,
+    });
+    measure();
     root?.addEventListener(
       "toggle",
       (e) => {
@@ -14333,6 +14361,7 @@ export async function mountWorkspaceLegacy({
       WhatChanged({
         changes: changesOf(project, task.id),
         open: openChanges,
+        links: producedNode,
       }),
       documents.length ? (
         <section
@@ -16254,6 +16283,7 @@ export async function mountWorkspaceLegacy({
           : WhatChanged({
               changes: changesOf(project, project ? selectedCard : ""),
               open: openChanges,
+              links: producedNode,
             })}
       </div>,
       host,

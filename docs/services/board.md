@@ -60,6 +60,14 @@ A page starts with what needs you, who is working and what changed:
 
 ![[../../board/src/harness/project-chats.ts#projectReplies]]
 
+What changed lists only replies that brought commits or have links under them in the chat; merge commits are left out. A row shows three commit messages and six links and folds the rest:
+
+![[../../board/src/client/overview-parts.tsx#changeRow]]
+
+**Show all** stands beside a section only while something in it is out of sight:
+
+![[../../board/src/client/workspace-legacy.tsx#partFits]]
+
 A choice an agent already took is not a question:
 
 ![[../../board/src/decision-kind.ts#choiceTaken]]

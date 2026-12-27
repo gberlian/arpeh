@@ -11,7 +11,7 @@ export const PAGE_CSS = `
 .change-what { display:grid; gap:5px; min-width:0; } .change-what > small { color:var(--mute); }
 .change-commit { color:var(--text); text-decoration:none; overflow-wrap:anywhere; } .change-commit:is(:hover,:focus-visible) { text-decoration:underline; text-underline-offset:3px; }
 .change-what details { display:block; } .change-what summary { width:max-content; color:var(--soft); cursor:pointer; } .change-what details .change-commit { display:block; margin-top:5px; }
-.change-what .turn-produced { margin:2px 0 0; }
+.change-what .turn-produced { margin:2px 0 0; } .change-what details .turn-produced { margin-top:6px; }
 .change-reply { color:var(--soft); white-space:nowrap; text-decoration:none; } .change-reply:is(:hover,:focus-visible) > span { text-decoration:underline; text-underline-offset:3px; } .change-reply small { color:var(--mute); }
 @media (max-width:900px) { .change-row { grid-template-columns:minmax(0,1fr); } }
 .page-facts { display:flex; flex-wrap:wrap; gap:0 18px; }
