@@ -341,7 +341,11 @@ Every command of a reply, a terminal in the chat or a requirement check is watch
 
 ![[../../board/src/harness/command-guard.ts#commandLimits]]
 
-A command over its limit is stopped with everything it started. When all commands together are over, the largest one is stopped. A build or test waits up to ten minutes while the running ones leave no room.
+A command over its limit is stopped with everything it started. When all commands together are over, the largest one is stopped. So is the largest one above 250 MB when less than 250 MB is left for the board and all commands, of the computer's memory or of the limit on the board's service. A build or test waits up to ten minutes while the running ones leave no room.
+
+![[../../board/src/harness/command-guard.ts#memoryLeft]]
+
+![[../../board/src/harness/command-guard.ts#groupLeft]]
 
 ![[../../board/src/harness/command-guard.ts#measure]]
 

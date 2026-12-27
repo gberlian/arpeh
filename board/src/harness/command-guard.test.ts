@@ -1,5 +1,6 @@
 // Owner 27 Dec: one heavy command took the server's board and every running reply down, twice. Real programs, small limits.
 import { afterAll, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -17,6 +18,7 @@ import { runBoardValidation } from "../board-tasks.ts";
 import {
   commandLimits,
   endCommands,
+  groupLeft,
   openCommandsNote,
   sweepCommands,
   system,
@@ -297,6 +299,88 @@ guarded(
     expect(together).toBeGreaterThan(500);
     expect(Math.abs(one - together * 0.8)).toBeLessThan(2);
   },
+);
+
+test("the limit of the board's service counts, with files Linux can drop as free", () => {
+  const group = path.join(dir, "group");
+  mkdirSync(group, { recursive: true });
+  const put = (name: string, text: string) =>
+    writeFileSync(path.join(group, name), text + String.fromCharCode(10));
+  const MB = 1048576;
+  put("memory.max", "max");
+  put("memory.current", String(1400 * MB));
+  expect(groupLeft(group, 500)).toBeUndefined();
+  put("memory.max", String(2200 * MB));
+  put(
+    "memory.stat",
+    [
+      `file ${800 * MB}`,
+      `shmem ${200 * MB}`,
+      `inactive_file ${250 * MB}`,
+      `active_file ${350 * MB}`,
+      `slab_reclaimable ${20 * MB}`,
+    ].join(String.fromCharCode(10)),
+  );
+  put("memory.swap.max", String(256 * MB));
+  put("memory.swap.current", String(156 * MB));
+  expect(groupLeft(group, 500)).toBe(1520);
+  expect(groupLeft(group, 40)).toBe(1460);
+  put("memory.swap.current", String(256 * MB));
+  expect(groupLeft(group, 500)).toBe(1420);
+});
+
+// A real limit like the one on the server's service, on a disposable Linux machine only.
+test.skipIf(
+  process.platform !== "linux" ||
+    !process.env.CI ||
+    spawnSync("sudo", ["-n", "systemd-run", "--version"]).status !== 0,
+)(
+  "close to the limit of the board's service the large command goes and the reply goes on",
+  async () => {
+    set(dir);
+    const slow = program(
+      "slow.js",
+      "const x = []; setInterval(() => x.push(Buffer.alloc(5e6, 1)), 50);",
+    );
+    // Holds what a board with several replies uses, then runs each command beside another one.
+    const service = script(
+      "service.ts",
+      `const [code, dir, ...commands] = process.argv.slice(2);
+const { commandLimits } = await import(code + '/command-guard.ts');
+const { Confined, executeTool } = await import(code + '/tool-execution.ts');
+const own = Buffer.alloc(750e6, 1);
+const run = async (command) => (await executeTool(new Confined(dir, 'x', undefined, [dir]), { id: 'r', name: 'run', args: { command } })).content;
+const said = [];
+for (const command of commands)
+  said.push(await Promise.all([run(command), run('sleep 5; echo the other one finished')]));
+console.log(JSON.stringify({ limits: commandLimits(), said, own: own.length }));
+process.exit(0);`,
+    );
+    const child = Bun.spawn(
+      [
+        ...["sudo", "-n", "systemd-run", "--scope", "--quiet"],
+        `--uid=${process.getuid!()}`,
+        `--gid=${process.getgid!()}`,
+        ...["-p", "MemoryMax=1200M", "-p", "MemorySwapMax=0"],
+        ...["-p", "OOMPolicy=continue", "env", `HOME=${dir}`],
+        ...[`PATH=${process.env.PATH}`, `APETOWN_HOME=${dir}`],
+        ...[bun, service, import.meta.dir, dir, slow, hog],
+      ],
+      { stdout: "pipe", stderr: "inherit" },
+    );
+    const text = await new Response(child.stdout).text();
+    console.log("In a service limited to 1,200 MB: " + text);
+    expect(await child.exited).toBe(0);
+    const { limits: chosen, said } = JSON.parse(text);
+    expect(chosen).toEqual({ one: 400, together: 500 });
+    // Under its own limit of 400 MB, but the service had no room left.
+    expect(said[0][0]).toContain("left for the board and all commands");
+    // Grows faster than it can be measured: the board or the kernel ends it, never the reply.
+    expect(said[1][0]).toContain("the command ran out of memory");
+    for (const [, other] of said)
+      expect(other).toContain("the other one finished");
+  },
+  120_000,
 );
 
 test.skipIf(process.platform !== "darwin" || !!process.env.CI)(

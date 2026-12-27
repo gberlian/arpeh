@@ -243,11 +243,38 @@ const systemKills = () => {
     ? (numberIn(path.join(own, "memory.events"), /oom_kill ([0-9]+)/) ?? 0)
     : 0;
 };
+/** What a control group with a memory limit may still take, in MB. Files on the disk that Linux can drop count as free;
+ * files held in memory (/tmp on many servers) do not. */
+export function groupLeft(dir: string, swapFree = 0): number | undefined {
+  const cap = numberIn(path.join(dir, "memory.max")),
+    used = numberIn(path.join(dir, "memory.current"));
+  if (!cap || used === undefined) return undefined;
+  let stat = "";
+  try {
+    stat = readFileSync(path.join(dir, "memory.stat"), "utf8");
+  } catch {}
+  const droppable = ["active_file", "inactive_file", "slab_reclaimable"].reduce(
+    (sum, name) =>
+      sum +
+      Number(new RegExp("^" + name + " ([0-9]+)", "m").exec(stat)?.[1] ?? 0),
+    0,
+  );
+  const swap =
+    (numberIn(path.join(dir, "memory.swap.max")) ?? Infinity) -
+    (numberIn(path.join(dir, "memory.swap.current")) ?? 0);
+  return Math.max(
+    0,
+    (cap - used + droppable + Math.min(Math.max(0, swap), swapFree * MB)) / MB,
+  );
+}
+/** What is left for the board and its commands: of the computer, or of the limit on the board's service if that is less. */
 export const memoryLeft = () => {
   if (process.platform !== "linux") return undefined;
   const free = numberIn("/proc/meminfo", /MemAvailable:[^0-9]*([0-9]+)/),
-    swap = numberIn("/proc/meminfo", /SwapFree:[^0-9]*([0-9]+)/);
-  return free === undefined ? undefined : (free + (swap ?? 0)) / 1024;
+    swap = (numberIn("/proc/meminfo", /SwapFree:[^0-9]*([0-9]+)/) ?? 0) / 1024;
+  const left = controlGroups().flatMap((dir) => groupLeft(dir, swap) ?? []);
+  if (free !== undefined) left.push(free / 1024 + swap);
+  return left.length ? Math.min(...left) : undefined;
 };
 
 /** What commands may use, in MB. Where the system caps the board (the server's service does), everything but 700 MB for the
@@ -283,7 +310,7 @@ export function memoryCause(s: Stopped): string {
       : s.why === "together"
         ? `the commands of all agents together used ${mb(s.total ?? 0)} of the ${mb(s.limit)} they share here, and this one was the largest with ${mb(s.used)}.`
         : s.why === "computer"
-          ? `the ${COMPUTER} had only ${mb(s.total ?? 0)} left, and this command was the largest with ${mb(s.used)}.`
+          ? `the ${COMPUTER} had only ${mb(s.total ?? 0)} left for the board and all commands, and this command was the largest with ${mb(s.used)}.`
           : `the system ended one of its programs. It had used up to ${mb(s.used)}; one command may use ${mb(s.limit)} here.`)
   );
 }
@@ -714,16 +741,27 @@ async function waitForRoom(
           : c.used),
       0,
     );
+    // What the running builds are still expected to take is no longer free.
+    const left = memoryLeft(),
+      free =
+        left === undefined
+          ? Infinity
+          : Math.max(
+              0,
+              left - planned + open.reduce((sum, c) => sum + c.used, 0),
+            );
     if (
       !open.some((c) => c.heavy && c.open) ||
-      planned + EXPECTED_MB <= together ||
+      (planned + EXPECTED_MB <= together && EXPECTED_MB + LOW_MB <= free) ||
       signal?.aborted ||
       Date.now() - began > MAX_WAIT_MS
     )
       return Date.now() - began;
     if (!told)
       say?.(
-        `Waiting for memory: the builds and tests running now need about ${mb(planned)} of the ${mb(together)} all commands share.` +
+        (planned + EXPECTED_MB > together
+          ? `Waiting for memory: the builds and tests running now need about ${mb(planned)} of the ${mb(together)} all commands share.`
+          : `Waiting for memory: with the builds and tests running now the ${COMPUTER} has about ${mb(free)} left for the board and all commands.`) +
           NL,
       );
     told = true;
