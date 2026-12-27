@@ -38,7 +38,7 @@ test("a spoken conversation answers aloud, can be interrupted without losing a w
   const fish = speechService();
   try {
     await withTeam(
-      async ({ owner, origin, project, browser, ann, loginAs }) => {
+      async ({ owner, origin, project, browser, ann, bob, loginAs }) => {
         const shots = path.resolve(
           import.meta.dir,
           "../../.board/scratch/shots/talk",
@@ -187,27 +187,35 @@ test("a spoken conversation answers aloud, can be interrupted without losing a w
         expect(await page.content()).not.toContain(KEY);
         expect(errors).toEqual([]);
 
+        // A teammate talks with their own agent; nobody else hears that answer.
         loginAs(ann);
         const hers = await browser.newPage();
         await hers.goto(origin + "/board/p/team");
         await hers.waitForSelector('a[data-tree="team"]');
-        const refused = await hers.evaluate(async () => {
-          const { token } = await (
-            await fetch("/api/board/page-token", { method: "POST" })
-          ).json();
-          return (
-            await fetch("/api/personal/talk", {
+        const talk = (body: object): Promise<any> =>
+          hers.evaluate(async (said) => {
+            const { token } = await (
+              await fetch("/api/board/page-token", { method: "POST" })
+            ).json();
+            const r = await fetch("/api/personal/talk", {
               method: "POST",
               headers: {
                 "x-decision-token": token,
                 "content-type": "application/json",
               },
-              body: '{"text":"hello"}',
-            })
-          ).status;
-        });
-        expect([403, 404]).toContain(refused);
-        console.log("teammate refused: ok");
+              body: JSON.stringify(said),
+            });
+            return { ...(await r.json()), status: r.status };
+          }, body);
+        const begun = await talk({ text: "hello" });
+        expect(begun.status).toBe(200);
+        let line = await talk({ id: begun.id, n: 0 });
+        while (line.wait) line = await talk({ id: begun.id, n: 0 });
+        expect(line.error).toBeUndefined();
+        expect(line.text).toBeTruthy();
+        loginAs(bob);
+        expect((await talk({ id: begun.id, n: 0 })).status).toBe(404);
+        console.log("a teammate has their own conversation: ok");
       },
       {
         prepare: (dir) => {

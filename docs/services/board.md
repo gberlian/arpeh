@@ -171,15 +171,29 @@ Agents work on four levels. The workspace, project and task levels are told thei
 
 ![[../../board/src/harness/project-chat-prompt.ts#levelLine]]
 
-The personal agent stands above all workspaces. The owner opens it with the button above **Find**; teammates have none yet. Its conversation is an ordinary chat in a private folder outside every workspace:
+The personal agent stands above all workspaces. Each signed-in person opens their own with the button above **Find**; a login limited to one project has none. Its conversation is an ordinary chat in a private folder outside every workspace:
 
 ![[../../board/src/harness/personal-agent.ts#ensurePersonalAgent]]
 
 ![[../../board/src/personal-chat-routes.ts#handlePersonalChats]]
 
-It answers from the state of every chat at the moment it is asked:
+What it may see is looked up from the login each time it reads or sends something, so a withdrawn right also ends in a reply that is still waiting:
+
+![[../../board/src/harness/personal-agent.ts#personOf]]
+
+![[../../board/src/harness/personal-login.ts#loginOf]]
+
+A teammate's agent signs with their name, never with the owner's rights, and answers on the AI subscriptions of their own workspace:
+
+![[../../board/src/harness/personal-agent.ts#signedBy]]
+
+![[../../board/src/harness/personal-login.ts#payingWorkspace]]
+
+It answers from the state of every chat at the moment it is asked. The owner's also reads the boards connected to this one:
 
 ![[../../board/src/harness/personal-agent.ts#liveWork]]
+
+![[../../board/src/harness/personal-agent.ts#remoteWork]]
 
 ![[../../board/src/harness/personal-agent.ts#personalAgentPrompt]]
 

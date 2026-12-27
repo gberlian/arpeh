@@ -1,7 +1,7 @@
 /** Owner 25 Dec: every message in a chat shows who really sent it. A person's message carries their name; another agent's
  * starts with the label its board wrote ("[from infra workspace agent]"), also when it came from another board. */
 const LABEL =
-  /^\s*(?:\(This request [^)]*\)\s*)?\[(?:from (the owner's personal agent)|(?:from ([a-z0-9][a-z0-9-]{0,63})(?: workspace,)? )?(workspace agent|[^\]\n]{1,80}project's agent))\]/i;
+  /^\s*(?:\(This request [^)]*\)\s*)?\[(?:from ([^\]\n]{1,60}'s personal agent)|(?:from ([a-z0-9][a-z0-9-]{0,63})(?: workspace,)? )?(workspace agent|[^\]\n]{1,80}project's agent))\]/i;
 export function forwardedFrom(text: unknown): string | undefined {
   const found = LABEL.exec(String(text ?? ""));
   return found ? found.slice(1).filter(Boolean).join(" · ") : undefined;

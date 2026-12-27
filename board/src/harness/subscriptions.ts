@@ -15,6 +15,7 @@ import {
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { home, installDir } from "../config.ts";
+import { payingWorkspace } from "./personal-login.ts";
 import {
   claudeProgram,
   claudeProgramReady,
@@ -89,18 +90,21 @@ function saveState(state: State) {
 }
 // Relay contract: absence (not a falsey value) is the only board-owned marker.
 const visible = (a: Saved, workspace?: string) =>
-  !Object.hasOwn(a, "workspace") || (!!workspace && a.workspace === workspace);
-export const workspaceAccount = (
-  workspace: string,
+  !Object.hasOwn(a, "workspace") ||
+  (!!workspace && a.workspace === payingWorkspace(workspace));
+export function workspaceAccount(
+  asked: string,
   provider: unknown,
   id: unknown,
-) =>
-  isCustomId(id)
+) {
+  const workspace = payingWorkspace(asked);
+  return isCustomId(id)
     ? customUrl(id)?.workspace === workspace
     : readState().accounts.some(
         (a) =>
           a.workspace === workspace && a.provider === provider && a.id === id,
       );
+}
 const known = (
   state: State,
   provider: SubscriptionProvider,
@@ -121,8 +125,9 @@ function activeId(state: State, provider: SubscriptionProvider) {
 function chosenId(
   state: State,
   provider: SubscriptionProvider,
-  workspace?: string,
+  asked?: string,
 ) {
+  const workspace = payingWorkspace(asked);
   const id = workspace ? state.workspaces?.[workspace]?.[provider] : undefined;
   return id && known(state, provider, id, workspace) ? id : null;
 }

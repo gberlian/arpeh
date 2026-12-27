@@ -38,5 +38,7 @@ export async function handlePersonalChats(
     personalRoot(),
     [folder],
     trusted,
+    false,
+    true,
   );
 }

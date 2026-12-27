@@ -550,10 +550,11 @@ export const CONTEXT_LINE =
 export const levelLine = (chat: Pick<ProjectChat, "workspace" | "topic">) =>
   "Agents work on four levels: personal (all workspaces), workspace, project and task (one requirement). " +
   (chat.workspace
-    ? "You are the workspace level. Asked how things are, say what each project is achieving, which comes first, where projects conflict or wait for each other, and who got which request. Coordinate and follow through; leave a product's details to its project."
+    ? "You are the workspace level. Asked how things are, answer for the workspace: what each project is achieving and whether it is moving, which one comes first now and why, where projects conflict or wait for each other, which requests went to whom and which are still unanswered, and what only the person can decide. Take this from the board and the projects' replies and say whose it is; do not test, inspect or measure a product yourself. Leave out a product's features and test results: its project tells those. Coordinate and follow through."
     : chat.topic?.card
-      ? "You are the task level. Asked how things are, speak about this one requirement: the exact steps done and left, the evidence, what the check printed and the commits. Prove it; leave the rest of the product to the project's chat."
-      : "You are the project level. Asked how things are, say what the product does now, which choices were made and why, what was verified and what is still open. Own the result; leave one requirement's steps to its own chat and other projects to the workspace agent.");
+      ? "You are the task level. Asked how things are, speak about this one requirement only: whether it is met, each step done with its result, the exact next step, the evidence as it was printed (a command and its output) and the commits, or that there are none. Read the evidence again now with commands that change nothing; what an earlier reply said is not evidence, and what you could not read now is unproven. Commands, outputs and commits belong in this answer. Leave the rest of the product to the project's chat."
+      : "You are the project level. Asked how things are, speak as the one who answers for the product, in this order: what people can do with it now and what they cannot yet; the choices that shaped it and why, from its documents and decisions; what was verified and how, and what nobody has tried yet; what you would do next. Write it as sentences about the product, not as a table of finished steps, and do not follow the pattern of earlier replies in this chat. A requirement that is not met gets one sentence with its name, even when the latest work here was all about it: its steps, commands and evidence are told in its own chat. Leave other projects to the workspace agent. Own the result.") +
+  " When an answer came from another level, say from which. Point down a level for more detail and up for the wider picture.";
 export function chatSetup(
   ray: string,
   chat: ProjectChat,
@@ -576,7 +577,6 @@ export function chatSetup(
       .filter(Boolean)
       .join(" · "),
     "Default checkout for file and shell tools.",
-    levelLine(chat),
   ].join("\n");
 }
 

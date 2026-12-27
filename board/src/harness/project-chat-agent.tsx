@@ -60,6 +60,7 @@ import {
   type ProjectChat,
 } from "./project-chats.ts";
 import {
+  levelLine,
   CHAT_BOARD_TOOLS,
   CHAT_TOOLS,
   DELIVERY_TOOLS,
@@ -1131,7 +1132,10 @@ if (import.meta.main) {
             "# Live state of the boards\n" + (await liveState(ray)),
             languageLine(ray),
           ].join("\n\n")
-        : written;
+        : // Deep in the instructions it lost to the chat's earlier replies, so it stands beside the newest message.
+          [written, "# Your level (from the board)\n" + levelLine(chat)].join(
+            "\n\n",
+          );
       // A project's agent (one per project) runs its tools after each model response, in the board's own scheduler.
       const projectAgent = !!chat.projectId;
       const checkout = projectAgent

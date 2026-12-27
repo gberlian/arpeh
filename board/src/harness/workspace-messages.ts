@@ -72,7 +72,12 @@ export const ranOn = (c: { model?: string; effort?: any }) =>
       " for this request only. If quota forces a switch, the turn shows which model answered and why."
     : " Runs on the chat's own model.";
 export { remoteBoards, type RemoteBoard } from "../remote-boards.ts";
-type Deps = { remotes?: RemoteBoard[]; start?: typeof queueProjectChat };
+type Deps = {
+  /** The teammate who sends; without it the message is the owner's. */
+  from?: { by: string; author: string };
+  remotes?: RemoteBoard[];
+  start?: typeof queueProjectChat;
+};
 
 const TIMEOUT = 15_000;
 export async function remoteJson(
@@ -246,6 +251,7 @@ export async function sendToWorkspace(
       deps.start,
       turnId,
       choice,
+      deps.from,
     );
     return (
       "Sent to " +

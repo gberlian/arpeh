@@ -1,10 +1,23 @@
 // Owner 27 Dec: one private conversation above all workspaces, opened from the top of the tree. The AI account is a fixture.
 import { expect, test } from "bun:test";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { withTeam } from "./shared-chat-fixture.ts";
 
-test("the personal agent opens beside the page, keeps its own words and stays closed to teammates", async () => {
+test("the personal agent opens beside the page, keeps its own words and is another one for every person", async () => {
   await withTeam(
-    async ({ owner, origin, browser, project, post, claude, ann, loginAs }) => {
+    async ({
+      owner,
+      origin,
+      browser,
+      project,
+      post,
+      claude,
+      ann,
+      bob,
+      loginAs,
+      dir,
+    }) => {
       await post("/chats/" + project + "/model", {
         model: claude,
         effort: "high",
@@ -90,29 +103,98 @@ test("the personal agent opens beside the page, keeps its own words and stays cl
         (await fetch(owner + "/api/personal", { method: "POST" })).status,
       ).toBe(403);
 
+      // Every request the test AI got that holds these words; the board also sends it short sign-in checks.
+      const prompts = (words: string) =>
+          readdirSync(path.join(dir, "home"))
+            .filter((name) => /^fixture-prompt-[0-9]+$/.test(name))
+            .map((name) => readFileSync(path.join(dir, "home", name), "utf8"))
+            .filter((text) => text.includes(words)),
+        kept = path.join(dir, "data", "personal"),
+        chatsOf = (folder: string) =>
+          path.join(kept, folder, ".board", "harness", "chats"),
+        chatOf = (folder: string) =>
+          readdirSync(chatsOf(folder)).find((name) =>
+            /^[a-f0-9-]{36}$/.test(name),
+          )!;
+      const his = prompts("how is it going?");
+      expect(his.length).toBeGreaterThan(0);
+      for (const text of his) expect(text).toContain("## hidden");
+      const ownersChat = chatOf("owner");
+
       loginAs(ann);
       const hers = await browser.newPage();
+      hers.setDefaultTimeout(15000);
       await hers.setViewport({ width: 1440, height: 900 });
       await hers.goto(origin + "/board/p/team");
-      await hers.waitForSelector('a[data-tree="team"]', { visible: true });
-      await Bun.sleep(800);
-      expect(await hers.$("[data-tree-personal]")).toBeNull();
-      const refused = await hers.evaluate(async () => {
-        const { token } = await (
-          await fetch("/api/board/page-token", { method: "POST" })
-        ).json();
-        const headers = {
-          "x-decision-token": token,
-          "content-type": "application/json",
-        };
-        return Promise.all(
-          [
-            fetch("/api/personal", { method: "POST", headers, body: "{}" }),
-            fetch("/api/personal/chats"),
-          ].map(async (r) => (await r).status),
+      await hers.waitForSelector("[data-tree-personal]", { visible: true });
+      await hers.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
+      await hers.click("[data-tree-personal]");
+      await hers.waitForFunction(
+        () =>
+          document.querySelector(".chat-title")?.textContent ===
+          "Personal agent",
+      );
+      await hers.waitForSelector("#parallel-model:not(:disabled)");
+      await Promise.all([
+        hers.waitForResponse(
+          (r) => r.url().endsWith("/model") && r.request().method() === "POST",
+        ),
+        hers.select("#parallel-model", claude),
+      ]);
+      await hers.waitForSelector("#parallel-model:not(:disabled)");
+      await hers.type("#chat-text", "what is new for me?");
+      await hers.keyboard.press("Enter");
+      await hers.waitForFunction(() =>
+        document.querySelector(".chat")!.textContent!.includes("answered by"),
+      );
+      const shown = await hers.$eval(".chat", (e) => e.textContent!);
+      expect(shown).toContain("what is new for me?");
+      expect(shown).not.toContain("how is it going?");
+      const asked = prompts("what is new for me?");
+      expect(asked.length).toBeGreaterThan(0);
+      for (const text of asked) {
+        expect(text).toContain("## team");
+        for (const closed of ["## hidden", "how is it going?"])
+          expect(text).not.toContain(closed);
+      }
+      if (process.env.PERSONAL_SHOT)
+        await hers.screenshot({
+          path: process.env.PERSONAL_SHOT.replace(
+            ".png",
+            "-teammate.png",
+          ) as `${string}.png`,
+        });
+      const herFolder = readdirSync(kept).find((name) => name !== "owner")!,
+        hersChat = chatOf(herFolder),
+        turns = path.join(chatsOf(herFolder), hersChat, "turns"),
+        turn = JSON.parse(
+          readFileSync(
+            path.join(
+              turns,
+              readdirSync(turns).find((name) =>
+                /^[a-f0-9-]{36}[.]json$/.test(name),
+              )!,
+            ),
+            "utf8",
+          ),
         );
-      });
-      for (const status of refused) expect([403, 404]).toContain(status);
+      expect(turn.by).toBe("Ann");
+      expect(turn.ownerAccess).toBeUndefined();
+      const status = (address: string) =>
+        hers.evaluate(async (url) => (await fetch(url)).status, address);
+      expect(await status("/api/personal/chats/" + hersChat)).toBe(200);
+      expect(await status("/api/personal/chats/" + ownersChat)).toBe(404);
+      expect(await status("/api/rays/" + herFolder + "/chats")).toBe(403);
+      loginAs(bob);
+      expect(await status("/api/personal/chats/" + hersChat)).toBe(404);
+    },
+    {
+      prepare: (dir) => {
+        const hidden = path.join(dir, "workspaces", "hidden");
+        mkdirSync(path.join(hidden, ".board"), { recursive: true });
+        writeFileSync(path.join(hidden, "GOALS.md"), "# Hidden");
+        return {};
+      },
     },
   );
 }, 120_000);

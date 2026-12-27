@@ -11,9 +11,9 @@ import path from "node:path";
 import { Companies, ownerRequest, tailnetOwner } from "./companies.ts";
 import { WORKSPACE_REPO_ROUTE, workspaceRepoResponse } from "./repos-tab.ts";
 import { REPO_FILES_ROUTE, repoFilesResponse } from "./repo-files.ts";
-import { createHash as hashAuthor } from "node:crypto";
 import {
   AUTHOR_HEADER,
+  authorIn,
   MEMBER_HEADER,
   PEOPLE_ROUTE,
   memberMay,
@@ -756,10 +756,7 @@ async function serveBoard(
         return;
       }
       req.headers[MEMBER_HEADER] = encodeURIComponent(member.name);
-      req.headers[AUTHOR_HEADER] = hashAuthor("sha256")
-        .update(member.workspace + ":" + member.id)
-        .digest("hex")
-        .slice(0, 24);
+      req.headers[AUTHOR_HEADER] = authorIn(member.workspace, member.id);
       // Downstream workspace routes only run after the teammate allowlist.
       tailnet = true;
     }
@@ -1478,11 +1475,11 @@ async function serveBoard(
       );
     } else if (PERSONAL_CHAT_ROUTE.test(p)) {
       r =
-        team || member
+        team && !member
           ? Response.json({ error: "Forbidden" }, { status: 403 })
           : await handlePersonalChats(
               await request(req),
-              "owner",
+              member?.id ?? "owner",
               req.headers.origin === selfOrigin &&
                 decisions.hasToken(
                   String(req.headers["x-decision-token"] || ""),

@@ -1,3 +1,4 @@
+import { payingWorkspace } from "./personal-login.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -69,7 +70,8 @@ export function workspacePool(
   if (!existsSync(file)) return;
   try {
     const grants = JSON.parse(readFileSync(file, "utf8"));
-    const ids = grants[ray]?.[provider] ?? grants["*"]?.[provider];
+    const ids =
+      grants[payingWorkspace(ray)]?.[provider] ?? grants["*"]?.[provider];
     return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
   } catch {
     return [];

@@ -21,6 +21,7 @@ type Message = {
   at?: string;
   text?: string;
   by?: string;
+  author?: string;
   byOwner?: boolean;
   source?: string;
 };
@@ -32,10 +33,10 @@ function message(file: string): Message {
       sig = size + ":" + mtimeMs,
       known = seen.get(file);
     if (known?.sig === sig) return known.message;
-    const { at, text, by, byOwner, source } = JSON.parse(
+    const { at, text, by, author, byOwner, source } = JSON.parse(
       readFileSync(file, "utf8"),
     );
-    const message = { at, text, by, byOwner, source };
+    const message = { at, text, by, author, byOwner, source };
     seen.set(file, { sig, message });
     return message;
   } catch {
@@ -44,13 +45,15 @@ function message(file: string): Message {
 }
 
 /** An answer to a decision is read from the decision itself, where the question stands beside it. */
+// person: "owner", a teammate's mark in that workspace (authorIn), or "anyone" in a private conversation.
 const wrote = (person: string, m: Message) =>
   !!m.text?.trim() &&
   !m.source &&
   !DECISION_ANSWER.test(m.text) &&
-  (person === "owner"
-    ? !messageSender(m)
-    : m.by === person && !forwardedFrom(m.text));
+  (person === "anyone" ||
+    (person === "owner"
+      ? !messageSender(m)
+      : m.author === person && !forwardedFrom(m.text)));
 
 /** The person's messages in every chat of one workspace folder, oldest first. */
 export function ownMessages(
@@ -83,7 +86,7 @@ export function ownDecisions(
     const { decision, answer } = item;
     if (!decision || !answer || answer.key === "dismissed") return [];
     const unknown = !answer.by && !answer.owner;
-    if (person === "owner" ? !!answer.by : answer.by !== person) return [];
+    if (person === "owner" ? !!answer.by : answer.author !== person) return [];
     const label = (key?: string, options = decision.options) =>
       options?.find((option) => option.key === key)?.label ?? key ?? "";
     const chosen = answer.answers

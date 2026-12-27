@@ -6,11 +6,18 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 
 /** Added only by the board after authenticating a teammate. */
 export const AUTHOR_HEADER = "x-arpeh-author";
 export const memberAuthor = (req: Request) =>
   req.headers.get(AUTHOR_HEADER) || undefined;
+/** The mark a workspace keeps with a teammate's messages and answers. It differs in every workspace. */
+export const authorIn = (workspace: string, id: string) =>
+  createHash("sha256")
+    .update(workspace + ":" + id)
+    .digest("hex")
+    .slice(0, 24);
 export const MEMBER_HEADER = "x-arpeh-member";
 export const PEOPLE_ROUTE = /^\/api\/rays\/([a-z0-9][a-z0-9-]{0,63})\/people$/;
 
@@ -25,6 +32,9 @@ export function memberMay(
 ): boolean {
   const rays = `/api/rays/${workspace}/`,
     board = `/api/board/project/${workspace}`;
+  // Their own personal agent; whose conversation it is comes from who is signed in, never from the address.
+  if (p === "/api/personal" || p.startsWith("/api/personal/"))
+    return method === "GET" || method === "POST";
   if (p === "/api/board/dictation")
     return method === "GET" || method === "POST";
   if (fullAccess && (method === "GET" || method === "POST")) {

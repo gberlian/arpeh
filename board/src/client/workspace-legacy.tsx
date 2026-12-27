@@ -9886,7 +9886,7 @@ export async function mountWorkspaceLegacy({
       location.hash.startsWith("#turn-") &&
       data.turns.find((t) => "#turn-" + t.id === location.hash);
     // A topic is a shared discussion: its link shows the same messages to everyone who may open it.
-    const everyone = !!data.topic || me?.audience?.() === "all";
+    const everyone = personalOpen || !!data.topic || me?.audience?.() === "all";
     return {
       show: (item) =>
         everyone || item === linked || item.id === turnHash() || mine(item),
@@ -18422,7 +18422,8 @@ export async function mountWorkspaceLegacy({
       openNeeds: () => openList("needs"),
       go: (next) => openPlace(next),
       near: (next) => void prefetch(next),
-      personal: () => (window.__arpehMe?.guest ? null : personalOpen),
+      personal: () =>
+        access || window.__arpehMe?.projectId ? null : personalOpen,
       openPersonal: () => void openPersonal(),
       reading: () => !personalOpen && chatOnScreen(activeChat),
     });

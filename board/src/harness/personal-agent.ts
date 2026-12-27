@@ -1,6 +1,5 @@
 /** Owner 27 Dec: one personal agent per signed-in person, above every workspace that person can open and no other.
  * Its conversation is an ordinary chat in a private folder outside all workspaces. */
-import { createHash } from "node:crypto";
 import path from "node:path";
 import { boardTasks } from "../board-tasks.ts";
 import {
@@ -8,11 +7,15 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   writeFileSync,
 } from "node:fs";
 import { jsx } from "jsx-ai/jsx-runtime";
 import { installDir, settings } from "../config.ts";
 import { projectNames } from "../projects.ts";
+import { laneTitle, taskLane } from "../card-lane.ts";
+import { authorIn } from "../people.ts";
+import { loginOf } from "./personal-login.ts";
 import { olderOwnerWords } from "./history-search.ts";
 import { CONVERSATION } from "./conversation-rules.ts";
 import { answerIn } from "./reply-language.ts";
@@ -47,15 +50,7 @@ export const personalRoot = () =>
   process.env.APETOWN_PERSONAL_ROOT || path.join(installDir(), "personal");
 export const isPersonal = (root: string) =>
   path.resolve(root) === path.resolve(personalRoot());
-/** The folder of one person's conversation; a teammate's login ID never appears in it. */
-export const personFolder = (person: string) =>
-  person === "owner"
-    ? person
-    : "p-" +
-      createHash("sha256")
-        .update("personal-agent:" + person)
-        .digest("hex")
-        .slice(0, 24);
+export { personFolder } from "./personal-login.ts";
 
 /** Every conversation that exists, so that replies cut off or waiting for quota go on like any other. */
 export const personalFolders = () =>
@@ -70,6 +65,55 @@ const ago = (at: string, now: number) => {
   const minutes = Math.max(0, Math.round((now - Date.parse(at)) / 60_000));
   return minutes < 90 ? minutes + " min" : Math.round(minutes / 60) + " h";
 };
+
+/** Running, waiting and lately ended replies of listed chats, one line each. */
+function chatLines(
+  chats: any[],
+  place: (chat: any) => string,
+  step: (chat: any) => string,
+  now: number,
+) {
+  return {
+    running: chats
+      .filter((chat) => chat.running)
+      .map(
+        (chat) =>
+          "- RUNNING for " +
+          ago(chat.updatedAt, now) +
+          ", " +
+          place(chat) +
+          ": " +
+          (chat.working?.line || "nothing written yet") +
+          (step(chat) ? " Current step: " + step(chat) : ""),
+      ),
+    waiting: chats
+      .filter((chat) => chat.queued || chat.quotaWait)
+      .map(
+        (chat) =>
+          "- WAITING, " +
+          place(chat) +
+          ": " +
+          (chat.quotaWait ? "out of AI quota" : "a message has not started"),
+      ),
+    ended: chats
+      .filter(
+        (chat) =>
+          !chat.running &&
+          chat.ended?.line &&
+          now - Date.parse(chat.updatedAt) < DAY,
+      )
+      .slice(0, 3)
+      .map(
+        (chat) =>
+          "- Last reply started " +
+          ago(chat.updatedAt, now) +
+          " ago, " +
+          place(chat) +
+          ": " +
+          chat.ended.line,
+      ),
+  };
+}
 
 /** What runs, waits and ended in the given workspaces, read from their chats at this moment. */
 export function liveWork(root: string, workspaces: string[], now = Date.now()) {
@@ -101,16 +145,7 @@ export function liveWork(root: string, workspaces: string[], now = Date.now()) {
           chat.working
             ? currentStep(root, ray, chat.id, chat.working.turn)
             : "";
-        const running = chats.filter((chat) => chat.running),
-          waiting = chats.filter((chat) => chat.queued || chat.quotaWait),
-          ended = chats
-            .filter(
-              (chat) =>
-                !chat.running &&
-                chat.ended?.line &&
-                now - Date.parse(chat.updatedAt) < DAY,
-            )
-            .slice(0, 3),
+        const told = chatLines(chats, place, step, now),
           broken = chats.flatMap((chat) =>
             brokenReplies(root, ray, chat.id, now - DAY).map(
               (turn) =>
@@ -129,38 +164,36 @@ export function liveWork(root: string, workspaces: string[], now = Date.now()) {
           ),
           asked: any[] = pendingDecisions(root, ray);
         const lines = [
-          ...running.map(
-            (chat) =>
-              "- RUNNING for " +
-              ago(chat.updatedAt, now) +
-              ", " +
-              place(chat) +
-              ": " +
-              (chat.working?.line || "nothing written yet") +
-              (step(chat) ? " Current step: " + step(chat) : ""),
-          ),
-          ...waiting.map(
-            (chat) =>
-              "- WAITING, " +
-              place(chat) +
-              ": " +
-              (chat.quotaWait
-                ? "out of AI quota"
-                : "a message has not started"),
-          ),
+          ...told.running,
+          ...told.waiting,
           ...broken,
-          ...ended.map(
-            (chat) =>
-              "- Last reply started " +
-              ago(chat.updatedAt, now) +
-              " ago, " +
-              place(chat) +
-              ": " +
-              chat.ended.line,
-          ),
+          ...told.ended,
           ...(asked.length
-            ? ["- Decisions waiting for a person: " + asked.length]
+            ? [
+                "- Decisions waiting for a person: " +
+                  asked.length +
+                  ", among them: " +
+                  asked
+                    .slice(0, 3)
+                    .map((decision) => decision.title)
+                    .join("; "),
+              ]
             : []),
+          ...[...projects].flatMap(([id, title]) => {
+            const unmet = boardTasks(root, ray, id)
+              .filter((task) => laneTitle(taskLane(task)) === "Failing")
+              .map((task) => task.name || task.text.slice(0, 60));
+            return unmet.length
+              ? [
+                  "- Requirements not met, " +
+                    title +
+                    ": " +
+                    unmet.length +
+                    ", among them: " +
+                    unmet.slice(0, 4).join("; "),
+                ]
+              : [];
+          }),
         ];
         return (
           "## " + ray + "\n" + (lines.join("\n") || "Nothing in the last day.")
@@ -184,31 +217,47 @@ async function remoteWork() {
           }),
         ]);
       try {
-        const { turns = [] } = await read("/api/board/running-turns");
-        const rays = [...new Set<string>(turns.map((turn: any) => turn.ray))];
-        const lines = await Promise.all(
-          rays.map(async (ray) =>
-            ((await read("/api/rays/" + ray + "/chats")).chats ?? [])
-              .filter((chat: any) => chat.running)
-              .map(
-                (chat: any) =>
-                  "- RUNNING in " +
-                  ray +
-                  ", " +
-                  chat.title +
-                  ": " +
-                  (chat.working?.line || "nothing written yet"),
-              )
-              .join("\n"),
-          ),
+        const { projects = [] } = await read("/api/board/projects"),
+          now = Date.now();
+        const parts = await Promise.all(
+          projects.map(async ({ ray }: { ray: string }) => {
+            const chats: any[] =
+                (await read("/api/rays/" + ray + "/chats")).chats ?? [],
+              titles = new Map(
+                chats
+                  .filter((chat) => chat.projectId && !chat.topic)
+                  .map((chat) => [chat.projectId, chat.title]),
+              ),
+              told = chatLines(
+                chats,
+                (chat) =>
+                  !chat.projectId
+                    ? "workspace agent"
+                    : chat.topic
+                      ? (titles.get(chat.projectId) ?? "a project") +
+                        ", requirement " +
+                        chat.title
+                      : chat.title,
+                () => "",
+                now,
+              );
+            return (
+              "## " +
+              ray +
+              ", on the " +
+              board.name +
+              " board\n" +
+              ([...told.running, ...told.waiting, ...told.ended].join("\n") ||
+                "Nothing in the last day.")
+            );
+          }),
         );
-        return (
-          "## The " +
-          board.name +
-          " board\n" +
-          "Only running replies are read here, not stopped or waiting ones.\n" +
-          (lines.filter(Boolean).join("\n") || "Nothing is running.")
-        );
+        return [
+          "The " +
+            board.name +
+            " board follows. Replies that stopped without an answer and waiting decisions are not read from it.",
+          ...parts,
+        ].join("\n\n");
       } catch (error) {
         return (
           "## The " +
@@ -222,10 +271,49 @@ async function remoteWork() {
   return parts.join("\n\n");
 }
 
-/** Only the owner has a personal agent so far, so no other folder opens any workspace. */
-const opens = (folder: string) =>
-  folder === "owner" ? projectNames(settings().root) : [];
+/** Whose conversation it is and what their login opens at this moment, so a withdrawn right also ends in a waiting reply.
+ * Null once the login is gone or opens no whole workspace. */
+function personOf(folder: string) {
+  const all = projectNames(settings().root);
+  if (folder === "owner") return { id: "owner", name: "", workspaces: all };
+  const login = loginOf(folder);
+  if (!login || login.projectId || login.mustChange) return null;
+  const workspaces = [login.workspace, ...(login.also ?? [])].filter((name) =>
+    all.includes(name),
+  );
+  return workspaces.length
+    ? { id: login.id, name: login.name, workspaces }
+    : null;
+}
+const CLOSED = "This login opens no whole workspace now.";
+export const opens = (folder: string) => personOf(folder)?.workspaces ?? [];
+/** How this person signs a message, as the board does for one they type. A teammate's never carries the owner's rights. */
+export function signedBy(folder: string) {
+  const who = personOf(folder);
+  if (!who) throw Error(CLOSED);
+  return folder === "owner"
+    ? { ownerAccess: true as const }
+    : { by: who.name, author: authorIn(who.workspaces[0]!, who.id) };
+}
+/** How a workspace marks this person's own messages and answers. */
+const markIn = (folder: string, ray: string) =>
+  folder === "owner" ? folder : authorIn(ray, personOf(folder)?.id ?? "nobody");
+/** A teammate reads what was asked and answered, as on the page. The steps of the owner's replies stay the owner's. */
+function saidIn(root: string, ray: string, turn: string) {
+  const chats = path.join(root, ray, ".board", "harness", "chats");
+  if (/^[a-f0-9-]{36}$/.test(turn) && existsSync(chats))
+    for (const chat of readdirSync(chats)) {
+      const file = path.join(chats, chat, "turns", turn + ".json");
+      if (!existsSync(file)) continue;
+      const { text, answer, error } = JSON.parse(readFileSync(file, "utf8"));
+      return ["Asked: " + text, "Answered: " + (answer || error || "not yet")]
+        .join(String.fromCharCode(10))
+        .slice(0, 12_000);
+    }
+  throw Error("No such message in " + ray + ".");
+}
 export async function liveState(folder: string) {
+  if (!personOf(folder)) throw Error(CLOSED);
   return [
     "Read from the boards at " + new Date().toISOString() + ".",
     liveWork(settings().root, opens(folder)),
@@ -237,13 +325,13 @@ export async function liveState(folder: string) {
 
 /** The person's words in this conversation, oldest first. */
 const saidHere = (folder: string) =>
-  ownMessages(path.join(personalRoot(), folder), "owner", "said to you");
+  ownMessages(path.join(personalRoot(), folder), "anyone", "said to you");
 /** What the person wrote and decided in one workspace they can open. */
 function wordsOf(folder: string, ray: string): OwnWord[] {
   const root = settings().root;
   return [
-    ...ownMessages(path.join(root, ray), folder),
-    ...ownDecisions(root, ray, folder),
+    ...ownMessages(path.join(root, ray), markIn(folder, ray)),
+    ...ownDecisions(root, ray, markIn(folder, ray)),
   ];
 }
 /** Their earlier words that fit what they talk about now. A spoken message is not in the conversation yet and comes as text. */
@@ -314,6 +402,9 @@ const param = (name: string, children: string, required = false) =>
     ...(required ? { required } : {}),
     children,
   });
+/** What the personal level answers for, typed and spoken. */
+export const WHOLE_PICTURE =
+  "Asked how it is going, judge from all of it: what moved forward in the last day and what that gives the person, what is stuck and on whom it waits, and the one or two things that need them first, named by their subject and not only counted. Asked what is running now, start with the replies that are running and say in plain words what each one is doing at this step, never the title of a step or what a test is called.";
 /** How the personal level talks. The other three levels are in levelLine (project-chat-prompt.ts). */
 export function personalAgentPrompt(all: any) {
   const children: any[] = [
@@ -359,9 +450,11 @@ export function personalAgentPrompt(all: any) {
   ];
   return {
     system: [
-      "You are the person's personal agent, the top of four levels: personal (all workspaces), workspace, project and task (one requirement). You see all the work and talk with the person about it. You do none of the tasks yourself, and talking to you never touches a running reply.",
+      "You are the person's personal agent, the top of four levels: personal (all workspaces), workspace, project and task (one requirement). You see the work of every workspace this person can open, and of no other, and talk with them about it. You do none of the tasks yourself, and talking to you never touches a running reply.",
       "The live state of the boards stands at the end of their newest message, read when they wrote it. Say what is happening only from it, from work_now or from workspace_read, never from a guess. Say plainly when a reply stopped, waits, or its state is unknown.",
-      "Give the whole picture: what matters now, what needs the person, and how things in different workspaces connect. Name the project each thing belongs to. Asked what is happening now, start with the replies that are running and the step each one is at. That state is only seconds old, so do not call work_now before your first answer. Leave out what does not matter. Speak as in a conversation: two to five short sentences that also work read aloud, without headings, tables, lists, commits, IDs, file names or technical terms. For more detail read the project with workspace_read and say whose answer it is, or name the project whose agent can show the evidence.",
+      "Give the whole picture: what matters now, what needs the person, and how things in different workspaces connect. Name the project each thing belongs to. " +
+        WHOLE_PICTURE +
+        " That state is only seconds old, so do not call work_now before your first answer. Leave out what does not matter. Speak as in a conversation: two to five short sentences that also work read aloud, without headings, tables, lists, commits, IDs, file names or technical terms. For more detail read the project with workspace_read and say whose answer it is, or name the project whose agent can show the evidence.",
       CONVERSATION,
       "An order starts at once: read the project first, then send workspace_message to the one project it belongs to, naming the existing requirement it fits, or asking for a new one when none does. Send separate topics separately. Quote in words the sentences of theirs it rests on, exactly as they wrote them. In text ask for what those sentences say, in their wording, and add no detail, feature, reason or step of your own. Do not list what they left open: the project asks when it cannot start without it. The answer appears in the chat of that project, so say where it will be and never promise to pass it on. Then say in a few words what you started and where. When one message holds both an order and a thought, say also what you only kept. A thought is never sent. It stays in this conversation, where words_search finds it later; checkpoint is only for what must be at hand every time.",
       "Anything irreversible, public or costing money needs their explicit yes first: say in one or two sentences exactly what would happen and ask for their yes to that once, not whether you understood. After that yes send exactly that.",
@@ -383,13 +476,28 @@ export async function personalTool(
 ) {
   try {
     const root = settings().root,
-      mine = opens(folder),
+      who = personOf(folder),
+      mine = who?.workspaces ?? [],
+      owner = folder === "owner",
       ray = String(call.args.workspace ?? "").trim();
-    if (folder !== "owner")
-      throw Error("This personal agent opens no workspace yet.");
+    if (!who) throw Error(CLOSED);
+    if (!owner && ray && !mine.includes(ray))
+      throw Error(
+        "No workspace " +
+          ray +
+          " is open to this person. Open: " +
+          mine.join(", ") +
+          ".",
+      );
     if (call.name === "work_now") return { content: await liveState(folder) };
     if (call.name === "workspace_read")
-      return { content: await readWorkspace(root, "the owner's", call.args) };
+      return {
+        content: owner
+          ? await readWorkspace(root, "the owner's", call.args)
+          : ray && call.args.turn
+            ? saidIn(root, ray, String(call.args.turn).trim())
+            : await readWorkspace(root, who.name, call.args, { remotes: [] }),
+      };
     if (call.name === "workspace_message") {
       const quotes = String(call.args.words ?? "")
         .split(/\r?\n/)
@@ -399,7 +507,9 @@ export async function personalTool(
         throw Error("Quote in words what the person said that this rests on.");
       const foreign = notTheirs(quotes, [
         ...saidHere(folder),
-        ...mine.flatMap((name) => ownMessages(path.join(root, name), folder)),
+        ...mine.flatMap((name) =>
+          ownMessages(path.join(root, name), markIn(folder, name)),
+        ),
       ]);
       if (foreign.length)
         throw Error(
@@ -407,12 +517,26 @@ export async function personalTool(
             foreign.join(" | ") +
             ". Copy their sentences exactly.",
         );
-      const { workspace, project } = call.args;
+      const { workspace, project } = call.args,
+        named = String(project ?? "").trim();
+      // A project that moved away is not followed into a workspace this person cannot open.
+      if (
+        !owner &&
+        named &&
+        !boardProjects(root, ray).some(
+          (item) =>
+            item.id === named ||
+            item.title.toLowerCase() === named.toLowerCase(),
+        )
+      )
+        throw Error("No project " + named + " in " + ray + ".");
       return {
         content:
           (await sendToWorkspace(
             root,
-            "the owner's",
+            owner
+              ? "the owner's"
+              : who.name.split("]").join("").slice(0, 50) + "'s",
             {
               workspace,
               project,
@@ -424,6 +548,12 @@ export async function personalTool(
               ].join("\n\n"),
             },
             "personal agent",
+            owner
+              ? {}
+              : {
+                  remotes: [],
+                  from: { by: who.name, author: authorIn(ray, who.id) },
+                },
           )) +
           " " +
           languageLine(folder),
@@ -442,7 +572,7 @@ export async function personalTool(
             name +
             "\n" +
             ([
-              ...olderOwnerWords(path.join(root, name)),
+              ...(owner ? olderOwnerWords(path.join(root, name)) : []),
               ...wordsOf(folder, name),
             ]
               .map(masked)

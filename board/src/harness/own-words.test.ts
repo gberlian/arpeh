@@ -16,7 +16,8 @@ import {
   ownDecisions,
   ownMessages,
 } from "./own-words.ts";
-import { personalTool } from "./personal-agent.ts";
+import { authorIn } from "../people.ts";
+import { liveState, personalTool, personFolder } from "./personal-agent.ts";
 import { answerIn, languageOf } from "./reply-language.ts";
 
 // Invented people and an invented bakery.
@@ -36,6 +37,7 @@ afterAll(() => {
     else process.env[name] = value;
   rmSync(home, { recursive: true, force: true });
 });
+const ANN = authorIn("bakery", "ann-id");
 let day = 1;
 const write = (text: string, more: object = {}) => {
   const id = crypto.randomUUID();
@@ -50,7 +52,7 @@ const write = (text: string, more: object = {}) => {
   );
 };
 write("I do not want any prepayment, we all know each other.");
-write("Every loaf needs a prepayment.", { by: "Ann" });
+write("Every loaf needs a prepayment.", { by: "Ann", author: ANN });
 write("[Workspace agent] Offer a prepayment discount.");
 write("[from the owner's personal agent] Add prepayment cards.");
 write("Prepayment check finished.", { source: "event" });
@@ -59,9 +61,11 @@ test("words of teammates, agents and the board are never the person's own", () =
   expect(ownMessages(folder, "owner").map((word) => word.text)).toEqual([
     "I do not want any prepayment, we all know each other.",
   ]);
-  expect(ownMessages(folder, "Ann").map((word) => word.text)).toEqual([
+  expect(ownMessages(folder, ANN).map((word) => word.text)).toEqual([
     "Every loaf needs a prepayment.",
   ]);
+  // Another login with the same name is another person.
+  expect(ownMessages(folder, authorIn("bakery", "other-ann"))).toEqual([]);
 });
 
 test("a decision counts for the person who answered it", () => {
@@ -72,11 +76,14 @@ test("a decision counts for the person who answered it", () => {
   service.answer("bakery", mine.id, "few", "So that I sleep.", false, false, {
     owner: true,
   });
-  service.answer("bakery", hers.id, "few", "", false, false, { by: "Ann" });
+  service.answer("bakery", hers.id, "few", "", false, false, {
+    by: "Ann",
+    author: ANN,
+  });
   expect(
     ownDecisions(root, "bakery", "owner").map((word) => word.text),
   ).toEqual(["Holiday orders: At most twenty; So that I sleep."]);
-  expect(ownDecisions(root, "bakery", "Ann")).toHaveLength(1);
+  expect(ownDecisions(root, "bakery", ANN)).toHaveLength(1);
 });
 
 test("earlier words are found by what the person says now, also with another ending", () => {
@@ -185,5 +192,89 @@ test("keys and private links in earlier words never reach a model", () => {
   for (const line of lines) {
     expect(line).toContain("The oven");
     for (const secret of secrets) expect(line).not.toContain(secret);
+  }
+});
+
+test("a teammate's agent knows only the workspaces their login opens, at the moment it is asked", async () => {
+  const data = path.join(home, "data"),
+    shop = path.join(root, "shop"),
+    secret = path.join(shop, ".board/harness/chats/c2/turns"),
+    turn = crypto.randomUUID();
+  mkdirSync(data, { recursive: true });
+  mkdirSync(secret, { recursive: true });
+  writeFileSync(
+    path.join(data, "settings.json"),
+    JSON.stringify({ port: 59999, root }),
+  );
+  process.env.APETOWN_HOME = data;
+  process.env.APETOWN_PERSONAL_ROOT = path.join(home, "personal");
+  writeFileSync(path.join(shop, "GOALS.md"), "# Shop");
+  writeFileSync(
+    path.join(secret, turn + ".json"),
+    JSON.stringify({
+      id: turn,
+      at: "2026-12-09T08:00:00.000Z",
+      text: "The prepayment surprise is a red bicycle.",
+      answer: "The bicycle is ordered.",
+    }),
+  );
+  const login = (more: object = {}) =>
+    writeFileSync(
+      path.join(data, "team-accounts.json"),
+      JSON.stringify([
+        {
+          id: "ann-id",
+          name: "Ann",
+          username: "ann",
+          workspace: "bakery",
+          passwordHash: "",
+          mustChange: false,
+          sessions: [],
+          ...more,
+        },
+      ]),
+    );
+  const mine = personFolder("ann-id"),
+    use = async (name: string, args: Record<string, unknown> = {}) =>
+      (await personalTool(mine, { name, args })) as {
+        content: string;
+        isError?: boolean;
+      };
+  login();
+  const now = await use("work_now");
+  expect(now.content).toContain("## bakery");
+  const tried = [
+    now,
+    await use("words_search", { pattern: "prepayment" }),
+    await use("words_search", { pattern: "prepayment", workspace: "shop" }),
+    await use("workspace_read", { workspace: "shop" }),
+    await use("workspace_read", { workspace: "shop", turn }),
+    await use("workspace_read", { workspace: "bakery", turn }),
+    await use("workspace_read", { workspace: "../shop" }),
+    await use("workspace_message", {
+      workspace: "shop",
+      words: "Every loaf needs a prepayment.",
+      text: "Ask for a prepayment.",
+    }),
+  ];
+  for (const { content } of tried)
+    expect(content).not.toMatch(/bicycle|# shop/i);
+  expect(tried.slice(2).every((result) => result.isError)).toBe(true);
+  // Her own words are found, the owner's words in the same workspace are not hers.
+  expect(tried[1]!.content).toContain("Every loaf needs a prepayment.");
+  expect(tried[1]!.content).not.toContain("we all know each other");
+
+  login({ also: ["shop"] });
+  expect((await use("work_now")).content).toContain("## shop");
+  for (const closed of [
+    { projectId: "one-project" },
+    { mustChange: true },
+    { id: "someone-else" },
+  ]) {
+    login(closed);
+    const refused = await use("work_now");
+    expect(refused.isError).toBe(true);
+    expect(refused.content).toBe("This login opens no whole workspace now.");
+    await expect(liveState(mine)).rejects.toThrow("no whole workspace");
   }
 });
