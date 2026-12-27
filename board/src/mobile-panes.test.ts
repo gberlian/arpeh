@@ -16,7 +16,9 @@ test("a project page has one row of tabs that starts with Chat and Overview", ()
       "Requirement",
       "Decisions",
       "Documents",
-      "Repo &amp; services",
+      "Files",
+      "Repo",
+      "Services",
       "Skills",
     ],
   );
