@@ -1252,7 +1252,7 @@ test("switches subscription in place and keeps the draft and explicit thinking c
   }
 }, 35000);
 
-test("the Repo and Services tabs are in the sidebar and Settings opens only on the workspace view", async () => {
+test("Repo & services is one tab, Skills opens from the project menu and Settings opens only on the workspace view", async () => {
   intercept = async (r, u) => {
     if (!/\/api\/rays\/[^/]+\/repo(\?|$)/.test(u)) return false;
     r.respond({
@@ -1294,15 +1294,7 @@ test("the Repo and Services tabs are in the sidebar and Settings opens only on t
         await page.evaluate(
           'Array.from(document.querySelectorAll("#project-detail-tabs button")).filter(e => e.getClientRects().length).map(e => e.dataset.projectDetail || "overview")',
         ),
-      ).toEqual([
-        "overview",
-        "decisions",
-        "documents",
-        "files",
-        "code",
-        "services",
-        "skills",
-      ]);
+      ).toEqual(["overview", "decisions", "documents", "code"]);
       await page.evaluate(
         'document.querySelector("[data-project-detail=code]").click()',
       );
@@ -1311,10 +1303,10 @@ test("the Repo and Services tabs are in the sidebar and Settings opens only on t
         { timeout: 15000 },
       );
       await page.evaluate(
-        'document.querySelector("[data-project-detail=services]").click()',
+        'document.getElementById("open-project-skills").click()',
       );
       await page.waitForFunction(
-        '!document.getElementById("project-details").textContent.includes("Loading services")',
+        'document.querySelector("[data-project-detail=skills]").getClientRects().length > 0',
         { timeout: 15000 },
       );
       await page.evaluate(

@@ -46,8 +46,8 @@ test(
       const first = await look();
       for (const [selector, tab] of [
         ["[data-project-board]", "Overview"],
-        ["[data-project-detail=decisions]", "Decisions"],
-        ["[data-project-detail=services]", "Services"],
+        ["[data-project-detail=documents]", "Documents"],
+        ["[data-project-detail=code]", "Repo & services"],
       ] as const) {
         await page.click(selector);
         await Bun.sleep(300);

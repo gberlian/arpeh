@@ -10,11 +10,24 @@
 import { createHash } from "node:crypto";
 import { boardTasks, taskColumn, type BoardTask } from "./board-tasks.ts";
 import { taskWord } from "./card-lane.ts";
-import { OUTCOME_PAGE, OUTCOME_POLICY, getBoardProject, projectCodeRepository, projectPreviewAddresses, repositoryPreviews } from "./delivery-projects.ts";
+import {
+  OUTCOME_PAGE,
+  OUTCOME_POLICY,
+  getBoardProject,
+  projectCodeRepository,
+  projectPreviewAddresses,
+  repositoryPreviews,
+} from "./delivery-projects.ts";
 import { compileResultModule, STARTER_RESULT_JSX } from "./result-jsx.ts";
 
-
-const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const esc = (value: unknown) =>
+  String(value ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ]!,
+  );
 
 function state(task: BoardTask & { checking?: boolean }) {
   const lane = taskColumn(task);
@@ -28,30 +41,66 @@ function starterModel(root: string, ray: string, id: string, host: string) {
   const tasks = boardTasks(root, ray, id);
   const services = projectPreviewAddresses(root, ray, id, host || undefined);
   const repo = projectCodeRepository(root, ray, id);
-  const files = repo ? repositoryPreviews(repo).map(file => file.name).filter(name => name !== OUTCOME_PAGE) : [];
+  const files = repo
+    ? repositoryPreviews(repo)
+        .map((file) => file.name)
+        .filter((name) => name !== OUTCOME_PAGE)
+    : [];
   return {
-    title: project.title, result: project.expectations?.[0] ?? "", purpose: project.purpose ?? "",
-    cards: tasks.map(task => ({ text: task.text, state: state(task), at: (task.runs?.at(-1) ?? task.verdict)?.at })),
-    services, files,
+    title: project.title,
+    result: project.expectations?.[0] ?? "",
+    purpose: project.purpose ?? "",
+    cards: tasks.map((task) => ({
+      text: task.text,
+      state: state(task),
+      at: (task.runs?.at(-1) ?? task.verdict)?.at,
+    })),
+    services,
+    files,
   };
 }
 
-export function starterVersion(root: string, ray: string, id: string, host = "") {
-  return "s" + createHash("sha1").update(JSON.stringify(starterModel(root, ray, id, host))).digest("hex").slice(0, 12);
+export function starterVersion(
+  root: string,
+  ray: string,
+  id: string,
+  host = "",
+) {
+  return (
+    "s" +
+    createHash("sha1")
+      .update(JSON.stringify(starterModel(root, ray, id, host)))
+      .digest("hex")
+      .slice(0, 12)
+  );
 }
 
 let starterModule: string | undefined;
 export function starterOutcomeModule() {
   starterModule ??= compileResultModule(STARTER_RESULT_JSX);
-  return new Response(starterModule, { headers: {
-    "Content-Type":"text/javascript; charset=utf-8", "Content-Security-Policy":OUTCOME_POLICY,
-    "X-Content-Type-Options":"nosniff", "Cache-Control":"private, no-store",
-  } });
+  return new Response(starterModule, {
+    headers: {
+      "Content-Type": "text/javascript; charset=utf-8",
+      "Content-Security-Policy": OUTCOME_POLICY,
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, no-store",
+    },
+  });
 }
 
-export function starterOutcomePage(root: string, ray: string, id: string, host = "") {
+export function starterOutcomePage(
+  root: string,
+  ray: string,
+  id: string,
+  host = "",
+) {
   const m = starterModel(root, ray, id, host);
-  const base = "/api/rays/" + encodeURIComponent(ray) + "/projects/" + encodeURIComponent(id) + "/preview/";
+  const base =
+    "/api/rays/" +
+    encodeURIComponent(ray) +
+    "/projects/" +
+    encodeURIComponent(id) +
+    "/preview/";
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(m.title)}</title>
@@ -74,13 +123,26 @@ dl#status:empty { display:none; } dl#status dt { color:var(--mute); } dl#status 
 <h1>${esc(m.title)}</h1>
 ${m.result ? `<p>${esc(m.result)}</p>` : ""}${m.purpose ? `<p class="mute">${esc(m.purpose)}</p>` : ""}
 <dl id="status"></dl>
-<h2 id="req-head" hidden>Requirements</h2><ul id="requirements"></ul>
-${m.services.length ? `<h2>Services</h2><ul>${m.services.map(service => `<li><a href="${esc(service.url)}" target="_blank" rel="noopener noreferrer">${esc(service.label)} ↗</a><small>${esc(service.url)}</small></li>`).join("")}</ul>` : ""}
-${m.files.length ? `<h2>Files</h2><ul>${m.files.map(name =>
-    `<li><a href="${esc(base + name.split("/").map(encodeURIComponent).join("/"))}" target="_blank" rel="noopener">${esc(name)}</a></li>`).join("")}</ul>` : ""}
+
+${m.services.length ? `<h2>Services</h2><ul>${m.services.map((service) => `<li><a href="${esc(service.url)}" target="_blank" rel="noopener noreferrer">${esc(service.label)} ↗</a><small>${esc(service.url)}</small></li>`).join("")}</ul>` : ""}
+${
+  m.files.length
+    ? `<h2>Files</h2><ul>${m.files
+        .map(
+          (name) =>
+            `<li><a href="${esc(base + name.split("/").map(encodeURIComponent).join("/"))}" target="_blank" rel="noopener">${esc(name)}</a></li>`,
+        )
+        .join("")}</ul>`
+    : ""
+}
 </main><script type="module" src="./index.tsx"></script></body></html>
 `;
-  return new Response(html, { headers: {
-    "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": OUTCOME_POLICY, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store",
-  } });
+  return new Response(html, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": OUTCOME_POLICY,
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, no-store",
+    },
+  });
 }

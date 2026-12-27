@@ -14,15 +14,32 @@ A clean installation opens the Welcome to Arpeh project on Home. The example fil
 
 On the left, one tree lists the workspaces the signed-in person can open, their projects and each project's requirement cards with their status. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its tabs in the middle and its own chat on the right. The edge between them can be dragged, and the browser remembers the chat's width. Below 1200 pixels Chat is the first tab instead. On a phone, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
 
-| Selected | Tabs |
-|---|---|
-| Workspace | Overview, Decisions, Documents, Files, Repo, Services |
-| Project | Overview, Decisions, Documents, Files, Repo, Services, Skills |
-| Requirement card | Check, Decisions, Documents |
+| Tab | Workspace | Project |
+|---|---|---|
+| Overview | Purpose, questions that need you, agents at work, projects | Objective, purpose, failing and passing counts, questions that need you, agents at work, what recent replies changed, Result, requirements |
+| Decisions | The same three groups for every project | Questions waiting for you, choices already taken, answered |
+| Documents | Every project's documents and uploads | Its documents, with the files uploaded in chat folded above them |
+| Repo & services | What runs, the workspace repository, each project's last commit | What runs from it, its repository, its commits with a link to the reply that made each |
+
+A requirement card is one page: its text and status, the latest output, what the check proves, the command, the card's own decisions, changes and documents, and its runs. Decisions stands in the row once there is one. **Skills** and **New decision** are in the project's ⋯ menu.
 
 ![[../../board/src/client/workspace-legacy.tsx#paneFits]]
 
+![[../../board/src/client/workspace-legacy.tsx#tabStands]]
+
+![[../../board/src/client/workspace-legacy.tsx#movedPane]]
+
 ![[../../board/src/client/workspace-legacy.tsx#shownPane]]
+
+An Overview starts with what needs you, who is working and what changed:
+
+![[../../board/src/client/workspace-legacy.tsx#overviewNow]]
+
+![[../../board/src/harness/project-chats.ts#projectReplies]]
+
+A choice an agent already took is not a question:
+
+![[../../board/src/decision-kind.ts#choiceTaken]]
 
 A document opens in the middle pane under the tabs, so the chat beside it stays usable. Choosing a tab puts it away. Below 1200 pixels it opens over the page.
 
@@ -32,7 +49,17 @@ Documents finds a document by its title, file name or first lines. A row shows t
 
 ![[../../board/src/client/document-summary.ts#documentSummary]]
 
-Repo lists commits under the day they were made:
+Files uploaded in chat stand folded above the documents, and nothing shows when there are none:
+
+![[../../board/src/client/uploads.tsx#showUploads]]
+
+What runs from a repository stands above it, only when something runs:
+
+![[../../board/src/client/workspace-legacy.tsx#drawRepoPane]]
+
+Commits are listed under the day they were made, each with the reply that made it:
+
+![[../../board/src/harness/project-chats.ts#commitsWithReplies]]
 
 ![[../../board/src/client/pane-parts.tsx#CommitList]]
 
@@ -68,13 +95,19 @@ Looking at a card creates nothing. The first message about it makes its chat.
 
 ![[../../board/src/client/workspace-legacy.tsx#sendFirstCardMessage]]
 
-The Check tab shows the card's script and the output of its runs.
+The page of a requirement is drawn again when its check, runs, decisions or replies change:
 
 ![[../../board/src/client/workspace-legacy.tsx#drawCheckTab]]
 
+![[../../board/src/client/workspace-legacy.tsx#ownNodes]]
+
+Whoever writes a check also writes what it proves in plain words. For an older check, **In plain words** asks the model once:
+
+![[../../board/src/board-validator.ts#explainBoardCheck]]
+
 ## Workspace
 
-`/board/p/<workspace>` without a project opens the workspace (`/board/w/<workspace>` redirects there). Its Overview holds the project cards.
+`/board/p/<workspace>` without a project opens the workspace (`/board/w/<workspace>` redirects there). Its Overview holds the project cards under what needs you and who is working.
 
 ![[../../board/src/client/workspace-legacy.tsx#workspaceGridNode]]
 
@@ -821,7 +854,7 @@ The board runs its git commands one after another. On Bun 1.2.21 the end of a fi
 
 ![[../../board/src/git-queue.ts#next]]
 
-A Repo or Skills tab that gets no answer within 8 seconds says so and offers **Retry**.
+A Repo & services or Skills tab that gets no answer within 8 seconds says so and offers **Retry**.
 
 ![[../../board/src/client/workspace-legacy.tsx#loadProjectDetail]]
 

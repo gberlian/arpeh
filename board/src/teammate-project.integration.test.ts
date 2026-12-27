@@ -892,7 +892,7 @@ globalThis.fetch=async (url, options)=>{
                 .filter((e) => e.getClientRects().length)
                 .map((e) => e.firstChild!.textContent),
             ),
-          ).toEqual(["Chat", "Overview", "Documents", "Files"]);
+          ).toEqual(["Chat", "Overview", "Documents"]);
           await tab.click("[data-project-board]");
           await tab.waitForSelector(".main-pane", { visible: true });
           await tab.click("[data-project-detail=chat]");

@@ -30,7 +30,7 @@ An **agent** is the project's chat in the sidebar, one per project. At creation 
 
 The agent works only when you send it a message; the board never starts a turn by itself. When a turn ends, the board runs every check of the project and shows the results on each card and in the project's last-turn line. A failing check is there for you to read, not a reason to spend another turn.
 
-**Skills** add abilities to an agent and are switched on per project from the Skills tab. Handing long research or side jobs to ChatGPT is one such skill: install it when you want it. The board itself never hands work off.
+**Skills** add abilities to an agent and are switched on per project from **Skills** in the project's ⋯ menu. Handing long research or side jobs to ChatGPT is one such skill: install it when you want it. The board itself never hands work off.
 
 A **task** starts in Inbox. A missing deliverable moves to Failing once the board has a runnable validation and evidence of what failed. When the project has a repository, the board commits the requirement as Markdown under `.apetown/requirements/` and the agent can use `git show` to read that change and open the saved validator before working. If the board needs more detail to write a check, it shows the problem in Inbox. Passing identifies the commit where the check succeeded.
 
