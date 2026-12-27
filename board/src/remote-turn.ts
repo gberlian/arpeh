@@ -41,10 +41,19 @@ export async function remoteTurn(
     );
     if (!target?.chat || target.waiting)
       return Response.json({ target: target ?? null });
+    // The chat may have moved to another workspace of that board with its project.
+    const now = /^[a-z0-9][a-z0-9-]{0,63}$/.test(target.ray ?? "")
+      ? (target.ray as string)
+      : workspace;
     const details = await remoteWrite(
       board,
-      workspace,
-      chats + "/chats/" + encodeURIComponent(target.chat) + "/turns/" + turn,
+      now,
+      "/api/rays/" +
+        now +
+        "/chats/" +
+        encodeURIComponent(target.chat) +
+        "/turns/" +
+        turn,
       {
         from: index(input?.from),
         raw: index(input?.raw),
@@ -54,8 +63,8 @@ export async function remoteTurn(
     );
     // Pictures in the steps are served by the other board.
     const text = JSON.stringify(details).replaceAll(
-      '"/api/rays/' + workspace + "/chat-images/",
-      '"' + board.url + "/api/rays/" + workspace + "/chat-images/",
+      '"/api/rays/' + now + "/chat-images/",
+      '"' + board.url + "/api/rays/" + now + "/chat-images/",
     );
     return Response.json({ target, details: JSON.parse(text) });
   } catch (error) {

@@ -530,7 +530,7 @@ test("a project moves with its waiting messages when asked to, and old links sti
   const before = process.env.APETOWN_HOME;
   process.env.APETOWN_HOME = home;
   try {
-    for (const name of ["tools", "shop"])
+    for (const name of ["tools", "shop", "yard"])
       await createNewProject(
         root,
         { name, mission: "Work", provider: "codex" },
@@ -568,13 +568,15 @@ test("a project moves with its waiting messages when asked to, and old links sti
           lib.id,
       }),
     );
-    const chat = await enableDeliveryAgent(root, "tools", site),
+    const asked = randomUUID(),
+      chat = await enableDeliveryAgent(root, "tools", site),
+      other = await enableDeliveryAgent(root, "tools", lib),
       waits = (ray: string) =>
         path.join(root, ray, ".board", "harness", "chats", chat.id, "queued");
     mkdirSync(waits("tools"), { recursive: true });
     writeFileSync(
       path.join(waits("tools"), "2026-12-27T00-00-00-000Z-a.json"),
-      JSON.stringify({ id: randomUUID(), text: "Still to do" }),
+      JSON.stringify({ id: asked, text: "Still to do" }),
     );
 
     expect(() => moveProject(root, "tools", site.id, "shop")).toThrow(
@@ -596,6 +598,18 @@ test("a project moves with its waiting messages when asked to, and old links sti
       id: site.id,
       to: "shop",
     });
+    // A link to one message names only its old workspace; the lookup goes where the chat is now.
+    const message = "?turn=" + asked + "&state=1";
+    for (const old of ["tools", "kit"])
+      expect(
+        movedProjectLocation(root, "/api/rays/" + old + "/feed", message),
+      ).toBe("/api/rays/shop/feed" + message);
+    expect(
+      movedProjectLocation(root, "/api/rays/shop/feed", message),
+    ).toBeNull();
+    expect(
+      movedProjectLocation(root, "/api/rays/kit/feed", "?turn=" + randomUUID()),
+    ).toBeNull();
     const status = "/projects/" + lib.id + "/status";
     expect(
       renamedWorkspaceLocation(root, "/api/rays/tools" + status, "?wait=1"),
@@ -614,6 +628,35 @@ test("a project moves with its waiting messages when asked to, and old links sti
         "; echo /board/p/kit?project=" +
         lib.id,
     );
+
+    // Moved once more: every earlier workspace still forwards, and so does a link the moved chat kept to a project that stayed.
+    const stayed = randomUUID(),
+      turns = path.join(
+        root,
+        "kit",
+        ".board",
+        "harness",
+        "chats",
+        other.id,
+        "turns",
+      );
+    mkdirSync(turns, { recursive: true });
+    writeFileSync(
+      path.join(turns, stayed + ".json"),
+      JSON.stringify({ id: stayed, text: "Share it" }),
+    );
+    moveProject(root, "shop", site.id, "yard", true);
+    for (const old of ["tools", "kit", "shop"]) {
+      expect(movedProjectLocation(root, "/board/p/" + old, link)).toBe(
+        "/board/p/yard" + link,
+      );
+      expect(
+        movedProjectLocation(root, "/api/rays/" + old + "/feed", message),
+      ).toBe("/api/rays/yard/feed" + message);
+    }
+    expect(
+      movedProjectLocation(root, "/api/rays/yard/feed", "?turn=" + stayed),
+    ).toBe("/api/rays/kit/feed?turn=" + stayed);
   } finally {
     if (before === undefined) delete process.env.APETOWN_HOME;
     else process.env.APETOWN_HOME = before;

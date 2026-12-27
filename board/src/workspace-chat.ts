@@ -165,11 +165,14 @@ export async function handleWorkspaceChat(
     const turn = url.searchParams.get("turn");
     if (turn && url.searchParams.has("state"))
       return Response.json(await linkedStatus(root, ray, turn), { headers });
-    if (turn)
+    if (turn) {
+      const target = linkedChat(root, ray, turn);
+      // The link may name the workspace the chat moved away from, so the answer says where it is.
       return Response.json(
-        { target: linkedChat(root, ray, turn) },
+        { target: target && { ...target, ray } },
         { headers },
       );
+    }
     const titles = new Map(
       boardProjects(root, ray).map((p) => [p.id, p.title]),
     );

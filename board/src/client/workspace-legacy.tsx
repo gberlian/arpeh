@@ -10139,7 +10139,11 @@ export async function mountWorkspaceLegacy({
         "/api/rays/" + encodeURIComponent(ray) + "/feed?turn=" + turn,
         { cache: "no-store", signal: AbortSignal.timeout(20000) },
       );
-      return response.status === 404 ? null : (await answer(response)).target;
+      const found =
+        response.status === 404 ? null : (await answer(response)).target;
+      // A chat that moved with its project answers from the workspace it is in now.
+      if (found?.ray) ray = found.ray;
+      return found;
     };
     const here = async (body) => {
       if (!target || target.waiting) {
@@ -10283,7 +10287,11 @@ export async function mountWorkspaceLegacy({
       );
       if (!res.ok) return;
       const { target } = await res.json();
-      if (!workspaceView && target?.projectId === selectedProject) {
+      if (
+        !workspaceView &&
+        target?.projectId === selectedProject &&
+        (target.ray ?? RAY) === RAY
+      ) {
         // The linked message may be in another topic of this project.
         if (target.chat !== activeChat && turnHash() === turn) {
           askedTopic = target.chat;
@@ -10292,6 +10300,7 @@ export async function mountWorkspaceLegacy({
         return;
       }
       if (target?.projectId && url.href === location.href) {
+        if (target.ray) url.pathname = "/board/p/" + target.ray;
         url.searchParams.delete("card");
         url.searchParams.set("project", target.projectId);
         url.searchParams.set("topic", target.chat);

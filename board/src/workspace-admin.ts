@@ -21,7 +21,7 @@ import {
   getDeliveryProject,
 } from "./delivery-projects.ts";
 import { deleteWorkspace } from "./workspace-delete.ts";
-import { runningTurns } from "./harness/project-chats.ts";
+import { linkedChat, runningTurns } from "./harness/project-chats.ts";
 import { clearFolderMemo, projectNames } from "./projects.ts";
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -563,7 +563,10 @@ export function moveProject(
     writeJson(source, map);
   }
   const moves = readJson<Record<string, Move>>(movesFile(root)) ?? {};
+  const last = moves[id];
   moves[id] = {
+    // Every workspace it was in before, so links between its chats and theirs still open.
+    ...(last ? { earlier: [...(last.earlier ?? []), last.from] } : {}),
     from: ray,
     to,
     title: project.title,
@@ -664,7 +667,13 @@ export function archiveWorkspace(root: string, ray: string, confirm: unknown) {
   );
 }
 
-type Move = { from: string; to: string; title?: string; at?: string };
+type Move = {
+  earlier?: string[];
+  from: string;
+  to: string;
+  title?: string;
+  at?: string;
+};
 /** A moved project's running previews keep running: their state and logs follow it, so neither workspace stops or restarts them. */
 function moveServiceStates(folder: string, fromWs: string, toWs: string) {
   const from = path.join(fromWs, ".board", "scratch", "services"),
@@ -704,6 +713,23 @@ export function movedProjectLocation(
     );
   const page = /^\/board\/([pw])\/([a-z0-9-]+)\/?$/.exec(pathname);
   const params = new URLSearchParams(search);
+  // A link to one message names only the workspace and the turn: it is looked up where its chat moved to.
+  const feed = /^\/api\/rays\/([a-z0-9-]+)\/feed$/.exec(pathname)?.[1],
+    turn = params.get("turn");
+  if (feed && turn) {
+    const old = nowCalled(root, feed);
+    if (linkedChat(root, old, turn)) return null;
+    // The sender's chat may be the one that moved, or a chat moved twice: every workspace a move names is asked.
+    const named = Object.values(moves).flatMap((move) => [
+      move.to,
+      move.from,
+      ...(move.earlier ?? []),
+    ]);
+    for (const to of new Set(named.map((name) => nowCalled(root, name))))
+      if (to !== old && linkedChat(root, to, turn))
+        return "/api/rays/" + to + "/feed" + search;
+    return null;
+  }
   const id =
     api?.[2] ??
     (page
@@ -716,7 +742,8 @@ export function movedProjectLocation(
   // Either workspace may have been renamed since the move.
   const ws = nowCalled(root, named),
     to = nowCalled(root, move.to);
-  if (nowCalled(root, move.from) !== ws || to === ws) return null;
+  // A workspace it left before its last move forwards too.
+  if (to === ws) return null;
   if (
     existsSync(deliveryProjectFolder(root, ws, id)) ||
     !existsSync(deliveryProjectFolder(root, to, id))
