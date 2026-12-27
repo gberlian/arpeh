@@ -26,7 +26,13 @@ import {
   upgradeDue,
   upgradeResult,
 } from "./bgrun-upgrade.ts";
-import { boardFolder, git, liveCheck, rollout } from "./ready.ts";
+import {
+  boardFolder,
+  git,
+  installPackages,
+  liveCheck,
+  rollout,
+} from "./ready.ts";
 
 type Plan = {
   /** This restart ends only the board process, so it waits for no reply, marked or not. */
@@ -314,6 +320,7 @@ async function run(p: Plan) {
       const before = pid();
       if (!before) throw Error("arpeh-board was not found.");
       const start = path.join(installDir(), "board-bgrun-start.sh");
+      installPackages(board);
       const others = services(),
         moved = upgradeBgrun(start, p.base);
       const launch =

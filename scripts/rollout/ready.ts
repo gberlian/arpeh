@@ -134,6 +134,22 @@ export type Steps = {
 };
 
 /** Restart, live check, mark ready, report. Only the exact commit the board was started on and checked on is marked. */
+/** Installs what the board's lock file names, right before the restart. A failure keeps the running board as it is. */
+export function installPackages(board: string) {
+  const done = spawnSync(
+    process.execPath,
+    ["install", "--frozen-lockfile", "--ignore-scripts"],
+    { cwd: board, encoding: "utf8", timeout: 180_000 },
+  );
+  if (done.status !== 0)
+    throw Error(
+      "the board's packages could not be installed: " +
+        (done.stderr || done.error?.message || "no reason given")
+          .trim()
+          .slice(-400),
+    );
+}
+
 export async function rollout(p: Steps): Promise<Ready> {
   const finish = async (check: Check, ready: Ready, text: string) => {
     const file = path.join(

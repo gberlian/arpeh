@@ -99,6 +99,7 @@ import {
   handlePersonalChats,
   PERSONAL_CHAT_ROUTE,
 } from "./personal-chat-routes.ts";
+import { DICTATION_ROUTE, handleDictation } from "./dictation-routes.ts";
 import { personalFolders, personalRoot } from "./harness/personal-agent.ts";
 import { endHold } from "./harness/restart-hold.ts";
 import {
@@ -390,11 +391,13 @@ async function request(
       /^\/decisions\/[\w-]+\/item$/.test(route) ||
       /^\/c\/[^/]+\/api\/answer$/.test(route)
         ? MAX_ANSWER_BYTES
-        : CHAT_IMAGE_SEND_ROUTE.test(route)
-          ? MAX_CHAT_IMAGE_JSON
-          : /^\/api\/rays\/[\w.-]+\/source$/.test(route)
-            ? 4_100_000
-            : 65536;
+        : route === DICTATION_ROUTE
+          ? 1_100_000
+          : CHAT_IMAGE_SEND_ROUTE.test(route)
+            ? MAX_CHAT_IMAGE_JSON
+            : /^\/api\/rays\/[\w.-]+\/source$/.test(route)
+              ? 4_100_000
+              : 65536;
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const c of req) {
@@ -769,7 +772,9 @@ async function serveBoard(
       req.method !== "HEAD" &&
       p !== "/api/board/repository-folders" &&
       // Read marks are already part of this person's tree signature. Keep the other cached pages.
-      !readMark
+      !readMark &&
+      // Several pieces of speech arrive every second and change nothing on the board.
+      p !== DICTATION_ROUTE
     ) {
       clearFolderMemo();
       clearAnswers();
@@ -1433,6 +1438,13 @@ async function serveBoard(
           decisions.hasToken(String(req.headers["x-decision-token"] || "")),
         !team && !member,
         fullAccess,
+      );
+    } else if (p === DICTATION_ROUTE) {
+      r = await handleDictation(
+        await request(req),
+        member?.id ?? "owner",
+        req.headers.origin === selfOrigin &&
+          decisions.hasToken(String(req.headers["x-decision-token"] || "")),
       );
     } else if (PERSONAL_CHAT_ROUTE.test(p)) {
       r =

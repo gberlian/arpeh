@@ -96,15 +96,28 @@ export async function mountWorkspaceLegacy({
     )
       dictationLanguage.value = saved;
   } catch {}
-  const dictation = createDictation(() => {
-    const locale = dictationLanguage.value || navigator.language || "en-US";
-    return {
-      locale,
-      name: dictationLanguage.value
-        ? dictationLanguage.selectedOptions[0].textContent
-        : locale,
-    };
-  });
+  const dictation = createDictation(
+    () => {
+      const locale = dictationLanguage.value || navigator.language || "en-US";
+      return {
+        locale,
+        name: dictationLanguage.value
+          ? dictationLanguage.selectedOptions[0].textContent
+          : locale,
+      };
+    },
+    {
+      state: async () => {
+        const response = await fetch("/api/board/dictation", {
+          cache: "no-store",
+        });
+        if (!response.ok) throw Error("No speech service.");
+        return response.json();
+      },
+      post: (query, audio, signal) =>
+        withPageToken("/api/board/dictation?" + query, audio, signal),
+    },
+  );
   dictationLanguage.onchange = () => {
     try {
       localStorage.setItem(dictationLanguageKey, dictationLanguage.value);
@@ -2599,6 +2612,18 @@ export async function mountWorkspaceLegacy({
         form.querySelector("button[type=submit]") ||
         form.querySelector("button"),
       output = form.querySelector("output:not(.dictation-status)");
+    // Submitted while speaking: the last words belong to the answer.
+    if (
+      !form.dataset.dismiss &&
+      form.contains(dictation.target()?.field ?? null)
+    ) {
+      if (form.dataset.finishing) return;
+      form.dataset.finishing = "1";
+      const whole = await dictation.finish();
+      delete form.dataset.finishing;
+      if (whole && form.isConnected) form.requestSubmit();
+      return;
+    }
     const dismissed = !!form.dataset.dismiss,
       change = !!form.dataset.change;
     delete form.dataset.dismiss;
@@ -7540,7 +7565,28 @@ export async function mountWorkspaceLegacy({
       },
     });
   };
-  compose.addEventListener("submit", () => cancelChatDictation(), true);
+  // Send pressed while speaking waits for the last words, then sends the whole message.
+  let sendAfterDictation = false;
+  compose.addEventListener(
+    "submit",
+    (e) => {
+      if (!chatDictating()) {
+        cancelChatDictation();
+        return;
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (sendAfterDictation) return;
+      sendAfterDictation = true;
+      const owner = dictation.target().owner;
+      void dictation.finish().then((whole) => {
+        sendAfterDictation = false;
+        if (whole && composerState() === owner && chatText.value.trim())
+          compose.requestSubmit();
+      });
+    },
+    true,
+  );
 
   // 6 Dec idle CPU: a poll sends back the ETag of the answer it holds; 304 means unchanged (no body to send or parse),
   // and the held answer is given again with changed: false.

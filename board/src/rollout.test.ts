@@ -193,3 +193,29 @@ test("a Mac-only rollout restarts, checks and reports without marking the versio
   expect((await t.roll(one, t.pass)).marked).toBe(true);
   expect(t.ready()).toBe(one);
 }, 20_000);
+
+test("a release installs the packages its lock file names, and a failed install says so", async () => {
+  const { installPackages } = await import("../../scripts/rollout/ready.ts");
+  const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } =
+    await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(tmpdir() + "/release-packages-");
+  const write = (file: string, value: object) =>
+    writeFileSync(dir + "/" + file, JSON.stringify(value));
+  try {
+    mkdirSync(dir + "/ear");
+    write("ear/package.json", { name: "ear", version: "1.0.0" });
+    write("package.json", { name: "b", dependencies: { ear: "file:./ear" } });
+    Bun.spawnSync([process.execPath, "install"], { cwd: dir });
+    rmSync(dir + "/node_modules", { recursive: true });
+    installPackages(dir);
+    expect(
+      JSON.parse(readFileSync(dir + "/node_modules/ear/package.json", "utf8"))
+        .version,
+    ).toBe("1.0.0");
+    write("package.json", { name: "b", dependencies: {} });
+    expect(() => installPackages(dir)).toThrow("could not be installed");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);

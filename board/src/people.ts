@@ -25,6 +25,8 @@ export function memberMay(
 ): boolean {
   const rays = `/api/rays/${workspace}/`,
     board = `/api/board/project/${workspace}`;
+  if (p === "/api/board/dictation")
+    return method === "GET" || method === "POST";
   if (fullAccess && (method === "GET" || method === "POST")) {
     if (p === "/api/board/subscriptions")
       return query.get("workspace") === workspace;
