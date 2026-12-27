@@ -16,6 +16,8 @@ globalThis.fetch = Object.assign(async (input, init) => {
     : said.includes("w7") ? "PASS. I am on it right now."
     : said.includes("w10") ? "You spoke over me."
     : "Two agents are working. The first one tests the build. The second one writes a document.";
+  // Slow enough to go on speaking before the answer.
+  if (said.includes("slow") || (said.includes("w5") && !said.includes("w6"))) await new Promise((r) => setTimeout(r, 4000));
   const events = text.split(/(?<= )/).map((delta) => ({ type: "response.output_text.delta", delta }));
   events.push({ type: "response.completed", response: { status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text }] }], usage: { input_tokens: 10, output_tokens: 5 } } });
   return new Response(events.map((e) => "data: " + JSON.stringify(e) + end + end).join(""), { headers: { "content-type": "text/event-stream" } });
@@ -140,6 +142,29 @@ test("a spoken conversation answers aloud, can be interrupted without losing a w
           fish.control.spoken.includes("The build has been started."),
         );
         console.log("work passed on and its result spoken: ok");
+
+        // Going on while the agent still thinks: one message with the whole thought.
+        await shows("Listening");
+        await Bun.sleep(300);
+        const opened = await microphones();
+        await speak([5]);
+        await shows("Thinking");
+        await wait(
+          "the microphone listens while the agent thinks",
+          async () => (await microphones()) > opened,
+        );
+        await Bun.sleep(300);
+        await speak([6]);
+        await chat("w5 w6");
+        await Bun.sleep(4500);
+        expect(
+          await page.$eval(
+            ".chat",
+            (e) => e.textContent!.split("w5").length - 1,
+          ),
+        ).toBe(1);
+        console.log("going on while it thinks: ok");
+        await shows("Listening");
 
         await page.locator("#chat-talk").click();
         await wait("every microphone is closed", () =>
@@ -304,6 +329,51 @@ test("with the speech account low on credit the conversation goes on with the br
         await says("w10");
         await chat("what is going on");
         await chat("You spoke over me.");
+        // A noise while it thinks holds the question back for a moment and never loses it.
+        await shows("Listening");
+        const count = await page.evaluate(() => (window as any).tracks.length);
+        await says("a slow question");
+        await shows("Thinking");
+        await page.waitForFunction(
+          (n) => (window as any).tracks.length > n,
+          {},
+          count,
+        );
+        await Bun.sleep(300);
+        await page.evaluate(() => (window as any).loud());
+        await shows("Listening");
+        await shows("Speaking");
+        await page.locator("#chat-talk").click();
+        await chat("a slow question");
+        expect(
+          await page.$eval(
+            ".chat",
+            (e) => e.textContent!.split("a slow question").length - 1,
+          ),
+        ).toBe(1);
+        // Leaving the chat in the middle: what was typed before stays in this chat's box.
+        await page.type("#chat-text", "typed before");
+        await page.locator("#chat-talk").click();
+        await shows("Listening");
+        await page.click("[data-tree-personal]");
+        await page.waitForFunction(
+          () => (document.querySelector("#chat-talk") as HTMLElement).hidden,
+        );
+        expect(
+          await page.$eval(
+            "#chat-text",
+            (e) => (e as HTMLTextAreaElement).value,
+          ),
+        ).toBe("");
+        await page.click("[data-tree-personal]");
+        await page.waitForFunction(
+          () =>
+            (document.querySelector("#chat-text") as HTMLTextAreaElement)
+              .value === "typed before",
+        );
+        await page.waitForSelector("#chat-talk", { visible: true });
+        await page.locator("#chat-talk").click();
+        await shows("Listening");
         await page.locator("#chat-talk").click();
         await page.waitForFunction(
           () => document.querySelector("#chat-talk")!.textContent === "Talk",

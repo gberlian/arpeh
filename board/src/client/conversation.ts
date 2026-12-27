@@ -24,6 +24,10 @@ type Line = {
   wait?: boolean;
 };
 
+/** Words held back by an interruption are sent after this long, also when nothing more was said. */
+const HELD = 2500;
+const join = (...parts: string[]) => parts.filter(Boolean).join(" ");
+
 export function createConversation(o: {
   dictation: ReturnType<typeof createDictation>;
   target(): DictationTarget;
@@ -42,6 +46,15 @@ export function createConversation(o: {
   let pause: ReturnType<typeof setTimeout> | undefined,
     abort: AbortController | undefined;
   let guard: Guard | undefined, lineOver: (() => void) | undefined;
+  /** The question being answered; whether its answer was heard; whether it was held back once and nothing was added, so a
+   * noise does not hold it back again; whether the person went on while their last words were still being recognised. */
+  let asked: { text: string; started: Promise<{ id: string }> } | undefined,
+    spoke = false,
+    deaf = false,
+    early = false;
+  /** A question the person went on with before it was answered. It is sent together with what follows. */
+  let held: Promise<string> | undefined;
+  let home: DictationTarget | undefined;
 
   const fill = (text: string) => {
     const { field } = o.target();
@@ -49,6 +62,20 @@ export function createConversation(o: {
     field.dispatchEvent(new Event("input", { bubbles: true }));
   };
   const show = (text: string) => showDictation(o.target().status, text);
+  /** Puts words back in front of the draft of the chat the conversation belongs to, also after another chat was opened. */
+  function putBack(words: string) {
+    if (!words || !home) return;
+    if (o.target().owner === home.owner)
+      return fill(join(words, o.target().field.value));
+    const owner = home.owner as { text?: string } | undefined;
+    if (owner) owner.text = join(words, owner.text ?? "");
+  }
+  /** The answer is written to the end; only its voice stops. */
+  const silence = (id: string) =>
+    void o.post({ id, stop: true }).then(
+      () => o.saved(),
+      () => {},
+    );
   function quiet() {
     run++;
     abort?.abort();
@@ -57,8 +84,9 @@ export function createConversation(o: {
     lineOver?.();
     guard?.close();
     guard = undefined;
-    if (current) o.post({ id: current, stop: true }).catch(() => {});
+    if (current) silence(current);
     current = "";
+    asked = undefined;
   }
   function stop(message = "") {
     if (!on) return;
@@ -69,12 +97,18 @@ export function createConversation(o: {
     o.button.textContent = "Talk";
     if (o.dictating()) o.dictation.cancel(message);
     else show(message);
-    if (draft && !o.target().field.value) fill(draft);
+    const typed = draft;
     draft = "";
+    if (held) void held.then((words) => putBack(join(typed, words)));
+    else putBack(typed);
+    held = undefined;
     o.saved();
   }
   function listen(taken?: Guard) {
     if (!on || o.dictating()) return taken?.close();
+    run++;
+    clearTimeout(pause);
+    if (held) pause = setTimeout(() => void answer(), HELD);
     let used = false;
     const target = o.target();
     o.dictation.toggle({
@@ -98,10 +132,15 @@ export function createConversation(o: {
     // The browser's own recognition opens the microphone itself.
     if (!used) taken?.close();
   }
-  /** Speaking over the agent stops it. The browser removes the agent's own voice from this microphone. */
+  function take() {
+    const taken = guard;
+    guard = undefined;
+    return taken;
+  }
+  /** Hears the person while the agent thinks or talks. The browser removes the agent's own voice from this microphone. */
   async function watch(mine: number) {
-    if (guard) return;
     let loud = 0,
+      keep = false,
       forward: ((pcm: Uint8Array) => void) | undefined,
       gone = () => {};
     const last: Uint8Array[] = [];
@@ -109,13 +148,15 @@ export function createConversation(o: {
       (pcm) => {
         if (forward) return forward(pcm);
         last.push(pcm);
-        if (last.length > 8) last.shift();
+        if (!keep && last.length > 8) last.shift();
         const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
         let sum = 0;
         for (let i = 0; i + 1 < pcm.length; i += 2)
           sum += (view.getInt16(i, true) / 32768) ** 2;
         loud = Math.sqrt(sum / (pcm.length / 2)) > LOUD ? loud + 1 : 0;
-        if (loud === PIECES && mine === run) interrupt();
+        if (loud !== PIECES || mine !== run) return;
+        if (closing) early = keep = true;
+        else if (spoke || !deaf) interrupt();
       },
       () => gone(),
     ).catch(() => undefined);
@@ -132,10 +173,23 @@ export function createConversation(o: {
     };
   }
   function interrupt() {
-    const taken = guard;
-    guard = undefined;
+    const taken = take();
+    if (asked && !spoke) {
+      // Nothing was answered yet, so the question belongs to what the person is saying now.
+      const { text, started } = asked;
+      held = started
+        .then(({ id }) => o.post({ id, stop: true, drop: true }))
+        .then(
+          (r) => {
+            if (r.dropped) return text;
+            o.saved();
+            return "";
+          },
+          () => text,
+        );
+      current = "";
+    }
     quiet();
-    o.saved();
     listen(taken);
   }
   const play = (line: Line) =>
@@ -157,17 +211,38 @@ export function createConversation(o: {
     clearTimeout(pause);
     if (!on || closing || !o.dictating()) return;
     closing = true;
-    await o.dictation.finish("", true);
-    closing = false;
-    if (!on) return;
-    const text = o.target().field.value.trim();
-    if (!text) return listen();
-    fill("");
+    early = false;
     const mine = ++run,
-      signal = (abort = new AbortController()).signal;
+      own = o.dictation.own();
+    // The browser's own recognition needs the microphone for itself until it is done.
+    if (own) void watch(mine);
+    await o.dictation.finish("", true);
+    const before = held ? await held : "";
+    closing = false;
+    if (mine !== run) return;
+    held = undefined;
+    const words = o.target().field.value.trim(),
+      text = join(before, words);
+    if (!text) return listen(take());
+    fill("");
+    if (early && words) {
+      held = Promise.resolve(text);
+      return listen(take());
+    }
+    if (!own) void watch(mine);
+    spoke = false;
+    deaf = !words;
+    const signal = (abort = new AbortController()).signal,
+      started: Promise<{ id: string }> = o.post({ text });
+    asked = { text, started };
     show("Thinking…");
     try {
-      const id = (current = (await o.post({ text }, signal)).id);
+      const { id } = await started;
+      if (mine !== run) {
+        if (!on) silence(id);
+        return;
+      }
+      current = id;
       const get = async (n: number): Promise<Line> => {
         for (;;) {
           const line: Line = await o.post({ id, n }, signal);
@@ -181,10 +256,11 @@ export function createConversation(o: {
         if (line.over) break;
         next = get(n);
         next.catch(() => {});
+        spoke = true;
         show("Speaking · talk to interrupt");
-        void watch(mine);
         await play(line);
         if (mine !== run) return;
+        show("Thinking…");
       }
       current = "";
       quiet();
@@ -201,7 +277,8 @@ export function createConversation(o: {
     if (on) return stop();
     if (o.dictating()) o.dictation.cancel();
     on = true;
-    draft = o.target().field.value;
+    home = o.target();
+    draft = home.field.value;
     if (draft) fill("");
     // Sound is allowed from this press on.
     player.src = SILENCE;

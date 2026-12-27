@@ -48,6 +48,8 @@ type Talk = {
   person: string;
   lines: Line[];
   over: boolean;
+  /** The question was handed to the regular agent. */
+  passed?: boolean;
   error: string;
   stop: AbortController;
 };
@@ -78,6 +80,7 @@ async function voiced(text: string, signal: AbortSignal) {
     const made = await fishVoice({
       apiKey: own.key,
       baseUrl: own.url,
+      voice: own.voice,
       model: "s2.1-pro-free",
     }).speak(text, AbortSignal.any([signal, AbortSignal.timeout(8000)]));
     return {
@@ -240,8 +243,10 @@ async function answer(talk: Talk, id: string, folder: string, text: string) {
     rest += piece;
     take(false);
   });
+  talk.stop.signal.throwIfAborted();
   take(true);
   if (passed) {
+    talk.passed = true;
     queueProjectChat(root, folder, chat.id, {
       id,
       text,
@@ -302,6 +307,7 @@ export async function handleTalk(
     id?: unknown;
     n?: unknown;
     stop?: unknown;
+    drop?: unknown;
   };
   if (typeof body.text === "string") {
     const text = body.text.trim();
@@ -336,8 +342,19 @@ export async function handleTalk(
   if (!talk || talk.person !== folder)
     return Response.json({ error: "This answer is gone." }, { status: 404 });
   if (body.stop) {
-    // A written answer is kept; only its voice ends.
-    if (talk.over) talk.stop.abort();
+    // The person went on before they heard anything: the question comes again with the rest of their words.
+    if (body.drop) {
+      const dropped = !talk.over && !talk.passed;
+      talk.stop.abort();
+      return Response.json({ dropped });
+    }
+    // The answer is written to its end; only its voice stops.
+    for (
+      const began = Date.now();
+      !talk.over && !talk.passed && Date.now() - began < 15_000;
+      await Bun.sleep(50)
+    );
+    if (talk.over || talk.passed) talk.stop.abort();
     return Response.json({ over: true });
   }
   if (!Number.isSafeInteger(n) || n < 0)

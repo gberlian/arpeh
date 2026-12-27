@@ -19,7 +19,8 @@ const LONGEST = 2 * 3600,
 const PER_PERSON = 3;
 const TERMS = ["GitHub", "Arpeh", "Claude", "ChatGPT"];
 
-type Speech = { key: string; url?: string; reserve?: number };
+/** `voice`: the Fish Audio voice the personal agent speaks with. */
+type Speech = { key: string; url?: string; reserve?: number; voice?: string };
 type Recording = {
   person: string;
   rate: number;
@@ -269,12 +270,17 @@ export async function handleSpeechService(
   const file = path.join(installDir(), "speech.json"),
     old = speech();
   try {
-    const body = (await req.json().catch(() => ({}))) as { key?: unknown };
+    const body = (await req.json().catch(() => ({}))) as {
+      key?: unknown;
+      voice?: unknown;
+    };
     if (body.key === "") {
       rmSync(file, { force: true });
       return status();
     }
     const next: Speech = { ...old, key: customKey(body.key) };
+    if (typeof body.voice === "string" && /^[a-f0-9]{32}$/.test(body.voice))
+      next.voice = body.voice;
     const answer = await fetch(
       (next.url ?? "https://api.fish.audio") + "/wallet/self/api-credit",
       {

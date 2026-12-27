@@ -578,6 +578,7 @@ export function createDictation(
     finish,
     languageChanged,
     refresh,
+    own: () => session?.own === true,
     target: () => session?.target,
   };
 }
