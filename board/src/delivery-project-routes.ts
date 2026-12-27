@@ -1,4 +1,5 @@
 import { memberName, memberAuthor } from "./people.ts";
+import { explainBoardCheck } from "./board-validator.ts";
 import { commitsWithReplies, projectReplies } from "./harness/project-chats.ts";
 import path from "node:path";
 import { withWorkspaceSource } from "./doc-build.ts";
@@ -669,6 +670,9 @@ export async function handleDeliveryProjects(
           { status: 202 },
         );
       }
+      // A check without its plain words is explained once, when the owner asks.
+      if (input?.explain === true)
+        return Response.json(await explainBoardCheck(root, ray!, id, artifact));
       if (input?.regenerate === true)
         return Response.json(
           await regenerateTaskCheck(root, ray!, id, artifact),

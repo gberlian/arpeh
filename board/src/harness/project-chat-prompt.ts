@@ -423,6 +423,8 @@ export const boardCardTool = (project = OWN_PROJECT) =>
 export const REAL_CHECK =
   "A check is one bash command, usually one line, run with bash (Git Bash on Windows) in the project's repository: exit 0 passes, any other exit fails, and its output is shown as is. It must show on its face what it proves, readable on the card: run the real behaviour inline, such as the project's CLI, curl -s <url> piped into an assertion on its output (jq is not installed: pipe into bun -e or grep the response, never the source), or a short bun -e '...' that imports the package's public API and asserts one thing (exit 1 when it does not hold). It prints what it found, on a pass and on a failure. The board refuses a check that runs a test file, a test runner (also with a name filter), a package test script or a script file; only a requirement that is itself about the tests passing runs the whole suite (bun test). Tests stay in the repository and in CI, never on a feature card. No child_process, no keyword grep of the source. It must finish within 40 seconds.";
 
+const PROVES =
+  "What a passing run shows, in one or two plain sentences for an owner who does not read code. The card shows it above the command.";
 /** board_requirement_add: the board's New requirement box, for the agent (owner 7 Dec). */
 export const requirementAddTool = (project = OWN_PROJECT) =>
   jsx("tool", {
@@ -445,6 +447,11 @@ export const requirementAddTool = (project = OWN_PROJECT) =>
         type: "string",
         children:
           "Optional check: one bash command run in the project's repository, e.g. bun -e 'import { add } from \"./src\"; if (add(2, 2) !== 4) process.exit(1)'.",
+      }),
+      jsx("param", {
+        name: "proves",
+        type: "string",
+        children: PROVES,
       }),
     ],
   }) as ToolNode;
@@ -470,6 +477,11 @@ export const checkSaveTool = (project = OWN_PROJECT) =>
         type: "string",
         children:
           "If helpful, briefly explain what this check changes or proves.",
+      }),
+      jsx("param", {
+        name: "proves",
+        type: "string",
+        children: PROVES,
       }),
       jsx("param", {
         name: "script",
@@ -655,7 +667,7 @@ export function projectChatPrompt(
         '. Write JSX there and import { Fragment, h, render } from "/board/vendor/tradjs-render.js". The board compiles it and supplies an HTML shell with #app; put an index.html beside it only to replace that shell. ' +
         resultHelp(ray, projectId) +
         " Commit only the Result files in the workspace repository, not unrelated files. Do not edit the legacy copy in the project repository; preserve owner changes.",
-      "The Result shows live project status and never frames an app: no iframe. Start apps as separate services with serve_preview under a stable name; the Result lists each service as a styled row with its name, a link that opens it in a new tab and its live status. Use links for npm and GitHub.",
+      "The Result shows live project status and never frames an app: no iframe. It never lists the requirements, their counts or the commits: the Overview and the Repo tab around it already show them. Start apps as separate services with serve_preview under a stable name; the Result lists each service as a styled row with its name, a link that opens it in a new tab and its live status. Use links for npm and GitHub.",
       "The page reads live status on load from GET /api/rays/" +
         ray +
         "/projects/" +

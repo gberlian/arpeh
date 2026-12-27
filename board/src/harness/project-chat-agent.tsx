@@ -387,6 +387,8 @@ export function projectChatTools(
         };
       const script =
         typeof call.args.script === "string" ? call.args.script : "";
+      const proves =
+        typeof call.args.proves === "string" ? call.args.proves : "";
       try {
         // The board has no Archive since 8 Dec: the agent deletes or regenerates.
         if (
@@ -413,13 +415,14 @@ export function projectChatTools(
                 findBoardTask(root, ray, project, String(call.args.card ?? ""))
                   .id,
                 script,
+                proves,
               )
             : await addRequirement(
                 root,
                 ray,
                 project,
                 String(call.args.text ?? ""),
-                script.trim() ? { script } : undefined,
+                script.trim() ? { script, proves } : undefined,
               );
         const head =
           (call.name === "check_save"

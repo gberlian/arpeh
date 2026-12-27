@@ -1366,16 +1366,26 @@ export function chatUploads(root: string, ray: string, project?: string) {
     .sort((a, b) => b.at.localeCompare(a.at));
 }
 /** The first line of a message as plain text, short enough for a list. */
-function firstLine(text: string) {
-  return (
-    text
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .find(Boolean)
-      ?.replace(/^[#>*+-]+\s*/, "")
-      .replace(/\*\*|`/g, "")
-      .slice(0, 160) ?? ""
-  );
+function firstLine(text: string, limit = 160) {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .trim()
+        .replace(/^[#>*+-]+\s*/, "")
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/\*\*|`/g, ""),
+    )
+    .filter(Boolean);
+  // A note about commits by others and a line that only introduces the next one say nothing about the message.
+  const line =
+    lines.find(
+      (l) => !l.endsWith(":") && !/^\d+ commits? by others\b/i.test(l),
+    ) ??
+    lines[0] ??
+    "";
+  if (line.length <= limit) return line;
+  return line.slice(0, limit).replace(/\s+\S*$/, "") + "…";
 }
 /** A request without the note in front that says which agent passed it on. */
 function requestText(text: string) {
@@ -1467,14 +1477,15 @@ export async function projectReplies(
   const out = [];
   for (const { dir, about, turn, at } of finishedReplies(root, ray, project)) {
     if (out.length >= (card ? 8 : 5)) break;
+    // A stopped reply says why it stopped, not what changed.
+    if (turn.answer === undefined) continue;
     const change = await replyChange(dir, turn.id, project),
       mine = change.cards.find((c) => c.id === card);
     if (card && about !== card && !mine) continue;
     out.push({
       turn: turn.id,
       at,
-      line: firstLine(turn.answer ?? turnErrorSummary(turn.error ?? "")),
-      ...(turn.answer === undefined ? { failed: true } : {}),
+      line: firstLine(turn.answer, 240),
       ...(about ? { card: about } : {}),
       ...(card ? { change: mine?.change, documents: change.documents } : {}),
       cards: change.cards,
@@ -1591,7 +1602,7 @@ export function turnNotice(dir: string, last: Turn | undefined) {
     out.working = {
       turn: last.id,
       at: last.at,
-      line: firstLine(requestText(last.text)),
+      line: firstLine(requestText(last.text)).replace(/^["“]+|["”]+$/g, ""),
     };
   const state = read<{ checked?: string; results?: { pass: boolean }[] }>(
     path.join(dir, "turn-checks.json"),

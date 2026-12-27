@@ -34,6 +34,8 @@ export type BoardTask = {
   text: string;
   at: string;
   script?: string;
+  /** What a passing run shows, in plain words, for an owner who does not read commands. */
+  proves?: string;
   reason?: string;
   verdict?: TaskVerdict;
   error?: string;
@@ -49,6 +51,12 @@ export type BoardTask = {
   planCheck?: string;
   failures: { id: string; at: string; output: string }[];
 };
+/** The plain words of a check as one line, or nothing when nobody gave any. */
+export function provesLine(value: unknown) {
+  const line =
+    typeof value === "string" ? value.split(/\s+/).join(" ").trim() : "";
+  return line ? line.slice(0, 500) : undefined;
+}
 export type TaskRun = { at: string; exit: number; ms?: number; output: string };
 /** Runs kept per task. */
 export const TASK_RUNS = 15;

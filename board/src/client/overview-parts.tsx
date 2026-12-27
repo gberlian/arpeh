@@ -1,7 +1,7 @@
 /** @jsxImportSource tradjs/client */
 import { ago } from "./workspace-view";
 
-/** Owner 26 Dec: an Overview first says what waits for the owner, what agents are doing and what changed. */
+/** Owner 26 Dec: an Overview first says what state it is in, what waits for the owner, what agents are doing and what changed. */
 export type Question = {
   id: string;
   title: string;
@@ -21,15 +21,32 @@ export type Reply = {
   href: string;
   at: string;
   line: string;
-  failed?: boolean;
   commits: number;
   cards: { id: string; change: string }[];
   /** What the reply did to the requirement whose page shows it. */
   note?: string;
 };
+export type Lanes = { failing: number; passing: number; inbox: number };
 const SHOWN = 4;
 const count = (n: number, word: string) =>
   n ? n + " " + word + (n === 1 ? "" : "s") : "";
+
+/** How many requirements fail and pass; a click goes down to them. */
+export function RequirementState({ failing, passing, inbox }: Lanes) {
+  if (!failing && !passing && !inbox) return null;
+  return (
+    <button
+      key="state"
+      type="button"
+      class="overview-state"
+      data-overview-requirements=""
+    >
+      {failing ? <span class="bad">{failing + " failing"}</span> : null}
+      {passing ? <span>{passing + " passing"}</span> : null}
+      {inbox ? <span>{inbox + " in Inbox"}</span> : null}
+    </button>
+  );
+}
 
 export function NeedsYou({ questions }: { questions: Question[] }) {
   if (!questions.length) return null;
@@ -72,7 +89,7 @@ export function WorkingNow({ work }: { work: Work[] }) {
             {w.project ? <strong>{w.project + " "}</strong> : null}
             {w.line}
           </span>
-          <small>{"since " + ago(w.at)}</small>
+          <small>{ago(w.at)}</small>
         </a>
       ))}
     </section>
@@ -91,7 +108,6 @@ export function WhatChanged({ replies }: { replies: Reply[] }) {
           <small>{ago(r.at)}</small>
           <span class="overview-meta">
             {[
-              r.failed ? "Stopped" : "",
               r.note ?? count(r.cards.length, "requirement"),
               count(r.commits, "commit"),
             ]

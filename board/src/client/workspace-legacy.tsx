@@ -1,6 +1,11 @@
 /** @jsxImportSource tradjs/client */
 // @ts-nocheck Not typed yet: parts move from here into typed modules one at a time.
-import { NeedsYou, WhatChanged, WorkingNow } from "./overview-parts";
+import {
+  NeedsYou,
+  RequirementState,
+  WhatChanged,
+  WorkingNow,
+} from "./overview-parts";
 import {
   cardTopicLabel,
   topicHref,
@@ -7907,6 +7912,9 @@ export async function mountWorkspaceLegacy({
   const resetProjectChat = document.getElementById("reset-project-chat");
   const openSkills = document.getElementById("open-project-skills");
   openSkills.onclick = () => showProjectDetails("skills");
+  const newDecision = document.getElementById("new-project-decision");
+  newDecision.onclick = () =>
+    openProjectRecordForm(selectedProject, "decision");
   const noProjectAgent = document.getElementById("no-project-agent");
   const chatTitle = workspaceLayout.querySelector(".chat-title");
   const sidebarProjectHeading = document.getElementById(
@@ -12893,7 +12901,10 @@ export async function mountWorkspaceLegacy({
       .sort((a, b) => String(b.id).localeCompare(String(a.id)));
   /** What waits for the owner, what agents are doing and what changed, in one project or in the whole workspace. */
   function overviewNow(project) {
-    if (access) return null;
+    const lanes = { failing: 0, passing: 0, inbox: 0 };
+    for (const task of project?.tasks || [])
+      if (!task.archived) lanes[access ? task.lane : taskLane(task)]++;
+    if (access) return <div class="project-now">{RequirementState(lanes)}</div>;
     const title = (id) =>
       project
         ? ""
@@ -12901,6 +12912,7 @@ export async function mountWorkspaceLegacy({
     return (
       <div class="project-now">
         {[
+          RequirementState(lanes),
           NeedsYou({
             questions: waitingDecisions(project).map((item) => ({
               id: item.id,
@@ -12938,9 +12950,16 @@ export async function mountWorkspaceLegacy({
   }
   rpm.addEventListener("click", (e) => {
     const target = e.target.closest?.(
-      "[data-overview-decision],[data-overview-all],[data-passing-toggle]",
+      "[data-overview-decision],[data-overview-all],[data-passing-toggle],[data-overview-requirements]",
     );
     if (!target) return;
+    if ("overviewRequirements" in target.dataset) {
+      (
+        rpm.querySelector(".task-lane.failing:not(.empty)") ||
+        rpm.querySelector(".project-work")
+      )?.scrollIntoView({ block: "start" });
+      return;
+    }
     const { overviewDecision, passingToggle } = target.dataset;
     if (overviewDecision) void openDecision(RAY, overviewDecision);
     else if (passingToggle) {
@@ -14100,6 +14119,16 @@ export async function mountWorkspaceLegacy({
     const scriptActions =
       P?.editEnabled && !task.checking ? (
         <span key="actions" class="task-detail-actions">
+          {task.script && !task.proves ? (
+            <button
+              key="explain"
+              type="button"
+              class="quiet"
+              data-explain-check="1"
+            >
+              In plain words
+            </button>
+          ) : null}
           {task.script ? (
             <button key="edit" type="button" class="quiet" data-edit-check="1">
               Edit
@@ -14125,6 +14154,11 @@ export async function mountWorkspaceLegacy({
             <h3 key="h">Check</h3>
             {scriptActions}
           </div>
+          {task.script && task.proves ? (
+            <p key="proves" class="check-proves">
+              {String(task.proves)}
+            </p>
+          ) : null}
           {task.script ? (
             <pre
               key="cmd"
@@ -14275,6 +14309,26 @@ export async function mountWorkspaceLegacy({
           if (live()) root.querySelector("output").textContent = error.message;
           for (const control of form.elements) control.disabled = false;
           form.querySelector("[type=submit]").textContent = "Add detail";
+        }
+      });
+    root
+      .querySelector("[data-explain-check]")
+      ?.addEventListener("click", async (e) => {
+        const button = e.currentTarget;
+        button.disabled = true;
+        button.textContent = "Reading the check…";
+        try {
+          const next = await projectAction(
+            deliveryUrl + "/" + task.project + "/tasks/" + task.id,
+            { explain: true },
+          );
+          if (live()) again(next);
+          void loadDeliveryBoard();
+        } catch (error) {
+          if (!live()) return;
+          root.querySelector("output").textContent = error.message;
+          button.disabled = false;
+          button.textContent = "In plain words";
         }
       });
     root.querySelector("[data-edit-check]")?.addEventListener("click", () => {
@@ -15502,6 +15556,18 @@ export async function mountWorkspaceLegacy({
       (kind === "skills" && !workspaceView)
     );
   }
+  /** A tab stands in the row while it has something to show or is the one open. Owner 26 Dec: 20 of 56 projects had no
+   * decision, and Skills is opened rarely; both are in the project's menu. While a workspace loads its row stays as it is. */
+  function tabStands(tab, button, project) {
+    if (!paneFits(tab)) return false;
+    if (tab === shownPane()) return true;
+    if (tab === "skills") return false;
+    if (tab !== "decisions") return true;
+    if (!P || P.loading) return !button.hidden;
+    if (workspaceView)
+      return (P.decisionInbox || []).some((item) => item.decision);
+    return !!project && projectDecisions(project).length > 0;
+  }
   function fitPane(pane) {
     const kind = movedPane(pane);
     if (paneFits(kind)) return kind;
@@ -15555,11 +15621,11 @@ export async function mountWorkspaceLegacy({
     const tabs = [...detailTabs.querySelectorAll("button")];
     for (const button of tabs) {
       const tab = button.dataset.projectDetail || "overview";
-      // Skills opens from the project's menu; its tab stands in the row only while it is open.
-      button.hidden =
-        !paneFits(tab) || (tab === "skills" && shownPane() !== "skills");
+      button.hidden = !tabStands(tab, button, project);
     }
     openSkills.hidden = !paneFits("skills");
+    newDecision.hidden =
+      !project || workspaceView || !P?.editEnabled || !paneFits("decisions");
     agentMenuTrigger.hidden = !activeChatData && openSkills.hidden;
     // A requirement is one page: beside its chat there is nothing to choose between.
     if (tabs.filter((button) => !button.hidden).length < 2)
@@ -16342,7 +16408,13 @@ export async function mountWorkspaceLegacy({
 
   // Project accounts stop before workspace settings, notifications and owner polling are mounted.
   if (access) {
-    P = { name: RAY, editEnabled: false, results: [], decisionInbox: [] };
+    P = {
+      name: RAY,
+      editEnabled: false,
+      results: [],
+      decisionInbox: [],
+      loading: true,
+    };
     selectedProject = access.projectId;
     parallelChats = [
       { id: access.account, projectId: selectedProject, title: "Agent" },

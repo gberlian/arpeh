@@ -7,6 +7,7 @@ import {
   addBoardTask,
   applyBoardVerdict,
   assertCheckAllowed,
+  provesLine,
   archiveBoardTask,
   boardTask,
   deleteBoardTask,
@@ -38,6 +39,7 @@ export async function saveTaskCheck(
   project: string,
   id: string,
   script: string,
+  proves = "",
 ) {
   const text = script.trim();
   if (!text || text.length > 24_000)
@@ -54,6 +56,9 @@ export async function saveTaskCheck(
         {
           ...task,
           script: text,
+          proves:
+            provesLine(proves) ??
+            (task.script === text ? task.proves : undefined),
           reason: undefined,
           question: undefined,
           verdict: undefined,
@@ -76,6 +81,7 @@ export async function regenerateTaskCheck(
     saveBoardTask(root, ray, {
       ...task,
       script: undefined,
+      proves: undefined,
       reason: undefined,
       question: undefined,
       verdict: undefined,
@@ -93,14 +99,21 @@ export async function addRequirement(
   ray: string,
   project: string,
   text: string,
-  check?: { script: string },
+  check?: { script: string; proves?: string },
 ) {
   // A refused check leaves no half-made card behind.
   if (check?.script?.trim())
     assertCheckAllowed(root, ray, { project, text }, check.script);
   const task = addBoardTask(root, ray, project, { id: randomUUID(), text });
   if (check?.script?.trim())
-    return saveTaskCheck(root, ray, project, task.id, check.script);
+    return saveTaskCheck(
+      root,
+      ray,
+      project,
+      task.id,
+      check.script,
+      check.proves,
+    );
   return { ...task, checking: writeBoardCheck(root, ray, project, task.id) };
 }
 
