@@ -1796,7 +1796,20 @@ async function serveBoard(
           ))!;
     } else if (req.method !== "GET")
       r = new Response("read only", { status: 405 });
-    else if (["/", "/board", "/board/projects", "/board/all"].includes(p)) {
+    else if (p === "/board/personal") {
+      // The conversation opens beside the workspace this person can open that was active last.
+      const [latest] = listProjects(s.root, [])
+        .filter((x) => !member || mine.includes(x.ray))
+        .sort((a, b) => Number(b.lastActivity) - Number(a.lastActivity));
+      r = new Response(null, {
+        status: 302,
+        headers: {
+          location: latest
+            ? "/board/p/" + encodeURIComponent(latest.ray) + "?personal=1"
+            : "/board/projects",
+        },
+      });
+    } else if (["/", "/board", "/board/projects", "/board/all"].includes(p)) {
       // Initial HTML also exposes the real project names before browser JS loads.
       const initial = listProjects(s.root, [])
         .map(

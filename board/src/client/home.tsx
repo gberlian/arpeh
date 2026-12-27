@@ -27,6 +27,8 @@ export function mountHome({ token }: { token: string }) {
     ).json();
     byId("new").hidden = !d.editEnabled;
     homeBoard(d);
+    document.querySelector<HTMLElement>("[data-nav-personal]")!.hidden =
+      !d.projects.length;
     // Owner 2 Dec: a board with no projects opens on the new-project screen itself.
     if (!d.projects.length && d.editEnabled) {
       tradRender(null, list);

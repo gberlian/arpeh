@@ -171,7 +171,7 @@ Agents work on four levels. The workspace, project and task levels are told thei
 
 ![[../../board/src/harness/project-chat-prompt.ts#levelLine]]
 
-The personal agent stands above all workspaces. Each signed-in person opens their own with the button above **Find**; a login limited to one project has none. Its conversation is an ordinary chat in a private folder outside every workspace:
+The personal agent stands above all workspaces. Each signed-in person opens their own with the button above **Find**, or first in the top bar of Home, Stats and Sharing, which have no tree; a login limited to one project has none. Its conversation is an ordinary chat in a private folder outside every workspace:
 
 ![[../../board/src/harness/personal-agent.ts#ensurePersonalAgent]]
 

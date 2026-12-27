@@ -18440,6 +18440,13 @@ export async function mountWorkspaceLegacy({
     const query = new URLSearchParams(location.search),
       documentRef = query.get("doc"),
       edit = query.get("editDoc") === "1";
+    // From a page without the tree, such as Home.
+    if (query.get("personal") === "1" && !TASK_BOARD && !access) {
+      const here = new URL(location.href);
+      here.searchParams.delete("personal");
+      history.replaceState(history.state, "", here);
+      void openPersonal();
+    }
     if (documentRef?.startsWith("doc:"))
       void openDocument(documentRef.slice(4), edit);
     else if (documentRef)

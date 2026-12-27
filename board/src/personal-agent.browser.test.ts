@@ -116,6 +116,48 @@ test("the personal agent opens beside the page, keeps its own words and is anoth
           readdirSync(chatsOf(folder)).find((name) =>
             /^[a-f0-9-]{36}$/.test(name),
           )!;
+      // Pages without the tree have the button in their bar; it opens the same conversation.
+      for (const [from, width] of [
+        ["/board/projects", 1440],
+        ["/board/stats", 1440],
+        ["/board/projects", 390],
+      ] as const) {
+        const home = await browser.newPage();
+        home.setDefaultTimeout(15000);
+        await home.setViewport({ width, height: 900 });
+        await home.goto(owner + from);
+        await home.waitForSelector("[data-nav-personal]", { visible: true });
+        await Bun.sleep(500);
+        const bar = await home.evaluate(() => ({
+          left: document
+            .querySelector("[data-nav-personal]")!
+            .getBoundingClientRect().left,
+          wide: document.documentElement.scrollWidth - innerWidth,
+        }));
+        expect(bar.left).toBeLessThan(40);
+        if (process.env.PERSONAL_SHOT)
+          await home.screenshot({
+            path: process.env.PERSONAL_SHOT.replace(
+              ".png",
+              "-" + from.split("/").pop() + "-" + width + ".png",
+            ) as `${string}.png`,
+          });
+        if (from === "/board/projects") expect(bar.wide).toBeLessThanOrEqual(0);
+        await Promise.all([
+          home.waitForNavigation(),
+          home.click("[data-nav-personal]"),
+        ]);
+        await home.waitForFunction(
+          () =>
+            document.querySelector(".chat-title")?.textContent ===
+              "Personal agent" &&
+            document
+              .querySelector(".chat")!
+              .textContent!.includes("how is it going?"),
+        );
+        expect(home.url()).not.toContain("personal=");
+        await home.close();
+      }
       const his = prompts("how is it going?");
       expect(his.length).toBeGreaterThan(0);
       for (const text of his) expect(text).toContain("## hidden");
@@ -185,6 +227,19 @@ test("the personal agent opens beside the page, keeps its own words and is anoth
       expect(await status("/api/personal/chats/" + hersChat)).toBe(200);
       expect(await status("/api/personal/chats/" + ownersChat)).toBe(404);
       expect(await status("/api/rays/" + herFolder + "/chats")).toBe(403);
+      await hers.goto(origin + "/board/personal");
+      await hers.waitForFunction(
+        () =>
+          document.querySelector(".chat-title")?.textContent ===
+          "Personal agent",
+      );
+      expect(new URL(hers.url()).pathname).toBe("/board/p/team");
+      // Nothing on her Home page names a workspace she cannot open.
+      expect(
+        await hers.evaluate(
+          async () => await (await fetch("/board/projects")).text(),
+        ),
+      ).not.toContain("/board/w/hidden");
       loginAs(bob);
       expect(await status("/api/personal/chats/" + hersChat)).toBe(404);
     },

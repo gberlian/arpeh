@@ -69,11 +69,10 @@ const profile = ({
   mustChange,
 });
 export class AccountError extends Error {
-  constructor(
-    message: string,
-    readonly status = 400,
-  ) {
+  readonly status: number;
+  constructor(message: string, status = 400) {
     super(message);
+    this.status = status;
   }
 }
 export const sessionCookie = (token = "") =>
@@ -96,7 +95,9 @@ export class TeamAccounts {
   private failures = new Map<string, number>();
   private dummyHash?: string;
 
-  constructor(private readonly dir: string) {
+  private readonly dir: string;
+  constructor(dir: string) {
+    this.dir = dir;
     this.file = path.join(dir, "team-accounts.json");
   }
 
