@@ -1,7 +1,7 @@
 /** A saved process number alone proves nothing: numbers are used again, and inside bgrun's isolation they restart from 1
  * whenever the board restarts. A record therefore also keeps when its program was born, and only that program counts. */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 
 export type SavedProcess = {
   pid?: number | null;
@@ -105,4 +105,24 @@ export function stillRuns(
   if (made === undefined || !Number.isFinite(made)) return true;
   const started = seen.started();
   return !(started > made + SLACK_MS);
+}
+
+/** For code that is handed its own way to tell whether a process number is alive. */
+export type Alive = (
+  pid: number,
+  saved?: { birth?: string; at?: string | number },
+) => boolean;
+export const isAlive: Alive = (pid, saved) =>
+  stillRuns({ pid, birth: saved?.birth }, saved?.at);
+
+/** The text of a lock file: the birth, which begins with the process number, or the number alone where there is none. */
+export const processMark = (pid = process.pid) =>
+  processBirth(pid) ?? String(pid);
+/** The program a lock file names, or 0 when it has ended. A file without a birth is judged by when it was written.
+ * Throws when the file cannot be read. */
+export function markedProcess(file: string): number {
+  const text = readFileSync(file, "utf8").trim(),
+    pid = Number.parseInt(text, 10);
+  const birth = text.includes("@") ? text : undefined;
+  return stillRuns({ pid, birth }, statSync(file).mtimeMs) ? pid : 0;
 }

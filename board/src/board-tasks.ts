@@ -1,3 +1,4 @@
+import { markedProcess, processMark } from "./process-identity.ts";
 import { checkRefusal } from "./check-rule.ts";
 import { randomUUID } from "node:crypto";
 import {
@@ -314,14 +315,6 @@ export function taskColumn(task: BoardTask) {
   return laneTitle(taskLane(task));
 }
 
-function alive(pid: number) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
 export function isBoardTaskChecking(
   root: string,
   ray: string,
@@ -329,10 +322,7 @@ export function isBoardTaskChecking(
   id: string,
 ) {
   try {
-    const pid = Number(
-      readFileSync(fileFor(root, ray, project, id) + ".lock", "utf8"),
-    );
-    return Number.isInteger(pid) && pid > 0 && alive(pid);
+    return markedProcess(fileFor(root, ray, project, id) + ".lock") > 0;
   } catch {
     return false;
   }
@@ -348,19 +338,19 @@ export async function withTaskCheck<T>(
   const file = fileFor(root, ray, project, id),
     lock = file + ".lock";
   // The exclusive file covers checks started by different chat processes.
-  const take = () => writeFileSync(lock, String(process.pid), { flag: "wx" });
+  const take = () => writeFileSync(lock, processMark(), { flag: "wx" });
   try {
     take();
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     let owner = 0;
     try {
-      owner = Number(readFileSync(lock, "utf8"));
+      owner = markedProcess(lock);
     } catch (readError) {
       if ((readError as NodeJS.ErrnoException).code !== "ENOENT")
         throw readError;
     }
-    if (owner && alive(owner))
+    if (owner)
       throw new DeliveryError("This task's check is already running.", 409);
     rmSync(lock, { force: true });
     take();

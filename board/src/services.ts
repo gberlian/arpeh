@@ -3,6 +3,7 @@
  * it when it exits (backoff 1 s doubling to 60 s, reset after a minute up), adopts it again after a board restart (its
  * pid and wanted state live in .board/scratch/services/<name>.json; output goes to <name>.log there, so a restart loses
  * nothing), and stops it when its entry is removed or the owner stops it. Same on Windows, macOS and Linux. */
+import { processBirth, stillRuns } from "./process-identity.ts";
 import {
   managePreview,
   previewSdk,
@@ -47,6 +48,8 @@ export type ServiceSpec = {
 export type ServiceState = {
   name: string;
   pid: number | null;
+  /** When that program was born (process-identity.ts). */
+  birth?: string;
   wanted: "up" | "down";
   status: "running" | "starting" | "crashed" | "stopped";
   restarts: number;
@@ -194,6 +197,13 @@ export const pidAlive = (pid: number | null | undefined) => {
   } catch (e: any) {
     return e?.code === "EPERM";
   }
+};
+
+/** Whether the program this record names still runs, and not another one that got its number. */
+export const serviceAlive = (st: ServiceState | null | undefined): boolean =>
+  !!st && stillRuns(st, st.startedAt ?? undefined);
+const endService = (st: ServiceState | null | undefined) => {
+  if (st?.pid && serviceAlive(st)) killTree(st.pid);
 };
 
 export function killTree(pid: number): void {
@@ -463,7 +473,7 @@ export class ServiceManager {
       if (e.timer) clearTimeout(e.timer);
       if (kill) {
         const st = readState(e.dir, e.spec.name);
-        if (!st?.backend && st?.pid) killTree(st.pid);
+        if (!st?.backend) endService(st);
       }
     }
     this.entries.clear();
@@ -670,9 +680,8 @@ export class ServiceManager {
       const st = readState(dir, spec.name);
       if (st?.wanted === "down") continue;
       if (e.timer) continue; // a restart is scheduled
-      if (st?.pid && pidAlive(st.pid) && st.signature === signature(spec))
-        continue; // running (ours or adopted)
-      if (st?.pid && pidAlive(st.pid)) killTree(st.pid); // left running with an old command
+      if (st && serviceAlive(st) && st.signature === signature(spec)) continue; // running (ours or adopted)
+      endService(st); // left running with an old command
       // 2 Dec: after a board restart the old server still held the port, so every launch died with EADDRINUSE and was
       // retried each minute for ever (five demo services, 50+ restarts each, a spawn per minute while memory was short).
       // A port that already answers is adopted: the process listening on it becomes the service's pid.
@@ -787,6 +796,7 @@ export class ServiceManager {
     saveState(e.dir, {
       name: e.spec.name,
       pid: owner,
+      birth: processBirth(owner),
       wanted: "up",
       status: "running",
       restarts: this.opts.adoptServiceOnExit ? (st?.restarts ?? 0) : 0,
@@ -858,6 +868,7 @@ export class ServiceManager {
     const st: ServiceState = {
       name: spec.name,
       pid: child.pid ?? null,
+      birth: processBirth(child.pid),
       wanted: "up",
       status: "running",
       restarts,
@@ -955,7 +966,7 @@ export class ServiceManager {
     e.nextRestarts = undefined;
     const st = readState(e.dir, e.spec.name);
     e.child = undefined;
-    if (st?.pid) killTree(st.pid);
+    endService(st);
     if (st)
       saveState(e.dir, {
         ...st,
@@ -986,7 +997,7 @@ export class ServiceManager {
       wanted: "down",
     } as ServiceState);
     if (e) this.halt(e, "stopped");
-    else if (st?.pid) killTree(st.pid);
+    else endService(st);
     const after = readState(dir, name)!;
     saveState(dir, { ...after, pid: null, wanted: "down", status: "stopped" });
     return readState(dir, name)!;
@@ -1002,7 +1013,7 @@ export class ServiceManager {
       saveState(dir, {
         ...st,
         wanted: "up",
-        ...(st.pid && pidAlive(st.pid) ? {} : { status: "stopped", pid: null }),
+        ...(serviceAlive(st) ? {} : { status: "stopped", pid: null }),
       });
     const e = this.entries.get(this.key(ray, name));
     if (e) {
@@ -1023,7 +1034,7 @@ export class ServiceManager {
     const st = readState(dir, name);
     const e = this.entries.get(this.key(ray, name));
     if (e) this.halt(e, "restarted");
-    else if (st?.pid) killTree(st.pid);
+    else endService(st);
     const now = readState(dir, name);
     if (now)
       saveState(dir, { ...now, wanted: "up", pid: null, status: "stopped" });
@@ -1041,7 +1052,7 @@ export async function servicesStatus(
   const services = await Promise.all(
     specs.map(async (s): Promise<ServiceRow> => {
       const st = readState(projectDir, s.name);
-      const alive = pidAlive(st?.pid);
+      const alive = serviceAlive(st);
       const p = s.env?.PORT ? Number(s.env.PORT) : port;
       const status =
         st?.wanted === "down"

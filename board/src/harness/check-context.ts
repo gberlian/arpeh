@@ -2,7 +2,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensurePort, LOOPBACK } from "../project-port.ts";
-import { pidAlive, readSpecs, readState } from "../services.ts";
+import { serviceAlive, readSpecs, readState } from "../services.ts";
 
 /** Absolute import path of the check library, with forward slashes (works in a validate.ts on every OS). */
 export const CHECK_LIB = path
@@ -38,7 +38,7 @@ export function servicesLine(root: string): string {
     const status =
       state?.wanted === "down"
         ? "stopped"
-        : pidAlive(state?.pid)
+        : serviceAlive(state)
           ? "running"
           : "down";
     return `- ${s.name}: ${status} · PORT=${s.env?.PORT || port} · ${s.command} (${s.cwd || "."})`;

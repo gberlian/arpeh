@@ -7,6 +7,7 @@
  * It never touches the owner's files: when the owner's uncommitted edits touch a file the merge would change, or main
  * cannot fast-forward, it says so in one plain line and tries again at the end of the next turn. A rebase conflict is
  * undone at once and the next turn starts by asking the agent to resolve it in its checkout. */
+import { markedProcess, processMark } from "../process-identity.ts";
 import {
   existsSync,
   linkSync,
@@ -384,15 +385,6 @@ async function mergeBranch(input: {
   }
 }
 
-function processAlive(pid: number) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
 /** Topics of one project can finish at the same moment, each in its own process. Their merges run one at a time, so each
  * rebases onto the main branch the previous one left. The lock file names its process; a dead process's lock is taken over. */
 export async function withMergeLock<T>(
@@ -407,7 +399,7 @@ export async function withMergeLock<T>(
   const lock = path.join(common, "arpeh-merge.lock"),
     mine = lock + "." + randomUUID();
   const deadline = Date.now() + waitMs;
-  writeFileSync(mine, String(process.pid));
+  writeFileSync(mine, processMark());
   try {
     for (;;) {
       try {
@@ -419,7 +411,7 @@ export async function withMergeLock<T>(
       let stale = false;
       try {
         stale =
-          !processAlive(Number(readFileSync(lock, "utf8"))) ||
+          !markedProcess(lock) ||
           Date.now() - statSync(lock).mtimeMs > 15 * 60_000;
       } catch {}
       if (stale) {

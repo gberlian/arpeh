@@ -1,3 +1,4 @@
+import { markedProcess, processMark } from "./process-identity.ts";
 import { spawn, spawnSync } from "node:child_process";
 import {
   closeSync,
@@ -52,7 +53,7 @@ function killPid(pid: number) {
 }
 function recordedPid(): number {
   try {
-    return Number(readFileSync(pidFile(), "utf8").trim()) || 0;
+    return markedProcess(pidFile());
   } catch {
     return 0;
   }
@@ -200,12 +201,7 @@ export async function startBoard(s: Settings) {
     });
     child.unref();
     pid = child.pid ?? 0;
-    if (pid)
-      writeFileSync(
-        pidFile(),
-        `${pid}
-`,
-      );
+    if (pid) writeFileSync(pidFile(), processMark(pid) + "\n");
   } finally {
     closeSync(fd);
   }

@@ -20,7 +20,7 @@ import {
 import path from "node:path";
 import { ensurePort, readPort, LOOPBACK } from "./project-port.ts";
 import {
-  pidAlive,
+  serviceAlive,
   portListening,
   readSpecs,
   readState,
@@ -361,7 +361,7 @@ export async function serviceRunning(
   const st = readState(dir, name);
   const tail = () => logTail(logFile(dir, name), 8).join("\n");
   if (st?.wanted === "down") fail(`service ${name} is stopped`);
-  if (!st?.pid || !pidAlive(st.pid))
+  if (!st?.pid || !serviceAlive(st))
     fail(
       `service ${name} is not running${st?.lastExit ? ` (last exit: ${st.lastExit})` : ""}\n${tail()}`,
     );
