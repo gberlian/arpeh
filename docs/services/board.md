@@ -249,7 +249,13 @@ A quick model answers from the live state, and each sentence is voiced as soon a
 
 ![[../../board/src/harness/personal-talk.ts#handleTalk]]
 
-How much of each spoken answer was played, by which voice and why it ended is kept without any words of the conversation, the last 500 answers:
+Only a speech account above its reserve can voice a sentence. Otherwise the browser speaks:
+
+![[../../board/src/dictation-routes.ts#creditOf]]
+
+![[../../board/src/harness/personal-talk.ts#voiced]]
+
+For the last 500 answers the board keeps a playback estimate, the voice source and the stop reason, not the conversation. The estimate counts finished sentences by length and the current sentence by audio position or browser word and timing events. It cannot tell what actually came out of a loudspeaker:
 
 ![[../../board/src/voice-answers.ts#keepVoiceAnswer]]
 

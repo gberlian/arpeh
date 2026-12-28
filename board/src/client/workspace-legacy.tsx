@@ -3395,11 +3395,12 @@ export async function mountWorkspaceLegacy({
       });
     return tokenRefresh;
   }
-  async function withPageToken(url, body, signal) {
+  async function withPageToken(url, body, signal, keepalive = false) {
     const send = () =>
       fetch(url, {
         method: "POST",
         signal,
+        keepalive,
         body,
         headers: {
           "content-type": "application/json",
@@ -7596,6 +7597,7 @@ export async function mountWorkspaceLegacy({
           "/api/personal/talk",
           JSON.stringify(body),
           signal,
+          "heard" in body,
         ),
         data = await r.json().catch(() => ({}));
       if (!r.ok) throw Error(data.error || "The board did not answer.");

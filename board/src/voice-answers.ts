@@ -41,6 +41,29 @@ const NL = String.fromCharCode(10);
 const file = () => path.join(installDir(), "voice-answers.jsonl");
 const number = (value: unknown, most: number) =>
   Math.min(most, Math.max(0, Number(value) || 0));
+// The page is untrusted. No transcript, voice name or free-form exception may enter the log.
+const ERRORS = new Set([
+  "audio",
+  "voice",
+  "no Russian voice",
+  "the voice never ended",
+  "early end",
+  "this browser has no voice",
+  "NotAllowedError",
+  "NotSupportedError",
+  "audio-busy",
+  "audio-hardware",
+  "network",
+  "interrupted",
+  "canceled",
+  "synthesis-unavailable",
+  "synthesis-failed",
+  "language-unavailable",
+  "voice-unavailable",
+  "text-too-long",
+  "invalid-argument",
+  "not-allowed",
+]);
 const VOICES = ["speech service", "browser", "none"];
 
 export function voiceAnswers(): VoiceAnswer[] {
@@ -107,13 +130,11 @@ export function keepVoiceAnswer(o: {
     ...(h && o.length
       ? { share: +number(h.played / o.length, 1).toFixed(2) }
       : {}),
-    voice: voices.join(" + ") || "unknown",
+    voice: [...new Set(voices)].join(" + ") || "unknown",
     why,
     holds: number(h?.holds, 99),
     // A code of the browser, never free text of a conversation.
-    error: String(h?.error ?? "")
-      .replace(/[^a-z -]/gi, "")
-      .slice(0, 40),
+    error: h?.error ? (ERRORS.has(h.error) ? h.error : "voice") : "",
     seconds: +(number(h?.ms, 3_600_000) / 1000).toFixed(1),
   };
   const rows = [...voiceAnswers(), row].slice(-MOST),

@@ -217,7 +217,7 @@ for (const browserVoice of [true, false])
               "#voice-answers",
               (e) => (e as HTMLElement).innerText,
             );
-            expect(seen).toContain("Heard to the end");
+            expect(seen).toContain("Playback finished");
             expect(seen).toContain("100%");
             expect(seen + JSON.stringify(await records())).not.toMatch(
               /agents are working|what now|w1 w2|w10/,

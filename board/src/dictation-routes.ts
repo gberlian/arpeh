@@ -50,7 +50,7 @@ export function speech(): Speech | null {
 type Credit = "ready" | "low" | "refused" | "unknown";
 let credit: { key: string; at: number; state: Promise<Credit> } | undefined;
 /** Whether the account has more than the reserve, asked at most once a minute. */
-function creditOf(own: Speech): Promise<Credit> {
+export function creditOf(own: Speech): Promise<Credit> {
   if (credit?.key !== own.key || Date.now() - credit.at > 60_000)
     credit = {
       key: own.key,

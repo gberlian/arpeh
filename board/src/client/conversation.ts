@@ -186,8 +186,9 @@ export function createConversation(o: {
     run++;
     abort?.abort();
     player.pause();
-    window.speechSynthesis?.cancel();
     lineOver?.();
+    if (utterance) window.speechSynthesis?.cancel();
+    utterance = undefined;
     talking = false;
     unmeasure();
     guard?.close();
@@ -350,7 +351,7 @@ export function createConversation(o: {
         let sum = 0;
         for (let i = 0; i + 1 < pcm.length; i += 2)
           sum += (view.getInt16(i, true) / 32768) ** 2;
-        if (mine !== run) return;
+        if (mine !== run || earless) return;
         const level = Math.sqrt(sum / (pcm.length / 2));
         if (doubt) {
           loud = peak = recent.length = 0;
@@ -424,7 +425,13 @@ export function createConversation(o: {
       current = "";
     }
     quiet(why);
-    listen(taken);
+    if (why === "spoke") return listen(taken);
+    // Never feed a press's preceding second of speaker audio to recognition.
+    taken?.close();
+    const after = run;
+    setTimeout(() => {
+      if (after === run && on) listen();
+    }, 300);
   }
   /** The browser's own voice. It is tried twice, and an end that is never told does not hold the conversation. */
   function read(text: string, t: Telling, done: () => void) {
@@ -471,22 +478,40 @@ export function createConversation(o: {
         word = performance.now();
         at = event.charIndex;
       };
-      words.onend = () => {
-        if (over) return;
-        t.part = () => 1;
-        finish();
-      };
-      words.onerror = (event) => {
-        if (over) return;
-        if (again && !at)
-          return void setTimeout(() => {
-            if (!over) say(false);
+      const failed = (reason: string) => {
+        if (over || words !== utterance) return;
+        if (again && !at) {
+          utterance = undefined;
+          setTimeout(() => {
+            if (!over) {
+              started = 0;
+              say(false);
+            }
           }, 250);
+          return;
+        }
         const part = t.part();
         t.part = () => part;
-        t.error = event.error || "voice";
+        t.error = reason;
         finish();
       };
+      words.onend = (event) => {
+        if (over || words !== utterance) return;
+        // Some engines return zero for charIndex even on success. Do not infer an early end from zero alone.
+        if (
+          event.charIndex > 0 &&
+          text.slice(event.charIndex).trim().split(/\s+/).length >= 3 &&
+          started &&
+          performance.now() - started < text.trim().split(/\s+/).length * 80
+        ) {
+          at = event.charIndex;
+          return failed("early end");
+        }
+        t.part = () => 1;
+        utterance = undefined;
+        finish();
+      };
+      words.onerror = (event) => failed(event.error || "voice");
       window.speechSynthesis.speak(words);
     };
     say(true);
@@ -551,7 +576,7 @@ export function createConversation(o: {
         take()?.close();
       }
       show(
-        line.audio && t.holds < HOLDS && echo <= LOUD
+        line.audio && !earless && t.holds < HOLDS && echo <= LOUD
           ? "Speaking · talk to interrupt"
           : "Speaking · press to interrupt",
       );
@@ -566,8 +591,10 @@ export function createConversation(o: {
     report(t, t.error ? "error" : "finished");
     telling = undefined;
     current = "";
-    // The last word of the browser's voice is still in the room.
-    if (earless) await new Promise((r) => setTimeout(r, 300));
+    // Let the last word leave the room before restarting recognition.
+    take()?.close();
+    earless = true;
+    await new Promise((r) => setTimeout(r, 300));
     if (mine !== run) return;
     quiet();
     o.saved();
@@ -643,7 +670,10 @@ export function createConversation(o: {
     // Sound is allowed from this press on.
     player.src = SILENCE;
     player.play().catch(() => {});
-    if (window.speechSynthesis) {
+    if (
+      window.speechSynthesis &&
+      typeof SpeechSynthesisUtterance === "function"
+    ) {
       const first = new SpeechSynthesisUtterance(" ");
       first.volume = 0;
       window.speechSynthesis.speak(first);

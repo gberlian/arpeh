@@ -258,6 +258,27 @@ test("with the speech account low on credit the conversation goes on with the br
           const w = window as any;
           w.heard = [];
           w.tracks = [];
+          w.finished = 0;
+          let current: any;
+          Object.defineProperty(window, "speechSynthesis", {
+            value: {
+              getVoices: () => [],
+              cancel() {
+                current = undefined;
+              },
+              speak(u: any) {
+                if (!u.text.trim()) return;
+                current = u;
+                u.onstart?.({});
+                setTimeout(() => {
+                  if (u === current) {
+                    w.finished++;
+                    u.onend?.({});
+                  }
+                }, 650);
+              },
+            },
+          });
           w.SpeechRecognition = w.webkitSpeechRecognition = class {
             constructor() {
               w.heard.push(this);
@@ -325,11 +346,10 @@ test("with the speech account low on credit the conversation goes on with the br
         await shows("browser recognition");
         await says("what is going on");
         await shows("Speaking");
-        // The microphone that measured loudness beside the browser's recognition is closed; one listens for an interruption.
-        await page.waitForFunction(() => {
-          const states = (window as any).tracks.map((t: any) => t.readyState);
-          return states.join() === "ended,live";
-        });
+        await shows("press to interrupt");
+        await page.waitForFunction(() =>
+          (window as any).tracks.every((t: any) => t.readyState === "ended"),
+        );
         await Bun.sleep(400);
         const before = await page.evaluate(() => (window as any).heard.length);
         await page.evaluate(() => (window as any).loud());
@@ -339,7 +359,9 @@ test("with the speech account low on credit the conversation goes on with the br
           before,
         );
         await shows("Listening");
-        // The browser opens the microphone itself, so the one that heard the interruption is let go.
+        expect(await page.evaluate(() => (window as any).finished)).toBe(3);
+        expect(fish.control.spoken).toEqual([]);
+        // The browser opens the microphone itself, with one gauge beside it.
         const measuring = () =>
           page.waitForFunction(() => {
             const states = (window as any).tracks.map((t: any) => t.readyState);
@@ -348,9 +370,7 @@ test("with the speech account low on credit the conversation goes on with the br
               states.filter((s: string) => s === "live").length === 1
             );
           });
-        await page.waitForFunction(
-          () => (window as any).tracks[1].readyState === "ended",
-        );
+        await measuring();
         await says("w10");
         await chat("what is going on");
         await chat("You spoke over me.");
@@ -408,6 +428,7 @@ test("with the speech account low on credit the conversation goes on with the br
           (window as any).tracks.every((t: any) => t.readyState === "ended"),
         );
         expect(fish.control.sockets.size).toBe(0);
+        expect(fish.control.spoken).toEqual([]);
         expect(errors).toEqual([]);
       },
       {

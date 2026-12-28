@@ -14,7 +14,7 @@ import path from "node:path";
 import { jsx } from "jsx-ai/jsx-runtime";
 import { fishVoice } from "voice-jsx-ai/fish";
 import { settings } from "../config.ts";
-import { speech } from "../dictation-routes.ts";
+import { creditOf, speech } from "../dictation-routes.ts";
 import { profiles } from "./chat-models.ts";
 import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
 import { modelCall } from "./model-call.ts";
@@ -86,7 +86,7 @@ export function sentences(text: string, ended: boolean) {
 /** Without a key or an answer of the voice service the page reads the sentence with the browser's voice. */
 async function voiced(text: string, signal: AbortSignal) {
   const own = speech();
-  if (!own) return {};
+  if (!own || (await creditOf(own)) !== "ready") return {};
   try {
     const made = await fishVoice({
       apiKey: own.key,
