@@ -1,19 +1,53 @@
 import { boardNav } from "./board-nav.ts";
 import type { Handoff, HandoffSort, Stats, Period } from "./stats.ts";
 
-const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+const esc = (v: unknown) =>
+  String(v ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ]!,
+  );
 const exact = (n: number) => n.toLocaleString("en-US");
-const compact = (n: number) => n >= 1e9 ? `${(n / 1e9).toFixed(2)}b` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}m` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : exact(n);
-const money = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const pct = (n: number | null) => n === null ? "—" : `${n.toFixed(n % 1 ? 1 : 0)}%`;
-const tokens = (n: number | null) => n === null ? "—" : `<span title="${esc(exact(Math.round(n)))} tokens">${compact(Math.round(n))}</span>`;
-const time = (n: number | null) => n === null ? "—" : new Date(n).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+const compact = (n: number) =>
+  n >= 1e9
+    ? `${(n / 1e9).toFixed(2)}b`
+    : n >= 1e6
+      ? `${(n / 1e6).toFixed(2)}m`
+      : n >= 1000
+        ? `${(n / 1000).toFixed(1)}k`
+        : exact(n);
+const money = (n: number) =>
+  `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const pct = (n: number | null) =>
+  n === null ? "—" : `${n.toFixed(n % 1 ? 1 : 0)}%`;
+const tokens = (n: number | null) =>
+  n === null
+    ? "—"
+    : `<span title="${esc(exact(Math.round(n)))} tokens">${compact(Math.round(n))}</span>`;
+const time = (n: number | null) =>
+  n === null
+    ? "—"
+    : new Date(n).toLocaleString("en-GB", {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      });
 const duration = (n: number | null) => {
   if (n === null) return "—";
-  const s = Math.round(n / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  const s = Math.round(n / 1000),
+    h = Math.floor(s / 3600),
+    m = Math.floor(s / 60) % 60;
   return `${h ? `${h}h ` : ""}${m ? `${m}m ` : ""}${s % 60}s`;
 };
-const size = (n: number | null) => n === null ? "—" : `<span title="${exact(n)} bytes">${n >= 1048576 ? `${(n / 1048576).toFixed(1)} MiB` : n >= 1024 ? `${(n / 1024).toFixed(1)} KiB` : `${n} B`}</span>`;
+const size = (n: number | null) =>
+  n === null
+    ? "—"
+    : `<span title="${exact(n)} bytes">${n >= 1048576 ? `${(n / 1048576).toFixed(1)} MiB` : n >= 1024 ? `${(n / 1024).toFixed(1)} KiB` : `${n} B`}</span>`;
 const CSS = `
 
 * {box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}
@@ -29,31 +63,70 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 @media(max-width:700px){main{padding:12px 12px 24px}nav.top{padding:10px 12px;gap:12px;flex-wrap:wrap}.totals{grid-template-columns:repeat(3,minmax(0,1fr))}.metric{padding:8px 7px}.metric b{font-size:calc(22px * var(--font-scale))}.metric:nth-child(4){border-left:0}.metric:nth-child(n+4){border-top:1px solid var(--rule)}.hint{display:inline}.chartrow{grid-template-columns:96px minmax(0,1fr);gap:4px}.chart{padding:4px 6px}.chartdays{font-size:calc(11px * var(--font-scale))}.rays th,.rays td,.handoffs th,.handoffs td{padding:6px 8px}.rays td:first-child,.handoffs td:first-child{max-width:126px;overflow-wrap:anywhere}.rays th:first-child,.handoffs th:first-child{max-width:126px}.handoffs td:nth-child(2),.handoffs th:nth-child(2){min-width:125px;max-width:180px;white-space:normal;overflow-wrap:anywhere}}
 `;
 const metrics: { label: string; value: (p: Period) => string }[] = [
-  { label: "Claude tokens", value: p => compact(p.tokens) }, { label: "Calls", value: p => exact(p.calls) },
-  { label: "Est. cost", value: p => money(p.cost) }, { label: "Handoffs", value: p => exact(p.handoffs) },
-  { label: "Replies applied", value: p => pct(p.appliedPct) }, { label: "Checks passed", value: p => pct(p.checkPct) },
+  { label: "Claude tokens", value: (p) => compact(p.tokens) },
+  { label: "Calls", value: (p) => exact(p.calls) },
+  { label: "Est. cost", value: (p) => money(p.cost) },
+  { label: "Handoffs", value: (p) => exact(p.handoffs) },
+  { label: "Replies applied", value: (p) => pct(p.appliedPct) },
+  { label: "Checks passed", value: (p) => pct(p.checkPct) },
 ];
-const rayRows = (stats: Stats, period: "today" | "sevenDays" | "all") => stats.rays.map(r => {
-  const p = r[period];
-  return `<tr><td><a class="rayname" href="/board/p/${encodeURIComponent(r.ray)}">${esc(r.ray)}</a></td><td>${exact(p.calls)}</td><td>${tokens(p.input)}</td><td>${tokens(p.cacheRead)}</td><td>${tokens(p.cacheWrite)}</td><td>${tokens(p.output)}</td><td>${tokens(p.thinking)}</td><td>${tokens(p.avgContext)}</td><td>${money(p.cost)}</td><td>${exact(p.handoffs)}</td><td title="${p.applied} of ${p.replies} replies">${pct(p.appliedPct)}</td><td title="${r.sevenDays.checksPassed} of ${r.sevenDays.checks} retained check results">${pct(r.sevenDays.checkPct)}</td></tr>`;
-}).join("") || `<tr><td colspan="12" class="empty">No rays found</td></tr>`;
+const rayRows = (stats: Stats, period: "today" | "sevenDays" | "all") =>
+  stats.rays
+    .map((r) => {
+      const p = r[period];
+      return `<tr><td><a class="rayname" href="/board/p/${encodeURIComponent(r.ray)}">${esc(r.ray)}</a></td><td>${exact(p.calls)}</td><td>${tokens(p.input)}</td><td>${tokens(p.cacheRead)}</td><td>${tokens(p.cacheWrite)}</td><td>${tokens(p.output)}</td><td>${tokens(p.thinking)}</td><td>${tokens(p.avgContext)}</td><td>${money(p.cost)}</td><td>${exact(p.handoffs)}</td><td title="${p.applied} of ${p.replies} replies">${pct(p.appliedPct)}</td><td title="${r.sevenDays.checksPassed} of ${r.sevenDays.checks} retained check results">${pct(r.sevenDays.checkPct)}</td></tr>`;
+    })
+    .join("") || `<tr><td colspan="12" class="empty">No rays found</td></tr>`;
 const columns: { key: HandoffSort; label: string; numeric?: boolean }[] = [
-  {key:"ray",label:"Ray"},{key:"job",label:"Job"},{key:"thinkingMs",label:"Thinking time",numeric:true},{key:"outcome",label:"Outcome"},
-  {key:"launched",label:"Launched",numeric:true},{key:"finished",label:"Finished",numeric:true},{key:"thoughtMs",label:"ChatGPT label",numeric:true},
-  {key:"zipBytes",label:"Zip",numeric:true},{key:"attempts",label:"Attempts",numeric:true},
+  { key: "ray", label: "Ray" },
+  { key: "job", label: "Job" },
+  { key: "thinkingMs", label: "Thinking time", numeric: true },
+  { key: "outcome", label: "Outcome" },
+  { key: "launched", label: "Launched", numeric: true },
+  { key: "finished", label: "Finished", numeric: true },
+  { key: "thoughtMs", label: "ChatGPT label", numeric: true },
+  { key: "zipBytes", label: "Zip", numeric: true },
+  { key: "attempts", label: "Attempts", numeric: true },
 ];
 function handoffRow(j: Handoff): string {
-  const values = [esc(j.ray), j.replyPath ? `<a class="job" href="/board/doc?path=${encodeURIComponent(j.replyPath)}">${esc(j.job)}</a>` : esc(j.job),
-    `${esc(duration(j.thinkingMs))}${j.thinkingSource === "reply-mtime" ? ' <span title="Estimated from reply file modification time">~</span>' : ""}`, `<span class="${j.outcome === "applied" ? "ok" : ["failed","lost"].includes(j.outcome) ? "bad" : ""}">${esc(j.outcome)}</span>`,
-    esc(time(j.launched)), `${esc(time(j.finished))}${j.finishSource === "reply-mtime" ? ' <span title="Estimated from reply file modification time">~</span>' : ""}`,
-    esc(j.thoughtLabel ?? "—"), size(j.zipBytes), j.attempts ?? "—"];
-  return `<tr>${columns.map((c, i) => `<td${[1,3,6].includes(i) ? ' class="left"' : ""} data-sort="${esc(j[c.key] ?? "")}"${j[c.key] == null ? ' data-null="1"' : ""}>${values[i]}</td>`).join("")}</tr>`;
+  const values = [
+    esc(j.ray),
+    j.replyPath
+      ? `<a class="job" href="/board/doc?path=${encodeURIComponent(j.replyPath)}">${esc(j.job)}</a>`
+      : esc(j.job),
+    `${esc(duration(j.thinkingMs))}${j.thinkingSource === "reply-mtime" ? ' <span title="Estimated from reply file modification time">~</span>' : ""}`,
+    `<span class="${j.outcome === "applied" ? "ok" : ["failed", "lost"].includes(j.outcome) ? "bad" : ""}">${esc(j.outcome)}</span>`,
+    esc(time(j.launched)),
+    `${esc(time(j.finished))}${j.finishSource === "reply-mtime" ? ' <span title="Estimated from reply file modification time">~</span>' : ""}`,
+    esc(j.thoughtLabel ?? "—"),
+    size(j.zipBytes),
+    j.attempts ?? "—",
+  ];
+  return `<tr>${columns.map((c, i) => `<td${[1, 3, 6].includes(i) ? ' class="left"' : ""} data-sort="${esc(j[c.key] ?? "")}"${j[c.key] == null ? ' data-null="1"' : ""}>${values[i]}</td>`).join("")}</tr>`;
 }
 function chart(stats: Stats): string {
-  const map = new Map(stats.daily.map(r => [JSON.stringify([r.ray,r.day]),r.tokens]));
-  const values = stats.rays.map(r => ({ ray:r.ray, values:stats.days.map(day => map.get(JSON.stringify([r.ray,day])) ?? 0) }));
-  let max = 1; for (const r of values) for (const v of r.values) max = Math.max(max,v);
-  return `<div class="chart"><div class="chartrow"><small>Ray</small><div class="chartdays">${stats.days.map(day => `<span title="${day}">${day.slice(5).replace("-","/")}</span>`).join("")}</div></div>${values.map(r => `<div class="chartrow"><span class="label" title="${esc(r.ray)}">${esc(r.ray)}</span><svg viewBox="0 0 700 28" preserveAspectRatio="none" role="img" aria-label="${esc(r.ray + ': ' + r.values.map((v,i) => `${stats.days[i]} ${exact(v)} tokens`).join(', '))}"><path d="M0 27.5H700" stroke="var(--rule)"/>${r.values.map((v,i) => { const h = v ? Math.max(1, v/max*25) : 0; return `<rect x="${i*100+15}" y="${27-h}" width="70" height="${h}"><title>${esc(stats.days[i])}: ${exact(v)} tokens</title></rect>`; }).join("")}</svg></div>`).join("") || '<div class="empty">No token data</div>'}</div><p>Shared scale: ${compact(max)} tokens at full height. Input (fresh + cached) and output; thinking is not added again.</p>`;
+  const map = new Map(
+    stats.daily.map((r) => [JSON.stringify([r.ray, r.day]), r.tokens]),
+  );
+  const values = stats.rays.map((r) => ({
+    ray: r.ray,
+    values: stats.days.map((day) => map.get(JSON.stringify([r.ray, day])) ?? 0),
+  }));
+  let max = 1;
+  for (const r of values) for (const v of r.values) max = Math.max(max, v);
+  return `<div class="chart"><div class="chartrow"><small>Ray</small><div class="chartdays">${stats.days.map((day) => `<span title="${day}">${day.slice(5).replace("-", "/")}</span>`).join("")}</div></div>${
+    values
+      .map(
+        (r) =>
+          `<div class="chartrow"><span class="label" title="${esc(r.ray)}">${esc(r.ray)}</span><svg viewBox="0 0 700 28" preserveAspectRatio="none" role="img" aria-label="${esc(r.ray + ": " + r.values.map((v, i) => `${stats.days[i]} ${exact(v)} tokens`).join(", "))}"><path d="M0 27.5H700" stroke="var(--rule)"/>${r.values
+            .map((v, i) => {
+              const h = v ? Math.max(1, (v / max) * 25) : 0;
+              return `<rect x="${i * 100 + 15}" y="${27 - h}" width="70" height="${h}"><title>${esc(stats.days[i])}: ${exact(v)} tokens</title></rect>`;
+            })
+            .join("")}</svg></div>`,
+      )
+      .join("") || '<div class="empty">No token data</div>'
+  }</div><p>Shared scale: ${compact(max)} tokens at full height. Input (fresh + cached) and output; thinking is not added again.</p>`;
 }
 // Same null-last comparison as sortHandoffs. Sort actual cells, not formatted text.
 const SCRIPT = `
@@ -78,14 +151,15 @@ for(const button of document.querySelectorAll('.period button')) button.addEvent
   rayBody.replaceChildren(document.getElementById('period-'+button.dataset.period).content.cloneNode(true));
 });`;
 export function renderStatsPage(stats: Stats): string {
-  const d = stats.diagnostics, p = stats.prices.perMillion;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Fleet stats</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&display=swap" rel="stylesheet"><style>${CSS}</style></head><body>
-${boardNav('stats', '<a href="/board/bench">Bench</a><a href="/api/stats">JSON</a>')}
+  const d = stats.diagnostics,
+    p = stats.prices.perMillion;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Fleet stats</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'"><style>${CSS}</style></head><body>
+${boardNav("stats", '<a href="/board/bench">Bench</a><a href="/api/stats">JSON</a>')}
 <main><header class="line"><h1>Fleet stats</h1><small>${esc(stats.today)} · updated ${esc(time(stats.generatedAt))} (local time)</small></header>
-<div class="totals">${metrics.map(m => `<div class="metric"><span>${m.label}</span><b>${m.value(stats.totals.today)}</b><small>${m.value(stats.totals.sevenDays)} / 7 days</small></div>`).join("")}</div><p>Today above · 7 days includes today.</p>
-<section><header class="line"><h2>Per ray</h2><div class="period" aria-label="Ray totals period"><button data-period="today" aria-pressed="false">Today</button><button data-period="sevenDays" aria-pressed="true">7 days</button><button data-period="all" aria-pressed="false">All time</button></div></header><div class="scroll" tabindex="0" role="region" aria-label="Ray statistics table"><table class="rays"><thead><tr>${["Ray","Calls","Fresh input","Cache read","Cache write","Output","Thinking","Avg context","Est. cost","Handoffs","Applied","Checks (7d)"].map(s=>`<th scope="col">${s}</th>`).join("")}</tr></thead><tbody>${rayRows(stats,"sevenDays")}</tbody></table></div>${(["today","sevenDays","all"] as const).map(k=>`<template id="period-${k}">${rayRows(stats,k)}</template>`).join("")}<p><span class="hint">Swipe table for more columns. </span>Context = fresh + cache read + cache write. Applied = applied / recorded replies. Checks = passed / retained results.</p></section>
+<div class="totals">${metrics.map((m) => `<div class="metric"><span>${m.label}</span><b>${m.value(stats.totals.today)}</b><small>${m.value(stats.totals.sevenDays)} / 7 days</small></div>`).join("")}</div><p>Today above · 7 days includes today.</p>
+<section><header class="line"><h2>Per ray</h2><div class="period" aria-label="Ray totals period"><button data-period="today" aria-pressed="false">Today</button><button data-period="sevenDays" aria-pressed="true">7 days</button><button data-period="all" aria-pressed="false">All time</button></div></header><div class="scroll" tabindex="0" role="region" aria-label="Ray statistics table"><table class="rays"><thead><tr>${["Ray", "Calls", "Fresh input", "Cache read", "Cache write", "Output", "Thinking", "Avg context", "Est. cost", "Handoffs", "Applied", "Checks (7d)"].map((s) => `<th scope="col">${s}</th>`).join("")}</tr></thead><tbody>${rayRows(stats, "sevenDays")}</tbody></table></div>${(["today", "sevenDays", "all"] as const).map((k) => `<template id="period-${k}">${rayRows(stats, k)}</template>`).join("")}<p><span class="hint">Swipe table for more columns. </span>Context = fresh + cache read + cache write. Applied = applied / recorded replies. Checks = passed / retained results.</p></section>
 <section><header class="line"><h2>Daily Claude tokens</h2><small>Last 7 days</small></header>${chart(stats)}</section>
-<section><header class="line"><h2>Handoffs <small>(${exact(stats.handoffs.length)})</small></h2><small>All recorded jobs · click any column to sort</small></header><div class="scroll" tabindex="0" role="region" aria-label="Sortable handoff table"><table class="handoffs"><thead><tr>${columns.map(c=>`<th scope="col" class="${["ray","job","outcome","thoughtMs"].includes(c.key)?"left":""}" data-numeric="${c.numeric?1:0}"${c.key==="thinkingMs"?' aria-sort="descending"':""}><button type="button">${c.label}<span class="sortmark" aria-hidden="true">${c.key==="thinkingMs"?"↓":""}</span></button></th>`).join("")}</tr></thead><tbody>${stats.handoffs.map(handoffRow).join("") || '<tr><td colspan="9" class="empty">No handoffs found</td></tr>'}</tbody></table></div><p><span class="hint">Swipe table for more columns. </span>Thinking time = latest launch to reply completion (not model-only time). ~ = reply mtime estimate; — = unavailable. Zip = compressed file or logged byte count.</p></section>
+<section><header class="line"><h2>Handoffs <small>(${exact(stats.handoffs.length)})</small></h2><small>All recorded jobs · click any column to sort</small></header><div class="scroll" tabindex="0" role="region" aria-label="Sortable handoff table"><table class="handoffs"><thead><tr>${columns.map((c) => `<th scope="col" class="${["ray", "job", "outcome", "thoughtMs"].includes(c.key) ? "left" : ""}" data-numeric="${c.numeric ? 1 : 0}"${c.key === "thinkingMs" ? ' aria-sort="descending"' : ""}><button type="button">${c.label}<span class="sortmark" aria-hidden="true">${c.key === "thinkingMs" ? "↓" : ""}</span></button></th>`).join("")}</tr></thead><tbody>${stats.handoffs.map(handoffRow).join("") || '<tr><td colspan="9" class="empty">No handoffs found</td></tr>'}</tbody></table></div><p><span class="hint">Swipe table for more columns. </span>Thinking time = latest launch to reply completion (not model-only time). ~ = reply mtime estimate; — = unavailable. Zip = compressed file or logged byte count.</p></section>
 <p>List-price estimate (${esc(stats.prices.model)}, ${stats.prices.readOn}): $${p.input}/m fresh, $${p.cacheRead}/m read, $${p.cacheWrite}/m write (1 hour), $${p.output}/m output. Thinking is a subset of output. Check history is limited by the board's retention.</p>
 ${d.unreadable.length || d.undatedMessages || d.unkeyedMessages || d.malformedLines ? `<p>Data notes: ${d.unreadable.length} unreadable sources · ${d.undatedMessages} undated usage lines skipped · ${d.unkeyedMessages} usage lines without deduplication IDs · ${d.malformedLines} malformed lines skipped.</p>` : ""}
 </main><script>${SCRIPT}</script></body></html>`;

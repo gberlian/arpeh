@@ -8,28 +8,75 @@
 import { bashTokens, highlightBashHtml } from "./bash-highlight.ts";
 import { codeLanguageOf, highlightCodeHtml } from "./code-highlight.ts";
 
-export type DiffLine = { t: " " | "+" | "-"; s: string; o: number | null; n: number | null };
-export type Hunk = { oldStart: number; newStart: number; head: string; lines: DiffLine[] };
-export type DiffFile = { path: string; oldPath: string | null; status: "added" | "deleted" | "renamed" | "modified" | "binary";
-  adds: number; dels: number; hunks: Hunk[] };
+export type DiffLine = {
+  t: " " | "+" | "-";
+  s: string;
+  o: number | null;
+  n: number | null;
+};
+export type Hunk = {
+  oldStart: number;
+  newStart: number;
+  head: string;
+  lines: DiffLine[];
+};
+export type DiffFile = {
+  path: string;
+  oldPath: string | null;
+  status: "added" | "deleted" | "renamed" | "modified" | "binary";
+  adds: number;
+  dels: number;
+  hunks: Hunk[];
+};
 
 export function parseUnifiedDiff(text: string): DiffFile[] {
   const files: DiffFile[] = [];
-  let f: DiffFile | null = null, h: Hunk | null = null, o = 0, n = 0;
+  let f: DiffFile | null = null,
+    h: Hunk | null = null,
+    o = 0,
+    n = 0;
   const strip = (p: string) => p.replace(/^"|"$/g, "").replace(/^[ab]\//, "");
   for (const raw of text.replace(/\r/g, "").split("\n")) {
     if (raw.startsWith("diff --git ")) {
       const m = /^diff --git (.+?) (b\/.+|"b\/.+")$/.exec(raw);
-      f = { path: m ? strip(m[2]!) : raw.slice(11), oldPath: null, status: "modified", adds: 0, dels: 0, hunks: [] };
-      files.push(f); h = null; continue;
+      f = {
+        path: m ? strip(m[2]!) : raw.slice(11),
+        oldPath: null,
+        status: "modified",
+        adds: 0,
+        dels: 0,
+        hunks: [],
+      };
+      files.push(f);
+      h = null;
+      continue;
     }
     if (!f) continue;
     if (!h) {
-      if (raw.startsWith("new file mode")) { f.status = "added"; continue; }
-      if (raw.startsWith("deleted file mode")) { f.status = "deleted"; continue; }
-      if (raw.startsWith("rename from ")) { f.oldPath = raw.slice(12); f.status = "renamed"; continue; }
-      if (raw.startsWith("rename to ")) { f.path = raw.slice(10); continue; }
-      if (raw.startsWith("Binary files") || raw.startsWith("GIT binary patch")) { f.status = "binary"; continue; }
+      if (raw.startsWith("new file mode")) {
+        f.status = "added";
+        continue;
+      }
+      if (raw.startsWith("deleted file mode")) {
+        f.status = "deleted";
+        continue;
+      }
+      if (raw.startsWith("rename from ")) {
+        f.oldPath = raw.slice(12);
+        f.status = "renamed";
+        continue;
+      }
+      if (raw.startsWith("rename to ")) {
+        f.path = raw.slice(10);
+        continue;
+      }
+      if (
+        raw.startsWith("Binary files") ||
+        raw.startsWith("GIT binary patch")
+      ) {
+        f.status = "binary";
+        continue;
+      }
       if (raw.startsWith("--- ") || raw.startsWith("+++ ")) {
         const p = raw.slice(4);
         if (raw.startsWith("+++ ") && p !== "/dev/null") f.path = strip(p);
@@ -37,25 +84,52 @@ export function parseUnifiedDiff(text: string): DiffFile[] {
       }
     }
     const hm = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/.exec(raw);
-    if (hm) { o = +hm[1]!; n = +hm[2]!; h = { oldStart: o, newStart: n, head: hm[3]!.trim(), lines: [] }; f.hunks.push(h); continue; }
+    if (hm) {
+      o = +hm[1]!;
+      n = +hm[2]!;
+      h = { oldStart: o, newStart: n, head: hm[3]!.trim(), lines: [] };
+      f.hunks.push(h);
+      continue;
+    }
     if (!h) continue;
     const c = raw[0];
-    if (c === "+") { h.lines.push({ t: "+", s: raw.slice(1), o: null, n: n++ }); f.adds++; }
-    else if (c === "-") { h.lines.push({ t: "-", s: raw.slice(1), o: o++, n: null }); f.dels++; }
-    else if (c === " " || raw === "") { if (raw === "" && h.lines.length === 0) continue; h.lines.push({ t: " ", s: raw.slice(1), o: o++, n: n++ }); }
+    if (c === "+") {
+      h.lines.push({ t: "+", s: raw.slice(1), o: null, n: n++ });
+      f.adds++;
+    } else if (c === "-") {
+      h.lines.push({ t: "-", s: raw.slice(1), o: o++, n: null });
+      f.dels++;
+    } else if (c === " " || raw === "") {
+      if (raw === "" && h.lines.length === 0) continue;
+      h.lines.push({ t: " ", s: raw.slice(1), o: o++, n: n++ });
+    }
     // "\ No newline at end of file" and anything else: skip.
   }
   return files;
 }
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+const esc = (s: string) =>
+  s.replace(
+    /[&<>"]/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!,
+  );
 
-export function renderDiffHtml(o: { title: string; meta: string[]; message?: string; extraHtml?: string; files: DiffFile[]; embedded?: boolean; note?: string; raw?: string }): string {
-  const adds = o.files.reduce((a, f) => a + f.adds, 0), dels = o.files.reduce((a, f) => a + f.dels, 0);
+export function renderDiffHtml(o: {
+  title: string;
+  meta: string[];
+  message?: string;
+  extraHtml?: string;
+  files: DiffFile[];
+  embedded?: boolean;
+  note?: string;
+  raw?: string;
+}): string {
+  const adds = o.files.reduce((a, f) => a + f.adds, 0),
+    dels = o.files.reduce((a, f) => a + f.dels, 0);
   // JSON inside <script type=application/json>: escape "<" so no tag can close the script early.
   const data = JSON.stringify(o.files).replace(/</g, "\\u003c");
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(o.title)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 
 * { box-sizing: border-box; }
