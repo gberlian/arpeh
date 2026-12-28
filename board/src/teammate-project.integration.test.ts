@@ -752,7 +752,7 @@ globalThis.fetch=async (url, options)=>{
           ).toEqual(["Experimental staging"]);
           expect(
             await tab.$eval(
-              ".task-inbox .board-task-card",
+              ".task-lane.unknown .board-task-card",
               (el) => el.textContent,
             ),
           ).toContain(stageMarker);
