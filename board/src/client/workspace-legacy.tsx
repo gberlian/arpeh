@@ -7617,7 +7617,7 @@ export async function mountWorkspaceLegacy({
         },
       });
   dictateButton.onclick = () => {
-    if (conversation.on()) conversation.stop();
+    if (conversation.on()) conversation.stop("", "press");
     else dictation.toggle(dictationTarget());
   };
   // Send pressed while speaking waits for the last words, then sends the whole message.

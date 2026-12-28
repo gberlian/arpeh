@@ -75,6 +75,8 @@ export function speechService() {
     terms: [] as string[],
     spoken: [] as string[],
     files: 0,
+    /** The sound of a sentence; a tone when it gives none. */
+    voice: undefined as ((text: string) => Buffer | undefined) | undefined,
     sockets: new Set<any>(),
   };
   const server = Bun.serve({
@@ -89,8 +91,9 @@ export function speechService() {
           ? undefined
           : new Response(null, { status: 400 });
       if (p === "/v1/tts") {
-        control.spoken.push(((await req.json().catch(() => ({}))) as any).text);
-        return new Response(tone(3), {
+        const { text } = (await req.json().catch(() => ({}))) as any;
+        control.spoken.push(text);
+        return new Response(control.voice?.(text) ?? tone(3), {
           headers: { "content-type": "audio/mpeg" },
         });
       }
