@@ -1,5 +1,6 @@
 /** A spoken conversation in the personal agent's chat: one press, then listening, answering and listening again until the
- * next press. Words are recognised by the shared dictation; speaking while the agent talks stops it. */
+ * next press. Words are recognised by the shared dictation. A voiced answer stops when the person speaks over it; the
+ * browser's own voice reaches the microphone like a person's, so only a press stops that one. */
 import {
   showDictation,
   type createDictation,
@@ -15,6 +16,39 @@ const PAUSE = 1400;
 /** Loudness, and pieces of an eighth of a second in a row, that count as the person speaking over the agent. */
 const LOUD = 0.04,
   PIECES = 3;
+/** A loud sound holds the agent's voice. After this many pieces its own echo is gone; a sound that is still loud in two of the
+ * following ones is the person, anything else was the echo or a short noise and the answer goes on. */
+const ECHO_GONE = 3,
+  DECIDE = 5;
+/** So many holds without a person, and the rest of the answer is stopped by a press only. */
+const HOLDS = 2;
+/** An answer stopped by a sound goes on after this long without a sound or a word, and at the latest after the second one. */
+const NO_WORD = 3000,
+  NO_WORD_MOST = 15_000;
+/** Why the voice of an answer ended. The board keeps it without any words. */
+export type Ending =
+  "finished" | "spoke" | "press" | "noise" | "error" | "left";
+/** An answer being spoken: the sentence to go on from, and what was heard of it. */
+type Telling = {
+  id: string;
+  n: number;
+  from: number;
+  before: number;
+  length: number;
+  part(): number;
+  voices: Set<string>;
+  holds: number;
+  error: string;
+  began: number;
+  told: boolean;
+};
+type Doubt = {
+  pieces: number;
+  loud: number;
+  over: Promise<void>;
+  end(): void;
+  settle(person: boolean): void;
+};
 /** The microphone that listens while the agent talks. It keeps its last second, so an interruption loses no word. */
 type Guard = Microphone & { handOver: typeof openMicrophone };
 type Line = {
@@ -81,6 +115,14 @@ export function createConversation(o: {
   /** A question the person went on with before it was answered. It is sent together with what follows. */
   let held: Promise<string> | undefined;
   let home: DictationTarget | undefined;
+  /** The answer being spoken, and one that a sound stopped before any word was recognised. */
+  let telling: Telling | undefined, waiting: Telling | undefined;
+  /** The voice is held to find out who is loud; how loud its own echo was; no microphone beside the browser's own voice. */
+  let doubt: Doubt | undefined,
+    echo = 0,
+    earless = false;
+  /** Browsers may drop an utterance nobody refers to, and its end is then never told. */
+  let utterance: SpeechSynthesisUtterance | undefined;
 
   const fill = (text: string) => {
     const { field } = o.target();
@@ -118,7 +160,29 @@ export function createConversation(o: {
     if (mine !== run || !on) return opened?.close();
     gauge = opened;
   }
-  function quiet() {
+  function report(t: Telling, why: Ending) {
+    if (t.told || !t.voices.size) return;
+    t.told = true;
+    void o
+      .post({
+        id: t.id,
+        heard: {
+          played: Math.round(t.before + t.part() * t.length),
+          why,
+          voice: [...t.voices].join(" + "),
+          holds: t.holds,
+          error: t.error,
+          ms: Math.round(performance.now() - t.began),
+        },
+      })
+      .catch(() => {});
+  }
+  function quiet(why: Ending = "press") {
+    const told = telling,
+      held = doubt;
+    telling = doubt = undefined;
+    if (told) report(told, why);
+    held?.end();
     run++;
     abort?.abort();
     player.pause();
@@ -132,11 +196,16 @@ export function createConversation(o: {
     current = "";
     asked = undefined;
   }
-  function stop(message = "") {
+  function stop(message = "", why: Ending = "left") {
     if (!on) return;
     on = false;
     clearTimeout(pause);
-    quiet();
+    if (waiting) {
+      report(waiting, "noise");
+      silence(waiting.id);
+      waiting = undefined;
+    }
+    quiet(why);
     o.button.setAttribute("aria-pressed", "false");
     o.button.textContent = "Talk";
     if (o.dictating()) o.dictation.cancel(message);
@@ -153,6 +222,7 @@ export function createConversation(o: {
     run++;
     clearTimeout(pause);
     if (held) pause = setTimeout(() => void answer(), HELD);
+    else if (waiting) awaitWords();
     unmeasure();
     let used = false;
     const mine = run,
@@ -165,6 +235,11 @@ export function createConversation(o: {
       },
       written() {
         target.written?.();
+        if (waiting) {
+          report(waiting, "spoke");
+          silence(waiting.id);
+          waiting = undefined;
+        }
         caption = { agent: false, text: target.field.value };
         clearTimeout(pause);
         pause = setTimeout(() => void answer(), PAUSE);
@@ -180,14 +255,87 @@ export function createConversation(o: {
     if (!o.dictating()) return stop(UNHEARD);
     if (!used) void measure(mine);
   }
+  /** A sound stopped the answer. When no word follows it was a noise, and the answer goes on where it was. */
+  function awaitWords() {
+    const began = performance.now();
+    let sound = began;
+    const look = () => {
+      const now = performance.now();
+      if (Math.max(ear?.level() ?? 0, gauge?.level() ?? 0) > LOUD) sound = now;
+      if (now - sound > NO_WORD || now - began > NO_WORD_MOST) goOn();
+      else pause = setTimeout(look, 100);
+    };
+    pause = setTimeout(look, 100);
+  }
+  function goOn() {
+    const t = waiting;
+    if (!t || !on || closing) return;
+    waiting = undefined;
+    closing = true;
+    o.dictation.cancel();
+    closing = false;
+    unmeasure();
+    const mine = ++run;
+    // The noise may still be there: from here on only a press stops this answer.
+    t.holds = HOLDS;
+    current = t.id;
+    telling = t;
+    spoke = true;
+    tell(t, mine).catch((error) => {
+      if (mine !== run) return;
+      current = "";
+      stop((error as Error).message, "error");
+    });
+  }
   function take() {
     const taken = guard;
     guard = undefined;
     return taken;
   }
-  /** Hears the person while the agent thinks or talks. The browser removes the agent's own voice from this microphone. */
+  function sound(t: Telling) {
+    player.play().catch((error) => {
+      // Held or replaced before it began.
+      if (error?.name === "AbortError") return;
+      t.error = error?.name || "audio";
+      lineOver?.();
+    });
+  }
+  /** Something is loud while the agent talks: its voice waits until it is clear whether that is a person. */
+  function hold(peak: number) {
+    let end = () => {};
+    const over = new Promise<void>((done) => (end = done)),
+      t = telling;
+    player.pause();
+    const mine: Doubt = {
+      pieces: 0,
+      loud: 0,
+      over,
+      end,
+      settle(person) {
+        if (doubt !== mine) return;
+        doubt = undefined;
+        clearTimeout(late);
+        if (person) interrupt("spoke");
+        else {
+          echo = Math.min(0.3, Math.max(echo, peak * 1.5));
+          if (t) t.holds++;
+          if (t && talking && t === telling) {
+            if (t.holds >= HOLDS) show("Speaking · press to interrupt");
+            player.currentTime = Math.max(0, player.currentTime - 0.4);
+            sound(t);
+          }
+        }
+        end();
+      },
+    };
+    // A microphone that went silent for good must not hold the answer.
+    const late = setTimeout(() => mine.settle(false), 2500);
+    doubt = mine;
+  }
+  /** Hears the person while the agent thinks or a voiced answer plays. */
   async function watch(mine: number) {
     let loud = 0,
+      peak = 0,
       keep = false,
       forward: ((pcm: Uint8Array) => void) | undefined,
       gone = () => {};
@@ -196,20 +344,36 @@ export function createConversation(o: {
       (pcm) => {
         if (forward) return forward(pcm);
         last.push(pcm);
-        if (!keep && last.length > 8) last.shift();
+        while (!keep && !doubt && last.length > 8) last.shift();
         const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
         let sum = 0;
         for (let i = 0; i + 1 < pcm.length; i += 2)
           sum += (view.getInt16(i, true) / 32768) ** 2;
-        loud = Math.sqrt(sum / (pcm.length / 2)) > LOUD ? loud + 1 : 0;
-        if (loud !== PIECES || mine !== run) return;
+        if (mine !== run) return;
+        const level = Math.sqrt(sum / (pcm.length / 2));
+        if (doubt) {
+          loud = peak = 0;
+          if (++doubt.pieces > ECHO_GONE && level > LOUD) doubt.loud++;
+          if (doubt.loud > 1) doubt.settle(true);
+          else if (doubt.pieces >= ECHO_GONE + DECIDE) doubt.settle(false);
+          return;
+        }
+        loud = level > (spoke ? Math.max(LOUD, echo) : LOUD) ? loud + 1 : 0;
+        peak = loud ? Math.max(peak, level) : 0;
+        if (loud !== PIECES) return;
         if (closing) early = keep = true;
-        else if (spoke || !deaf) interrupt();
+        else if (!spoke) {
+          if (!deaf) interrupt("spoke");
+        } else if (telling && telling.holds < HOLDS) {
+          // Where its own voice comes back, what was heard before the hold may be the agent's words.
+          last.splice(0, last.length - (echo > LOUD ? 0 : PIECES + 2));
+          hold(peak);
+        }
       },
       () => gone(),
     ).catch(() => undefined);
     if (!opened) return;
-    if (mine !== run || guard) return opened.close();
+    if (mine !== run || guard || earless) return opened.close();
     guard = {
       ...opened,
       handOver: async (heard, lost) => {
@@ -220,8 +384,9 @@ export function createConversation(o: {
       },
     };
   }
-  function interrupt() {
-    const taken = take();
+  function interrupt(why: "spoke" | "press") {
+    const taken = take(),
+      t = telling;
     if (asked && !spoke) {
       // Nothing was answered yet, so the question belongs to what the person is saying now.
       const { text, started } = asked;
@@ -237,40 +402,171 @@ export function createConversation(o: {
         );
       current = "";
     }
-    quiet();
+    if (t && spoke && why === "spoke") {
+      // Kept until a word shows that it was a person and not a noise.
+      const part = t.part();
+      t.part = () => part;
+      t.from = talking ? Math.max(0, player.currentTime - 0.4) : 0;
+      waiting = t;
+      telling = undefined;
+      current = "";
+    }
+    quiet(why);
     listen(taken);
   }
-  const play = (line: Line) =>
+  /** The browser's own voice. It is tried twice, and an end that is never told does not hold the conversation. */
+  function read(text: string, t: Telling, done: () => void) {
+    const russian = /[Ѐ-ӿ]/.test(text),
+      voices = window.speechSynthesis.getVoices(),
+      voice = russian
+        ? voices.find((v) => v.lang.toLowerCase().startsWith("ru"))
+        : undefined;
+    if (russian && voices.length && !voice) t.error = "no Russian voice";
+    let over = false,
+      started = 0,
+      at = 0,
+      word = -1e9;
+    const finish = () => {
+      if (over) return;
+      over = true;
+      clearTimeout(late);
+      done();
+    };
+    lineOver = finish;
+    // This voice gives no sound to measure, only the moment each word begins, and some voices not even that.
+    agentLevel = () => 0.1 * Math.exp((word - performance.now()) / 150);
+    const guess = () =>
+      started
+        ? Math.min(0.95, (performance.now() - started) / (text.length * 70))
+        : 0;
+    t.part = () => (at ? at / text.length : guess());
+    const late = setTimeout(
+      () => {
+        t.error = "the voice never ended";
+        const part = t.part();
+        t.part = () => part;
+        finish();
+        window.speechSynthesis.cancel();
+      },
+      8000 + text.length * 200,
+    );
+    const say = (again: boolean) => {
+      const words = (utterance = new SpeechSynthesisUtterance(text));
+      if (russian) words.lang = "ru-RU";
+      if (voice) words.voice = voice;
+      words.onstart = () => (started = performance.now());
+      words.onboundary = (event) => {
+        word = performance.now();
+        at = event.charIndex;
+      };
+      words.onend = () => {
+        if (over) return;
+        t.part = () => 1;
+        finish();
+      };
+      words.onerror = (event) => {
+        if (over) return;
+        if (again && !at)
+          return void setTimeout(() => {
+            if (!over) say(false);
+          }, 250);
+        const part = t.part();
+        t.part = () => part;
+        t.error = event.error || "voice";
+        finish();
+      };
+      window.speechSynthesis.speak(words);
+    };
+    say(true);
+  }
+  const play = (line: Line, t: Telling) =>
     new Promise<void>((done) => {
       lineOver = done;
       agentLevel = () => 0;
+      t.length = line.text?.length ?? 0;
+      t.part = () => 0;
       if (line.audio) {
+        t.voices.add("speech service");
         void loudnessOf(line.audio).then(
           (at) => {
             if (lineOver === done) agentLevel = () => at(player.currentTime);
           },
           () => {},
         );
-        player.onended = player.onerror = () => done();
+        t.part = () =>
+          player.duration ? player.currentTime / player.duration : 0;
+        player.onended = () => {
+          t.part = () => 1;
+          done();
+        };
+        player.onerror = () => {
+          t.error = "audio";
+          done();
+        };
         player.src = "data:" + line.mime + ";base64," + line.audio;
-        player.play().catch(() => done());
+        if (t.from) player.currentTime = t.from;
+        sound(t);
       } else if (window.speechSynthesis) {
-        const words = new SpeechSynthesisUtterance(line.text);
-        if (/[\u0400-\u04ff]/.test(line.text ?? "")) words.lang = "ru-RU";
-        // The browser's voice gives no sound to measure, only the moment each word begins.
-        let word = -1e9;
-        words.onboundary = () => (word = performance.now());
-        agentLevel = () => 0.1 * Math.exp((word - performance.now()) / 150);
-        words.onend = words.onerror = () => done();
-        window.speechSynthesis.speak(words);
-      } else done();
+        t.voices.add("browser");
+        read(line.text ?? "", t, done);
+      } else {
+        t.voices.add("none");
+        t.error = "this browser has no voice";
+        done();
+      }
     });
+  /** Plays the sentences of an answer one after another, from the one it was stopped at. */
+  async function tell(t: Telling, mine: number) {
+    const signal = (abort = new AbortController()).signal,
+      get = async (n: number): Promise<Line> => {
+        for (;;) {
+          const line: Line = await o.post({ id: t.id, n }, signal);
+          if (!line.wait) return line;
+        }
+      };
+    let next = get(t.n);
+    for (;;) {
+      const line = await next;
+      if (doubt && mine === run) await doubt.over;
+      if (mine !== run) return;
+      if (line.over) break;
+      next = get(t.n + 1);
+      next.catch(() => {});
+      spoke = talking = true;
+      caption = { agent: true, text: line.text ?? "" };
+      if (!line.audio) {
+        earless = true;
+        take()?.close();
+      }
+      show(
+        line.audio && t.holds < HOLDS
+          ? "Speaking · talk to interrupt"
+          : "Speaking · press to interrupt",
+      );
+      await play(line, t);
+      if (mine !== run) return;
+      talking = false;
+      t.before += t.part() * t.length;
+      t.length = t.from = 0;
+      t.n++;
+      show("Thinking…");
+    }
+    report(t, t.error ? "error" : "finished");
+    telling = undefined;
+    current = "";
+    // The last word of the browser's voice is still in the room.
+    if (earless) await new Promise((r) => setTimeout(r, 300));
+    if (mine !== run) return;
+    quiet();
+    o.saved();
+    listen();
+  }
   /** The person has finished: their words go to the agent and its sentences are played one after another. */
   async function answer() {
     clearTimeout(pause);
     if (!on || closing || !o.dictating()) return;
     closing = true;
-    early = false;
+    early = earless = false;
     const mine = ++run,
       own = o.dictation.own();
     // The browser's own recognition needs the microphone for itself until it is done.
@@ -292,8 +588,7 @@ export function createConversation(o: {
     if (!own) void watch(mine);
     spoke = false;
     deaf = !words;
-    const signal = (abort = new AbortController()).signal,
-      started: Promise<{ id: string }> = o.post({ text });
+    const started: Promise<{ id: string }> = o.post({ text });
     asked = { text, started };
     caption = { agent: false, text };
     show("Thinking…");
@@ -304,40 +599,29 @@ export function createConversation(o: {
         return;
       }
       current = id;
-      const get = async (n: number): Promise<Line> => {
-        for (;;) {
-          const line: Line = await o.post({ id, n }, signal);
-          if (!line.wait) return line;
-        }
+      telling = {
+        id,
+        n: 0,
+        from: 0,
+        before: 0,
+        length: 0,
+        part: () => 0,
+        voices: new Set(),
+        holds: 0,
+        error: "",
+        began: performance.now(),
+        told: false,
       };
-      let next = get(0);
-      for (let n = 1; ; n++) {
-        const line = await next;
-        if (mine !== run) return;
-        if (line.over) break;
-        next = get(n);
-        next.catch(() => {});
-        spoke = talking = true;
-        caption = { agent: true, text: line.text ?? "" };
-        show("Speaking · talk to interrupt");
-        await play(line);
-        if (mine !== run) return;
-        talking = false;
-        show("Thinking…");
-      }
-      current = "";
-      quiet();
-      o.saved();
-      listen();
+      await tell(telling, mine);
     } catch (error) {
       if (mine !== run) return;
       current = "";
       if (!o.target().field.value) fill(text);
-      stop((error as Error).message);
+      stop((error as Error).message, "error");
     }
   }
   function toggle() {
-    if (on) return stop();
+    if (on) return stop("", "press");
     if (o.dictating()) o.dictation.cancel();
     on = true;
     caption = { agent: false, text: "" };
@@ -347,6 +631,12 @@ export function createConversation(o: {
     // Sound is allowed from this press on.
     player.src = SILENCE;
     player.play().catch(() => {});
+    if (window.speechSynthesis) {
+      const first = new SpeechSynthesisUtterance(" ");
+      first.volume = 0;
+      window.speechSynthesis.speak(first);
+    }
+    echo = 0;
     o.button.setAttribute("aria-pressed", "true");
     o.button.textContent = "End talk";
     listen();
@@ -368,7 +658,7 @@ export function createConversation(o: {
     const you = Math.max(...[ear, gauge, guard].map((m) => m?.level() ?? 0));
     return {
       // What is left of the agent's own voice in the microphone is not the person.
-      you: talking && you <= LOUD ? 0 : loudness(you),
+      you: talking && you <= Math.max(LOUD, echo) ? 0 : loudness(you),
       agent: talking ? loudness(agentLevel()) : 0,
     };
   }
@@ -382,7 +672,7 @@ export function createConversation(o: {
     caption: () => caption,
     /** Stops the agent's voice and listens. */
     interrupt() {
-      if (talking) interrupt();
+      if (talking) interrupt("press");
     },
   };
 }

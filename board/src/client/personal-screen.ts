@@ -67,7 +67,10 @@ export function mountPersonalScreen(o: {
         browser[1] +
         "." +
         (browser[2] ? " The speech service is not available." : "");
-    if (mode === "speaking") note = "Talk or press to interrupt";
+    if (mode === "speaking")
+      note = line.includes("talk to interrupt")
+        ? "Talk or press to interrupt"
+        : "Press to interrupt. Talking does not stop this voice.";
     if (mode === "off" && !note && !o.canTalk())
       note = "This browser cannot recognise speech. Press to write instead.";
     if (mode === "off" && !note && open && !opening && o.field.value.trim())

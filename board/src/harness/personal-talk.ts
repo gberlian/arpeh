@@ -36,6 +36,7 @@ import {
   readChatMemory,
 } from "./project-chats.ts";
 import { readConfig } from "./provider.ts";
+import { deviceOf, keepVoiceAnswer, type Heard } from "../voice-answers.ts";
 
 const QUICK = "gpt-6.2-sol",
   WITHOUT_GPT = "claude-haiku-5-5";
@@ -58,6 +59,10 @@ type Talk = {
   passed?: boolean;
   error: string;
   stop: AbortController;
+  /** A sentence was given to the page to be spoken; the page told how that went. */
+  given?: boolean;
+  heard?: boolean;
+  device: string;
 };
 const talks = new Map<string, Talk>();
 
@@ -302,7 +307,22 @@ async function answer(talk: Talk, id: string, folder: string, text: string) {
   renameSync(temp, file);
 }
 
-/** POST {text}: starts an answer. POST {id, n}: its sentence n once it can be heard. POST {id, stop}: the person spoke over it. */
+/** Keeps how an answer was heard, without its words. `heard` is missing when the page closed before it could tell. */
+async function keepHeard(talk: Talk, heard?: Heard) {
+  if (talk.heard) return;
+  talk.heard = true;
+  for (const began = Date.now(); !talk.over && Date.now() - began < 20_000;)
+    await Bun.sleep(100);
+  keepVoiceAnswer({
+    person: talk.person,
+    device: talk.device,
+    sentences: talk.lines.length,
+    length: talk.lines.reduce((sum, line) => sum + line.text.length, 0),
+    heard,
+  });
+}
+
+/** POST {id, heard}: how much of it was played and why it ended. POST {text}: starts an answer. POST {id, n}: its sentence n once it can be heard. POST {id, stop}: the person spoke over it. */
 export async function handleTalk(
   req: Request,
   folder: string,
@@ -317,6 +337,7 @@ export async function handleTalk(
     n?: unknown;
     stop?: unknown;
     drop?: unknown;
+    heard?: unknown;
   };
   if (typeof body.text === "string") {
     const text = body.text.trim();
@@ -332,6 +353,7 @@ export async function handleTalk(
         over: false,
         error: "",
         stop: new AbortController(),
+        device: deviceOf(req.headers.get("user-agent") ?? ""),
       };
     talks.set(id, talk);
     void answer(talk, id, folder, text)
@@ -342,7 +364,10 @@ export async function handleTalk(
       })
       .finally(() => {
         talk.over = true;
-        setTimeout(() => talks.delete(id), 300_000);
+        setTimeout(() => {
+          talks.delete(id);
+          if (talk.given) void keepHeard(talk).catch(() => {});
+        }, 300_000);
       });
     return Response.json({ id });
   }
@@ -350,6 +375,12 @@ export async function handleTalk(
     n = Number(body.n);
   if (!talk || talk.person !== folder)
     return Response.json({ error: "This answer is gone." }, { status: 404 });
+  if (body.heard && typeof body.heard === "object") {
+    void keepHeard(talk, body.heard as Heard).catch((error) =>
+      console.error("voice record not kept: " + (error as Error).message),
+    );
+    return Response.json({ kept: true });
+  }
   if (body.stop) {
     // The person went on before they heard anything: the question comes again with the rest of their words.
     if (body.drop) {
@@ -375,6 +406,7 @@ export async function handleTalk(
   )
     if (Date.now() - began > 20_000) return Response.json({ wait: true });
   const line = talk.lines[n];
+  if (line) talk.given = true;
   if (line) return Response.json({ text: line.text, ...(await line.voice) });
   return talk.error
     ? Response.json({ error: talk.error }, { status: 502 })
