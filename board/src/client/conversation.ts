@@ -132,6 +132,16 @@ export function createConversation(o: {
   let home: DictationTarget | undefined;
   /** The answer being spoken, and one that a sound stopped before any word was recognised. */
   let telling: Telling | undefined, waiting: Telling | undefined;
+  /** The last answer in which Fish Audio failed, and why. It is named until the next answer. */
+  let failed: { voices: Set<string>; why: string } | undefined;
+  const aside = () =>
+    failed
+      ? (failed.voices.has("speech service")
+          ? "Part of the last answer"
+          : "The last answer") +
+        " used the browser's voice: " +
+        failed.why
+      : "";
   /** The voice is held to find out who is loud; how loud its own echo was; no microphone beside the browser's own voice. */
   let doubt: Doubt | undefined,
     echo = 0,
@@ -288,6 +298,7 @@ export function createConversation(o: {
         sendSoon(PAUSE);
       },
       covered: () => picking,
+      aside,
       // Ended by itself: typed over, left alone, or without a microphone.
       ended(message) {
         if (!closing) stop(message);
@@ -615,6 +626,9 @@ export function createConversation(o: {
       spoke = talking = true;
       caption = { agent: true, text: line.text ?? "" };
       if (!line.audio) {
+        // A board without a key, or with a Russian voice only, chose the browser; anything else is a failure.
+        if (line.service && !["no key", "not Russian"].includes(line.service))
+          failed = { voices: t.voices, why: whyBrowser(line.service) };
         earless = true;
         take()?.close();
       }
@@ -692,6 +706,7 @@ export function createConversation(o: {
         return;
       }
       current = id;
+      failed = undefined;
       telling = {
         id,
         n: 0,
@@ -717,6 +732,7 @@ export function createConversation(o: {
     if (on) return stop("", "press");
     if (o.dictating()) o.dictation.cancel();
     on = true;
+    failed = undefined;
     caption = { agent: false, text: "" };
     home = o.target();
     draft = home.field.value;
@@ -768,6 +784,8 @@ export function createConversation(o: {
     mode,
     levels,
     caption: () => caption,
+    /** Why the last answer was not spoken by the chosen voice. */
+    aside,
     /** Stops the agent's voice and listens. */
     interrupt() {
       if (talking) interrupt("press");

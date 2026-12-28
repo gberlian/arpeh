@@ -1,6 +1,6 @@
 // The personal agent fills both panes with one voice screen. The models, the speech service and the microphone are stand-ins.
 import { expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { withTeam } from "./shared-chat-fixture.ts";
 import { KEY, speechService } from "./speech-service-fixture.ts";
@@ -231,6 +231,138 @@ test("the personal agent fills both panes, follows the sound and keeps the conve
         await mode(hers, "listening");
         await hers.click("#voice-press");
         await mode(hers, "off");
+        expect(errors).toEqual([]);
+      },
+      {
+        prepare: (dir) => {
+          const file = path.join(dir, "fake-gpt.ts");
+          writeFileSync(file, FAKE_GPT);
+          writeFileSync(
+            path.join(dir, "data", "speech.json"),
+            JSON.stringify({ key: KEY, url: fish.url }),
+            { mode: 0o600 },
+          );
+          return {
+            BUN_OPTIONS: "--preload=" + file,
+            APETOWN_QUOTA_FILE: path.join(dir, "usage.json"),
+          };
+        },
+      },
+    );
+  } finally {
+    fish.stop();
+  }
+}, 120_000);
+
+test("a voice that fails in the middle of an answer stays named on the screen until the next answer", async () => {
+  const fish = speechService();
+  fish.control.refuses = (text) => text.includes("bakery");
+  try {
+    await withTeam(
+      async ({ owner, project, browser }) => {
+        const page = await browser.newPage(),
+          errors: string[] = [];
+        page.setDefaultTimeout(20_000);
+        page.on("pageerror", (e) => errors.push(String(e)));
+        await page.setViewport({ width: 1440, height: 900 });
+        await page.evaluateOnNewDocument(simulate, true);
+        // The browser's own voice is a silent stand-in that reads each sentence to its end.
+        await page.evaluateOnNewDocument(() => {
+          const w = window as any;
+          w.read = [];
+          Object.defineProperty(window, "speechSynthesis", {
+            value: {
+              getVoices: () => [],
+              cancel() {},
+              speak(u: any) {
+                if (!u.text.trim()) return;
+                w.read.push(u.text);
+                u.onstart?.({});
+                setTimeout(() => u.onend?.({}), 900);
+              },
+            },
+          });
+        });
+        const known = page.waitForResponse((r) =>
+          r.url().endsWith("/api/board/dictation"),
+        );
+        await page.goto(owner + "/board/p/team?project=" + project);
+        await known;
+        await page.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
+        await page.locator("[data-tree-personal]").click();
+        await page.waitForSelector("#voice-press:not(:disabled)", {
+          visible: true,
+        });
+        const state = (text: string) =>
+            page.waitForFunction(
+              (t) => document.querySelector(".voice-state")!.textContent === t,
+              {},
+              text,
+            ),
+          note = (text: string) =>
+            page.waitForFunction(
+              (t) =>
+                document.querySelector(".voice-note")!.textContent!.includes(t),
+              {},
+              text,
+            ),
+          records = async (count: number): Promise<any[]> => {
+            for (let i = 0; i < 200; i++) {
+              const { answers } = await (
+                await fetch(owner + "/api/board/voice-answers")
+              ).json();
+              if (answers.length >= count) return answers;
+              await Bun.sleep(100);
+            }
+            throw Error("No record of the answer");
+          },
+          LEFT =
+            "Part of the last answer used the browser's voice: Fish Audio refused, HTTP 503";
+        await page.click("#voice-press");
+        await state("Listening");
+        await Bun.sleep(300);
+        await page.evaluate(() => (window as any).speak([10, 11, 12]));
+        await note("This is the browser's voice: Fish Audio refused, HTTP 503");
+        await state("Listening");
+        await note(LEFT);
+        expect(await page.evaluate(() => (window as any).read)).toEqual([
+          "The bakery waits for your answer.",
+        ]);
+        const [first] = await records(1);
+        expect(first).toMatchObject({
+          voice: "speech service + browser",
+          service: "HTTP 503",
+          why: "finished",
+          share: 1,
+          sentences: 2,
+        });
+        const shots = path.resolve(
+          import.meta.dir,
+          "../../.board/scratch/shots/voice",
+        );
+        mkdirSync(shots, { recursive: true });
+        await page.screenshot({ path: path.join(shots, "failed-wide.png") });
+        await page.setViewport({ width: 390, height: 844 });
+        await Bun.sleep(400);
+        await page.screenshot({ path: path.join(shots, "failed-phone.png") });
+        await page.setViewport({ width: 1440, height: 900 });
+        await page.click("[data-personal-view=text]");
+        expect(
+          await page.$eval("#chat-dictation-status", (e) => e.textContent),
+        ).toBe("Listening · " + LEFT);
+        await page.click("[data-personal-view=voice]");
+
+        // The next answer is whole in the chosen voice, and the remark is gone.
+        fish.control.refuses = undefined;
+        await page.evaluate(() => (window as any).speak([10, 11, 12]));
+        await state("Speaking");
+        await records(2);
+        await state("Listening");
+        expect(
+          await page.$eval(".voice-note", (e) => e.textContent),
+        ).not.toContain("last answer");
+        expect(await page.evaluate(() => (window as any).read.length)).toBe(1);
+        await page.click("#voice-press");
         expect(errors).toEqual([]);
       },
       {

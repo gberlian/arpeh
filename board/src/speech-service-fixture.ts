@@ -80,6 +80,8 @@ export function speechService() {
     asked: [] as { voice?: string; model: string | null }[],
     /** Another status than 200 refuses to speak. */
     speaks: 200,
+    /** Refuses only these sentences, with status 503. */
+    refuses: undefined as ((text: string) => boolean) | undefined,
     files: 0,
     /** The sound of a sentence; a tone when it gives none. */
     voice: undefined as ((text: string) => Buffer | undefined) | undefined,
@@ -102,6 +104,7 @@ export function speechService() {
         const { text, reference_id } = (await req
           .json()
           .catch(() => ({}))) as any;
+        if (control.refuses?.(text)) return new Response(null, { status: 503 });
         if (control.speaks !== 200)
           return new Response(null, { status: control.speaks });
         control.asked.push({

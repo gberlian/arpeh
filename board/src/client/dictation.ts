@@ -35,6 +35,8 @@ export type DictationTarget = {
   open?: typeof openMicrophone;
   /** The recording is over, with the line that is shown. */
   ended?: (message: string) => void;
+  /** A remark that stays beside "Listening". */
+  aside?: () => string;
   /** The page is only covered, by the window to choose a file: the recording goes on. */
   covered?: () => boolean;
 };
@@ -173,15 +175,16 @@ export function createDictation(
   }
   function listening(now: Session) {
     if (session !== now || now.stopping) return;
+    const aside = now.target.aside?.();
     showDictation(
       now.target.status,
-      now.own
+      (now.own
         ? "Listening"
         : "Listening · " +
-            language().name +
-            (state.set
-              ? " · browser recognition, the speech service is not available"
-              : ""),
+          language().name +
+          (state.set
+            ? " · browser recognition, the speech service is not available"
+            : "")) + (aside ? " · " + aside : ""),
     );
   }
   function waitForWords(now: Session) {

@@ -287,7 +287,7 @@ With `russianOnly: true` in `speech.json`, the browser reads every sentence that
 
 ![[../../board/src/harness/personal-talk.ts#speak]]
 
-The screen names the reason:
+The screen names the reason. When Fish Audio failed, it stays beside Listening until the next answer:
 
 ![[../../board/src/client/conversation.ts#whyBrowser]]
 

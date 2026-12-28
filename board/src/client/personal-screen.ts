@@ -67,7 +67,9 @@ export function mountPersonalScreen(o: {
   };
   function paint() {
     const mode = o.conversation.mode(),
-      line = o.status.hidden ? "" : o.status.textContent!,
+      aside = o.conversation.aside(),
+      said = o.status.hidden ? "" : o.status.textContent!,
+      line = aside ? said.replace(" · " + aside, "") : said,
       starting = mode === "listening" && line.startsWith("Starting"),
       caption = o.conversation.caption().text.trim();
     // The browser's own recognition: its language, and whether the board's service was expected instead.
@@ -79,6 +81,8 @@ export function mountPersonalScreen(o: {
         browser[1] +
         "." +
         (browser[2] ? " The speech service is not available." : "");
+    if (mode === "listening" && aside && !failed)
+      note = [note, aside + "."].filter(Boolean).join(" ");
     const why = line.split("press to interrupt · ")[1];
     if (mode === "speaking")
       note = line.includes("talk to interrupt")
