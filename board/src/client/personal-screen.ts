@@ -40,7 +40,7 @@ export function mountPersonalScreen(o: {
       stage.querySelector("canvas")!,
       o.conversation.levels,
     );
-  document.querySelector(".project-top")!.append(head);
+  const bar = document.querySelector(".project-top")!;
   let open = false,
     opening = false,
     failed = "",
@@ -102,7 +102,10 @@ export function mountPersonalScreen(o: {
     layout.classList.toggle("personal-view", open);
     layout.classList.toggle("voice-view", voice);
     layout.classList.toggle("personal-opening", open && opening);
+    // The top bar has this heading only while the personal agent is open.
     head.hidden = !open;
+    if (!open) head.remove();
+    else if (head.parentElement !== bar) bar.append(head);
     stage.hidden = !voice;
     for (const button of head.querySelectorAll<HTMLElement>("button"))
       button.setAttribute(
