@@ -1,0 +1,30 @@
+name: isolated board trial
+on:
+  push:
+    branches: [try/isolated-board]
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - name: Install with bgrun's proposal
+        working-directory: board
+        run: bun install --frozen-lockfile && bun add 'bgrun@github:gberlian/bgrun#63d230ee9a84811a3b7e20c100d917d62cbc55c3'
+      - name: Allow isolation
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          cat /proc/sys/kernel/yama/ptrace_scope
+          git config --global user.name 'Board tests'
+          git config --global user.email 'tests@localhost'
+      - name: The real board in isolation
+        working-directory: board
+        run: |
+          set -o pipefail
+          bun test src/isolated-board.test.ts src/process-identity.test.ts src/approved-services.test.ts 2>&1 | tee /tmp/trial.log
+          ! grep -qE '^ *[1-9][0-9]* skip' /tmp/trial.log
