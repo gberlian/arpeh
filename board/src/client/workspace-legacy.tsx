@@ -10976,7 +10976,7 @@ export async function mountWorkspaceLegacy({
     if (
       !activeChat ||
       !confirm(
-        "Delete this message and its reply? The agent will no longer see it.",
+        "Delete this message and its reply? The agent will no longer see it, and files attached to it are deleted for good.",
       )
     )
       return false;

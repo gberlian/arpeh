@@ -652,6 +652,10 @@ Downloads are read from disk while they are sent:
 
 ![[../../board/src/file-response.ts#fileResponse]]
 
+Deleting a message deletes its files, unless another message of the chat still has them. A bulk removal by the workspace agent keeps them, because it can be restored:
+
+![[../../board/src/harness/project-chats.ts#dropFiles]]
+
 An agent with a shell gets each saved file's path:
 
 ![[../../board/src/harness/chat-images.ts#chatFileNote]]

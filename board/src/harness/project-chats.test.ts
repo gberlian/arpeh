@@ -328,6 +328,7 @@ test("deleting a message removes it from the chat and from the agent's context",
         endedAt: "2026-12-10T12:01:00.000Z",
         text: "Write the opening hours",
         answer: "Hours written.",
+        images: [{ name: "both.zip", hash: "b", file: "both.zip" }],
       }),
     );
     writeFileSync(
@@ -338,6 +339,10 @@ test("deleting a message removes it from the chat and from the agent's context",
         endedAt: "2026-12-10T12:59:02.000Z",
         text: "Continue",
         error: "Claude Code could not reply.",
+        images: [
+          { name: "both.zip", hash: "b", file: "both.zip" },
+          { name: "own.zip", hash: "o", file: "own.zip" },
+        ],
       }),
     );
     writeFileSync(
@@ -350,6 +355,10 @@ test("deleting a message removes it from the chat and from the agent's context",
       }),
     );
     rmSync(path.join(dir, "context.md"), { force: true });
+    const saved = path.join(root, "museum", ".board", "harness", "chat-images");
+    mkdirSync(saved, { recursive: true });
+    for (const name of ["both.zip", "own.zip"])
+      writeFileSync(path.join(saved, name), name);
     const texts = async () =>
       (await projectChatView(root, "museum", chat.id)).turns.map(
         (turn) => turn.text,
@@ -368,6 +377,8 @@ test("deleting a message removes it from the chat and from the agent's context",
       failed + ".json",
       failed + ".trace.json",
     ]);
+    // The other message still has one of its files.
+    expect(readdirSync(saved)).toEqual(["both.zip"]);
     // The page's own request: POST { delete:true } on the message.
     const res = await handleProjectChats(
       new Request(
@@ -379,6 +390,7 @@ test("deleting a message removes it from the chat and from the agent's context",
       true,
     );
     expect(res.status).toBe(200);
+    expect(readdirSync(saved)).toEqual([]);
     expect(await texts()).toEqual([]);
     expect(readChatContext(root, "museum", chat.id)).not.toContain(
       "Write the opening hours",

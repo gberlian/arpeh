@@ -2580,12 +2580,39 @@ export function projectChatTurnDetails(
 
 /** Owner 10 Dec: delete a finished message with its reply (failed "Continue" turns clutter the chat). Its files move to
  * the chat's deleted folder, so it leaves the chat, the history tools and the agent's context file. */
+/** Files of a deleted message go with it, unless another message of the chat still has them, as a continued reply does. */
+function dropFiles(root: string, ray: string, dir: string, deleted: string) {
+  const turn = read<Turn>(deleted);
+  if (!turn?.images?.length) return;
+  const { images, ...rest } = turn;
+  save(deleted, rest);
+  const left = [
+    path.join(dir, "turns"),
+    path.join(dir, "deleted"),
+    queuedDir(dir),
+    ...entries(dir)
+      .filter((name) => name.startsWith("history-"))
+      .map((name) => path.join(dir, name)),
+  ].flatMap((folder) =>
+    entries(folder)
+      .filter((name) => /^[^.]+[.]json$/.test(name))
+      .map((name) => readFileSync(path.join(folder, name), "utf8")),
+  );
+  discardChatImages(
+    root,
+    ray,
+    images.filter((image) => !left.some((text) => text.includes(image.file))),
+  );
+}
+
+/** `single`: a person deleted this one message. A bulk removal can be restored, so it keeps the files, and it updates the
+ * history index itself. */
 export function deleteChatTurn(
   root: string,
   ray: string,
   id: string,
   turnId: string,
-  index = true,
+  single = true,
 ) {
   getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
@@ -2615,7 +2642,8 @@ export function deleteChatTurn(
   for (const name of entries(path.join(dir, "turns")))
     if (name.startsWith(turnId + "."))
       renameSync(path.join(dir, "turns", name), path.join(kept, name));
-  if (index && process.versions.bun)
+  if (single) dropFiles(root, ray, dir, path.join(kept, turnId + ".json"));
+  if (single && process.versions.bun)
     try {
       updateHistoryIndex(path.resolve(dir, "..", "..", "..", ".."));
     } catch (error) {

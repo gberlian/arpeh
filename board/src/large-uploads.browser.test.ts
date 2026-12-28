@@ -15,6 +15,7 @@ import {
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import type { Page } from "puppeteer-core";
+import { sendToWorkspace } from "./harness/workspace-messages.ts";
 import { withTeam } from "./shared-chat-fixture.ts";
 
 const MB = 1024 * 1024;
@@ -208,15 +209,13 @@ test("a file of 200 MB goes into a chat in parts and survives a lost connection 
         data.items.add(
           new File(["dropped words"], "dropped.md", { type: "text/markdown" }),
         );
-        document
-          .querySelector("#chat-compose")!
-          .dispatchEvent(
-            new DragEvent("drop", {
-              bubbles: true,
-              cancelable: true,
-              dataTransfer: data,
-            }),
-          );
+        document.querySelector("#chat-compose")!.dispatchEvent(
+          new DragEvent("drop", {
+            bubbles: true,
+            cancelable: true,
+            dataTransfer: data,
+          }),
+        );
       });
       await page.waitForFunction(
         () => document.querySelectorAll(".chat-image-draft.file").length === 2,
@@ -330,6 +329,31 @@ test("a file of 200 MB goes into a chat in parts and survives a lost connection 
       console.log(
         "a large picture: a smaller copy for the model, the original for download: ok",
       );
+
+      // An agent on another board passes a file on that is too large for one message.
+      const passed = file("passed.bin", 40),
+        elsewhere = path.join(dir, "elsewhere");
+      mkdirSync(elsewhere);
+      const told = await sendToWorkspace(
+        elsewhere,
+        "sender",
+        { workspace: "team", project: "Demo", text: "From the other board." },
+        "workspace agent",
+        {
+          remotes: [{ name: "test", url: owner }],
+          files: [
+            {
+              name: passed.name,
+              hash: passed.hash,
+              ext: "bin",
+              from: { file: passed.target },
+            },
+          ],
+        },
+      );
+      expect(told).toContain("Sent to");
+      await says(page, passed.opened);
+      console.log("40 MB passed from one board to another: ok");
 
       loginAs(ann);
       const phone = await open(origin, 390, 844);
