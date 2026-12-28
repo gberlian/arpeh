@@ -29,11 +29,24 @@ export const voiceRecords = () =>
     .reverse()
     .map((row) => ({ ...row, person: voicePerson(row.person) }));
 
-/** The voice that spoke, the start of its Fish Audio ID, and why Fish Audio did not speak. */
+const MODELS: Record<string, string> = {
+  "s3-pro-free": "S3 Pro Free",
+  "s3-pro": "S3 Pro",
+};
+/** The voice that spoke, the start of its Fish Audio ID, its model with the price paid, and why Fish Audio did not speak. */
 const voiceName = (r: VoiceAnswer) =>
   r.voice.replace(
     "speech service",
-    "Fish Audio" + (r.used ? " " + r.used.slice(0, 8) : ""),
+    "Fish Audio" +
+      (r.used ? " " + r.used.slice(0, 8) : "") +
+      (r.model
+        ? ", " +
+          r.model
+            .split(" + ")
+            .map((model) => MODELS[model] ?? model)
+            .join(" + ")
+        : "") +
+      (r.cost ? ", $" + r.cost.toFixed(4) : ""),
   ) +
   (r.service
     ? r.service === "no key"

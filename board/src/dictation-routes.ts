@@ -4,8 +4,9 @@
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { steadyEar, type EarSession } from "voice-jsx-ai";
-import { fishEar, fishTranscribe } from "voice-jsx-ai/fish";
+import { FishError, fishEar, fishTranscribe } from "voice-jsx-ai/fish";
 import { installDir } from "./config.ts";
+import { speakFish } from "./fish-speech.ts";
 import { customKey } from "./harness/custom-urls.ts";
 
 export const DICTATION_ROUTE = "/api/board/dictation";
@@ -20,13 +21,15 @@ const PER_PERSON = 3;
 const TERMS = ["GitHub", "Arpeh", "Claude", "ChatGPT"];
 
 /** `voice`: the Fish Audio voice the personal agent speaks with. `russianOnly`: answers in another language are left to the
- * browser's voice. `dictation: false`: the key only speaks, and dictation, which costs credit, stays with the browser. */
-type Speech = {
+ * browser's voice. `dictation: false`: the key only speaks, and dictation, which costs credit, stays with the browser.
+ * `speed`: another pace than 1, which only the paid model speaks. */
+export type Speech = {
   key: string;
   url?: string;
   reserve?: number;
   voice?: string;
   russianOnly?: boolean;
+  speed?: number;
   dictation?: boolean;
 };
 type Recording = {
@@ -55,10 +58,8 @@ export function speech(): Speech | null {
   }
 }
 
-/** The voice model that costs no credit, so it speaks whatever the balance is. */
-export const FREE_VOICE = "s2.1-pro-free";
 /** `unreadable`: the key is valid but has no permission to read the balance. */
-type Credit = "ready" | "low" | "refused" | "unreadable" | "unknown";
+export type Credit = "ready" | "low" | "refused" | "unreadable" | "unknown";
 /** A valid key without the permission for this one request; a wrong key is answered with 401. */
 const lacksScope = async (r: Response) =>
   r.status === 403 &&
@@ -312,31 +313,23 @@ export async function handleSpeechService(
     if (!unreadable && (answer?.status === 401 || answer?.status === 403))
       throw Error("Fish Audio did not accept this key. Nothing was saved.");
     if (unreadable) {
-      // The balance says nothing about this key, so it has to speak one word, which is free.
-      const word = await fetch(
-        (next.url ?? "https://api.fish.audio") + "/v1/tts",
-        {
-          method: "POST",
-          headers: {
-            Authorization: "Bearer " + next.key,
-            "Content-Type": "application/json",
-            model: FREE_VOICE,
-          },
-          body: JSON.stringify({
-            text: "Hello.",
-            format: "mp3",
-            ...(next.voice ? { reference_id: next.voice } : {}),
-          }),
-          signal: AbortSignal.timeout(10_000),
-        },
-      ).catch(() => null);
-      await word?.body?.cancel();
-      if (word && [400, 401, 403, 404].includes(word.status))
-        throw Error(
-          "Fish Audio does not let this key speak with the saved voice. Nothing was saved.",
+      // The balance says nothing about this key, so it has to speak one word, which costs nothing or a hundredth of a cent.
+      try {
+        await speakFish(
+          next,
+          "Hello.",
+          AbortSignal.timeout(12_000),
+          async () => "unreadable",
+          () => {},
         );
-      if (!word?.ok)
-        throw Error("Fish Audio did not answer. Nothing was saved; try again.");
+      } catch (error) {
+        throw Error(
+          error instanceof FishError &&
+            [400, 401, 403, 404].includes(error.status)
+            ? "Fish Audio does not let this key speak with the saved voice. Nothing was saved."
+            : "Fish Audio did not answer. Nothing was saved; try again.",
+        );
+      }
     } else if (!answer || (!answer.ok && answer.status !== 402))
       throw Error("Fish Audio did not answer. Nothing was saved; try again.");
     const temp = file + "." + crypto.randomUUID();

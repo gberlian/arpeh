@@ -33,6 +33,9 @@ export type VoiceAnswer = {
   /** Told by the board, not the page: the service's voice, and why the service gave no sound. */
   used?: string;
   service?: string;
+  /** The voice models that spoke, and dollars paid for the whole answer. */
+  model?: string;
+  cost?: number;
   why: (typeof REASONS)[number] | "unknown";
   /** How often a sound made the voice wait and it went on. */
   holds: number;
@@ -120,6 +123,8 @@ export function keepVoiceAnswer(o: {
   length: number;
   used?: string;
   service?: string;
+  model?: string;
+  cost?: number;
   heard?: Heard;
 }) {
   const h = o.heard,
@@ -138,6 +143,8 @@ export function keepVoiceAnswer(o: {
     voice: [...new Set(voices)].join(" + ") || "unknown",
     ...(o.used ? { used: o.used } : {}),
     ...(o.service ? { service: o.service } : {}),
+    ...(o.model ? { model: o.model } : {}),
+    ...(o.cost ? { cost: +o.cost.toFixed(6) } : {}),
     why,
     holds: number(h?.holds, 99),
     // A code of the browser, never free text of a conversation.

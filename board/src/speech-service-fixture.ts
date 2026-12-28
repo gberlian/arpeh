@@ -77,9 +77,11 @@ export function speechService() {
     terms: [] as string[],
     spoken: [] as string[],
     /** The voice and model each sentence was asked with. */
-    asked: [] as { voice?: string; model: string | null }[],
+    asked: [] as { voice?: string; model: string | null; speed?: number }[],
     /** Another status than 200 refuses to speak. */
     speaks: 200,
+    /** The free model alone: another status refuses, 0 never answers. */
+    free: 200,
     /** Refuses only these sentences, with status 503. */
     refuses: undefined as ((text: string) => boolean) | undefined,
     files: 0,
@@ -101,15 +103,23 @@ export function speechService() {
           ? undefined
           : new Response(null, { status: 400 });
       if (p === "/v1/tts") {
-        const { text, reference_id } = (await req
+        const { text, reference_id, prosody } = (await req
           .json()
           .catch(() => ({}))) as any;
         if (control.refuses?.(text)) return new Response(null, { status: 503 });
         if (control.speaks !== 200)
           return new Response(null, { status: control.speaks });
+        if (
+          req.headers.get("model") === "s3-pro-free" &&
+          control.free !== 200
+        ) {
+          if (!control.free) await Bun.sleep(9000);
+          return new Response(null, { status: control.free || 504 });
+        }
         control.asked.push({
           voice: reference_id,
           model: req.headers.get("model"),
+          speed: prosody?.speed,
         });
         control.spoken.push(text);
         return new Response(new Uint8Array(control.voice?.(text) ?? tone(3)), {

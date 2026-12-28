@@ -450,7 +450,7 @@ test("with the speech account low on credit the conversation goes on with the br
           await Bun.sleep(100);
         expect(fish.control.asked[0]).toEqual({
           voice: "a".repeat(32),
-          model: "s2.1-pro-free",
+          model: "s3-pro-free",
         });
         expect(fish.control.sockets.size).toBe(0);
         // A voice kept to Russian leaves English to the browser, and the screen and the record say so.
@@ -482,7 +482,7 @@ test("with the speech account low on credit the conversation goes on with the br
         for (let i = 0; i < 150 && fish.control.asked.length < 2; i++)
           await Bun.sleep(100);
         expect(fish.control.asked).toEqual(
-          Array(2).fill({ voice: "a".repeat(32), model: "s2.1-pro-free" }),
+          Array(2).fill({ voice: "a".repeat(32), model: "s3-pro-free" }),
         );
         const later = await page.evaluate(async () =>
           (await fetch("/api/board/voice-answers")).json(),
@@ -492,6 +492,9 @@ test("with the speech account low on credit the conversation goes on with the br
             (row: any) =>
               row.voice === "browser" && row.service === "not Russian",
           ),
+        ).toBe(true);
+        expect(
+          later.answers.some((row: any) => row.model === "s3-pro-free"),
         ).toBe(true);
         expect(errors).toEqual([]);
       },

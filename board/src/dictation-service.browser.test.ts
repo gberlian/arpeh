@@ -374,7 +374,7 @@ test("dictation keeps every word through faults, falls back to the browser and n
             (await fetch("/api/board/dictation")).json(),
           ),
         ).toEqual({ set: true, ready: false });
-        expect(fish.control.asked.at(-1)?.model).toBe("s2.1-pro-free");
+        expect(fish.control.asked.at(-1)?.model).toBe("s3-pro-free");
         await enter(KEY);
         await says("output", "It is saved");
         expect(kept()).toBe(KEY);

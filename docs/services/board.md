@@ -277,9 +277,11 @@ A quick model answers from the live state, and each sentence is voiced as soon a
 
 ![[../../board/src/harness/personal-talk.ts#handleTalk]]
 
-With a Fish Audio key, a sentence is spoken with the voice saved as `voice` in `speech.json` and the free model, whatever the balance is. Without a key, or when Fish Audio gives no sound, the browser speaks and the screen says so:
+With a Fish Audio key, a sentence is spoken with the voice saved as `voice` in `speech.json`. S3 Pro Free speaks it. When that model refuses or does not begin within 2.5 seconds, or the saved `speed` is not 1, the paid S3 Pro speaks the same sentence, unless the balance is down to the reserve:
 
-![[../../board/src/dictation-routes.ts#FREE_VOICE]]
+![[../../board/src/fish-speech.ts#speakFish]]
+
+Without a key, or when Fish Audio gives no sound, the browser speaks and the screen says so:
 
 ![[../../board/src/harness/personal-talk.ts#voiced]]
 
@@ -1250,7 +1252,7 @@ The browser's own recognition takes over without a key, when Fish Audio refuses,
 
 ![[../../board/src/dictation-routes.ts#creditOf]]
 
-The owner saves the key in Settings › Subscriptions › Dictation. It is kept in `speech.json` in the board's installation folder. A key without the permission to read the balance is saved once it has spoken one word with the free model.
+The owner saves the key in Settings › Subscriptions › Dictation. It is kept in `speech.json` in the board's installation folder. A key without the permission to read the balance is saved once it has spoken one word.
 
 ![[../../board/src/dictation-routes.ts#handleSpeechService]]
 

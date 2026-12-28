@@ -14,9 +14,10 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { jsx } from "jsx-ai/jsx-runtime";
-import { FishError, fishVoice } from "voice-jsx-ai/fish";
+import { FishError } from "voice-jsx-ai/fish";
 import { settings } from "../config.ts";
-import { FREE_VOICE, speech } from "../dictation-routes.ts";
+import { creditOf, speech } from "../dictation-routes.ts";
+import { speakFish } from "../fish-speech.ts";
 import { languageOf } from "./reply-language.ts";
 import { profiles } from "./chat-models.ts";
 import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
@@ -59,6 +60,7 @@ type Voiced = {
   mime?: string;
   service?: string;
   used?: string;
+  model?: string;
 };
 type Line = { text: string; voice: Promise<Voiced> };
 type Talk = {
@@ -76,6 +78,9 @@ type Talk = {
   heard?: boolean;
   service?: string;
   used?: string;
+  /** The voice models that spoke, and dollars paid for them. */
+  models: Set<string>;
+  cost: number;
   device: string;
 };
 const talks = new Map<string, Talk>();
@@ -97,27 +102,30 @@ export function sentences(text: string, ended: boolean) {
   return { done, rest };
 }
 
-/** Speaks with the model that costs nothing, so the balance does not matter. Without a key or an answer of the voice
+/** Speaks with S3 Pro, the free version first. Without a key or an answer of the voice
  * service the page reads the sentence with the browser's voice, and `service` says why. */
 async function voiced(
   text: string,
   russian: boolean,
   signal: AbortSignal,
+  billed: (dollars: number) => void,
 ): Promise<Voiced> {
   const own = speech();
   if (!own) return { service: "no key" };
   if (own.russianOnly && !russian) return { service: "not Russian" };
   try {
-    const made = await fishVoice({
-      apiKey: own.key,
-      baseUrl: own.url,
-      voice: own.voice,
-      model: FREE_VOICE,
-    }).speak(text, AbortSignal.any([signal, AbortSignal.timeout(8000)]));
+    const made = await speakFish(
+      own,
+      text,
+      signal,
+      () => creditOf(own),
+      billed,
+    );
     return {
-      audio: Buffer.from(made.bytes).toString("base64"),
+      audio: made.bytes.toString("base64"),
       mime: made.mime,
       used: own.voice ?? "default",
+      model: made.model,
     };
   } catch (error) {
     return {
@@ -135,7 +143,9 @@ function speak(talk: Talk, text: string) {
   else if (languageOf(text)) talk.russian = false;
   talk.lines.push({
     text,
-    voice: voiced(text, talk.russian, talk.stop.signal),
+    voice: voiced(text, talk.russian, talk.stop.signal, (dollars) => {
+      talk.cost += dollars;
+    }),
   });
 }
 
@@ -370,6 +380,7 @@ async function keepHeard(talk: Talk, heard?: Heard) {
   talk.heard = true;
   for (const began = Date.now(); !talk.over && Date.now() - began < 20_000;)
     await Bun.sleep(100);
+  await Promise.all(talk.lines.map((line) => line.voice));
   keepVoiceAnswer({
     person: talk.person,
     device: talk.device,
@@ -377,6 +388,8 @@ async function keepHeard(talk: Talk, heard?: Heard) {
     length: talk.lines.reduce((sum, line) => sum + line.text.length, 0),
     service: talk.service,
     used: talk.used,
+    model: [...talk.models].join(" + "),
+    cost: talk.cost,
     heard,
   });
 }
@@ -425,6 +438,8 @@ export async function handleTalk(
         over: false,
         error: "",
         stop: new AbortController(),
+        models: new Set(),
+        cost: 0,
         device: deviceOf(req.headers.get("user-agent") ?? ""),
       };
     talks.set(id, talk);
@@ -480,7 +495,8 @@ export async function handleTalk(
   const line = talk.lines[n];
   if (line) talk.given = true;
   if (line) {
-    const { used, ...voice } = await line.voice;
+    const { used, model, ...voice } = await line.voice;
+    if (model) talk.models.add(model);
     if (used) talk.used = used;
     else if (!talk.stop.signal.aborted) talk.service = voice.service;
     return Response.json({ text: line.text, ...voice });
