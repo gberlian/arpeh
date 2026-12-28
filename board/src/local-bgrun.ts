@@ -1,4 +1,5 @@
 /** The board is the only writer of preview state. The SDK owns the process and crash recovery. */
+import { processBirth } from "./process-identity.ts";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
@@ -131,6 +132,7 @@ function snapshot(st: ServiceState, row: Row): ServiceState {
           ? "stopped"
           : "crashed",
     pid: row.pid,
+    birth: processBirth(row.pid),
     startedAt: row.startedAt ?? st.startedAt,
     restarts: st.restarts + (changed ? 1 : 0),
   };

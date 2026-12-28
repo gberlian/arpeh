@@ -6,7 +6,7 @@ import { ensurePort } from "../project-port.ts";
 import {
   requestPreviewControl,
   activeServices,
-  killTree,
+  endService,
   serviceAlive,
   readSpecs,
   readState,
@@ -104,7 +104,7 @@ export async function serviceRestart(
         path.join(servicesDir(dir), `${n}.json`),
         JSON.stringify({ ...st, wanted: "up" }, null, 2),
       );
-    if (st?.pid) (await import("../services.ts")).killTree(st.pid);
+    endService(st);
     await sleep(1000);
   }
   return waitUp(dir, n);
@@ -140,7 +140,7 @@ export async function serviceControl(
           2,
         ),
       );
-    if (action === "stop" && st?.pid) killTree(st.pid);
+    if (action === "stop") endService(st);
     await sleep(1000);
   }
   return action === "stop" ? statusText(dir, name) : waitUp(dir, name);

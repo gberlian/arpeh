@@ -1,3 +1,4 @@
+import { processBirth, replyRuns } from "../process-identity.ts";
 import { withQuotes, type ChatQuote } from "../chat-quote-text.ts";
 import { QuoteError, settleQuotes } from "./chat-quotes.ts";
 import { traceText, traceValue, safePayload } from "./trace-privacy.ts";
@@ -190,6 +191,8 @@ type Turn = RouteState & {
   at: string;
   text: string;
   pid?: number;
+  /** When that program was born (process-identity.ts). */
+  birth?: string;
   answer?: string;
   error?: string;
   model?: string;
@@ -1347,14 +1350,6 @@ function chatConfig(
   };
 }
 
-function isAlive(pid: number) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
 /** Every poll lists all turns of a chat. A finished turn is parsed once and kept until its file changes. */
 const finishedTurns = new Map<string, { stamp: string; turn: Turn }>();
 function storedTurn(file: string): Turn | undefined {
@@ -1375,7 +1370,7 @@ function readTurn(dir: string, id: string): Turn | undefined {
   const turn = storedTurn(turnFile(dir, id));
   if (!turn || turn.answer !== undefined || turn.error) return turn;
   // The parent records the child PID immediately after spawning. A queued entry can also survive a board crash.
-  if (turn.pid ? !isAlive(turn.pid) : Date.now() - Date.parse(turn.at) > 5000) {
+  if (turn.pid ? !replyRuns(turn) : Date.now() - Date.parse(turn.at) > 5000) {
     return {
       ...turn,
       error: diskFull(dir)
@@ -2858,7 +2853,7 @@ export function queueProjectChat(
         cwd: checkoutPath(root, ray, id),
       },
     );
-    save(file, { ...turn, ...started });
+    save(file, { ...turn, ...started, birth: processBirth(started.pid) });
   } catch (error) {
     save(file, {
       ...turn,
@@ -3502,7 +3497,7 @@ export async function runProjectChatTurn(
     file = turnFile(dir, turnId);
   let turn = read<Turn>(file);
   // Do not finish a very fast turn before the board has saved the running process information.
-  for (let i = 0; turn && !turn.pid && !turn.error && i < 50; i++) {
+  for (let i = 0; turn && !turn.pid && !turn.error && i < 250; i++) {
     await Bun.sleep(20);
     turn = read<Turn>(file);
   }
@@ -3900,12 +3895,12 @@ export async function stopProjectChatTurn(
     const t = ended();
     if (t) return done(t);
     const acknowledged = !!read<StopRequest>(file)?.ack,
-      dead = !!turn.pid && !isAlive(turn.pid),
+      dead = !!turn.pid && !replyRuns(turn),
       waited = Date.now() - started;
     if (dead || (!acknowledged && waited > graceMs) || waited > finishMs) break;
     await Bun.sleep(poll);
   }
-  if (turn.pid) await killProcessTree(turn.pid);
+  if (turn.pid && replyRuns(turn)) await killProcessTree(turn.pid);
   // What its commands started on their own ends too.
   void sweepCommands().catch(() => {});
   const t = ended();
@@ -4129,7 +4124,7 @@ export function resumeInterruptedTurns(
       raw.error ||
       raw.resumedBy ||
       !raw.pid ||
-      isAlive(raw.pid)
+      replyRuns(raw)
     )
       continue;
     if (now - Date.parse(raw.at) > maxAgeMs) continue;

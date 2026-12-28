@@ -202,7 +202,8 @@ export const pidAlive = (pid: number | null | undefined) => {
 /** Whether the program this record names still runs, and not another one that got its number. */
 export const serviceAlive = (st: ServiceState | null | undefined): boolean =>
   !!st && stillRuns(st, st.startedAt ?? undefined);
-const endService = (st: ServiceState | null | undefined) => {
+/** Ends the program a record names, never another one that got its number. */
+export const endService = (st: ServiceState | null | undefined) => {
   if (st?.pid && serviceAlive(st)) killTree(st.pid);
 };
 
@@ -868,7 +869,7 @@ export class ServiceManager {
     const st: ServiceState = {
       name: spec.name,
       pid: child.pid ?? null,
-      birth: processBirth(child.pid),
+      birth: processBirth(child.pid ?? null),
       wanted: "up",
       status: "running",
       restarts,

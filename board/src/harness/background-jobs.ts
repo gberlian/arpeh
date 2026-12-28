@@ -94,8 +94,11 @@ export function runBackground(
   child.once("error", () => atomicWrite(env.HARNESS_JOB_EXIT, "1\n"));
   atomicWrite(
     fileFor(dir, id, "json"),
-    JSON.stringify({ ...job, pid: child.pid, birth: processBirth(child.pid) }) +
-      "\n",
+    JSON.stringify({
+      ...job,
+      pid: child.pid,
+      birth: processBirth(child.pid ?? null),
+    }) + "\n",
   );
   child.unref();
   return `started ${id} (pid ${child.pid}); check it with job_status ${id}`;
