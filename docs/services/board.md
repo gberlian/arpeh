@@ -237,7 +237,7 @@ The rings follow measured loudness: the person's travels inward, the agent's out
 
 ![[../../board/src/client/voice-shape.ts#loudness]]
 
-The press in the middle, or **Talk** beside the message box, starts a spoken conversation; the microphone is never opened before that. It lasts until it is ended. About 1.4 seconds without a new word end what the person says; speaking while the agent talks stops it:
+The press in the middle, or **Talk** beside the message box, starts a spoken conversation; the microphone is never opened before that. It lasts until it is ended. About 1.4 seconds without a new word end what the person says; the answer is then spoken to its last word. With the speech service, a loud sound holds the voice for a moment: a person who goes on speaking stops it, an echo or a noise does not. The voice of the browser is stopped by a press only, because the microphone cannot tell it from a person:
 
 ![[../../board/src/client/conversation.ts#createConversation]]
 
@@ -248,6 +248,14 @@ A quick model answers from the live state, and each sentence is voiced as soon a
 ![[../../board/src/harness/personal-talk.ts#ask]]
 
 ![[../../board/src/harness/personal-talk.ts#handleTalk]]
+
+How much of each spoken answer was played, by which voice and why it ended is kept without any words of the conversation, the last 500 answers:
+
+![[../../board/src/voice-answers.ts#keepVoiceAnswer]]
+
+The owner reads the last 100 on the Stats page; a teammate login cannot open them:
+
+![[../../board/src/voice-answers-page.ts#voiceSection]]
 
 ![[../../board/src/harness/project-chat-prompt.ts#projectMessageTool]]
 
