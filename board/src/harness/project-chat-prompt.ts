@@ -317,7 +317,7 @@ export function resultHelp(ray: string, projectId: string) {
     ray +
     "?project=" +
     projectId +
-    " and a document at /board/p/" +
+    "&pane=result and a document at /board/p/" +
     ray +
     "?doc=repo%3A" +
     projectId +

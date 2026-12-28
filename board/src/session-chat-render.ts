@@ -67,8 +67,10 @@ export function createChatMarkdown(
               loopback.has(url.hostname) &&
               isBoardPath(url.pathname) &&
               !(
-                boardTurn(url) &&
                 options.ownerPage &&
+                (boardTurn(url) ||
+                  (url.pathname.startsWith("/board/") &&
+                    loopback.has(options.ownerPage.hostname))) &&
                 !sameBoard(url, options.ownerPage)
               )
             )

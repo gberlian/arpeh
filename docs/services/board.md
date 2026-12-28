@@ -110,6 +110,18 @@ One function opens every item. What was read before is drawn from memory and the
 
 ![[../../board/src/client/workspace-legacy.tsx#openPlace]]
 
+A plain click on a link in a reply to a workspace, project, card or topic of this board opens it in the same page, and Back returns to the chat. Another site, another board and a click with Ctrl, Cmd or Shift open as the browser opens them.
+
+![[../../board/src/client/workspace-legacy.tsx#openChatLink]]
+
+![[../../board/src/client/workspace-legacy.tsx#openBoardLink]]
+
+A project's Result has the address `/board/p/<workspace>?project=<id>&pane=result`. It opens over the project, and closing it or Back returns to the address before it. In a reply, a link to the project that is already open, without `pane`, opens its Result too: older replies used that address for it.
+
+![[../../board/src/client/workspace-legacy.tsx#openAskedResult]]
+
+![[../../board/src/client/workspace-legacy.tsx#keepResultAddress]]
+
 ![[../../board/src/client/workspace-legacy.tsx#changeWorkspace]]
 
 Resting the cursor on a row reads what it opens.

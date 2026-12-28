@@ -8110,6 +8110,11 @@ export async function mountWorkspaceLegacy({
   let scopedChatProject = "";
   // The topic the address, a link or the picker asks for, until the chat list has it.
   let askedTopic = new URLSearchParams(location.search).get("topic") || "";
+  /** The project whose Result (?project=<id>&pane=result) opens as soon as the project is loaded. */
+  let askedResult =
+    !TASK_BOARD && new URLSearchParams(location.search).get("pane") === "result"
+      ? new URLSearchParams(location.search).get("project") || ""
+      : "";
   let pendingStart = "";
   // null until the board has said which chat is the workspace's own agent; empty when it has none.
   var workspaceAgentChat = TASK_BOARD || access ? "" : null;
@@ -12611,18 +12616,7 @@ export async function mountWorkspaceLegacy({
     // An address the owner named runs as itself (its own origin, its own data requests). The summary page runs no scripts
     // (its own policy), so it is framed as the board's origin: a site that allows only the board as its parent still
     // loads in it, and its file links open in a new tab.
-    const sandbox = access
-      ? new URL(href, location.href).origin === location.origin
-        ? ""
-        : "allow-scripts allow-forms allow-same-origin"
-      : "allow-scripts allow-forms" +
-        (microphone
-          ? " allow-same-origin"
-          : preview.named
-            ? " allow-same-origin allow-popups"
-            : summary
-              ? " allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-              : "");
+    const sandbox = previewSandbox(preview, microphone);
     return (
       <section
         class="delivery-preview"
@@ -12704,6 +12698,22 @@ export async function mountWorkspaceLegacy({
           </div>
         )}
       </section>
+    );
+  }
+  function previewSandbox(preview, microphone = false) {
+    if (access)
+      return new URL(preview.href, location.href).origin === location.origin
+        ? ""
+        : "allow-scripts allow-forms allow-same-origin";
+    return (
+      "allow-scripts allow-forms" +
+      (microphone
+        ? " allow-same-origin"
+        : preview.named
+          ? " allow-same-origin allow-popups"
+          : preview.key === OUTCOME_KEY
+            ? " allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+            : "")
     );
   }
   /** Refresh on the Result panel: reloads only its frame (the board page stays), disabled until the frame has loaded. */
@@ -13937,6 +13947,8 @@ export async function mountWorkspaceLegacy({
       refreshBoardTaskPanel();
       refreshProducedRequirements();
       openLinkedRequirement();
+      openAskedResult();
+      askedResult = "";
     } catch (error) {
       if (at === RAY) deliveryError = error.message;
     } finally {
@@ -14079,20 +14091,64 @@ export async function mountWorkspaceLegacy({
   }
   /** Owner 26 Dec: a workspace, a project or a card opens here, in its chat unless another tab is asked for. The page
    * stays, so nothing on the left moves and what was typed waits in the item it was typed in. */
-  function openBoardLink(href, pane = "chat") {
+  function openBoardLink(href, pane = "chat", fromReply = false) {
     const url = new URL(href, location.href),
-      next = url.origin === location.origin ? placeOf(url) : null;
+      next = url.origin === location.origin ? placeOf(url) : null,
+      asked = url.searchParams.get("pane") || "";
     if (
       !tree ||
       !next ||
-      !treeList.some((item) => item.ray === next.ray) ||
       (url.hash && !url.hash.startsWith("#turn-")) ||
+      !["", "chat", "result"].includes(asked) ||
       [...url.searchParams.keys()].some(
-        (key) => !["project", "card", "topic"].includes(key),
+        (key) => !["project", "card", "topic", "pane"].includes(key),
       )
     )
       return false;
-    openPlace(next, { pane, topic: url.searchParams.get("topic") || "" });
+    // A project that moved keeps its ID, so an older link opens it where it is now.
+    const home = treeList.find((item) =>
+      next.project
+        ? item.projects.some((project) => project.id === next.project)
+        : item.ray === next.ray,
+    );
+    if (!home) return false;
+    if (home.ray !== next.ray) {
+      next.ray = home.ray;
+      url.pathname = "/board/p/" + encodeURIComponent(home.ray);
+    }
+    const now = place(),
+      same = ["ray", "project", "card"].every((key) => now[key] === next[key]),
+      open = deliveryData?.projects.find((item) => item.id === next.project),
+      // Until 28 Dec agents gave a project's own address as its Result's. Where that project is open already, such a
+      // link in a reply can only mean the Result.
+      older =
+        fromReply &&
+        same &&
+        !asked &&
+        !url.hash &&
+        !next.card &&
+        !next.topic &&
+        !personalOpen &&
+        !parallelChats.find((chat) => chat.id === activeChat)?.topic &&
+        !!open &&
+        projectPreview(open)?.key === OUTCOME_KEY;
+    if (next.project && (asked === "result" || older)) {
+      if (!same) {
+        openPlace(next, { pane });
+        // The project and its Result are one step, so one Back returns to the chat the link was in.
+        history.replaceState(
+          { ...history.state, boardModal: true },
+          "",
+          placeUrl(next, { pane: "result" }),
+        );
+      }
+      askResult(next.project);
+      return true;
+    }
+    openPlace(next, {
+      pane: asked || pane,
+      topic: url.searchParams.get("topic") || "",
+    });
     if (url.hash) {
       history.replaceState(history.state, "", url);
       linkedTurnShown = chatSignature = "";
@@ -14142,20 +14198,29 @@ export async function mountWorkspaceLegacy({
       item = ["ray", "project", "card"].every((key) => now[key] === next[key]);
     // Closing a window over the personal agent leaves its conversation running.
     if (personal && item && personalOpen) return;
+    // Forward opens the Result window again.
+    const result =
+      history.state?.boardModal && url.searchParams.get("pane") === "result"
+        ? next.project
+        : "";
     if (
       same &&
       pane === paneName() &&
       personal === (personalOpen || personalOpening)
-    )
+    ) {
+      if (result) askResult(result);
       return;
+    }
     if (!personal || !item) openPlace(next, { push: false, topic, pane });
     if (personal) void openPersonal({ push: false });
+    if (result) askResult(result);
   });
   function openPlace(
     next,
     { push = true, pane = "chat", topic = next?.topic || "" } = {},
   ) {
     if (TASK_BOARD || access || !next) return;
+    askedResult = "";
     closeList();
     cancelChatDictation();
     composerState().text = chatText.value;
@@ -15915,7 +15980,15 @@ export async function mountWorkspaceLegacy({
   }
   function openChatLink(event, link) {
     const target = boardDecision(new URL(link.href), new URL(location.href));
-    if (!target) return openChatDocument(event, link);
+    if (!target) {
+      // Owner 28 Dec: a workspace, project, card, topic or Result of this board opens in this page, as the tree opens it.
+      if (
+        !openChatDocument(event, link) &&
+        openBoardLink(link.href, "chat", true)
+      )
+        event.preventDefault();
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     void openDecision(target.ray, target.id, false, false, true);
@@ -16138,17 +16211,63 @@ export async function mountWorkspaceLegacy({
       if (panelCard === session) area.textContent = error.message;
     }
   }
+  function askResult(projectId) {
+    askedResult = projectId;
+    openAskedResult();
+  }
+  function openAskedResult() {
+    const id = askedResult;
+    if (
+      !id ||
+      workspaceView ||
+      id !== selectedProject ||
+      !deliveryData?.projects.some((project) => project.id === id)
+    )
+      return;
+    askedResult = "";
+    openSummaryReader(id);
+  }
+  /** The open Result window has an address of its own; Back, or closing it, returns to the address before it. */
+  function keepResultAddress() {
+    if (TASK_BOARD) return;
+    const here = new URL(location.href).searchParams,
+      at = { ...place(), topic: here.get("topic") || "" },
+      address = placeUrl(at, { pane: "result" });
+    if (history.state?.boardModal)
+      return history.replaceState(history.state, "", address);
+    if (here.get("pane") === "result")
+      history.replaceState(history.state, "", placeUrl(at));
+    history.pushState({ ...history.state, boardModal: true }, "", address);
+  }
   // The summary page in the reader (owner 7 Dec: "it can be opened in modal"): the same page at full size, live, with
   // Edit as its one action.
   function openSummaryReader(projectId) {
-    const frame = rpm.querySelector(".delivery-preview[data-summary] iframe");
-    if (!frame) return;
-    const session = { summaryView: projectId };
+    const project = deliveryData?.projects.find(
+      (item) => item.id === projectId,
+    );
+    if (!project) return;
+    const result = projectPreview(project),
+      session = { summaryView: projectId },
+      title = project.title || "Result";
+    keepResultAddress();
     beginPanel(session);
+    if (result?.key !== OUTCOME_KEY) {
+      panelRender(
+        <div class="pcard">
+          <h2>{title}</h2>
+          <p>This project has no Result page yet.</p>
+        </div>,
+      );
+      showPanel();
+      return;
+    }
     panel.classList.add("wide");
-    const title =
-      deliveryData?.projects.find((item) => item.id === projectId)?.title ||
-      "Result";
+    // The panel's own frame when it is drawn: after an edit its address names the new version.
+    const source = () =>
+      rpm
+        .querySelector('[data-open-summary="' + projectId + '"]')
+        ?.closest(".delivery-preview")
+        ?.querySelector("iframe")?.src || result.href;
     panelRender(
       <div class="pcard summary-reader">
         <h2 key="title">{title}</h2>
@@ -16183,7 +16302,7 @@ export async function mountWorkspaceLegacy({
           ) : null}
           <a
             key="open"
-            href={frame.src}
+            href={source()}
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -16214,8 +16333,8 @@ export async function mountWorkspaceLegacy({
         ...tradNodes(
           <iframe
             title={title}
-            src={frame.src}
-            sandbox={frame.getAttribute("sandbox") || ""}
+            src={source()}
+            sandbox={previewSandbox(result)}
           />,
         ),
       );
