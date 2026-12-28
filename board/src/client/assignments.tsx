@@ -9,7 +9,7 @@ const url = (ray: string) =>
   "/api/rays/" + encodeURIComponent(ray) + "/assignments";
 const key = (ray: string, me: string) => "assignment-sound:" + ray + ":" + me;
 let audio: AudioContext | undefined;
-function enable() {
+export function enable() {
   try {
     audio ??= new AudioContext();
     void audio.resume().catch(() => {});
@@ -42,7 +42,7 @@ function sound(ray: string, me: string, strip = false) {
     </button>
   );
 }
-function chime(pref: string, event: string) {
+export function chime(pref: string, event: string) {
   const play = () => {
     if (
       !audio ||

@@ -227,6 +227,8 @@ export function mountTree(options: {
   /** Whether the personal agent is open; null where the person has none. */
   personal?: () => boolean | null;
   openPersonal?: () => void;
+  /** Notifications the person has not seen. */
+  notices?: () => number;
   go: (place: Place) => void;
   near: (place: Place) => void;
   /** Whether the chat of the open item is on screen. */
@@ -339,6 +341,7 @@ export function mountTree(options: {
       ),
       needs = options.needs?.() ?? 0,
       personal = options.personal?.() ?? null,
+      notices = options.notices?.() ?? 0,
       sign = JSON.stringify([
         rows,
         at,
@@ -347,15 +350,18 @@ export function mountTree(options: {
         options.canCreate(),
         needs,
         personal,
+        notices,
       ]);
     if (sign === drawn) return;
     drawn = sign;
     // While the tree is out of sight its button carries the total.
-    if (total) toggle.dataset.unread = short(total);
+    if (total + notices) toggle.dataset.unread = short(total + notices);
     else delete toggle.dataset.unread;
     toggle.setAttribute(
       "aria-label",
-      "Workspaces and projects" + (total ? ", " + newText(total) : ""),
+      "Workspaces and projects" +
+        (total ? ", " + newText(total) : "") +
+        (notices ? ", " + notices + " notifications" : ""),
     );
     render(
       <>
@@ -368,6 +374,14 @@ export function mountTree(options: {
             aria-pressed={String(personal)}
           >
             Personal agent
+            {notices ? (
+              <small
+                data-notices=""
+                aria-label={notices + " new notifications"}
+              >
+                {short(notices)}
+              </small>
+            ) : null}
           </button>
         ) : null}
         <input

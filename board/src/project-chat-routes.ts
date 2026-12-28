@@ -1,4 +1,5 @@
 import { ownerTerminal, sessionPath } from "./harness/interactive.ts";
+import { told } from "./notices.ts";
 import { memberName, memberAuthor } from "./people.ts";
 import { validName } from "./projects.ts";
 import { answerByRevision } from "./conditional.ts";
@@ -173,20 +174,27 @@ export async function handleProjectChats(
       if (once.error) throw new ChatError(once.error, 400);
       return Response.json(
         {
-          ...queueProjectChat(root, ray, id, {
-            id: input.id,
-            text: input.text,
-            uploads: parseChatImages(input.images),
-            quotes: input.quotes,
-            resumeTurnId: input.resumeTurnId,
-            via: input.via,
-            page: new URL(req.url).origin,
-            by: memberName(req),
-            author: memberAuthor(req),
-            ownerAccess: privateOwner,
-            queue: true,
-            ...once.pick,
-          }),
+          ...told(
+            queueProjectChat(root, ray, id, {
+              id: input.id,
+              text: input.text,
+              uploads: parseChatImages(input.images),
+              quotes: input.quotes,
+              resumeTurnId: input.resumeTurnId,
+              via: input.via,
+              page: new URL(req.url).origin,
+              by: memberName(req),
+              author: memberAuthor(req),
+              ownerAccess: privateOwner,
+              queue: true,
+              ...once.pick,
+            }),
+            req,
+            root,
+            ray,
+            id,
+            input.text,
+          ),
           ...once.echo,
         },
         { status: 202 },

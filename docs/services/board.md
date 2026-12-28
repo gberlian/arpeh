@@ -231,6 +231,18 @@ A task takes along the files it names. The receiving chat, also one on a connect
 
 A file added on the voice screen waits there and goes with the next spoken words. The window to choose a file does not end the conversation, although it covers the page on a phone. Spoken words that come with a file go to the regular agent, because the quick one cannot open files.
 
+The personal agent also shows notifications: a decision assigned to the person, their name after an @ in a message, and messages in chats and of teammates they follow. Whoever writes in a chat follows it until they stop. The message is sent first and the others are told afterwards, without a model:
+
+![[../../board/src/notices.ts#tell]]
+
+Only the place of a message is kept. Its words, and whether the person may still read them, are looked up each time the list is shown:
+
+![[../../board/src/notices.ts#noticesFor]]
+
+The owner also sees the notifications of a connected board, and what is marked as seen here is marked there:
+
+![[../../board/src/remote-notices.ts#withRemote]]
+
 It fills both panes; the tree stays. The address carries `personal=1`, so Back, Forward and a reload return to it. **Voice** and **Text** only change what is shown, so a running conversation, the draft and the history stay:
 
 ![[../../board/src/client/personal-screen.ts#mountPersonalScreen]]

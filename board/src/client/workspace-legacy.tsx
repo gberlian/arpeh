@@ -10,6 +10,7 @@ import {
 } from "./topics.tsx";
 import { clock, silent, watchCommand, showOutput } from "./live-command";
 import { watchAssignments, assignPicker } from "./assignments";
+import { mountMentions, watchNotices } from "./notices";
 import { readUploads, showUploads } from "./uploads";
 import { CommitList } from "./pane-parts";
 import { documentSummary, plainText } from "./document-summary";
@@ -18658,6 +18659,25 @@ export async function mountWorkspaceLegacy({
   const assignments = watchAssignments(RAY, (id) =>
     openDecision(RAY, id, false, false, true),
   );
+  const notices =
+    access || TASK_BOARD || window.__arpehMe?.projectId
+      ? null
+      : watchNotices({
+          openLink(href) {
+            history.pushState({ pane: "chat" }, "", href);
+            dispatchEvent(
+              new PopStateEvent("popstate", { state: history.state }),
+            );
+          },
+          openDecision: (ray, id) => openDecision(ray, id, false, false, true),
+          post: projectAction,
+          talking: () => conversation.on(),
+          chat: () =>
+            personalOpen || !activeChat ? "" : RAY + "/" + activeChat,
+          changed: () => tree?.paint(),
+        });
+  // The personal conversation is private, so nobody can be called into it.
+  if (notices) mountMentions(chatText, () => (personalOpen ? "" : RAY));
   // Browser notifications for turn ends and failed checks (see turn-notify-client.ts).
   const notifyBell = document.getElementById("notify-bell");
   const NOTIFY_KEY = "apetown-notify";
@@ -18843,6 +18863,7 @@ export async function mountWorkspaceLegacy({
       personal: () =>
         access || window.__arpehMe?.projectId ? null : personalOpen,
       openPersonal: () => void openPersonal(),
+      notices: () => notices?.unseen() ?? 0,
       reading: () => !personalOpen && chatOnScreen(activeChat),
     });
   load(true);

@@ -3418,6 +3418,16 @@ export function startQueuedTurn(
       if (error instanceof ChatError && error.status === 409) return false;
       throw error;
     }
+    // A link or a notice about a message that joined the first one still finds its words.
+    if (items.length > 1)
+      save(path.join(dir, "joined.json"), {
+        ...read<Record<string, string>>(path.join(dir, "joined.json")),
+        ...Object.fromEntries(
+          items
+            .slice(1)
+            .flatMap((item) => (item.id ? [[item.id, input.id]] : [])),
+        ),
+      });
     for (const file of files)
       rmSync(path.join(queuedDir(dir), file), { force: true });
     return true;

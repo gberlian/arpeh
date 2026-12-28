@@ -103,7 +103,7 @@ export async function remoteJson(
     );
   return data;
 }
-async function remoteWorkspaces(board: RemoteBoard): Promise<string[]> {
+export async function remoteWorkspaces(board: RemoteBoard): Promise<string[]> {
   try {
     return ((await remoteJson(board.url, "/api/board/projects")).projects ?? [])
       .map((p: any) => String(p.ray ?? ""))
