@@ -1,3 +1,4 @@
+import { explainRequirements } from "./board-validator.ts";
 import { saveTaskArea } from "./board-tasks.ts";
 import { sortRequirements } from "./board-validator.ts";
 import { boardTasks, saveBoardTask } from "./board-tasks.ts";
@@ -469,6 +470,60 @@ test("a longer project's requirements get a part once; a chosen part stays and k
     await expect(
       saveTaskArea(root, ray, project.id, mine.id, " "),
     ).rejects.toThrow("Enter a part");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("older tests are explained several at a time; a written explanation stays and a guessed command gets none", async () => {
+  const root = realpathSync(
+    mkdtempSync(path.join(tmpdir(), "apetown-validator-")),
+  );
+  try {
+    const ray = "explain-test",
+      project = await workspace(root, ray);
+    const add = (text: string, more: Partial<BoardTask> = {}) => {
+      const task = addBoardTask(root, ray, project.id, {
+          id: randomUUID(),
+          text,
+        }),
+        run = { at: task.at, exit: 0, output: "ok" };
+      return saveBoardTask(root, ray, {
+        ...task,
+        script: "echo ok",
+        verdict: run,
+        runs: [run],
+        ...more,
+      }).id;
+    };
+    const old = Array.from({ length: 12 }, (_, i) => add("Old " + i)),
+      mine = add("Mine", { proves: "My own words." }),
+      guess = {
+        at: "2026-12-01T00:00:00Z",
+        exit: 1,
+        output: "missing: src/a.ts",
+      },
+      guessed = add("Guessed", { verdict: guess, runs: [guess] });
+    const asked: number[] = [];
+    const ask = async (
+      _root: string,
+      _ray: string,
+      list: { number: number }[],
+    ) => {
+      asked.push(list.length);
+      return JSON.stringify(
+        Object.fromEntries(list.map(({ number }) => [number, "It prints ok."])),
+      );
+    };
+    expect(await explainRequirements(root, ray, project.id, ask)).toBe(12);
+    expect(await explainRequirements(root, ray, project.id, ask)).toBe(0);
+    expect(asked).toEqual([10, 2]);
+    const proves = (id: string) => boardTask(root, ray, project.id, id).proves;
+    expect(old.map(proves)).toEqual(old.map(() => "It prints ok."));
+    expect([proves(mine), proves(guessed)]).toEqual([
+      "My own words.",
+      undefined,
+    ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
