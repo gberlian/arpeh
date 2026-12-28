@@ -1,0 +1,108 @@
+/** A saved process number alone proves nothing: numbers are used again, and inside bgrun's isolation they restart from 1
+ * whenever the board restarts. A record therefore also keeps when its program was born, and only that program counts. */
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+
+export type SavedProcess = {
+  pid?: number | null;
+  /** From processBirth. It names its own process number, so it never vouches for another one. */
+  birth?: string;
+};
+type Seen = { birth: string; started: () => number };
+/** null: that program has ended or belongs to another account. undefined: this computer cannot tell. */
+type Look = Seen | null | undefined;
+
+const hasProc = process.platform === "linux" && existsSync("/proc/self/stat");
+let bootId: string | undefined;
+function boot() {
+  try {
+    bootId ??= readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+  } catch {
+    bootId = "";
+  }
+  return bootId;
+}
+function viaProc(pid: number): Look {
+  let line: string;
+  try {
+    line = readFileSync("/proc/" + pid + "/stat", "latin1");
+  } catch {
+    return null;
+  }
+  // The name in brackets may itself hold spaces and brackets.
+  const rest = line.slice(line.lastIndexOf(")") + 2).split(" ");
+  if (rest[0] === "Z" || rest[0] === "X") return null;
+  const ticks = Number(rest[19]);
+  return {
+    birth: pid + "@" + boot() + ":" + ticks,
+    started: () =>
+      (Number(
+        /^btime ([0-9]+)$/m.exec(readFileSync("/proc/stat", "utf8"))?.[1],
+      ) +
+        ticks / 100) *
+      1000,
+  };
+}
+/** ps costs a few milliseconds and chats are polled, so an answer is kept for a second. */
+const recent = new Map<number, { until: number; look: Look }>();
+function viaPs(pid: number): Look {
+  const known = recent.get(pid);
+  if (known && known.until > performance.now()) return known.look;
+  const r = spawnSync("ps", ["-p", String(pid), "-o", "stat=,lstart="], {
+    encoding: "utf8",
+    timeout: 3000,
+    env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
+  });
+  const [state = "", ...when] = (r.stdout ?? "").trim().split(/ +/),
+    at = Date.parse(when.join(" ") + " UTC");
+  let look: Look;
+  if (state.startsWith("Z") || (!state && r.status === 1)) look = null;
+  else if (Number.isFinite(at))
+    look = { birth: pid + "@" + at / 1000, started: () => at };
+  if (recent.size > 500) recent.clear();
+  recent.set(pid, { until: performance.now() + 1000, look });
+  return look;
+}
+const look = (pid: number): Look =>
+  hasProc
+    ? viaProc(pid)
+    : process.platform === "win32"
+      ? undefined
+      : viaPs(pid);
+
+let own: string | undefined;
+/** What to save beside a process number. Undefined where this computer cannot tell (Windows). */
+export function processBirth(
+  pid: number | null | undefined = process.pid,
+): string | undefined {
+  if (!pid || pid <= 0) return undefined;
+  if (pid === process.pid) return (own ??= look(pid)?.birth);
+  return look(pid)?.birth;
+}
+
+/** Clocks and ps round to a second, and a record may be stamped just before its program starts. */
+const SLACK_MS = 5000;
+/** Whether the program a record names is still running. `at` is when the record was made: without a saved birth, a program
+ * that started later is another one that got the same number. Where nothing can be read, the number alone decides. */
+export function stillRuns(
+  saved: SavedProcess | null | undefined,
+  at?: string | number,
+): boolean {
+  const pid = saved?.pid;
+  if (!pid || !Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EPERM") return false;
+    // The board and everything it starts share one account, and Linux lets an account signal its own programs.
+    if (hasProc) return false;
+  }
+  const seen = look(pid);
+  if (seen === null) return false;
+  if (!seen) return true;
+  if (saved.birth?.startsWith(pid + "@")) return saved.birth === seen.birth;
+  const made = typeof at === "string" ? Date.parse(at) : at;
+  if (made === undefined || !Number.isFinite(made)) return true;
+  const started = seen.started();
+  return !(started > made + SLACK_MS);
+}
