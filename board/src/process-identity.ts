@@ -43,7 +43,8 @@ function viaProc(pid: number): Look {
       1000,
   };
 }
-/** ps costs a few milliseconds and chats are polled, so an answer is kept for a second. */
+/** ps costs up to 20 ms and the board asks about every running reply each second. A found program is therefore remembered
+ * for 30 s: stillRuns notices its end at once without ps, and macOS gives a number again only after all others. */
 const recent = new Map<number, { until: number; look: Look }>();
 function viaPs(pid: number): Look {
   const known = recent.get(pid);
@@ -60,7 +61,7 @@ function viaPs(pid: number): Look {
   else if (Number.isFinite(at))
     look = { birth: pid + "@" + at / 1000, started: () => at };
   if (recent.size > 500) recent.clear();
-  recent.set(pid, { until: performance.now() + 1000, look });
+  recent.set(pid, { until: performance.now() + (look ? 30_000 : 1000), look });
   return look;
 }
 const look = (pid: number): Look =>
