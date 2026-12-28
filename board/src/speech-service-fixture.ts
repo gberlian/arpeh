@@ -93,7 +93,7 @@ export function speechService() {
       if (p === "/v1/tts") {
         const { text } = (await req.json().catch(() => ({}))) as any;
         control.spoken.push(text);
-        return new Response(control.voice?.(text) ?? tone(3), {
+        return new Response(new Uint8Array(control.voice?.(text) ?? tone(3)), {
           headers: { "content-type": "audio/mpeg" },
         });
       }
