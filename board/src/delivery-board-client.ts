@@ -182,7 +182,7 @@ export const DELIVERY_BOARD_CSS = `
 .task-lane.failing h3 { color:var(--fail); }
 .task-lane.passing h3 { color:var(--pass); }
 .task-lane.turn-failures { grid-column:1 / -1; }
-.product-parts { grid-column:1 / -1; min-width:0; }
+.product-parts { grid-column:1 / -1; min-width:0; } .project-below { margin-top:22px; }
 .product-part { border-top:1px solid var(--rule); padding:2px 0; }
 .part-head { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px 14px; width:100%; height:auto; padding:9px 0; border:0; background:none; color:var(--text); font:inherit; text-align:left; white-space:normal; cursor:pointer; }
 .part-head > small { color:var(--soft); white-space:nowrap; }

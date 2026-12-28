@@ -121,7 +121,7 @@ export function scopedRequirements(
           entry.name.endsWith(".json") &&
           DELIVERY_ID.test(entry.name.slice(0, -5)),
       )
-      .slice(0, 100)
+      .slice(0, 1000)
       .flatMap((entry) => {
         try {
           const file = path.join(expected, entry.name),
@@ -142,6 +142,18 @@ export function scopedRequirements(
               name:
                 typeof task.name === "string"
                   ? task.name.slice(0, 40)
+                  : undefined,
+              area:
+                typeof task.area === "string"
+                  ? task.area.slice(0, 40)
+                  : undefined,
+              plan:
+                typeof task.plan === "string"
+                  ? task.plan.slice(0, 600)
+                  : undefined,
+              proves:
+                typeof task.proves === "string"
+                  ? task.proves.slice(0, 600)
                   : undefined,
               text: task.text.slice(0, 4000),
               detail:

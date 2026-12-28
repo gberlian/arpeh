@@ -35,7 +35,7 @@ export type Change = {
 export type Lanes = {
   failing: number;
   passing: number;
-  inbox: number;
+  unbuilt: number;
   unknown: number;
 };
 
