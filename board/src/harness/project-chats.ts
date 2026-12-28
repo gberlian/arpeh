@@ -1,3 +1,4 @@
+import { serviceCommand } from "../approved-services.ts";
 import { processBirth, replyRuns } from "../process-identity.ts";
 import { withQuotes, type ChatQuote } from "../chat-quote-text.ts";
 import { QuoteError, settleQuotes } from "./chat-quotes.ts";
@@ -2845,6 +2846,7 @@ export function queueProjectChat(
           {
             ...process.env,
             ...workerChannel(),
+            ...serviceCommand(path.join(root, ray)),
             APETOWN_PIN_SUBSCRIPTIONS: "1",
             APETOWN_CLAUDE_SUBSCRIPTION: subscriptionInUse("claude", ray),
           },

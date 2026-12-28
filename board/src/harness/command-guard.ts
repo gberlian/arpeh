@@ -523,8 +523,9 @@ const places = () => [
   "/opt/homebrew/bin",
   "/usr/local/bin",
 ];
+/** None for an isolated board: no service outside is visible to it, so none can be ended by mistake. */
 const bgrunProgram = () =>
-  places()
+  (process.env.BGRUN_CONTROL ? [] : places())
     .map((dir) => path.join(dir, "bgrun"))
     .find((file) => existsSync(file));
 const bgrunEnv = () => ({ ...process.env, PATH: places().join(":") });

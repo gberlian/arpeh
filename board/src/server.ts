@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { startApprovedServices } from "./services-tab.ts";
 import { sweepCommands } from "./harness/command-guard.ts";
 import { boardTree } from "./board-tree.ts";
 import {
@@ -243,6 +244,7 @@ const chatPlaces = () => [
 if (process.env.APETOWN_AGENTS !== "off") {
   // Project services (.board/services.json) run as the board's children on the project's port and are kept alive.
   startServiceManager(s.root, config.features);
+  startApprovedServices(s.root, () => projectNames(s.root));
   // Owner 22 Dec: this start is the restart new turns waited for; they start now, and each minute any that arrived late.
   endHold(s.root);
   // Owner 27 Dec: what the commands of a stopped or dead reply left running ends too.

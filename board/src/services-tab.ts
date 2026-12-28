@@ -1,6 +1,13 @@
 /** The Services tab (owner 30 Nov: "we should probably have a tab for them to track all processes relevant to this
  * project running with bgrun"): every bgrun process whose folder or command lies in the project's folder or its repos,
  * or whose name carries the project's name. */
+import {
+  answerRequest,
+  approvedControl,
+  isolated,
+  passOnRequests,
+  type ApprovedService,
+} from "./approved-services.ts";
 import { spawnSync } from "node:child_process";
 import { execFileOff } from "./off-thread.ts";
 import { homedir } from "node:os";
@@ -25,6 +32,8 @@ export type BgProc = {
   command?: string;
   timestamp?: string;
   env?: Record<string, string>;
+  group?: string | null;
+  /** bgrun lets this isolated board restart it. */ approved?: true;
 };
 export type ServiceRow = {
   backend?: "bgrun";
@@ -39,8 +48,56 @@ export type ServiceRow = {
   restarts?: number;
   lastExit?: string | null;
   separateLogs?: boolean;
+  approved?: true;
   /** The server port this ssh forward leads to: no app runs here. */ forward?: number;
 };
+
+const asProc = (s: ApprovedService): BgProc => ({
+  name: s.name,
+  status: s.status,
+  pid: s.pid ?? undefined,
+  directory: s.cwd,
+  timestamp: s.startedAt ?? undefined,
+  group: s.group,
+  approved: true,
+  ...(s.ports[0] ? { env: { PORT: String(s.ports[0]) } } : {}),
+});
+/** In the form of bgrun --json. Without an answer the list the board already has stays. */
+const approvedList = () =>
+  approvedControl.list().then(
+    (rows) => ({ stdout: JSON.stringify(rows.map(asProc)) }),
+    (error) => {
+      console.error("Approved services:", (error as Error).message);
+      return { stdout: "no answer" };
+    },
+  );
+/** A workspace controls the approved services it shows. */
+const belongsTo = (root: string, ray: string) => (s: ApprovedService) =>
+  servicesFor(ray, projectDirs(root, ray), [asProc(s)]).length > 0;
+/** Passes on what replies and their commands ask for. */
+export function startApprovedServices(root: string, names: () => string[]) {
+  if (!isolated()) return;
+  setInterval(() => {
+    for (const ray of names())
+      void passOnRequests(
+        path.join(root, ray),
+        approvedControl,
+        belongsTo(root, ray),
+      ).catch((error) =>
+        console.error("Service request:", ray, (error as Error).message),
+      );
+  }, 500).unref?.();
+}
+export async function restartApproved(root: string, ray: string, name: string) {
+  const answer = await answerRequest(
+    approvedControl,
+    { action: "restart", name, expires: 0 },
+    belongsTo(root, ray),
+  );
+  listCache = null;
+  if (!answer.ok) throw Error(answer.text);
+  return answer.text;
+}
 
 let listCache: { at: number; rows: BgProc[] } | null = null;
 let listing = false;
@@ -56,7 +113,7 @@ const bgrunExe = () =>
 export function bgrunList(now = Date.now()): BgProc[] {
   if (listCache && now - listCache.at < 30_000) return listCache.rows;
   const exe = bgrunExe();
-  if (process.env.NODE_ENV === "test") {
+  if (process.env.NODE_ENV === "test" && !isolated()) {
     const r = spawnSync(exe, ["--json"], {
       encoding: "utf8",
       windowsHide: true,
@@ -73,10 +130,10 @@ export function bgrunList(now = Date.now()): BgProc[] {
   }
   if (!listing) {
     listing = true;
-    void execFileOff(exe, ["--json"], {
-      timeout: 20_000,
-      maxBuffer: 1 << 26,
-    }).then(({ stdout: out }) => {
+    const asked = isolated()
+      ? approvedList()
+      : execFileOff(exe, ["--json"], { timeout: 20_000, maxBuffer: 1 << 26 });
+    void asked.then(({ stdout: out }) => {
       listing = false;
       let rows: BgProc[] = listCache?.rows ?? [];
       try {
@@ -193,6 +250,7 @@ export function servicesFor(
     .filter((p) => {
       const dir = p.directory || p.workdir || "";
       return (
+        (p.approved && p.group === ray) ||
         word.test(p.name) ||
         (dir && dirs.some((d) => inside(dir, d))) ||
         cmdHit(p.command || "")
@@ -207,6 +265,7 @@ export function servicesFor(
       command: (p.command || "").slice(0, 300),
       address: serviceAddress(p, ports),
       forward: forwardedPort(p.command),
+      ...(p.approved ? { approved: true as const } : {}),
     }))
     .sort(
       (a, b) =>
@@ -277,6 +336,12 @@ export async function bgrunLogs(
   name: string,
   stream: "stdout" | "stderr" | "history",
 ) {
+  if (isolated()) {
+    if (stream === "history")
+      return "History is kept outside this board. Open Output or Errors.";
+    const text = (await approvedControl.logs(name, { lines: 100 }))[stream];
+    return text.replace(/\[[0-?]*[ -/]*[@-~]/g, "").trim();
+  }
   const flags = stream === "history" ? [] : [`--log-${stream}`];
   const result = await execFileOff(
     bgrunExe(),

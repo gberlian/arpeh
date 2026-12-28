@@ -1,10 +1,14 @@
+import { handleServicesApi } from "./services-api.ts";
+import { projectServices } from "./services-tab.ts";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   askBoard,
   passOnRequests,
+  serviceCommand,
+  setApprovedControl,
   type ApprovedControl,
   type ApprovedService,
 } from "./approved-services.ts";
@@ -42,6 +46,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   clearInterval(loop);
+  setApprovedControl();
   rmSync(workspace, { recursive: true, force: true });
 });
 const left = () =>
@@ -76,4 +81,52 @@ test("a request nobody took is withdrawn, not carried out later", async () => {
   await Bun.sleep(100);
   expect(restarted).toEqual([]);
   expect(left()).toEqual([]);
+});
+
+test("a script asks through the command its reply was given", async () => {
+  expect(serviceCommand(workspace)).toEqual({});
+  setApprovedControl(control);
+  board();
+  const run = async (words: string) => {
+    const p = Bun.spawn(["bash", "-c", "$ARPEH_SERVICE " + words], {
+      env: { ...process.env, ...serviceCommand(workspace) },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [out, err] = await Promise.all([
+      new Response(p.stdout).text(),
+      new Response(p.stderr).text(),
+    ]);
+    return [await p.exited, (out + err).trim()];
+  };
+  expect(await run("restart shop")).toEqual([
+    0,
+    "shop: running, started 2026-12-28T00:00:00.000Z",
+  ]);
+  expect((await run("restart mail"))[0]).toBe(1);
+  expect((await run("stop shop"))[0]).toBe(2);
+  expect(restarted).toEqual(["shop"]);
+}, 30_000);
+
+test("the Services page shows, reads and restarts its approved services", async () => {
+  setApprovedControl(control);
+  mkdirSync(path.join(workspace, "museum"));
+  const ask = async (route: string, method = "GET") => {
+    const r = (await handleServicesApi(
+      new Request("http://x/api/rays/museum/services/" + route, { method }),
+      workspace,
+      {} as never,
+      () => true,
+    ))!;
+    return [r.status, await r.json()] as [number, Record<string, string>];
+  };
+  expect((await ask("shop/restart", "POST"))[0]).toBe(200);
+  expect((await ask("mail/restart", "POST"))[0]).toBe(400);
+  expect(restarted).toEqual(["shop"]);
+  projectServices(workspace, "museum");
+  await Bun.sleep(100);
+  expect(
+    projectServices(workspace, "museum").map((s) => [s.name, s.approved]),
+  ).toEqual([["shop", true]]);
+  expect((await ask("shop/logs?stream=stdout"))[1].output).toBe("shop is open");
 });

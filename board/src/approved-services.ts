@@ -10,6 +10,7 @@ import {
   rmSync,
 } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { atomicWrite } from "./harness/tasks.ts";
 
 export type ApprovedService = {
@@ -126,3 +127,41 @@ export async function askBoard(
     await Bun.sleep(100);
   }
 }
+
+let given: ApprovedControl | undefined;
+let connected: Promise<ApprovedControl> | undefined;
+/** For tests: a stand-in for bgrun. */
+export function setApprovedControl(control?: ApprovedControl) {
+  given = control;
+}
+/** Whether bgrun started this board isolated, with approved services. Replies inherit the mark. */
+export const isolated = () => !!given || !!process.env.BGRUN_CONTROL;
+async function connect(): Promise<ApprovedControl> {
+  if (given) return given;
+  connected ??= import(
+    new URL("./src/control.ts", import.meta.resolve("bgrun/package.json")).href
+  ).then((bgrun) => bgrun.createServiceControl() as ApprovedControl);
+  try {
+    return await connected;
+  } catch (error) {
+    connected = undefined;
+    throw error;
+  }
+}
+/** bgrun's answers, for the board's own process only. */
+export const approvedControl: ApprovedControl = {
+  list: async () => (await connect()).list(),
+  logs: async (name, options) => (await connect()).logs(name, options),
+  restart: async (name) => (await connect()).restart(name),
+};
+/** What a script of a reply calls: $ARPEH_SERVICE status|restart|logs <service>. Only set on an isolated board. */
+export const serviceCommand = (workspace: string): Record<string, string> =>
+  isolated()
+    ? {
+        ARPEH_SERVICE: [
+          process.execPath,
+          fileURLToPath(new URL("./approved-service-cli.ts", import.meta.url)),
+          workspace,
+        ].join(" "),
+      }
+    : {};

@@ -1,4 +1,5 @@
 // @jsxImportSource jsx-ai
+import { askBoard, isolated } from "../approved-services.ts";
 import {
   earlierWords,
   isPersonal,
@@ -711,6 +712,15 @@ export function projectChatTools(
       const own = projectPreviewSpecs(root, ray, projectId).map(
         (spec) => spec.name!,
       );
+      // An app bgrun approved for an isolated board is not declared here: the board asks bgrun.
+      if (!own.includes(name) && isolated() && action === "restart")
+        try {
+          return {
+            content: await askBoard(path.join(root, ray), "restart", name),
+          };
+        } catch (error) {
+          return { content: (error as Error).message, isError: true };
+        }
       if (!own.includes(name))
         return {
           content:

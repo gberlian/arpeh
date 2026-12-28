@@ -37,3 +37,27 @@ Infra moves one app at a time. Match the exact Linux account, bgrun group and na
 ![[../board/src/remote-services.ts#remoteServiceResponse]]
 
 ![[../board/src/legacy-service-status.ts#legacyStatus]]
+
+## Isolated board
+
+bgrun starts the board with `--read-only` and one `--control <service>` for each app it may restart. The board then sees no other bgrun service and no program outside.
+
+| Who asks | How |
+|---|---|
+| Services tab | lists approved services, reads their logs, restarts them |
+| Agent | `service_control` with `restart` |
+| Script run by an agent | `$ARPEH_SERVICE status`, `restart` or `logs`, then the service name; exit code 0 means done. The variable exists only on an isolated board. |
+
+A workspace reaches the services of the bgrun group with its name, and those its Services tab matches by name or folder. Stop and Start are not possible from the board.
+
+![[../board/src/approved-services.ts#passOnRequests]]
+
+![[../board/src/approved-services.ts#answerRequest]]
+
+![[../board/src/services-tab.ts#startApprovedServices]]
+
+## Saved process numbers
+
+Numbers start from 1 again whenever an isolated board restarts, so every record also keeps when its program was born.
+
+![[../board/src/process-identity.ts#stillRuns]]

@@ -6200,6 +6200,7 @@ export async function mountWorkspaceLegacy({
       url: "/api/rays/" + encodeURIComponent(ray) + route,
       stream: (s.managed || remote) && !s.separateLogs ? "history" : "stdout",
       managed: !remote && s.managed,
+      restarts: !remote && (s.managed || s.approved),
     };
     beginPanel(session);
     panel.classList.add("wide");
@@ -6307,7 +6308,7 @@ export async function mountWorkspaceLegacy({
             ))}
           </div>
         ) : null}
-        {session.managed ? (
+        {session.restarts ? (
           <div key="row" class="row">
             <output key="out" id="svc-out" aria-live="polite" />
             <button key="restart" type="button" id="svc-restart">
@@ -6359,7 +6360,7 @@ export async function mountWorkspaceLegacy({
       return;
     }
     const b = e.target.closest("#svc-restart");
-    if (!b || !session.managed) return;
+    if (!b || !session.restarts) return;
     const out = document.getElementById("svc-out");
     b.disabled = true;
     out.textContent = "Restarting…";
@@ -18043,7 +18044,7 @@ export async function mountWorkspaceLegacy({
         } else {
           boardServices = (data.projects || []).flatMap((g) =>
             g.services
-              .filter((s) => s.managed || s.status !== "stopped")
+              .filter((s) => s.managed || s.approved || s.status !== "stopped")
               .map((s) => ({
                 ...s,
                 ray: g.ray,
