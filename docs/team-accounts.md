@@ -7,6 +7,8 @@
 3. The teammate signs in, chooses a new password, and can use it on other devices. **Log out** signs out only the current browser. A browser session expires after 30 days; the account remains usable until revoked.
 4. Under **⋯**, **Reset password** sets a temporary password and signs out all devices. **Revoke access** signs out all devices and removes the login. Teammates can use **Change password** in their personal sidebar; that also signs out their other devices.
 
+5. **Connected apps** in the personal sidebar lists the outside apps a teammate allowed to read their projects and disconnects them. A changed or reset password and a revoked login disconnect them too.
+
 In **Access**, select a project to open the normal board with just that project, its Result, read-only requirement cards and verdicts, Markdown documents and one chat with a restricted assistant, shared by everyone assigned to that project. That assistant does not run commands or share history with the owner's agent. Select **Whole workspace** only when the teammate should use the regular workspace agents. `publicBoard.projectAccountsOnly: true` disables all workspace-wide sign-ins and grants on the public listener. A missing project never falls back to workspace-wide access.
 
 Old People invites and sessions no longer work. Create new accounts rather than reusing invite records. Public links that collect an answer to a single decision are a separate feature.

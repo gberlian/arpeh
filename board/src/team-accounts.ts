@@ -68,6 +68,13 @@ const profile = ({
   also,
   mustChange,
 });
+/** The whole workspaces a login opens now: one rule for the personal agent and for connected apps. */
+export const opensWhole = (login: TeamMember, all: string[]) =>
+  login.projectId || login.mustChange
+    ? []
+    : [login.workspace, ...(login.also ?? [])].filter((name) =>
+        all.includes(name),
+      );
 export class AccountError extends Error {
   readonly status: number;
   constructor(message: string, status = 400) {
@@ -167,6 +174,13 @@ export class TeamAccounts {
   /** Every login of this board. */
   all(): TeamMember[] {
     return this.read().map(profile);
+  }
+  /** Changes with the password and is absent while a temporary one stands, so what was approved before ends with it. */
+  stamp(id: string): string | undefined {
+    const account = this.read().find((a) => a.id === id);
+    return account && !account.mustChange
+      ? hashToken(account.passwordHash)
+      : undefined;
   }
   member(token: string): TeamMember | null {
     if (!token) return null;

@@ -2,7 +2,11 @@
  * how this person arrived at a thought, so words of teammates, agents and the board are never passed off as theirs. */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { DecisionService } from "../decisions.ts";
+import {
+  DecisionService,
+  type Decision,
+  type DecisionAnswer,
+} from "../decisions.ts";
 import {
   DECISION_ANSWER,
   forwardedFrom,
@@ -77,6 +81,23 @@ export function ownMessages(
 }
 
 /** The person's answers to decisions. Early answers do not say who gave them, and that is said. */
+/** What was chosen, in the words of the options, one line for each question. */
+export function answerWords(decision: Decision, answer: DecisionAnswer) {
+  const label = (key?: string, options = decision.options) =>
+    options?.find((option) => option.key === key)?.label ?? key ?? "";
+  return answer.answers
+    ? Object.entries(answer.answers).map(([key, given]) => {
+        const asked = decision.questions?.find((q) => q.key === key);
+        return (
+          (asked?.question ?? key) +
+          " -> " +
+          [label(given.key, asked?.options), given.note]
+            .filter(Boolean)
+            .join("; ")
+        );
+      })
+    : [[label(answer.key), answer.note].filter(Boolean).join("; ")];
+}
 export function ownDecisions(
   root: string,
   ray: string,
@@ -87,20 +108,7 @@ export function ownDecisions(
     if (!decision || !answer || answer.key === "dismissed") return [];
     const unknown = !answer.by && !answer.owner;
     if (person === "owner" ? !!answer.by : answer.author !== person) return [];
-    const label = (key?: string, options = decision.options) =>
-      options?.find((option) => option.key === key)?.label ?? key ?? "";
-    const chosen = answer.answers
-      ? Object.entries(answer.answers).map(([key, given]) => {
-          const asked = decision.questions?.find((q) => q.key === key);
-          return (
-            (asked?.question ?? key) +
-            " -> " +
-            [label(given.key, asked?.options), given.note]
-              .filter(Boolean)
-              .join("; ")
-          );
-        })
-      : [[label(answer.key), answer.note].filter(Boolean).join("; ")];
+    const chosen = answerWords(decision, answer);
     return [
       {
         at: answer.at,

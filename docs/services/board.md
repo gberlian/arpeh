@@ -676,6 +676,36 @@ A rename takes the subscriptions along, and a deleted workspace keeps them under
 
 These limits cover the board's pages and requests. Shell commands run by a teammate's project agent use the board's own system account and are not isolated from its files.
 
+## Connected apps
+
+![[../connected-apps.md]]
+
+The public listener answers these addresses before the normal sign-in. An app's key works at `/mcp` only and is never a board session:
+
+![[../../board/src/app-sign-in.tsx#AppSignIn]]
+
+An app is named by the web address of its description. That address is read only after the person has signed in, and never from a private network:
+
+![[../../board/src/app-description.ts#describeApp]]
+
+![[../../board/src/app-description.ts#returnAddress]]
+
+![[../../board/src/app-description.ts#publicAddress]]
+
+Only digests of keys are stored. Each use asks again whether the login and its password still stand:
+
+![[../../board/src/connected-apps.ts#ConnectedApps]]
+
+The personal agent and connected apps share one rule for what a login opens:
+
+![[../../board/src/team-accounts.ts#opensWhole]]
+
+The read-only tools and the MCP side:
+
+![[../../board/src/app-context.ts#contextTools]]
+
+![[../../board/src/app-context.ts#contextServer]]
+
 ## Messages to other workspaces
 
 A workspace agent (or a project agent in a turn the owner started) sends a request to another workspace's agent or one of its projects, on this Mac or on a board listed in the data folder's remote-boards.json (the server board through the SSH bridge, http://127.0.0.1:5195). The receiving chat shows `[from <workspace> workspace agent]`; the sender's reply links to the turn it started.

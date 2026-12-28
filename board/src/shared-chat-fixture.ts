@@ -311,7 +311,8 @@ echo '{"type":"result","is_error":false,"result":"answered","structured_output":
         const headers = new Headers(request.headers);
         headers.delete("accept-encoding");
         headers.delete("content-length");
-        headers.set("cookie", cookie);
+        // Without a chosen login the browser keeps its own cookies, so signing in can be tried too.
+        if (cookie) headers.set("cookie", cookie);
         return req(u.pathname + u.search, {
           headers: Object.fromEntries(headers),
           method: request.method,

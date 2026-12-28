@@ -16,6 +16,7 @@ import { installDir, settings } from "../config.ts";
 import { projectNames } from "../projects.ts";
 import { laneTitle, taskLane } from "../card-lane.ts";
 import { authorIn } from "../people.ts";
+import { opensWhole } from "../team-accounts.ts";
 import { loginOf } from "./personal-login.ts";
 import { olderOwnerWords } from "./history-search.ts";
 import { CONVERSATION } from "./conversation-rules.ts";
@@ -287,10 +288,8 @@ function personOf(folder: string) {
   const all = projectNames(settings().root);
   if (folder === "owner") return { id: "owner", name: "", workspaces: all };
   const login = loginOf(folder);
-  if (!login || login.projectId || login.mustChange) return null;
-  const workspaces = [login.workspace, ...(login.also ?? [])].filter((name) =>
-    all.includes(name),
-  );
+  if (!login) return null;
+  const workspaces = opensWhole(login, all);
   return workspaces.length
     ? { id: login.id, name: login.name, workspaces }
     : null;

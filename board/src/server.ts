@@ -156,6 +156,9 @@ import {
   setWorkspaceTheme,
   themeFor,
 } from "./themes.ts";
+import { contextServer } from "./app-context.ts";
+import { AppSignIn } from "./app-sign-in.tsx";
+import { ConnectedApps } from "./connected-apps.ts";
 import { injectLocale } from "./locale.ts";
 import { RouteCache } from "./route-cache.ts";
 import { handleSharedApi } from "./shared-api.ts";
@@ -493,6 +496,12 @@ const publicBoard =
 if (publicBoard && [s.port, s.sharePort, publicPort].includes(publicBoard.port))
   throw Error("The public board needs its own loopback port.");
 const teamAccounts = new TeamAccounts(installDir());
+const appSignIn = new AppSignIn({
+  apps: new ConnectedApps(installDir(), teamAccounts),
+  accounts: teamAccounts,
+  workspaces: () => projectNames(s.root),
+  serve: contextServer(s.root),
+});
 const scopedProject = new ScopedProject(
   s.root,
   installDir(),
@@ -607,6 +616,8 @@ async function serveBoard(
       );
     delete req.headers[MEMBER_HEADER];
     delete req.headers[AUTHOR_HEADER];
+    // Only a connected app shows a key of its own; no other route ever sees this header.
+    const authorization = team ? req.headers.authorization : undefined;
     if (team)
       for (const key of Object.keys(req.headers))
         if (
@@ -648,8 +659,29 @@ async function serveBoard(
     const boundWorkspace = team
       ? publicBoard?.hosts?.[String(host).toLowerCase()]
       : undefined;
+    const app =
+      team &&
+      publicBoard?.teamAccounts === true &&
+      !publicBoard.projectAccountsOnly
+        ? await appSignIn.handle({
+            path: p,
+            method: req.method || "GET",
+            query: u.searchParams,
+            host: String(host),
+            bound: boundWorkspace,
+            session: teamToken,
+            authorization,
+            origin: req.headers.origin,
+            request: () => request(req, "https"),
+          })
+        : null;
+    if (app) {
+      await send(res, app);
+      return;
+    }
     const access = team
       ? await teamAccess({
+          next: u.searchParams.get("next"),
           workspace: boundWorkspace,
           path: p,
           method: req.method,

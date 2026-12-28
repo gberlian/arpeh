@@ -292,10 +292,13 @@ function client() {
         ),
       );
     });
-    if (me.username)
+    if (me.username) {
       nav.appendChild(
         mk("a", { href: "/account/password" }, "Change password"),
       );
+      if (!me.projectId)
+        nav.appendChild(mk("a", { href: "/account/apps" }, "Connected apps"));
+    }
   } else {
     nav.appendChild(mk("a", { href: "/board/stats" }, "Your stats"));
     nav.appendChild(mk("a", { href: "/board/projects" }, "All workspaces"));
