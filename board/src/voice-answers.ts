@@ -30,6 +30,9 @@ export type VoiceAnswer = {
   /** Part of the answer that was played, 0 to 1. Missing when the page closed before it could tell. */
   share?: number;
   voice: string;
+  /** Told by the board, not the page: the service's voice, and why the service gave no sound. */
+  used?: string;
+  service?: string;
   why: (typeof REASONS)[number] | "unknown";
   /** How often a sound made the voice wait and it went on. */
   holds: number;
@@ -115,6 +118,8 @@ export function keepVoiceAnswer(o: {
   device: string;
   sentences: number;
   length: number;
+  used?: string;
+  service?: string;
   heard?: Heard;
 }) {
   const h = o.heard,
@@ -131,6 +136,8 @@ export function keepVoiceAnswer(o: {
       ? { share: +number(h.played / o.length, 1).toFixed(2) }
       : {}),
     voice: [...new Set(voices)].join(" + ") || "unknown",
+    ...(o.used ? { used: o.used } : {}),
+    ...(o.service ? { service: o.service } : {}),
     why,
     holds: number(h?.holds, 99),
     // A code of the browser, never free text of a conversation.

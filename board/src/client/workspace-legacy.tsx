@@ -18699,6 +18699,8 @@ export async function mountWorkspaceLegacy({
       : {
           ready: "Uses Fish Audio.",
           low: "The Fish Audio account is low on credit, so dictation uses the browser's own recognition.",
+          unreadable:
+            "This Fish Audio key may not read the account's balance. Dictation costs credit, so it uses the browser's own recognition. The personal agent speaks with Fish Audio's free voice model.",
           refused:
             "Fish Audio does not accept the saved key, so dictation uses the browser's own recognition.",
         }[data.state] ||

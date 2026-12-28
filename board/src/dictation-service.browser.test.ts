@@ -10,7 +10,7 @@ import {
 import path from "node:path";
 import type { Page } from "puppeteer-core";
 import { withTeam } from "./shared-chat-fixture.ts";
-import { KEY, speechService } from "./speech-service-fixture.ts";
+import { KEY, NARROW_KEY, speechService } from "./speech-service-fixture.ts";
 
 test("dictation keeps every word through faults, falls back to the browser and never shows the key", async () => {
   const fish = speechService();
@@ -365,6 +365,16 @@ test("dictation keeps every word through faults, falls back to the browser and n
         await enter("a-wrong-key");
         await says("output", "did not accept this key");
         expect(kept()).toBe(KEY);
+        // A key that may speak but not read the balance is saved, and paid dictation stays off.
+        await enter(NARROW_KEY);
+        await says("[data-speech-state]", "may not read the account's balance");
+        expect(kept()).toBe(NARROW_KEY);
+        expect(
+          await page.evaluate(async () =>
+            (await fetch("/api/board/dictation")).json(),
+          ),
+        ).toEqual({ set: true, ready: false });
+        expect(fish.control.asked.at(-1)?.model).toBe("s2.1-pro-free");
         await enter(KEY);
         await says("output", "It is saved");
         expect(kept()).toBe(KEY);

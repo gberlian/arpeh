@@ -329,7 +329,13 @@ export async function handleDeliveryProjects(
           !repositoryPreviewFile(root, ray!, id, OUTCOME_MODULE)
         )
           return starterOutcomeModule();
-        return openRepositoryPreview(root, ray!, id, file);
+        return openRepositoryPreview(
+          root,
+          ray!,
+          id,
+          file,
+          req.headers.get("range"),
+        );
       }
       // GOALS.md plan lines become cards whenever the file changed (plan-cards.ts).
       if (!id) syncPlanCardsIfChanged(root, ray!);

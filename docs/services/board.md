@@ -277,13 +277,13 @@ A quick model answers from the live state, and each sentence is voiced as soon a
 
 ![[../../board/src/harness/personal-talk.ts#handleTalk]]
 
-Only a speech account above its reserve can voice a sentence. Otherwise the browser speaks:
+With a Fish Audio key, a sentence is spoken with the voice saved as `voice` in `speech.json` and the free model, whatever the balance is. Without a key, or when Fish Audio gives no sound, the browser speaks and the screen says so:
 
-![[../../board/src/dictation-routes.ts#creditOf]]
+![[../../board/src/dictation-routes.ts#FREE_VOICE]]
 
 ![[../../board/src/harness/personal-talk.ts#voiced]]
 
-For the last 500 answers the board keeps a playback estimate, the voice source and the stop reason, not the conversation. The estimate counts finished sentences by length and the current sentence by audio position or browser word and timing events. It cannot tell what actually came out of a loudspeaker:
+For the last 500 answers the board keeps a playback estimate, which voice spoke, why Fish Audio did not, and the stop reason, not the conversation. The estimate counts finished sentences by length and the current sentence by audio position or browser word and timing events. It cannot tell what actually came out of a loudspeaker:
 
 ![[../../board/src/voice-answers.ts#keepVoiceAnswer]]
 
@@ -1208,11 +1208,11 @@ The board passes the audio to Fish Audio through the voice-jsx-ai package. A rec
 
 ![[../../board/src/dictation-routes.ts#finish]]
 
-The browser's own recognition takes over without a key, when Fish Audio refuses, or when the account has no more than the reserve left for the bots that share it.
+The browser's own recognition takes over without a key, when Fish Audio refuses, when the key may not read the balance, or when the account has no more than the reserve left for the bots that share it.
 
 ![[../../board/src/dictation-routes.ts#creditOf]]
 
-The owner saves the key in Settings › Subscriptions › Dictation. It is kept in `speech.json` in the board's installation folder.
+The owner saves the key in Settings › Subscriptions › Dictation. It is kept in `speech.json` in the board's installation folder. A key without the permission to read the balance is saved once it has spoken one word with the free model.
 
 ![[../../board/src/dictation-routes.ts#handleSpeechService]]
 

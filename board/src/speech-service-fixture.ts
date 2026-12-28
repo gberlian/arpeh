@@ -2,6 +2,8 @@
 import { decode, encode } from "@msgpack/msgpack";
 
 export const KEY = "speech-key-not-for-the-page";
+/** May speak, but not read the balance. */
+export const NARROW_KEY = "speech-key-without-the-balance";
 
 /** A tone as a WAV file: half a second loud, half a second almost silent, and so on. */
 function tone(seconds: number) {
@@ -74,6 +76,10 @@ export function speechService() {
     credit: "5",
     terms: [] as string[],
     spoken: [] as string[],
+    /** The voice and model each sentence was asked with. */
+    asked: [] as { voice?: string; model: string | null }[],
+    /** Another status than 200 refuses to speak. */
+    speaks: 200,
     files: 0,
     /** The sound of a sentence; a tone when it gives none. */
     voice: undefined as ((text: string) => Buffer | undefined) | undefined,
@@ -83,7 +89,9 @@ export function speechService() {
     hostname: "127.0.0.1",
     port: 0,
     async fetch(req, server) {
-      if (req.headers.get("authorization") !== "Bearer " + KEY)
+      const narrow =
+        req.headers.get("authorization") === "Bearer " + NARROW_KEY;
+      if (!narrow && req.headers.get("authorization") !== "Bearer " + KEY)
         return new Response(null, { status: 401 });
       const p = new URL(req.url).pathname;
       if (p === "/v1/asr/realtime")
@@ -91,12 +99,25 @@ export function speechService() {
           ? undefined
           : new Response(null, { status: 400 });
       if (p === "/v1/tts") {
-        const { text } = (await req.json().catch(() => ({}))) as any;
+        const { text, reference_id } = (await req
+          .json()
+          .catch(() => ({}))) as any;
+        if (control.speaks !== 200)
+          return new Response(null, { status: control.speaks });
+        control.asked.push({
+          voice: reference_id,
+          model: req.headers.get("model"),
+        });
         control.spoken.push(text);
         return new Response(new Uint8Array(control.voice?.(text) ?? tone(3)), {
           headers: { "content-type": "audio/mpeg" },
         });
       }
+      if (p === "/wallet/self/api-credit" && narrow)
+        return Response.json(
+          { code: "api_key_scope_forbidden" },
+          { status: 403 },
+        );
       if (p === "/wallet/self/api-credit")
         return Response.json({ credit: control.credit });
       if (p === "/v1/asr") {

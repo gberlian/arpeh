@@ -608,7 +608,9 @@ export function createConversation(o: {
       show(
         line.audio && !earless && t.holds < HOLDS && echo <= LOUD
           ? "Speaking · talk to interrupt"
-          : "Speaking · press to interrupt",
+          : line.audio
+            ? "Speaking · press to interrupt"
+            : "Speaking · browser voice · press to interrupt",
       );
       await play(line, t);
       if (mine !== run) return;

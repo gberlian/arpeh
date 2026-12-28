@@ -14,9 +14,9 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { jsx } from "jsx-ai/jsx-runtime";
-import { fishVoice } from "voice-jsx-ai/fish";
+import { FishError, fishVoice } from "voice-jsx-ai/fish";
 import { settings } from "../config.ts";
-import { creditOf, speech } from "../dictation-routes.ts";
+import { FREE_VOICE, speech } from "../dictation-routes.ts";
 import { profiles } from "./chat-models.ts";
 import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
 import { modelCall } from "./model-call.ts";
@@ -52,7 +52,14 @@ const ROLE = [
   "You have no tools here. When the person gives an order to start, change, send, remember or look up something, or asks what is going on, which replies are new or unread, what was concluded about something, what stands in a file they attached, or what the live state cannot answer, including any question about the outside world, begin with the word PASS and then say in one short sentence that you are looking at it. Changing a page, a text or a feature is ordinary work. Only when something would be deleted for good, sent to people or paid for, say instead that you check first what it would touch, never that you will do it; once they have said yes to exactly that, say only that you are passing it on. The regular agent then does it with its tools. A thought is never passed on. Never claim that something is done.",
 ].join(NL + NL);
 
-type Line = { text: string; voice: Promise<{ audio?: string; mime?: string }> };
+/** `service`: why the voice service gave no sound. `used`: the voice it was asked for. */
+type Voiced = {
+  audio?: string;
+  mime?: string;
+  service?: string;
+  used?: string;
+};
+type Line = { text: string; voice: Promise<Voiced> };
 type Talk = {
   person: string;
   lines: Line[];
@@ -64,6 +71,8 @@ type Talk = {
   /** A sentence was given to the page to be spoken; the page told how that went. */
   given?: boolean;
   heard?: boolean;
+  service?: string;
+  used?: string;
   device: string;
 };
 const talks = new Map<string, Talk>();
@@ -85,23 +94,30 @@ export function sentences(text: string, ended: boolean) {
   return { done, rest };
 }
 
-/** Without a key or an answer of the voice service the page reads the sentence with the browser's voice. */
-async function voiced(text: string, signal: AbortSignal) {
+/** Speaks with the model that costs nothing, so the balance does not matter. Without a key or an answer of the voice
+ * service the page reads the sentence with the browser's voice, and `service` says why. */
+async function voiced(text: string, signal: AbortSignal): Promise<Voiced> {
   const own = speech();
-  if (!own || (await creditOf(own)) !== "ready") return {};
+  if (!own) return { service: "no key" };
   try {
     const made = await fishVoice({
       apiKey: own.key,
       baseUrl: own.url,
       voice: own.voice,
-      model: "s2.1-pro-free",
+      model: FREE_VOICE,
     }).speak(text, AbortSignal.any([signal, AbortSignal.timeout(8000)]));
     return {
       audio: Buffer.from(made.bytes).toString("base64"),
       mime: made.mime,
+      used: own.voice ?? "default",
     };
-  } catch {
-    return {};
+  } catch (error) {
+    return {
+      service:
+        error instanceof FishError && error.status
+          ? "HTTP " + error.status
+          : "no answer",
+    };
   }
 }
 function speak(talk: Talk, text: string) {
@@ -345,6 +361,8 @@ async function keepHeard(talk: Talk, heard?: Heard) {
     device: talk.device,
     sentences: talk.lines.length,
     length: talk.lines.reduce((sum, line) => sum + line.text.length, 0),
+    service: talk.service,
+    used: talk.used,
     heard,
   });
 }
@@ -446,7 +464,12 @@ export async function handleTalk(
     if (Date.now() - began > 20_000) return Response.json({ wait: true });
   const line = talk.lines[n];
   if (line) talk.given = true;
-  if (line) return Response.json({ text: line.text, ...(await line.voice) });
+  if (line) {
+    const { used, ...voice } = await line.voice;
+    if (used) talk.used = used;
+    else if (!talk.stop.signal.aborted) talk.service = voice.service;
+    return Response.json({ text: line.text, ...voice });
+  }
   return talk.error
     ? Response.json({ error: talk.error }, { status: 502 })
     : Response.json({ over: true });

@@ -246,6 +246,7 @@ test("a spoken conversation answers aloud, can be interrupted without losing a w
 test("with the speech account low on credit the conversation goes on with the browser's recognition", async () => {
   const fish = speechService();
   fish.control.credit = "0.04";
+  fish.control.speaks = 402;
   try {
     await withTeam(
       async ({ owner, project, browser }) => {
@@ -346,7 +347,7 @@ test("with the speech account low on credit the conversation goes on with the br
         await shows("browser recognition");
         await says("what is going on");
         await shows("Speaking");
-        await shows("press to interrupt");
+        await shows("browser voice · press to interrupt");
         await page.waitForFunction(() =>
           (window as any).tracks.every((t: any) => t.readyState === "ended"),
         );
@@ -429,6 +430,27 @@ test("with the speech account low on credit the conversation goes on with the br
         );
         expect(fish.control.sockets.size).toBe(0);
         expect(fish.control.spoken).toEqual([]);
+        // The owner can see why Fish Audio did not speak.
+        const answers = await page.evaluate(async () =>
+          (await fetch("/api/board/voice-answers")).json(),
+        );
+        expect(
+          answers.answers.some(
+            (row: any) => row.voice === "browser" && row.service === "HTTP 402",
+          ),
+        ).toBe(true);
+        // The free voice speaks at the same low balance, with the voice saved on this board.
+        fish.control.speaks = 200;
+        await page.locator("#chat-talk").click();
+        await shows("Listening");
+        await says("what is going on");
+        for (let i = 0; i < 150 && !fish.control.asked.length; i++)
+          await Bun.sleep(100);
+        expect(fish.control.asked[0]).toEqual({
+          voice: "a".repeat(32),
+          model: "s2.1-pro-free",
+        });
+        expect(fish.control.sockets.size).toBe(0);
         expect(errors).toEqual([]);
       },
       {
@@ -437,7 +459,7 @@ test("with the speech account low on credit the conversation goes on with the br
           writeFileSync(file, FAKE_GPT);
           writeFileSync(
             path.join(dir, "data", "speech.json"),
-            JSON.stringify({ key: KEY, url: fish.url }),
+            JSON.stringify({ key: KEY, url: fish.url, voice: "a".repeat(32) }),
             { mode: 0o600 },
           );
           return {

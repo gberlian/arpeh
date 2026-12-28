@@ -47,7 +47,14 @@ export function speech(): Speech | null {
   }
 }
 
-type Credit = "ready" | "low" | "refused" | "unknown";
+/** The voice model that costs no credit, so it speaks whatever the balance is. */
+export const FREE_VOICE = "s2.1-pro-free";
+/** `unreadable`: the key is valid but has no permission to read the balance. */
+type Credit = "ready" | "low" | "refused" | "unreadable" | "unknown";
+/** A valid key without the permission for this one request; a wrong key is answered with 401. */
+const lacksScope = async (r: Response) =>
+  r.status === 403 &&
+  (await r.clone().text()).includes("api_key_scope_forbidden");
 let credit: { key: string; at: number; state: Promise<Credit> } | undefined;
 /** Whether the account has more than the reserve, asked at most once a minute. */
 export function creditOf(own: Speech): Promise<Credit> {
@@ -63,6 +70,7 @@ export function creditOf(own: Speech): Promise<Credit> {
         },
       )
         .then(async (r): Promise<Credit> => {
+          if (await lacksScope(r)) return "unreadable";
           if (r.status === 401 || r.status === 403) return "refused";
           if (r.status === 402) return "low";
           const left = Number(((await r.json()) as { credit?: string }).credit);
@@ -229,6 +237,7 @@ export async function handleDictation(
       r.off ||
       state === "low" ||
       state === "refused" ||
+      state === "unreadable" ||
       r.size > LONGEST * r.rate * 2
     ) {
       const text = textOf(r);
@@ -288,9 +297,36 @@ export async function handleSpeechService(
         signal: AbortSignal.timeout(8000),
       },
     ).catch(() => null);
-    if (answer?.status === 401 || answer?.status === 403)
+    const unreadable = !!answer && (await lacksScope(answer));
+    if (!unreadable && (answer?.status === 401 || answer?.status === 403))
       throw Error("Fish Audio did not accept this key. Nothing was saved.");
-    if (!answer || (!answer.ok && answer.status !== 402))
+    if (unreadable) {
+      // The balance says nothing about this key, so it has to speak one word, which is free.
+      const word = await fetch(
+        (next.url ?? "https://api.fish.audio") + "/v1/tts",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + next.key,
+            "Content-Type": "application/json",
+            model: FREE_VOICE,
+          },
+          body: JSON.stringify({
+            text: "Hello.",
+            format: "mp3",
+            ...(next.voice ? { reference_id: next.voice } : {}),
+          }),
+          signal: AbortSignal.timeout(10_000),
+        },
+      ).catch(() => null);
+      await word?.body?.cancel();
+      if (word && [400, 401, 403, 404].includes(word.status))
+        throw Error(
+          "Fish Audio does not let this key speak with the saved voice. Nothing was saved.",
+        );
+      if (!word?.ok)
+        throw Error("Fish Audio did not answer. Nothing was saved; try again.");
+    } else if (!answer || (!answer.ok && answer.status !== 402))
       throw Error("Fish Audio did not answer. Nothing was saved; try again.");
     const temp = file + "." + crypto.randomUUID();
     writeFileSync(temp, JSON.stringify(next) + "\n", { mode: 0o600 });
