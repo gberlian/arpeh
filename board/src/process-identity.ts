@@ -127,7 +127,7 @@ export function markedProcess(file: string): number {
   return stillRuns({ pid, birth }, statSync(file).mtimeMs) ? pid : 0;
 }
 
-/** Whether the program that writes a reply still runs. A reply saved without a birth gets a minute between its message and
- * its program: taking a running reply for a dead one would write it twice. */
+/** Whether the program that writes a reply still runs. A reply saved without a birth, by an older version, gets an hour
+ * between its message and its program: taking a running reply for a dead one would write it twice. */
 export const replyRuns = (turn: SavedProcess & { at: string }) =>
-  stillRuns(turn, Date.parse(turn.at) + 60_000);
+  stillRuns(turn, Date.parse(turn.at) + 3_600_000);

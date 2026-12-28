@@ -67,6 +67,9 @@ posix("a reply is over when its number belongs to another program", () => {
   expect(replyRuns({ pid, birth: processBirth(), at })).toBe(true);
   expect(replyRuns({ pid, birth: pid + "@0", at })).toBe(false);
   expect(replyRuns({ pid, at: "2026-01-01T00:00:00.000Z" })).toBe(false);
+  // Saved by an older version, and its message waited before the program started.
+  const waited = new Date(Date.now() - 11 * 60_000).toISOString();
+  expect(replyRuns({ pid, at: waited })).toBe(true);
 });
 
 posix(
