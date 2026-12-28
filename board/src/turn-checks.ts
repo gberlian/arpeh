@@ -12,6 +12,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import {
   applyBoardVerdict,
+  lacksPassedWork,
   boardTasks,
   runBoardValidation,
   saveBoardTask,
@@ -170,7 +171,8 @@ export function projectRequirements(
             cwd,
             agent && cwd === agent.checkout ? agent.id : undefined,
           );
-          saveBoardTask(root, ray, applyBoardVerdict(current, verdict));
+          const lacks = await lacksPassedWork(current, verdict, cwd);
+          saveBoardTask(root, ray, applyBoardVerdict(current, verdict, lacks));
           return { pass: verdict.exit === 0, output: verdict.output };
         });
       },
