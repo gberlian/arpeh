@@ -16,6 +16,7 @@ import path from "node:path";
 import {
   addBoardTask,
   applyBoardVerdict,
+  lacksPassedWork,
   boardTask,
   reviseInboxTask,
   taskColumn,
@@ -88,12 +89,16 @@ test("a bash check fails by its exit code and records the commit it ran at; a ve
     });
     expect(taskColumn(pass)).toBe("Works");
     expect(
-      applyBoardVerdict(pass, {
-        exit: 1,
-        output: "FAIL: report missing",
-        at: pass.verdict!.at,
-        agent: review.id,
-      }),
+      applyBoardVerdict(
+        pass,
+        {
+          exit: 1,
+          output: "FAIL: report missing",
+          at: pass.verdict!.at,
+          agent: review.id,
+        },
+        true,
+      ),
     ).toEqual(pass);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -390,4 +395,45 @@ test("the plain words of a check stay one line and end with a whole sentence", (
   const long = "The oven reaches 200 degrees. ".repeat(40);
   expect(provesLine(long)).toEndWith("200 degrees.");
   expect(provesLine(long)!.length).toBeLessThanOrEqual(700);
+});
+
+test("a later failure counts in every checkout that has the work that passed, and only there", async () => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-passed-")));
+  const git = (...args: string[]) =>
+    execFileSync(
+      "git",
+      ["-c", "user.name=Tests", "-c", "user.email=tests@localhost", ...args],
+      { cwd: dir, encoding: "utf8" },
+    ).trim();
+  const commit = (file: string) => {
+    writeFileSync(path.join(dir, file), file);
+    git("add", ".");
+    git("commit", "-qm", file);
+    return git("rev-parse", "HEAD");
+  };
+  try {
+    git("init", "-q", "-b", "main");
+    commit("start");
+    git("checkout", "-qb", "feature");
+    const passed = commit("report");
+    const at = new Date().toISOString();
+    const task = {
+      verdict: { exit: 0, output: "", at, agent: "a", commit: passed },
+    };
+    const lacks = (agent?: string) =>
+      lacksPassedWork(task, { exit: 1, output: "", at, agent }, dir);
+    git("checkout", "-q", "main");
+    commit("other");
+    expect(await lacks("b")).toBe(true);
+    expect(await lacks()).toBe(true);
+    expect(await lacks("a")).toBe(false);
+    git("cherry-pick", passed);
+    commit("later");
+    expect(await lacks()).toBe(false);
+    git("checkout", "-q", "feature");
+    commit("broken");
+    expect(await lacks("b")).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

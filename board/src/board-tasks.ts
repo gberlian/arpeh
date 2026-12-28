@@ -449,7 +449,12 @@ export async function runBoardValidation(
           CHECK_TIMEOUT_MS / 1000 +
           " s and was stopped."
         : result.error.message);
-  const output = [result.stdout.trimEnd(), result.stderr.trimEnd(), why]
+  const output = [
+    result.stdout.trimEnd(),
+    result.stderr.trimEnd(),
+    why ||
+      (result.status == null && "The check was stopped before it finished."),
+  ]
     .filter(Boolean)
     .join("\n")
     .trim()
@@ -492,17 +497,35 @@ export async function runBoardValidation(
   };
 }
 
+/** Whether a failing run comes from another checkout that does not have the work that passed yet. Only such a failure says
+ * nothing about the requirement. A checkout that has that work, also under a new commit after a rebase, shows that it broke. */
+export async function lacksPassedWork(
+  task: Pick<BoardTask, "verdict">,
+  verdict: TaskVerdict,
+  cwd: string,
+): Promise<boolean> {
+  const passed = task.verdict;
+  if (
+    passed?.exit !== 0 ||
+    !passed.commit ||
+    verdict.exit !== 1 ||
+    verdict.agent === passed.agent
+  )
+    return false;
+  const git = (...args: string[]) =>
+    spawnAsync("git", args, { cwd, timeout: 15_000, max: 1000 });
+  const has = await git("merge-base", "--is-ancestor", passed.commit, "HEAD");
+  if (has.status === 0) return false;
+  const same = await git("cherry", "HEAD", passed.commit, passed.commit + "^");
+  return same.status === 0 && same.stdout.startsWith("+");
+}
+
 export function applyBoardVerdict(
   task: BoardTask,
   verdict: TaskVerdict,
+  /** From lacksPassedWork. */ lacksWork = false,
 ): BoardTask {
-  // A failing run from another checkout (another agent, or the board's own run) cannot revoke a passing agent's commit.
-  if (
-    task.verdict?.exit === 0 &&
-    verdict.agent !== task.verdict.agent &&
-    verdict.exit === 1
-  )
-    return task;
+  if (lacksWork) return task;
   const runs = withRun(task, verdict);
   if (![0, 1].includes(verdict.exit)) {
     // Owner 8 Dec ("very long red message which is not even inside of any container"): the error is one line, why it

@@ -896,6 +896,10 @@ In a turn the owner started, a project's agent sends another project of the work
 
 ![[../../board/src/card-lane.ts#taskWord]]
 
+A later failure replaces a pass, except in a checkout that does not have the work that passed yet.
+
+![[../../board/src/board-tasks.ts#lacksPassedWork]]
+
 ## What a check may run
 
 | Requirement | Check |

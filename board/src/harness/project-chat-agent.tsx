@@ -111,6 +111,7 @@ import {
 } from "./skills.ts";
 import {
   applyBoardVerdict,
+  lacksPassedWork,
   findBoardTask,
   NAME_MOST,
   requirementName,
@@ -1015,7 +1016,8 @@ export function projectChatTools(
           checkout,
           chat.id,
         );
-        saveBoardTask(root, ray, applyBoardVerdict(task, verdict));
+        const lacks = await lacksPassedWork(task, verdict, checkout);
+        saveBoardTask(root, ray, applyBoardVerdict(task, verdict, lacks));
         return {
           content: JSON.stringify(verdict),
           isError: verdict.exit !== 0,
