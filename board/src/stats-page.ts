@@ -153,7 +153,7 @@ for(const button of document.querySelectorAll('.period button')) button.addEvent
 export function renderStatsPage(stats: Stats): string {
   const d = stats.diagnostics,
     p = stats.prices.perMillion;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Fleet stats</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&display=swap" rel="stylesheet"><style>${CSS}</style></head><body>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Fleet stats</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'"><style>${CSS}</style></head><body>
 ${boardNav("stats", '<a href="/board/bench">Bench</a><a href="/api/stats">JSON</a>')}
 <main><header class="line"><h1>Fleet stats</h1><small>${esc(stats.today)} · updated ${esc(time(stats.generatedAt))} (local time)</small></header>
 <div class="totals">${metrics.map((m) => `<div class="metric"><span>${m.label}</span><b>${m.value(stats.totals.today)}</b><small>${m.value(stats.totals.sevenDays)} / 7 days</small></div>`).join("")}</div><p>Today above · 7 days includes today.</p>
