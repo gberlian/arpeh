@@ -876,6 +876,12 @@ In a turn the owner started, a project's agent sends another project of the work
 ![[../../board/src/harness/project-chat-prompt.ts#PASS_ON_LINE]]
 ![[../../board/src/harness/project-chat-prompt.ts#DECIDED_LINE]]
 
+## The state of a requirement
+
+![[../../board/src/card-lane.ts#taskLane]]
+
+![[../../board/src/card-lane.ts#taskWord]]
+
 ## What a check may run
 
 | Requirement | Check |

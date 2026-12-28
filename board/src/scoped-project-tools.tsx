@@ -148,7 +148,12 @@ export function scopedRequirements(
                 typeof task.details === "string"
                   ? task.details.slice(0, 2000)
                   : undefined,
-              status: lane === "inbox" ? "not checked" : lane,
+              status:
+                lane === "inbox"
+                  ? "not checked"
+                  : lane === "unknown"
+                    ? "not known"
+                    : lane,
             },
           ];
         } catch {

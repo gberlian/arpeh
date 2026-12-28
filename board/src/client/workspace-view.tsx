@@ -1,10 +1,16 @@
 /** @jsxImportSource tradjs/client */
 import { plainText } from "./document-summary";
 import { CommitList } from "./pane-parts";
+import { type Lane, taskLane } from "../card-lane.ts";
 import type { JSX } from "tradjs/client/jsx-runtime";
 
 /** Owner 19 Dec: the workspace view's own parts are TSX, drawn by the TradJS renderer. */
-type CardTask = { text?: string; verdict?: { exit?: number } | null };
+type CardTask = {
+  text?: string;
+  script?: string | null;
+  error?: string | null;
+  verdict?: { exit: number } | null;
+};
 export type WorkspaceCard = {
   id: string;
   title: string;
@@ -58,8 +64,9 @@ export function ago(iso: string | undefined, now = Date.now()) {
 /** Owner 19 Dec: what a project card says beyond its title: requirement counts, the failing requirements, documents, the last activity and the last reply's first line. */
 export function cardFacts(item: WorkspaceCard) {
   const tasks = item.tasks ?? [];
-  const failing = tasks.filter((t) => !!t.verdict && t.verdict.exit !== 0);
-  const passing = tasks.filter((t) => t.verdict?.exit === 0).length;
+  const lane = (name: Lane) => tasks.filter((t) => taskLane(t) === name);
+  const failing = lane("failing");
+  const passing = lane("passing").length;
   const times = [item.agent?.ended?.at, item.agent?.updatedAt]
     .filter((t): t is string => !!t)
     .sort();
@@ -68,7 +75,8 @@ export function cardFacts(item: WorkspaceCard) {
     total: tasks.length,
     failing,
     passing,
-    inbox: tasks.length - failing.length - passing,
+    unknown: lane("unknown").length,
+    inbox: lane("inbox").length,
     documents: (item.previews ?? []).filter((f) =>
       /\.(md|markdown)$/i.test(f.name),
     ).length,

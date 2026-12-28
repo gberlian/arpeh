@@ -602,6 +602,9 @@ function topicCard(root: string, ray: string, project: string, id?: string) {
     task.script
       ? "Its check:\n" + cut(task.script, 8000)
       : "It has no check yet.",
+    task.script && task.error
+      ? `Its latest run gave no result, so its state is not known: ${task.error}`
+      : "",
     run
       ? `Its last result (exit ${run.exit}, ${run.at}):\n${cut(run.output, 2000)}`
       : task.script

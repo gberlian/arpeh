@@ -32,7 +32,12 @@ export type Change = {
   commits: { hash: string; subject: string; href: string }[];
   items: Item[];
 };
-export type Lanes = { failing: number; passing: number; inbox: number };
+export type Lanes = {
+  failing: number;
+  passing: number;
+  inbox: number;
+  unknown: number;
+};
 
 /** Each part is its own text, so its label can be translated. */
 function meta(parts: string[]) {

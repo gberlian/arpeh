@@ -100,7 +100,12 @@ export function projectAccess(grant: ProjectAccess) {
           text,
           details: detail,
           status,
-          lane: status === "not checked" ? "inbox" : status,
+          lane:
+            status === "not checked"
+              ? "inbox"
+              : status === "not known"
+                ? "unknown"
+                : status,
         }),
       );
       return { projects: [{ ...project, tasks, artifacts: [] }] };

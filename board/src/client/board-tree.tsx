@@ -44,7 +44,12 @@ const newMark = (count?: number) =>
       {short(count)}
     </small>
   ) : null;
-const LANE = { failing: "Failing", inbox: "Inbox", passing: "Passing" };
+const LANE = {
+  failing: "Failing",
+  unknown: "Not known",
+  inbox: "Inbox",
+  passing: "Passing",
+};
 const OPEN = "arpeh-tree-open";
 /** A longer list of passing cards is folded into one row, so the cards that need work stay in sight. */
 const FOLD = 10;
@@ -172,7 +177,9 @@ export function treeRows(
       });
       const lane = (name: TreeCard["lane"]) =>
         cards.filter((card) => card.lane === name);
-      rows.push(...[...lane("failing"), ...lane("inbox")].map(row));
+      rows.push(
+        ...[...lane("failing"), ...lane("unknown"), ...lane("inbox")].map(row),
+      );
       const passing = lane("passing"),
         fold = key + "/passing";
       if (words || passing.length <= FOLD) rows.push(...passing.map(row));

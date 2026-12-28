@@ -41,6 +41,11 @@ export function Facts({
           {lanes.failing + " failing"}
         </button>
       ) : null}
+      {lanes?.unknown ? (
+        <button key="unknown" type="button" data-overview-requirements="">
+          {lanes.unknown + " not known"}
+        </button>
+      ) : null}
       {lanes?.passing ? (
         <button key="passing" type="button" data-overview-requirements="">
           {lanes.passing + " passing"}

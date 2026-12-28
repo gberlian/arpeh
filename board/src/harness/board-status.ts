@@ -55,7 +55,10 @@ export function boardStatus(root: string, ray: string, projectId: string) {
     ...tasks.map((task) => {
       const lane = taskColumn(task);
       // Failing and Passing cards carry the telling line of their check's last run, as the cards on the board do.
-      const result = lane === "Inbox" ? "" : firstLine(taskResult(task), 120);
+      const result =
+        lane === "Inbox"
+          ? ""
+          : firstLine(taskResult(task), lane === "Not known" ? 200 : 120);
       const detail =
         lane === "Inbox"
           ? " (" + (taskWord(task) || "no check yet") + ")"
@@ -78,6 +81,8 @@ export function boardStatus(root: string, ray: string, projectId: string) {
     `Workspace: ${ray} · Project: ${project.title} (ID ${project.id})`,
     "## Inbox: requirements the board has not checked yet\n" + lines("Inbox"),
     "## Failing\n" + lines("Failing"),
+    "## Not known (the check was stopped, could not run or never ran; an older result does not count)\n" +
+      lines("Not known"),
     "## Passing (their check ran and passed)\n" + lines("Passing"),
     archived.length
       ? "## Archived (hidden from the lanes; board_card restore brings one back)\n" +

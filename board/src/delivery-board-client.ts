@@ -263,6 +263,7 @@ aside.panel .pcard.task-detail .task-words .inline-value { font:inherit; color:i
 pre.check-log { font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace; font-size:13px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; tab-size:4;
   max-height:min(50dvh,360px); overflow:auto; overscroll-behavior:contain; margin:6px 0 12px; padding:10px 12px; border:1px solid var(--rule); border-radius:6px; background:var(--ink); }
 .task-detail .delivery-error:not(:empty) { display:block; }
+.task-detail .task-error-line.not-known { color:var(--soft); }
 .task-detail .task-error-line { color:color-mix(in srgb, var(--fail) 75%, var(--mute)); overflow-wrap:anywhere; }
 .task-result { display:flex; gap:8px 12px; flex-wrap:wrap; align-items:baseline; margin:10px 0 0; color:var(--mute); }
 .task-result .passing { color:var(--pass); }
@@ -440,7 +441,7 @@ details.earlier > summary:hover { color:var(--text); }
 #pick-btn[data-unread]::after { content:attr(data-unread); display:none; margin-left:5px; vertical-align:middle; }
 .board-shell.tree-closed #pick-btn[data-unread]::after { display:inline-block; }
 .tree-lane { flex:none; box-sizing:border-box; width:8px; height:8px; border-radius:50%; border:1.5px solid var(--mute); }
-.tree-lane.failing { background:var(--hot); border-color:var(--hot); } .tree-lane.passing { background:var(--done); border-color:var(--done); }
+.tree-lane.failing { background:var(--hot); border-color:var(--hot); } .tree-lane.passing { background:var(--done); border-color:var(--done); } .tree-lane.unknown { background:linear-gradient(90deg,var(--mute) 50%,transparent 50%); }
 .delivery-layout #pick-dot:not(.running) { display:none; }
 @media (min-width:901px) { .board-shell:not(.tree-closed) ~ #personal-sidebar-toggle { left:246px; top:auto; bottom:5px; width:34px; height:34px; border:1px solid var(--rule); border-radius:6px; } }
 /* On a phone it stands at the foot of the open tree, where it covers no text. */

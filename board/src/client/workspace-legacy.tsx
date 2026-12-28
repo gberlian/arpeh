@@ -10285,7 +10285,9 @@ export async function mountWorkspaceLegacy({
       ? ["passing", "Passing"]
       : lane === "failing"
         ? ["failing", "Failing"]
-        : ["unchecked", "Not checked yet"];
+        : lane === "unknown"
+          ? ["unchecked", "Not known"]
+          : ["unchecked", "Not checked yet"];
   }
   function producedRequirementNode(item) {
     const task = producedTask(item.id),
@@ -12647,7 +12649,7 @@ export async function mountWorkspaceLegacy({
       : taskResult(task);
     // Owner 8 Dec: no per-card Write check button, and no words that repeat the lane (an Inbox card has no check). A failing
     // card's line is one muted red line cut with "…"; the whole output is in the card's window.
-    const bad = !writing && task.verdict?.exit === 1;
+    const bad = !writing && (access ? task.lane : taskLane(task)) === "failing";
     return (
       <div
         role="button"
@@ -12724,7 +12726,9 @@ export async function mountWorkspaceLegacy({
       const meta = document.createElement("div"),
         out = document.createElement("pre"),
         NL = String.fromCharCode(10);
-      meta.className = "card-hover-meta" + (run.exit === 0 ? " pass" : " fail");
+      meta.className =
+        "card-hover-meta" +
+        (run.exit === 0 ? " pass" : run.exit === 1 ? " fail" : "");
       meta.textContent = [
         runWord(run.exit),
         checkDuration(run.ms),
@@ -13066,6 +13070,7 @@ export async function mountWorkspaceLegacy({
         .map(taskNode);
     const inbox = laneOf("inbox"),
       failing = laneOf("failing"),
+      unknown = laneOf("unknown"),
       passing = laneOf("passing");
     const heading = (title, count, extra = null) => (
       <div class="task-heading">
@@ -13084,7 +13089,7 @@ export async function mountWorkspaceLegacy({
       <section
         class={
           "task-lane " +
-          title.toLowerCase() +
+          title.toLowerCase().replace(" ", "-") +
           (list.length ? "" : " empty") +
           (fold ? " folded" : "")
         }
@@ -13134,6 +13139,7 @@ export async function mountWorkspaceLegacy({
       </section>,
       <div class="task-lanes">
         {lane("Failing", failing)}
+        {unknown.length ? lane("Not known", unknown) : null}
         {lane("Passing", passing, folded)}
       </div>,
     ];
@@ -13448,7 +13454,7 @@ export async function mountWorkspaceLegacy({
       }));
   }
   function pageFacts(project) {
-    const lanes = { failing: 0, passing: 0, inbox: 0 };
+    const lanes = { failing: 0, unknown: 0, passing: 0, inbox: 0 };
     for (const task of project?.tasks || [])
       if (!task.archived) lanes[access ? task.lane : taskLane(task)]++;
     return Facts({ lanes, lists: pageLists(project) });
@@ -14570,7 +14576,9 @@ export async function mountWorkspaceLegacy({
   ) {
     const meta = [
       Number.isInteger(exit) ? (
-        <span class={exit === 0 ? undefined : "fail"}>{"Exit " + exit}</span>
+        <span class={exit === 1 ? "fail" : undefined}>
+          {exit === 0 || exit === 1 ? "Exit " + exit : "No result"}
+        </span>
       ) : null,
       String(checkDuration(ms) || ""),
       String(runAge(at) || ""),
@@ -14635,7 +14643,10 @@ export async function mountWorkspaceLegacy({
           data-run-index={String(index)}
           aria-pressed={String(index === selected)}
         >
-          <span key="word" class={run.exit === 0 ? "pass" : "fail"}>
+          <span
+            key="word"
+            class={run.exit === 0 ? "pass" : run.exit === 1 ? "fail" : "mute"}
+          >
             {runWord(run.exit)}
           </span>
           <span key="ms" class="mute">
@@ -14748,32 +14759,35 @@ export async function mountWorkspaceLegacy({
     )
       session.run = runs.length - 1;
     session.runCount = runs.length;
-    const status = access
-      ? { passing: "Passing", failing: "Failing" }[task.lane] || "Inbox"
-      : verdict
-        ? verdict.exit === 0
-          ? "Passing"
-          : "Failing"
-        : task.checking
-          ? "Writing check"
-          : task.question
-            ? "Needs detail to write a check"
-            : task.error
-              ? task.script
-                ? "Check could not run"
-                : "Check could not be written"
-              : taskWord(task) || "Inbox";
+    const stateLane = access ? task.lane : taskLane(task);
+    const status =
+      !access && task.checking && !verdict
+        ? task.script
+          ? "Running check"
+          : "Writing check"
+        : { passing: "Passing", failing: "Failing", unknown: "Not known" }[
+            stateLane
+          ] ||
+          (access
+            ? "Inbox"
+            : task.checking
+              ? "Writing check"
+              : task.question
+                ? "Needs detail to write a check"
+                : task.error
+                  ? task.script
+                    ? "Check could not run"
+                    : "Check could not be written"
+                  : taskWord(task) || "Inbox");
     // Owner 8 Dec ("Workspace checkout / Ran at 636184c - dont need to say that"): the state word alone; the run's age is in
     // its output heading.
     const result = (
       <div key="result" class="task-result">
         <strong
           class={
-            verdict
-              ? status.toLowerCase()
-              : task.error && !task.question
-                ? "failing"
-                : undefined
+            stateLane === "passing" || stateLane === "failing"
+              ? stateLane
+              : undefined
           }
         >
           {status}
@@ -14894,8 +14908,11 @@ export async function mountWorkspaceLegacy({
         {root === pbody ? null : (
           <div key="state" class="task-state">
             {result}
-            {verdict?.at ? (
-              <small key="at">{"checked " + plainTime(verdict.at)}</small>
+            {runs.at(-1)?.at ? (
+              <small key="at">
+                {(stateLane === "unknown" ? "last tried " : "checked ") +
+                  plainTime(runs.at(-1).at)}
+              </small>
             ) : null}
             {rerun}
             <button type="button" class="quiet" data-copy-task-ref="1">
@@ -14935,10 +14952,15 @@ export async function mountWorkspaceLegacy({
         ) : null}
         <output
           key="error"
-          class="delivery-error task-error-line"
+          class={
+            "delivery-error task-error-line" +
+            (stateLane === "unknown" ? " not-known" : "")
+          }
           role="status"
         >
-          {errorLine(task.error)}
+          {stateLane === "unknown" && !task.checking
+            ? taskWord(task)
+            : errorLine(task.error)}
         </output>
         {needsDetail}
         {scriptColumn || outputColumn ? (
