@@ -280,7 +280,7 @@ test("manual projects keep their expectations and delivered snapshots when the p
     }));
     const liveContext = await projectChatContext(root, ray, chat.id);
     expect(liveContext.system).toContain(
-      "Does not work " + task.id + " Include the club opening time",
+      "Failing " + task.id + " Include the club opening time",
     );
     expect(liveContext.toolList.map((tool) => tool.name)).toContain(
       "task_check",
@@ -290,7 +290,7 @@ test("manual projects keep their expectations and delivered snapshots when the p
       "Workspace: demo · Project: A better club guide (ID " + id + ")",
     );
     expect(status).toContain(
-      "## Does not work (its test ran and failed)\n- " +
+      "## Failing\n- " +
         task.id +
         ": Include the club opening time — opening time is missing",
     );

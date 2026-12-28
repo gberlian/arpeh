@@ -21,9 +21,6 @@ export const LISTS: Record<string, string> = {
 };
 const many = (n: number, word: string) => n + " " + word + (n === 1 ? "" : "s");
 
-const notWorking = (n: number) =>
-  n + (n === 1 ? " does not work" : " do not work");
-
 /** One line under the purpose: how the requirements stand, and a way to every list that holds something. */
 export function Facts({
   lanes,
@@ -41,12 +38,7 @@ export function Facts({
           class="bad"
           data-overview-requirements=""
         >
-          {notWorking(lanes.failing)}
-        </button>
-      ) : null}
-      {lanes?.unbuilt ? (
-        <button key="unbuilt" type="button" data-overview-requirements="">
-          {lanes.unbuilt + " not built yet"}
+          {lanes.failing + " failing"}
         </button>
       ) : null}
       {lanes?.unknown ? (
@@ -56,24 +48,8 @@ export function Facts({
       ) : null}
       {lanes?.passing ? (
         <button key="passing" type="button" data-overview-requirements="">
-          {lanes.passing + (lanes.passing === 1 ? " works" : " work")}
+          {lanes.passing + " passing"}
         </button>
-      ) : null}
-      {lanes && Object.values(lanes).some(Boolean) ? (
-        <details key="words" class="state-words">
-          <summary>What these words mean</summary>
-          <p>
-            A requirement is one thing the project must do. The board tests it
-            after the agent's replies.
-          </p>
-          <p>Works: its latest test passed.</p>
-          <p>Does not work: its latest test ran and failed.</p>
-          <p>Not built yet: it says how it will be tested once it exists.</p>
-          <p>
-            Not known: the test was stopped, could not run, or nobody has said
-            how to test it.
-          </p>
-        </details>
       ) : null}
       {lists.map((list) => (
         <button key={list.kind} type="button" data-open-list={list.kind}>
@@ -125,7 +101,7 @@ export function ProjectRows({
             <span class="project-row-name">
               <strong>{item.title}</strong>
               {facts.failing.length ? (
-                <small class="bad">{notWorking(facts.failing.length)}</small>
+                <small class="bad">{facts.failing.length + " failing"}</small>
               ) : null}
               {questions ? <small>{many(questions, "question")}</small> : null}
               {item.quotaWait ? (

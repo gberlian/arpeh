@@ -4,7 +4,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { boardTasks, taskColumn } from "../board-tasks.ts";
-import { taskResult } from "../card-lane.ts";
+import { taskResult, taskWord } from "../card-lane.ts";
 import { syncPlanCardsIfChanged } from "../plan-cards.ts";
 import { boardProjects, getBoardProject } from "../delivery-projects.ts";
 import { readDecision } from "../decisions.ts";
@@ -55,11 +55,16 @@ export function boardStatus(root: string, ray: string, projectId: string) {
     ...tasks.map((task) => {
       const lane = taskColumn(task);
       // Failing and Passing cards carry the telling line of their check's last run, as the cards on the board do.
-      const result = firstLine(
-        taskResult(task),
-        lane === "Works" || lane === "Does not work" ? 120 : 200,
-      );
-      const detail = result ? " — " + result : "";
+      const result =
+        lane === "Inbox"
+          ? ""
+          : firstLine(taskResult(task), lane === "Not known" ? 200 : 120);
+      const detail =
+        lane === "Inbox"
+          ? " (" + (taskWord(task) || "no check yet") + ")"
+          : result
+            ? " — " + result
+            : "";
       return { lane, line: taskLine(task, detail) };
     }),
   ];
@@ -74,11 +79,11 @@ export function boardStatus(root: string, ray: string, projectId: string) {
   const others = boardProjects(root, ray).filter((p) => p.id !== projectId);
   return [
     `Workspace: ${ray} · Project: ${project.title} (ID ${project.id})`,
-    "## Does not work (its test ran and failed)\n" + lines("Does not work"),
-    "## Not built yet (how each will be tested)\n" + lines("Not built yet"),
-    "## Not known (the test was stopped, could not run or does not exist; an older result does not count)\n" +
+    "## Inbox: requirements the board has not checked yet\n" + lines("Inbox"),
+    "## Failing\n" + lines("Failing"),
+    "## Not known (the check was stopped, could not run or never ran; an older result does not count)\n" +
       lines("Not known"),
-    "## Works (its test ran and passed)\n" + lines("Works"),
+    "## Passing (their check ran and passed)\n" + lines("Passing"),
     archived.length
       ? "## Archived (hidden from the lanes; board_card restore brings one back)\n" +
         archived.map((task) => taskLine(task)).join("\n")

@@ -40,7 +40,7 @@ const verdict = (exit: number) => ({
 });
 
 test("a task is Passing only when its check script ran and passed", () => {
-  assert.equal(taskLane(task({})), "unknown");
+  assert.equal(taskLane(task({})), "inbox");
   assert.equal(
     taskLane(task({ script: "x" })),
     "unknown",
@@ -49,14 +49,17 @@ test("a task is Passing only when its check script ran and passed", () => {
   assert.equal(taskLane(task({ script: "x", verdict: verdict(0) })), "passing");
   assert.equal(taskLane(task({ script: "x", verdict: verdict(1) })), "failing");
   // The owner added detail: the script is cleared and written again, so the old pass no longer counts.
-  assert.equal(taskLane(task({ verdict: verdict(0) })), "unknown");
+  assert.equal(taskLane(task({ verdict: verdict(0) })), "inbox");
   assert.equal(
     taskLane(task({ verdict: verdict(1) })),
     "failing",
     "the last check failed",
   );
-  assert.equal(taskColumn(task({ verdict: verdict(0) })), "Not known");
-  assert.equal(taskColumn(task({ script: "x", verdict: verdict(0) })), "Works");
+  assert.equal(taskColumn(task({ verdict: verdict(0) })), "Inbox");
+  assert.equal(
+    taskColumn(task({ script: "x", verdict: verdict(0) })),
+    "Passing",
+  );
 });
 
 test("a stopped check is Not known, whatever an older run said, and gives the date of that run", () => {
@@ -94,31 +97,9 @@ test("a stopped check is Not known, whatever an older run said, and gives the da
   );
   assert.equal(
     taskLane(task({ error: "model down" })),
-    "unknown",
+    "inbox",
     "a check that could not be written is no check",
   );
-});
-
-test("only the plain words of a test and no earlier pass read Not built yet", () => {
-  const plan = "Open the page and see the price.";
-  const page = new Function(
-    CARD_LANE_JS + "; return { taskLane, taskWord };",
-  )();
-  for (const use of [{ taskLane, taskWord }, page]) {
-    assert.equal(use.taskLane(task({ plan })), "unbuilt");
-    assert.equal(use.taskWord(task({ plan })), plan);
-    assert.equal(
-      use.taskLane(task({ plan, worked: "2026-12-07T12:00:00Z" })),
-      "unknown",
-      "it worked once",
-    );
-    assert.equal(
-      use.taskLane(task({ plan, script: "x", verdict: verdict(1) })),
-      "failing",
-      "a real test failed",
-    );
-    assert.equal(use.taskWord(task({})), "Nobody has said yet how to test it.");
-  }
 });
 
 test("a GOALS.md card ticked done without a check stays in the Inbox as Done · no check", () => {
@@ -247,18 +228,15 @@ test("plan lines become cards once; board_status and the projects list never cou
     const section = (name: string) =>
       status.split("## ").find((part) => part.startsWith(name)) ?? "";
     assert.match(
-      section("Not known"),
-      /Formulas render in the book — Nobody has said yet how to test it/,
+      section("Inbox"),
+      /Formulas render in the book \(no check yet\)/,
     );
+    assert.match(section("Inbox"), /Send the series \(no check yet\)/);
     assert.match(
       section("Not known"),
-      /Send the series — Nobody has said yet how to test it/,
+      /Parts checked against the model — Check not run yet/,
     );
-    assert.match(
-      section("Not known"),
-      /Parts checked against the model — The test has not run yet/,
-    );
-    assert.doesNotMatch(section("Works"), /Formulas/);
+    assert.doesNotMatch(section("Passing"), /Formulas/);
     assert.doesNotMatch(status, /plan card/);
 
     // The projects list counts the cards, by their own check: a tick alone never counts as passing.
@@ -280,13 +258,13 @@ test("plan lines become cards once; board_status and the projects list never cou
   }
 });
 
-test("a card without a result says where its check stands in plain words, never Queued", () => {
-  assert.equal(taskWord(task({})), "Nobody has said yet how to test it.");
-  assert.equal(taskWord(task({ script: "x" })), "The test has not run yet.");
+test("an Inbox card says where its check stands in plain words, never Queued", () => {
+  assert.equal(taskWord(task({})), "");
+  assert.equal(taskWord(task({ script: "x" })), "Check not run yet");
   assert.equal(taskWord(task({ script: "x", verdict: verdict(0) })), "");
   assert.equal(
     taskWord(task({ error: "model down" })),
-    "The test could not be written.",
+    "Check failed to write",
   );
   assert.equal(
     taskWord(task({ script: "x", error: "no verdict" })),
@@ -294,10 +272,10 @@ test("a card without a result says where its check stands in plain words, never 
   );
   assert.equal(
     taskWord(task({ question: "Which page?", error: "Which page?" })),
-    "The test could not be written.",
+    "Check failed to write",
   );
   const page = new Function(CARD_LANE_JS + "\nreturn { taskWord };")();
-  assert.equal(page.taskWord(task({})), "Nobody has said yet how to test it.");
+  assert.equal(page.taskWord(task({})), "");
 });
 
 test("a card's line under its title: a test count when it passed, the telling line when it failed, never a banner", () => {
@@ -342,7 +320,7 @@ test("a card's line under its title: a test count when it passed, the telling li
     taskResult({ script: "x", verdict: { exit: 1, output: "FAIL: no" } }),
     "no",
   );
-  assert.equal(taskResult({ script: "x" }), "The test has not run yet.");
+  assert.equal(taskResult({ script: "x" }), "Check not run yet");
   assert.equal(
     new Function(CARD_LANE_JS + "\nreturn { taskResult };")().taskResult({
       script: "x",

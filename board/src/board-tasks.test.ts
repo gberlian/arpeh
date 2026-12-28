@@ -16,7 +16,6 @@ import path from "node:path";
 import {
   addBoardTask,
   applyBoardVerdict,
-  lacksPassedWork,
   boardTask,
   reviseInboxTask,
   taskColumn,
@@ -62,7 +61,7 @@ test("a bash check fails by its exit code and records the commit it ran at; a ve
       id: randomUUID(),
       text: "Create report.txt",
     });
-    expect(taskColumn(task)).toBe("Not known");
+    expect(taskColumn(task)).toBe("Inbox");
     const failing = await prepareBoardTask(
       root,
       ray,
@@ -72,7 +71,7 @@ test("a bash check fails by its exit code and records the commit it ran at; a ve
         script: "test -f report.txt",
       }),
     );
-    expect(taskColumn(failing)).toBe("Does not work");
+    expect(taskColumn(failing)).toBe("Failing");
     expect(failing.script).toBe("test -f report.txt");
     expect(failing.verdict?.commit).toBe(
       execFileSync("git", ["rev-parse", "HEAD"], {
@@ -87,18 +86,14 @@ test("a bash check fails by its exit code and records the commit it ran at; a ve
       at: new Date().toISOString(),
       agent: dev.id,
     });
-    expect(taskColumn(pass)).toBe("Works");
+    expect(taskColumn(pass)).toBe("Passing");
     expect(
-      applyBoardVerdict(
-        pass,
-        {
-          exit: 1,
-          output: "FAIL: report missing",
-          at: pass.verdict!.at,
-          agent: review.id,
-        },
-        true,
-      ),
+      applyBoardVerdict(pass, {
+        exit: 1,
+        output: "FAIL: report missing",
+        at: pass.verdict!.at,
+        agent: review.id,
+      }),
     ).toEqual(pass);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -194,7 +189,9 @@ test("a project's agent checks, merges and reads documents only for its own proj
       args: { task: task.id },
     });
     expect(checked.isError).toBe(false);
-    expect(taskColumn(boardTask(root, ray, project.id, task.id))).toBe("Works");
+    expect(taskColumn(boardTask(root, ray, project.id, task.id))).toBe(
+      "Passing",
+    );
     // Owner 7 Dec: a passing check no longer delivers; the agent's merge (or the end of its turn) brings it into main.
     expect(existsSync(path.join(repo, "README.md"))).toBe(false);
     const merged = await run({
@@ -258,7 +255,7 @@ test("a project's agent checks, merges and reads documents only for its own proj
       before.script,
       before.runs,
     ]);
-    expect(taskColumn(revised)).toBe("Works");
+    expect(taskColumn(revised)).toBe("Passing");
     const preview = await handleDeliveryProjects(
       new Request(base + "/preview/README.md"),
       root,
@@ -386,7 +383,7 @@ test("editing a card's words keeps its check, its run history and its lane (owne
   expect(fixed.script).toBe("bun test");
   expect(fixed.verdict).toEqual(task.verdict);
   expect(fixed.runs).toEqual(task.runs);
-  expect(taskColumn(fixed)).toBe("Works");
+  expect(taskColumn(fixed)).toBe("Passing");
 });
 
 test("the plain words of a check stay one line and end with a whole sentence", () => {
@@ -395,45 +392,4 @@ test("the plain words of a check stay one line and end with a whole sentence", (
   const long = "The oven reaches 200 degrees. ".repeat(40);
   expect(provesLine(long)).toEndWith("200 degrees.");
   expect(provesLine(long)!.length).toBeLessThanOrEqual(700);
-});
-
-test("a later failure counts in every checkout that has the work that passed, and only there", async () => {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-passed-")));
-  const git = (...args: string[]) =>
-    execFileSync(
-      "git",
-      ["-c", "user.name=Tests", "-c", "user.email=tests@localhost", ...args],
-      { cwd: dir, encoding: "utf8" },
-    ).trim();
-  const commit = (file: string) => {
-    writeFileSync(path.join(dir, file), file);
-    git("add", ".");
-    git("commit", "-qm", file);
-    return git("rev-parse", "HEAD");
-  };
-  try {
-    git("init", "-q", "-b", "main");
-    commit("start");
-    git("checkout", "-qb", "feature");
-    const passed = commit("report");
-    const at = new Date().toISOString();
-    const task = {
-      verdict: { exit: 0, output: "", at, agent: "a", commit: passed },
-    };
-    const lacks = (agent?: string) =>
-      lacksPassedWork(task, { exit: 1, output: "", at, agent }, dir);
-    git("checkout", "-q", "main");
-    commit("other");
-    expect(await lacks("b")).toBe(true);
-    expect(await lacks()).toBe(true);
-    expect(await lacks("a")).toBe(false);
-    git("cherry-pick", passed);
-    commit("later");
-    expect(await lacks()).toBe(false);
-    git("checkout", "-q", "feature");
-    commit("broken");
-    expect(await lacks("b")).toBe(false);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });

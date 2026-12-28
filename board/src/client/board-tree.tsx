@@ -6,7 +6,6 @@ import type {
   TreeProject,
   TreeWorkspace,
 } from "../board-tree-types.ts";
-import { productParts } from "../product-parts.ts";
 
 /** Owner 26 Dec: one tree on the left: workspaces, their projects and their requirement cards. A row opens its own chat. */
 export type Place = {
@@ -27,8 +26,6 @@ type Row = {
   lane?: TreeCard["lane"];
   working?: boolean;
   failing?: number;
-  /** Of a part of the product: how many of its requirements work. */
-  count?: string;
   /** Replies the person has not seen: those of the row's own chat and of the rows hidden inside it. */
   unread?: number;
 };
@@ -48,16 +45,14 @@ const newMark = (count?: number) =>
     </small>
   ) : null;
 const LANE = {
-  failing: "Does not work",
-  unbuilt: "Not built yet",
+  failing: "Failing",
   unknown: "Not known",
-  passing: "Works",
+  inbox: "Inbox",
+  passing: "Passing",
 };
 const OPEN = "arpeh-tree-open";
 /** A longer list of passing cards is folded into one row, so the cards that need work stay in sight. */
 const FOLD = 10;
-const partKey = (project: string, part: string) =>
-  project + "/part:" + encodeURIComponent(part);
 
 export function placeUrl(place: Place, extra: Record<string, string> = {}) {
   const query = new URLSearchParams();
@@ -180,37 +175,10 @@ export function treeRows(
         working: card.working,
         unread: fresh(key + "/" + card.id, card),
       });
-      const parts = words ? [] : productParts(cards);
-      if (parts.length) {
-        for (const part of parts) {
-          const at = partKey(key, part.name),
-            shown = open.has(at),
-            some = (lane: TreeCard["lane"]) =>
-              part.cards.filter((card) => card.lane === lane);
-          rows.push({
-            key: at,
-            level: 3,
-            label: part.name,
-            count: some("passing").length + " of " + part.cards.length,
-            open: shown,
-            working: !shown && part.cards.some((card) => card.working),
-            unread: shown ? 0 : within(project.id, part.cards),
-          });
-          if (shown)
-            rows.push(
-              ...(["failing", "unbuilt", "unknown", "passing"] as const)
-                .flatMap(some)
-                .map((card) => ({ ...row(card), level: 4 })),
-            );
-        }
-        continue;
-      }
       const lane = (name: TreeCard["lane"]) =>
         cards.filter((card) => card.lane === name);
       rows.push(
-        ...[...lane("failing"), ...lane("unbuilt"), ...lane("unknown")].map(
-          row,
-        ),
+        ...[...lane("failing"), ...lane("unknown"), ...lane("inbox")].map(row),
       );
       const passing = lane("passing"),
         fold = key + "/passing";
@@ -219,7 +187,7 @@ export function treeRows(
         rows.push({
           key: fold,
           level: 3,
-          label: passing.length + " work",
+          label: passing.length + " passing",
           open: open.has(fold),
           working: passing.some((card) => card.working),
           unread: open.has(fold) ? 0 : within(project.id, passing),
@@ -342,7 +310,7 @@ export function mountTree(options: {
             ) : null}
             <span class="tree-name">{row.label}</span>
             {row.failing ? (
-              <small class="bad" title={row.failing + " not working"}>
+              <small class="bad" title={row.failing + " failing"}>
                 {String(row.failing)}
               </small>
             ) : null}
@@ -353,16 +321,8 @@ export function mountTree(options: {
           </a>
         ) : (
           <button type="button" class="tree-fold" data-tree-toggle={row.key}>
-            {row.count ? <span class="tree-name">{row.label}</span> : row.label}
-            {row.count ? (
-              <small class="tree-count" title={row.count + " work"}>
-                {row.count}
-              </small>
-            ) : null}
+            {row.label}
             {newMark(row.unread)}
-            {row.working ? (
-              <span class="dot running" role="img" aria-label="Agent working" />
-            ) : null}
           </button>
         )}
       </div>
@@ -452,10 +412,7 @@ export function mountTree(options: {
         ?.projects.find((item) => item.id === at.project)?.cards;
     open.add(at.ray);
     if (at.project) open.add(at.ray + "/" + at.project);
-    const card = cards?.find((item) => item.id === at.card),
-      part = card && productParts(cards!).find((p) => p.cards.includes(card));
-    if (part) open.add(partKey(at.ray + "/" + at.project, part.name));
-    else if (card?.lane === "passing")
+    if (cards?.find((card) => card.id === at.card)?.lane === "passing")
       open.add(at.ray + "/" + at.project + "/passing");
     save(OPEN, [...open].join(" "));
     paint();

@@ -1,20 +1,17 @@
 /** Which lane a requirement card sits in (owner 7 Dec: GOALS.md cards ticked [x] without any check showed in Passing).
  * One rule for every place that sorts cards: the project board, the projects board and its counts, the summary page
  * starter and the agent's board_status tool.
- *  - Works (passing): the latest run of its check passed.
- *  - Does not work (failing): the latest run of its check failed.
- *  - Not built yet (unbuilt): it has only the plain words of how it will be tested, and no check of it ever passed.
- *  - Not known (unknown): its check was stopped, could not run or never ran, or nobody has said how to test it. An older
- *    result never stands in for the missing one (owner 28 Dec: a stopped check hid under Passing); taskWord says why.
- *  The GOALS.md card functions are kept for old callers; every screen reads requirement cards (plan-cards.ts).
+ *  - Passing: the card's check ran and its last run passed.
+ *  - Failing: the card's last check run failed.
+ *  - Not known: the card has a check, but its latest run was stopped or could not run, or it never ran. An older result
+ *    never stands in for the missing one (owner 28 Dec: a stopped check hid under Passing); taskWord says it with its date.
+ *  - Inbox: everything else (no check, a check that never ran); taskWord says which in plain words. The GOALS.md card
+ *    functions are kept for old callers; every screen reads requirement cards (plan-cards.ts).
  *    A GOALS.md card ticked done without a check stays in the Inbox with the state word "Done · no check".
  * The functions are self-contained plain JavaScript once types are stripped: the board's page scripts embed their source
  * (`${taskLane}`), so the browser sorts with the same code the server uses. Keep them free of outside references. */
 
-/** What a person is told about a requirement: does not work, not built yet, not known, works. */
-export type State = "failing" | "unbuilt" | "unknown" | "passing";
-/** A GOALS.md card can also wait in the Inbox. */
-export type Lane = State | "inbox";
+export type Lane = "inbox" | "failing" | "unknown" | "passing";
 export const DONE_NO_CHECK = "Done · no check";
 
 /** A board task: a check script plus its last real verdict (exit 0 passed, exit 1 failed). A verdict left over after the
@@ -23,34 +20,22 @@ export function taskLane(task: {
   verdict?: { exit: number } | null;
   script?: string | null;
   error?: string | null;
-  plan?: string | null;
-  worked?: string | null;
-  runs?: { exit: number }[] | null;
-}): State {
+}): Lane {
   if (task.script && (task.error || !task.verdict)) return "unknown";
   if (task.verdict?.exit === 1) return "failing";
   if (task.verdict?.exit === 0 && task.script) return "passing";
-  // What worked once is built: without a test of today it is not known.
-  const built = task.worked || task.runs?.some((run) => run.exit === 0);
-  return task.plan && !built ? "unbuilt" : "unknown";
+  return "inbox";
 }
 
 /** Where an Inbox card's check stands, in plain words, only when it says more than the lane does (owner 8 Dec: "its
  * clear if card is in the box it doesnt have a check"): a card without a check shows nothing. */
 export function taskWord(task: {
   script?: string | null;
-  plan?: string | null;
   verdict?: { exit: number; at?: string } | null;
   error?: string | null;
   question?: string | null;
 }): string {
-  if (!task.script)
-    return (
-      task.plan ||
-      (task.error
-        ? "The test could not be written."
-        : "Nobody has said yet how to test it.")
-    );
+  if (task.error && !task.script) return "Check failed to write";
   if (task.error) {
     const last = task.verdict;
     const day = last?.at
@@ -67,7 +52,8 @@ export function taskWord(task: {
         : "")
     );
   }
-  return task.verdict ? "" : "The test has not run yet.";
+  if (!task.script) return "";
+  return task.verdict ? "" : "Check not run yet";
 }
 
 /** A GOALS.md card: its own `check:` line and the status of that check's last run ("pass" or "fail", stale or not);
@@ -149,7 +135,6 @@ export function checkLine(
  * agent's board): where an unchecked card stands, else the telling line of its check's last run. */
 export function taskResult(task: {
   script?: string | null;
-  plan?: string | null;
   verdict?: { exit: number; output?: string | null } | null;
   error?: string | null;
   question?: string | null;
@@ -165,12 +150,12 @@ export function taskResult(task: {
 /** The lane as the agent and the starter page name it. */
 export const laneTitle = (lane: Lane) =>
   lane === "passing"
-    ? "Works"
+    ? "Passing"
     : lane === "failing"
-      ? "Does not work"
-      : lane === "unbuilt"
-        ? "Not built yet"
-        : "Not known";
+      ? "Failing"
+      : lane === "unknown"
+        ? "Not known"
+        : "Inbox";
 
 /** The functions above as page-script source. */
 export const CARD_LANE_JS = [

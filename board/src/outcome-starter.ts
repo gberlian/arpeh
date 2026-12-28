@@ -9,6 +9,7 @@
  * from the project's status endpoint (project-status.ts), the same way a project's own page can do it. */
 import { createHash } from "node:crypto";
 import { boardTasks, taskColumn, type BoardTask } from "./board-tasks.ts";
+import { taskWord } from "./card-lane.ts";
 import {
   OUTCOME_PAGE,
   OUTCOME_POLICY,
@@ -29,7 +30,9 @@ const esc = (value: unknown) =>
   );
 
 function state(task: BoardTask & { checking?: boolean }) {
-  return taskColumn(task);
+  const lane = taskColumn(task);
+  if (lane !== "Inbox") return lane;
+  return taskWord(task) || "Inbox";
 }
 
 /** What the starter shows; its hash is the page's version, so the board reloads the frame only when this changes. */

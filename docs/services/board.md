@@ -22,16 +22,6 @@ A requirement has a short name of two to four words, which the tree shows. Its p
 
 ![[../../board/src/board-validator.ts#nameEveryRequirement]]
 
-In a project with more than 12 requirements, the tree and the page group them by part of the product, each with how many work. The check writer's model gives a part to a requirement that has none; after that only a person or an agent changes it:
-
-![[../../board/src/product-parts.ts#productParts]]
-
-![[../../board/src/board-validator.ts#sortRequirements]]
-
-![[../../board/src/board-tasks.ts#saveTaskArea]]
-
-![[../../board/src/client/workspace-legacy.tsx#partsNode]]
-
 Each item has one page without tabs. Sections and links appear only when there is something in them.
 
 | On the page | Workspace | Project |
@@ -39,10 +29,10 @@ Each item has one page without tabs. Sections and links appear only when there i
 | Needs you | Questions of every project | Its questions |
 | Working now | The newest line of every running reply | The newest line of its running replies |
 | What changed | What replies in every project did | What its replies did, with their commits |
-| Below | Projects | Requirements, Result, What changed |
+| Below | Projects | Result, requirements |
 | Opens in a window | Documents, decisions, repository, services and files of every project | Its own |
 
-A requirement is one page too, in this order: its name, its state and when it was tested, what must be true, what is missing or why it is not known, what comes next, how it is tested, its part of the product, then its own decisions, changes and documents. The test output, the command and earlier tests are folded. **Skills** and **New decision** are in the project's ⋯ menu.
+A requirement is one page too: its name, status and text, the latest output, what the check proves, the command, its own decisions, changes and documents, and its runs. **Skills** and **New decision** are in the project's ⋯ menu.
 
 A full list opens over the page; closing it returns to the same place:
 
@@ -136,9 +126,7 @@ The page of a requirement is drawn again when its check, runs, decisions or repl
 
 ![[../../board/src/client/workspace-legacy.tsx#ownNodes]]
 
-Whoever writes a check also writes what it proves in plain words. The board explains older checks by itself, ten in one request; **In plain words** asks for one at once. A person can correct the words on the page:
-
-![[../../board/src/board-validator.ts#explainRequirements]]
+Whoever writes a check also writes what it proves in plain words. For an older check, **In plain words** asks the model once:
 
 ![[../../board/src/board-validator.ts#explainBoardCheck]]
 
@@ -708,17 +696,9 @@ Append `?theme=light` to open without overrides, then choose Restore Light. Prev
 
 ## Check writer
 
-It writes a check when what the requirement asks for exists. Otherwise it writes only how it will be tested, in plain words, and the requirement is Not built yet. An unclear meaning becomes a decision.
+It always returns a check; something not built yet is looked for where the project will produce it. An unclear meaning becomes a decision.
 
 ![[../../board/src/board-validator.ts#checkFromAnswer]]
-
-A check that an agent saves is compared with the requirement and with those words by another model; an easier one is refused. A person's own check is not compared:
-
-![[../../board/src/board-validator.ts#easierCheck]]
-
-Older checks that only looked for a guessed file go back to the plain words when the board starts:
-
-![[../../board/src/board-validator.ts#correctGuessedChecks]]
 
 ## Custom URL subscriptions
 
@@ -912,20 +892,9 @@ In a turn the owner started, a project's agent sends another project of the work
 
 ## The state of a requirement
 
-| State | When |
-|---|---|
-| Works | Its latest test passed |
-| Does not work | Its latest test ran and failed |
-| Not built yet | It says how it will be tested, has no test command and never worked |
-| Not known | The test was stopped, could not run or never ran, or nobody has said how to test it |
-
 ![[../../board/src/card-lane.ts#taskLane]]
 
 ![[../../board/src/card-lane.ts#taskWord]]
-
-A later failure replaces a pass, except in a checkout that does not have the work that passed yet.
-
-![[../../board/src/board-tasks.ts#lacksPassedWork]]
 
 ## What a check may run
 

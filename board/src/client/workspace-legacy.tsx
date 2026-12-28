@@ -39,7 +39,6 @@ import {
   setDocumentLinkOpener,
 } from "./document-markdown.js";
 import {
-  laneTitle,
   taskLane,
   taskWord,
   checkLine,
@@ -80,7 +79,6 @@ import { openNewWorkspace } from "./new-workspace";
 import { createDictation, showDictation } from "./dictation";
 import { createConversation } from "./conversation";
 import { mountPersonalScreen } from "./personal-screen";
-import { productParts } from "../product-parts";
 import { overAnswerLimit } from "../decision-limits.ts";
 import { enterAddsLine } from "./touch";
 import { mountTree, placeOf, placeUrl } from "./board-tree";
@@ -10285,10 +10283,13 @@ export async function mountWorkspaceLegacy({
         ? ["running", "Running"]
         : ["unchecked", "Writing check"];
     const lane = access ? task.lane : taskLane(task);
-    return [
-      lane === "passing" || lane === "failing" ? lane : "unchecked",
-      laneTitle(lane),
-    ];
+    return lane === "passing"
+      ? ["passing", "Passing"]
+      : lane === "failing"
+        ? ["failing", "Failing"]
+        : lane === "unknown"
+          ? ["unchecked", "Not known"]
+          : ["unchecked", "Not checked yet"];
   }
   function producedRequirementNode(item) {
     const task = producedTask(item.id),
@@ -12647,7 +12648,7 @@ export async function mountWorkspaceLegacy({
       ? task.script
         ? "Running check…"
         : "Writing check…"
-      : stateResult(task);
+      : taskResult(task);
     // Owner 8 Dec: no per-card Write check button, and no words that repeat the lane (an Inbox card has no check). A failing
     // card's line is one muted red line cut with "…"; the whole output is in the card's window.
     const bad = !writing && (access ? task.lane : taskLane(task)) === "failing";
@@ -13061,85 +13062,6 @@ export async function mountWorkspaceLegacy({
       note.classList.add("bad");
     }
   }
-  /** Owner 28 Dec: a project with 200 requirements is read by part of the product, each with what does not work in it. */
-  function partsNode(project, parts) {
-    const stateOf = (task) => (access ? task.lane : taskLane(task));
-    return (
-      <section class="product-parts" aria-label="Parts of the product">
-        {parts.map((part) => {
-          const key = project.id + "/part:" + part.name,
-            open = openLanes.has(key),
-            some = (state) =>
-              part.cards.filter((task) => stateOf(task) === state),
-            title = (task) => String(task.name || task.text).slice(0, 80);
-          return (
-            <div key={key} class="product-part" data-part={part.name}>
-              <button
-                type="button"
-                class="part-head"
-                data-passing-toggle={key}
-                aria-expanded={String(open)}
-              >
-                <strong>{part.name}</strong>
-                <small>
-                  {some("passing").length +
-                    " of " +
-                    part.cards.length +
-                    " work"}
-                </small>
-                {open
-                  ? null
-                  : ["failing", "unbuilt", "unknown"].map((state) => {
-                      const own = some(state);
-                      return own.length ? (
-                        <span key={state} class="part-off">
-                          <span class={"tree-lane " + state} />
-                          {laneTitle(state) +
-                            ": " +
-                            own.slice(0, 3).map(title).join(", ") +
-                            (own.length > 3
-                              ? " and " + (own.length - 3) + " more"
-                              : "")}
-                        </span>
-                      ) : null;
-                    })}
-              </button>
-              {open
-                ? ["failing", "unbuilt", "unknown", "passing"]
-                    .flatMap(some)
-                    .map((task) => (
-                      <div
-                        key={task.id}
-                        role="button"
-                        tabindex="0"
-                        class="board-task-card part-card"
-                        data-task-id={task.id}
-                        data-task-project={task.project}
-                      >
-                        <span
-                          class={"tree-lane " + stateOf(task)}
-                          role="img"
-                          aria-label={laneTitle(stateOf(task))}
-                        />
-                        <span class="task-card-title">{title(task)}</span>
-                      </div>
-                    ))
-                : null}
-            </div>
-          );
-        })}
-      </section>
-    );
-  }
-  /** A teammate of one project gets no test command, so its absence says nothing about the test. */
-  function stateWord(task) {
-    if (!access) return taskWord(task);
-    return task.lane === "unbuilt" ? task.plan || "" : "";
-  }
-  /** The line under a requirement in a list; a teammate of one project gets no test output either. */
-  function stateResult(task) {
-    return access ? stateWord(task) : taskResult(task);
-  }
   function projectTasksNodes(project) {
     const tasks = project.tasks || [];
     // Lanes come from taskLane (card-lane.ts), the server's own rule: Passing only when the card's check ran and passed.
@@ -13148,8 +13070,8 @@ export async function mountWorkspaceLegacy({
       live
         .filter((task) => (access ? task.lane : taskLane(task)) === lane)
         .map(taskNode);
-    const failing = laneOf("failing"),
-      unbuilt = laneOf("unbuilt"),
+    const inbox = laneOf("inbox"),
+      failing = laneOf("failing"),
       unknown = laneOf("unknown"),
       passing = laneOf("passing");
     const heading = (title, count, extra = null) => (
@@ -13165,17 +13087,17 @@ export async function mountWorkspaceLegacy({
     // line until it is opened; the tree lists them too.
     const long = passing.length > 12,
       folded = long && !openLanes.has(project.id);
-    const lane = (state, list, fold = false) => (
+    const lane = (title, list, fold = false) => (
       <section
         class={
           "task-lane " +
-          state +
+          title.toLowerCase().replace(" ", "-") +
           (list.length ? "" : " empty") +
           (fold ? " folded" : "")
         }
       >
         {heading(
-          laneTitle(state),
+          title,
           list.length,
           long && list === passing ? (
             <button
@@ -13191,11 +13113,10 @@ export async function mountWorkspaceLegacy({
         <div class="task-items">{fold ? null : list}</div>
       </section>
     );
-    const error = taskErrors.get(project.id),
-      parts = productParts(live);
+    const error = taskErrors.get(project.id);
     return [
       <section class="task-inbox" aria-label="Requirements">
-        {heading("Requirements", live.length)}
+        {heading("Inbox", inbox.length)}
         {mayManage() ? (
           <form class="task-add" data-add-task={project.id}>
             <textarea
@@ -13216,14 +13137,12 @@ export async function mountWorkspaceLegacy({
         <p class="delivery-error task-add-error" role="alert">
           {String(error || "")}
         </p>
-        <div class="task-items"></div>
+        <div class="task-items">{inbox}</div>
       </section>,
       <div class="task-lanes">
-        {parts.length ? partsNode(project, parts) : null}
-        {parts.length ? null : lane("failing", failing)}
-        {!parts.length && unbuilt.length ? lane("unbuilt", unbuilt) : null}
-        {!parts.length && unknown.length ? lane("unknown", unknown) : null}
-        {parts.length ? null : lane("passing", passing, folded)}
+        {lane("Failing", failing)}
+        {unknown.length ? lane("Not known", unknown) : null}
+        {lane("Passing", passing, folded)}
       </div>,
     ];
   }
@@ -13537,7 +13456,7 @@ export async function mountWorkspaceLegacy({
       }));
   }
   function pageFacts(project) {
-    const lanes = { failing: 0, unbuilt: 0, unknown: 0, passing: 0 };
+    const lanes = { failing: 0, unknown: 0, passing: 0, inbox: 0 };
     for (const task of project?.tasks || [])
       if (!task.archived) lanes[access ? task.lane : taskLane(task)]++;
     return Facts({ lanes, lists: pageLists(project) });
@@ -13801,12 +13720,10 @@ export async function mountWorkspaceLegacy({
           </div>
           {overviewNow(project)}
           {workingNode(project)}
-        </div>
-        <div class="project-work">{projectTasksNodes(project)}</div>
-        <div class="project-lead project-below">
           {previewNode(preview, project)}
           {changedNode(project)}
         </div>
+        <div class="project-work">{projectTasksNodes(project)}</div>
       </article>
     ) : data ? (
       <p class="delivery-empty">
@@ -14402,14 +14319,12 @@ export async function mountWorkspaceLegacy({
     if (taskId && session) session.editing = true;
     const original = button.dataset.value;
     const input = document.createElement(
-      field === "name" || field === "area" || (field === "title" && !taskId)
-        ? "input"
-        : "textarea",
+      field === "name" || (field === "title" && !taskId) ? "input" : "textarea",
     );
     input.className = "inline-input";
     input.setAttribute("aria-label", button.getAttribute("aria-label"));
     input.maxLength =
-      field === "name" || field === "area"
+      field === "name"
         ? 40
         : taskId
           ? 4000
@@ -14463,7 +14378,7 @@ export async function mountWorkspaceLegacy({
         try {
           const next = await projectAction(
             deliveryUrl + "/" + taskProject + "/tasks/" + taskId,
-            field === "title" ? { text: value } : { [field]: value },
+            field === "name" ? { name: value } : { text: value },
           );
           const tasks = deliveryData?.projects.find(
             (item) => item.id === taskProject,
@@ -14852,7 +14767,20 @@ export async function mountWorkspaceLegacy({
         ? task.script
           ? "Running check"
           : "Writing check"
-        : laneTitle(stateLane);
+        : { passing: "Passing", failing: "Failing", unknown: "Not known" }[
+            stateLane
+          ] ||
+          (access
+            ? "Inbox"
+            : task.checking
+              ? "Writing check"
+              : task.question
+                ? "Needs detail to write a check"
+                : task.error
+                  ? task.script
+                    ? "Check could not run"
+                    : "Check could not be written"
+                  : taskWord(task) || "Inbox");
     // Owner 8 Dec ("Workspace checkout / Ran at 636184c - dont need to say that"): the state word alone; the run's age is in
     // its output heading.
     const result = (
@@ -14884,6 +14812,16 @@ export async function mountWorkspaceLegacy({
     const scriptActions =
       P?.editEnabled && !task.checking ? (
         <span key="actions" class="task-detail-actions">
+          {task.script && !task.proves ? (
+            <button
+              key="explain"
+              type="button"
+              class="quiet"
+              data-explain-check="1"
+            >
+              In plain words
+            </button>
+          ) : null}
           {task.script ? (
             <button key="edit" type="button" class="quiet" data-edit-check="1">
               Edit
@@ -14909,6 +14847,11 @@ export async function mountWorkspaceLegacy({
             <h3 key="h">Check</h3>
             {scriptActions}
           </div>
+          {root === pbody && task.script && task.proves ? (
+            <p key="proves" class="check-proves">
+              {String(task.proves)}
+            </p>
+          ) : null}
           {task.script ? (
             <pre
               key="cmd"
@@ -14943,45 +14886,16 @@ export async function mountWorkspaceLegacy({
       </div>
     ) : null;
     // Owner 27 Dec: the short name heads the page and the requirement's full words are its text.
-    const brief = (label, field, value, caption = value) =>
+    const brief = (label, field, value) =>
         inlineBriefNode(
           label,
           field,
           value,
-          caption,
+          value,
           P?.editEnabled && !task.checking,
           { "data-brief-task": task.id, "data-brief-project": task.project },
         ),
-      // Owner 28 Dec: a long requirement opens with its first sentence; the rest of its words stay one click away.
-      cut = task.text.length > 300 ? task.text.indexOf(". ") + 1 : 0,
-      words = brief(
-        "Edit task",
-        "title",
-        task.text,
-        cut ? task.text.slice(0, cut) : task.text,
-      ),
-      lastPass =
-        task.worked || runs.filter((item) => item.exit === 0).at(-1)?.at,
-      asked =
-        root === pbody
-          ? null
-          : placeDecisions({ id: task.project }).find(
-              (item) => decisionOpen(item) && !choiceTaken(item.decision),
-            ),
-      waits = stateLane !== "passing" && !task.checking,
-      next = !waits
-        ? ""
-        : asked
-          ? "You: answer the question “" + asked.decision?.title + "”."
-          : stateLane === "unknown"
-            ? task.script
-              ? "The board tests it again after the agent's next reply. You can also press Run check."
-              : ""
-            : stateLane === "unbuilt"
-              ? "To have it built, write in this requirement's chat."
-              : "To have it repaired, write in this requirement's chat.";
-    const evidence =
-      task.script || run || writingCheck ? scriptColumn || outputColumn : null;
+      words = brief("Edit task", "title", task.text);
     replaceScrollNodes(
       root,
       <div class="pcard task-detail">
@@ -14993,66 +14907,50 @@ export async function mountWorkspaceLegacy({
         <h2 key="title">
           {task.name ? brief("Edit name", "name", task.name) : words}
         </h2>
-        <div key="state" class="task-state">
-          <span key="dot" class={"tree-lane " + stateLane} />
-          {result}
-          {runs.at(-1)?.at ? (
-            <small key="at">
-              {(stateLane === "unknown" ? "last tried " : "tested ") +
-                plainTime(runs.at(-1).at)}
-            </small>
-          ) : null}
-          {rerun}
-          {root === pbody && canTalk() ? (
-            <button type="button" data-discuss-card="1">
-              {cardTopicLabel(cardTopic(task.id))}
+        {root === pbody ? null : (
+          <div key="state" class="task-state">
+            {result}
+            {runs.at(-1)?.at ? (
+              <small key="at">
+                {(stateLane === "unknown" ? "last tried " : "checked ") +
+                  plainTime(runs.at(-1).at)}
+              </small>
+            ) : null}
+            {rerun}
+            <button type="button" class="quiet" data-copy-task-ref="1">
+              Copy reference
             </button>
-          ) : null}
-          <button type="button" class="quiet" data-copy-task-ref="1">
-            Copy reference
-          </button>
-        </div>
+          </div>
+        )}
         {task.name ? (
           <p key="words" class="task-words">
             {words}
           </p>
-        ) : null}
-        {cut ? (
-          <details
-            key="rest"
-            class="task-fold"
-            data-fold="restOpen"
-            open={session.restOpen ? true : undefined}
-          >
-            <summary>The rest of the requirement</summary>
-            <p>{task.text.slice(cut).trim()}</p>
-          </details>
         ) : null}
         {task.details ? (
           <p key="details" class="task-details">
             {String(task.details)}
           </p>
         ) : null}
-        {stateLane === "unbuilt" && task.plan ? (
-          <h3 key="plan-title">How it will be tested</h3>
-        ) : null}
-        {stateLane === "unbuilt" && task.plan ? (
-          <p key="plan" class="check-proves">
-            {String(task.plan)}
+        {root !== pbody && task.script && task.proves ? (
+          <p key="proves" class="check-proves">
+            <strong>What a pass shows </strong>
+            {String(task.proves)}
           </p>
         ) : null}
-        {stateLane === "failing" && !access ? (
-          <h3 key="missing-title">What is missing</h3>
-        ) : null}
-        {stateLane === "failing" && !access ? (
-          <p key="missing" class="check-proves">
-            {(lastPass ? "It last passed " + plainTime(lastPass) + ". " : "") +
-              "The latest test stopped at: " +
-              stateResult(task)}
-          </p>
-        ) : null}
-        {stateLane === "unknown" && !task.checking && !access ? (
-          <h3 key="why-title">Why it is not known</h3>
+        {root === pbody ? result : null}
+        {root === pbody ? (
+          <div key="rerun" class="task-detail-actions">
+            {rerun}
+            {canTalk() ? (
+              <button type="button" data-discuss-card="1">
+                {cardTopicLabel(cardTopic(task.id))}
+              </button>
+            ) : null}
+            <button type="button" class="quiet" data-copy-task-ref="1">
+              Copy reference
+            </button>
+          </div>
         ) : null}
         <output
           key="error"
@@ -15063,75 +14961,32 @@ export async function mountWorkspaceLegacy({
           role="status"
         >
           {stateLane === "unknown" && !task.checking
-            ? access
-              ? ""
-              : stateWord(task)
+            ? taskWord(task)
             : errorLine(task.error)}
         </output>
-        {next ? <h3 key="next-title">Next</h3> : null}
-        {next ? (
-          <p key="next" class="check-proves">
-            {next}
-          </p>
-        ) : null}
-        {task.script || task.proves ? (
-          <h3 key="proves-title">How it is tested</h3>
-        ) : null}
-        {task.script || task.proves ? (
-          <div key="proves" class="check-proves">
-            {task.proves
-              ? brief("Edit explanation", "proves", task.proves)
-              : "Nobody has explained this test in plain words yet."}
-            {!task.proves && P?.editEnabled && !task.checking ? (
-              <button
-                key="explain"
-                type="button"
-                class="quiet"
-                data-explain-check="1"
-              >
-                In plain words
-              </button>
-            ) : null}
+        {needsDetail}
+        {scriptColumn || outputColumn ? (
+          <div key="grid" class="check-grid">
+            {(root === pbody
+              ? [scriptColumn, outputColumn]
+              : [outputColumn]
+            ).filter(Boolean)}
           </div>
         ) : null}
-        {task.area ? (
-          <p key="area" class="task-area">
-            {"Part of the product: "}
-            {brief("Edit part of the product", "area", task.area)}
-          </p>
-        ) : null}
-        {needsDetail}
-        {!evidence && scriptActions ? (
-          <div key="write">{scriptActions}</div>
-        ) : null}
-        {evidence ? (
-          <details
-            key="evidence"
-            class="task-fold check-evidence"
-            data-fold="evidenceOpen"
-            open={session.evidenceOpen ? true : undefined}
-          >
-            <summary>
-              {run ? "Test output, command and earlier tests" : "Test command"}
-            </summary>
-            <div key="grid" class="check-grid">
-              {[outputColumn, scriptColumn].filter(Boolean)}
-            </div>
-            {runs.length > 1 ? <h3 key="runs-title">Earlier tests</h3> : null}
-            {runs.length > 1 ? (
-              <div key="runs" class="check-runs">
-                {runRowNodes(runs, session.run)}
-              </div>
-            ) : null}
-          </details>
-        ) : null}
         {root === pbody ? null : ownNodes(task)}
+        {root !== pbody && scriptColumn ? (
+          <div key="command" class="check-grid">
+            {scriptColumn}
+          </div>
+        ) : null}
+        {runs.length > 1 ? <h3 key="runs-title">Runs</h3> : null}
+        {runs.length > 1 ? (
+          <div key="runs" class="check-runs">
+            {runRowNodes(runs, session.run)}
+          </div>
+        ) : null}
       </div>,
     );
-    for (const fold of root.querySelectorAll("[data-fold]"))
-      fold.addEventListener("toggle", () => {
-        session[fold.dataset.fold] = fold.open;
-      });
     root
       .querySelector("[data-discuss-card]")
       ?.addEventListener("click", (e) => {

@@ -164,9 +164,9 @@ test(
           await page.click("[data-project-detail=chat]");
         }
         await page.waitForSelector(link(failing.id), { visible: true });
-        await state(passing.id, "Works");
-        await state(plain.id, "Not known");
-        await state(failing.id, name === "desktop" ? "Does not work" : "Works");
+        await state(passing.id, "Passing");
+        await state(plain.id, "Not checked yet");
+        await state(failing.id, name === "desktop" ? "Failing" : "Passing");
         const shown = await page.$$eval(row + " > *", (els) =>
           els.map((e) => e.tagName + " " + e.textContent),
         );
@@ -204,7 +204,7 @@ test(
           await page.waitForFunction(
             () =>
               document.querySelector("#pbody .task-result strong")
-                ?.textContent === "Works",
+                ?.textContent === "Passing",
           );
         }
         if (shots)
@@ -214,7 +214,7 @@ test(
           () => (document.getElementById("panel") as HTMLElement).hidden,
         );
         expect(page.url()).toBe(url);
-        await state(failing.id, "Works");
+        await state(failing.id, "Passing");
       }
       // The same link in a new tab opens the card there.
       await page.setViewport(desktop);

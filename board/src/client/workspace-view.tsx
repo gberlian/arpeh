@@ -6,8 +6,6 @@ import type { JSX } from "tradjs/client/jsx-runtime";
 
 /** Owner 19 Dec: the workspace view's own parts are TSX, drawn by the TradJS renderer. */
 type CardTask = {
-  plan?: string | null;
-  worked?: string | null;
   text?: string;
   script?: string | null;
   error?: string | null;
@@ -78,7 +76,7 @@ export function cardFacts(item: WorkspaceCard) {
     failing,
     passing,
     unknown: lane("unknown").length,
-    unbuilt: lane("unbuilt").length,
+    inbox: lane("inbox").length,
     documents: (item.previews ?? []).filter((f) =>
       /\.(md|markdown)$/i.test(f.name),
     ).length,

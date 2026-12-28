@@ -4,9 +4,7 @@ export type TreeCard = {
   /** Its short name; a requirement written before 27 Dec may have none yet. */
   name?: string;
   text: string;
-  /** The part of the product it is about, when one was chosen. */
-  area?: string;
-  lane: "failing" | "unbuilt" | "unknown" | "passing";
+  lane: "failing" | "inbox" | "unknown" | "passing";
   working?: true;
   /** Replies in the chat this row opens that the person has not seen; left out when there are none. */
   unread?: number;

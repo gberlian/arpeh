@@ -40,12 +40,6 @@ export type BoardTask = {
   script?: string;
   /** What a passing run shows, in plain words, for an owner who does not read commands. */
   proves?: string;
-  /** How it will be tested once it is built, in plain words. The check written later has to show at least this. */
-  plan?: string;
-  /** When its check last passed. It outlives the kept runs, so what worked once is never called not built. */
-  worked?: string;
-  /** The part of the product it is about. Chosen once; afterwards only a person or an agent changes it. */
-  area?: string;
   reason?: string;
   verdict?: TaskVerdict;
   error?: string;
@@ -69,16 +63,6 @@ export function requirementName(value: unknown) {
       ? value.split(/\s+/).join(" ").trim().replace(/[.]+$/, "")
       : "";
   return name && name.length <= NAME_MOST ? name : undefined;
-}
-
-export const AREA_MOST = 40;
-/** The part of the product a requirement is about: a few words on one line. */
-export function areaName(value: unknown) {
-  const area =
-    typeof value === "string"
-      ? value.replace(/\s+/g, " ").trim().replace(/[.]$/, "")
-      : "";
-  return area && area.length <= AREA_MOST ? area : undefined;
 }
 /** The plain words of a check as one line, or nothing when nobody gave any. */
 export function provesLine(value: unknown) {
@@ -461,12 +445,7 @@ export async function runBoardValidation(
           CHECK_TIMEOUT_MS / 1000 +
           " s and was stopped."
         : result.error.message);
-  const output = [
-    result.stdout.trimEnd(),
-    result.stderr.trimEnd(),
-    why ||
-      (result.status == null && "The check was stopped before it finished."),
-  ]
+  const output = [result.stdout.trimEnd(), result.stderr.trimEnd(), why]
     .filter(Boolean)
     .join("\n")
     .trim()
@@ -509,35 +488,17 @@ export async function runBoardValidation(
   };
 }
 
-/** Whether a failing run comes from another checkout that does not have the work that passed yet. Only such a failure says
- * nothing about the requirement. A checkout that has that work, also under a new commit after a rebase, shows that it broke. */
-export async function lacksPassedWork(
-  task: Pick<BoardTask, "verdict">,
-  verdict: TaskVerdict,
-  cwd: string,
-): Promise<boolean> {
-  const passed = task.verdict;
-  if (
-    passed?.exit !== 0 ||
-    !passed.commit ||
-    verdict.exit !== 1 ||
-    verdict.agent === passed.agent
-  )
-    return false;
-  const git = (...args: string[]) =>
-    spawnAsync("git", args, { cwd, timeout: 15_000, max: 1000 });
-  const has = await git("merge-base", "--is-ancestor", passed.commit, "HEAD");
-  if (has.status === 0) return false;
-  const same = await git("cherry", "HEAD", passed.commit, passed.commit + "^");
-  return same.status === 0 && same.stdout.startsWith("+");
-}
-
 export function applyBoardVerdict(
   task: BoardTask,
   verdict: TaskVerdict,
-  /** From lacksPassedWork. */ lacksWork = false,
 ): BoardTask {
-  if (lacksWork) return task;
+  // A failing run from another checkout (another agent, or the board's own run) cannot revoke a passing agent's commit.
+  if (
+    task.verdict?.exit === 0 &&
+    verdict.agent !== task.verdict.agent &&
+    verdict.exit !== 0
+  )
+    return task;
   const runs = withRun(task, verdict);
   if (![0, 1].includes(verdict.exit)) {
     // Owner 8 Dec ("very long red message which is not even inside of any container"): the error is one line, why it
@@ -553,11 +514,6 @@ export function applyBoardVerdict(
         : "Validation did not report a verdict. Retry the check.",
     };
   }
-  const worked = [
-    ...(task.runs ?? []),
-    ...(task.verdict ? [task.verdict] : []),
-    verdict,
-  ].reduce((last, run) => (run.exit === 0 ? run.at : last), task.worked);
   const failures =
     verdict.exit === 1 && task.verdict?.exit !== 1
       ? [
@@ -570,29 +526,7 @@ export function applyBoardVerdict(
     verdict,
     failures,
     runs,
-    ...(worked ? { worked } : {}),
     error: undefined,
     question: undefined,
   };
-}
-
-/** Puts a requirement under a part. A part that exists already keeps its spelling, so one part never becomes two. */
-export async function saveTaskArea(
-  root: string,
-  ray: string,
-  project: string,
-  id: string,
-  value: unknown,
-) {
-  const area = areaName(value);
-  if (!area)
-    throw new DeliveryError(
-      "Enter a part of up to " + AREA_MOST + " characters.",
-    );
-  const same = boardTasks(root, ray, project).find(
-    (task) => task.id !== id && task.area?.toLowerCase() === area.toLowerCase(),
-  )?.area;
-  return withTaskCheck(root, ray, project, id, async (task) =>
-    saveBoardTask(root, ray, { ...task, area: same ?? area }),
-  );
 }

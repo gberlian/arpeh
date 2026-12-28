@@ -7,7 +7,7 @@ The Result panel shows the project's status page: `.apetown/results/<project id>
 Until the agent writes its own page, the board shows a starter in its place. It is generated each time it is opened, so it always shows the current states, and nothing is written into the repository. It shows:
 
 - the project's title, its result line and its purpose;
-- the requirements, each with its state (Works, Does not work, Not built yet, Not known) and when it last ran;
+- the requirements, each with its last check state (Passing, Failing, Not known, Needs detail, Check failed to write, Waiting for a check) and when it last ran;
 - a frame and an open link for each app service;
 - the repository's files (`index.html`, `README.md`, documents in `docs`), each opening in a new tab.
 
@@ -35,7 +35,7 @@ From the summary page itself the same address is `../../status` (the page is ser
 | `package` | `name` and `version` from `package.json`, and `published.version`: the version npm serves as latest (`null` when not published or not looked up yet; a private package is never looked up) |
 | `documents` | `count` of Markdown files in the repository (ignored files left out) and the `words` in them |
 | `services` | each project service and published app address, with `label`, `url`, HTTP `status`, `ok` and `ms` |
-| `requirements` | `total`, `inbox`, `failing`, `passing`, `unbuilt`, `unknown`, and each card's `text`, `lane`, `state`, last `exit` and `at`. A check without a result has the state `unknown`, and a requirement that is not built has `unbuilt`; the `lane` of both stays `inbox` and they are counted there too, so a page that knows only three lanes never shows it as passing |
+| `requirements` | `total`, `inbox`, `failing`, `passing`, `unknown`, and each card's `text`, `lane`, `state`, last `exit` and `at`. A check without a result has the state `unknown`; its `lane` stays `inbox` and it is counted there too, so a page that knows only three lanes never shows it as passing |
 | `turnChecks` | the checks that ran after the agent's last turn |
 
 The board never waits on the network for it: npm answers are kept for 30 minutes and address checks for 30 seconds, refreshed in the background, so the first call after a restart may report them as `null`. Add `?wait=1` to wait for fresh ones.

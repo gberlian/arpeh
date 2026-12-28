@@ -14,7 +14,7 @@ A turn that stopped without a reply is not checked, and neither is a turn in a p
 
 ## What you see
 
-Each card moves to Works or Does not work with its new result. A card whose feature does not exist yet says Not built yet and how it will be tested; its check is written once it is built. A check that was stopped or could not run gives no result: its card moves to Not known and says why, with the last result and its date. An older pass never stands in for the missing one. Above the cards, a line counts what failed after the last turn, for example "2 of 9 checks failed after the last turn", with the time and each failing card's last line of output.
+Each card moves to Failing or Passing with its new result. A check that was stopped or could not run gives no result: its card moves to Not known and says why, with the last result and its date. An older pass never stands in for the missing one. Above the cards, a line counts what failed after the last turn, for example "2 of 9 checks failed after the last turn", with the time and each failing card's last line of output.
 
 ## Why no automatic retry
 

@@ -11,10 +11,6 @@ export type ProjectAccess = {
 };
 
 type Requirement = {
-  plan?: string;
-  proves?: string;
-  name?: string;
-  area?: string;
   id: string;
   text: string;
   detail?: string;
@@ -98,19 +94,15 @@ export function projectAccess(grant: ProjectAccess) {
     async board() {
       const project = await request<Snapshot>("/board");
       const tasks = project.requirements.map(
-        ({ id, name, area, plan, proves, text, detail, status }) => ({
+        ({ id, text, detail, status }) => ({
           id,
           project: projectId,
-          name,
-          area,
-          plan,
-          proves,
           text,
           details: detail,
           status,
           lane:
-            status === "not built yet"
-              ? "unbuilt"
+            status === "not checked"
+              ? "inbox"
               : status === "not known"
                 ? "unknown"
                 : status,
