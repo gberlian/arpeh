@@ -428,10 +428,10 @@ details.earlier > summary:hover { color:var(--text); }
 .tree-list { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:2px 6px 16px; }
 .tree-list .mute { margin:10px; }
 .tree-row { display:flex; align-items:center; border-radius:6px; }
-.tree-level-2 { padding-left:14px; } .tree-level-3 { padding-left:30px; }
+.tree-level-2 { padding-left:14px; } .tree-level-3 { padding-left:30px; } .tree-level-4 { padding-left:52px; }
 .tree-row:hover { background:var(--hover); } .tree-row.on { background:var(--card); box-shadow:inset 0 0 0 1px var(--rule); }
 .tree-row > :is(.tree-arrow,.tree-gap) { flex:none; width:22px; padding:0; border:0; background:none; color:var(--mute); font:inherit; cursor:pointer; align-self:stretch; }
-.tree-level-3 > .tree-gap { width:4px; }
+:is(.tree-level-3,.tree-level-4) > .tree-gap { width:4px; } .tree-row .tree-count { color:var(--mute); }
 .tree-row > :is(a,.tree-fold) { flex:1; min-width:0; display:flex; align-items:center; gap:7px; padding:6px 8px 6px 2px; color:var(--soft); font:inherit; text-align:left; text-decoration:none; background:none; border:0; cursor:pointer; }
 .tree-level-1 > a { color:var(--text); font-weight:600; } .tree-row.on > a { color:var(--text); }
 .tree-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

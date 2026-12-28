@@ -80,6 +80,7 @@ function buildBranch(root: string, ray: string): Branch {
           .map((task) => ({
             id: task.id,
             ...(task.name ? { name: String(task.name) } : {}),
+            ...(task.area ? { area: String(task.area) } : {}),
             text: String(task.text).split("\n", 1)[0]!.slice(0, 160),
             lane: taskLane(task),
             ...light(running.some((chat) => chat.topic?.card === task.id)),

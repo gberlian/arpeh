@@ -83,6 +83,7 @@ import {
   type BoardTask,
   NAME_MOST,
   requirementName,
+  saveTaskArea,
 } from "./board-tasks.ts";
 import { regenerateTaskCheck, saveTaskCheck } from "./card-actions.ts";
 import {
@@ -695,6 +696,10 @@ export async function handleDeliveryProjects(
           { status: 202 },
         );
       }
+      if (input && Object.hasOwn(input, "area"))
+        return Response.json(
+          await saveTaskArea(root, ray!, id, artifact, input.area),
+        );
       if (input && Object.hasOwn(input, "name")) {
         const name = requirementName(input.name);
         if (!name)

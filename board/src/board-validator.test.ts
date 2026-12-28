@@ -1,3 +1,5 @@
+import { saveTaskArea } from "./board-tasks.ts";
+import { sortRequirements } from "./board-validator.ts";
 import { boardTasks, saveBoardTask } from "./board-tasks.ts";
 import { correctGuessedChecks } from "./board-validator.ts";
 import { addRequirement, saveTaskCheck } from "./card-actions.ts";
@@ -425,4 +427,49 @@ test("the check writer uses a cheap fast model on a Claude account", () => {
   expect(checkWriterModel({ provider: "codex" }, "gpt-5.6-sol")).toBe(
     "gpt-5.6-sol",
   );
+});
+
+test("a longer project's requirements get a part once; a chosen part stays and keeps one spelling", async () => {
+  const root = realpathSync(
+    mkdtempSync(path.join(tmpdir(), "apetown-validator-")),
+  );
+  try {
+    const ray = "parts-test",
+      project = await workspace(root, ray);
+    const add = (text: string) =>
+      addBoardTask(root, ray, project.id, { id: randomUUID(), text });
+    const mine = add("Pay by card");
+    await saveTaskArea(root, ray, project.id, mine.id, " Payments. ");
+    for (let i = 0; i < 11; i++) add("Requirement " + i);
+    const asked: [number, string[]][] = [];
+    const ask = async (
+      _root: string,
+      _ray: string,
+      list: { number: number }[],
+      parts: string[],
+    ) => {
+      asked.push([list.length, parts]);
+      return JSON.stringify(
+        Object.fromEntries(
+          list.map(({ number }) => [number, number % 2 ? "payments" : "Chat"]),
+        ),
+      );
+    };
+    await sortRequirements(root, ray, project.id, ask);
+    expect(asked).toEqual([]); // Twelve requirements need no parts.
+    add("Requirement 11");
+    expect(await sortRequirements(root, ray, project.id, ask)).toBe(0);
+    expect(await sortRequirements(root, ray, project.id, ask)).toBe(0);
+    expect(asked).toEqual([[12, ["Payments"]]]);
+    const areas = () =>
+      boardTasks(root, ray, project.id).map((task) => task.area);
+    expect([...new Set(areas())].sort()).toEqual(["Chat", "Payments"]);
+    await saveTaskArea(root, ray, project.id, mine.id, "chat");
+    expect(boardTask(root, ray, project.id, mine.id).area).toBe("Chat");
+    await expect(
+      saveTaskArea(root, ray, project.id, mine.id, " "),
+    ).rejects.toThrow("Enter a part");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

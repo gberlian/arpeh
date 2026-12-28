@@ -44,6 +44,8 @@ export type BoardTask = {
   plan?: string;
   /** When its check last passed. It outlives the kept runs, so what worked once is never called not built. */
   worked?: string;
+  /** The part of the product it is about. Chosen once; afterwards only a person or an agent changes it. */
+  area?: string;
   reason?: string;
   verdict?: TaskVerdict;
   error?: string;
@@ -67,6 +69,16 @@ export function requirementName(value: unknown) {
       ? value.split(/\s+/).join(" ").trim().replace(/[.]+$/, "")
       : "";
   return name && name.length <= NAME_MOST ? name : undefined;
+}
+
+export const AREA_MOST = 40;
+/** The part of the product a requirement is about: a few words on one line. */
+export function areaName(value: unknown) {
+  const area =
+    typeof value === "string"
+      ? value.replace(/\s+/g, " ").trim().replace(/[.]$/, "")
+      : "";
+  return area && area.length <= AREA_MOST ? area : undefined;
 }
 /** The plain words of a check as one line, or nothing when nobody gave any. */
 export function provesLine(value: unknown) {
@@ -539,4 +551,25 @@ export function applyBoardVerdict(
     error: undefined,
     question: undefined,
   };
+}
+
+/** Puts a requirement under a part. A part that exists already keeps its spelling, so one part never becomes two. */
+export async function saveTaskArea(
+  root: string,
+  ray: string,
+  project: string,
+  id: string,
+  value: unknown,
+) {
+  const area = areaName(value);
+  if (!area)
+    throw new DeliveryError(
+      "Enter a part of up to " + AREA_MOST + " characters.",
+    );
+  const same = boardTasks(root, ray, project).find(
+    (task) => task.id !== id && task.area?.toLowerCase() === area.toLowerCase(),
+  )?.area;
+  return withTaskCheck(root, ray, project, id, async (task) =>
+    saveBoardTask(root, ray, { ...task, area: same ?? area }),
+  );
 }
