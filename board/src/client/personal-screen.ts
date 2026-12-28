@@ -43,7 +43,11 @@ export function mountPersonalScreen(o: {
       stage.querySelector("canvas")!,
       o.conversation.levels,
     );
-  const borrowed = [o.drafts, o.attach].map((element) => {
+  const borrowed = [
+    o.drafts,
+    o.attach,
+    document.getElementById("notice-strip")!,
+  ].map((element) => {
     const home = document.createComment("");
     element.before(home);
     return { element, home };

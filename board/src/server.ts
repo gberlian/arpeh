@@ -40,6 +40,7 @@ import {
 } from "./decisions.ts";
 import { chatUploads } from "./harness/project-chats";
 import { assignments } from "./assignments";
+import { handleNotices, NOTICES_ROUTE } from "./notices";
 import { DecisionSharing } from "./decision-sharing.ts";
 import { CheckService, handleChecksApi } from "./checks.ts";
 import { handleProjects } from "./projects-api.ts";
@@ -1493,6 +1494,21 @@ async function serveBoard(
         req.headers.origin === selfOrigin &&
           decisions.hasToken(String(req.headers["x-decision-token"] || "")),
       );
+    } else if (p === NOTICES_ROUTE) {
+      r =
+        team && !member
+          ? Response.json({ error: "Forbidden" }, { status: 403 })
+          : await handleNotices(
+              await request(req),
+              member?.id ?? "owner",
+              req.headers.origin === selfOrigin &&
+                decisions.hasToken(
+                  String(req.headers["x-decision-token"] || ""),
+                ),
+              s.root,
+              teamAccounts,
+              decisions,
+            );
     } else if (PERSONAL_CHAT_ROUTE.test(p)) {
       r =
         team && !member

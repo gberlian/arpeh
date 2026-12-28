@@ -26,9 +26,10 @@ export function assignments(
       .map(({ id, name }) => ({ id, name })),
   ];
   const file = path.join(root, ray, ".board", "assignments.json");
-  const saved: Record<string, { to: string; event: string }> = existsSync(file)
-    ? JSON.parse(readFileSync(file, "utf8"))
-    : {};
+  const saved: Record<
+    string,
+    { to: string; event: string; by?: string; at?: string }
+  > = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   const fail = (error: string) => Response.json({ error }, { status: 409 });
   const eligible = (to: string) => people.some((m) => m.id === to);
   if (!eligible(me)) return fail("Workspace access changed.");
@@ -54,7 +55,12 @@ export function assignments(
       return fail("This decision is no longer open.");
     if (!to) delete saved[id];
     else if (saved[id]?.to !== to)
-      saved[id] = { to, event: crypto.randomUUID() };
+      saved[id] = {
+        to,
+        event: crypto.randomUUID(),
+        by: me,
+        at: new Date().toISOString(),
+      };
     for (const key of ids)
       if (!open.some((x) => x.id === key) || !eligible(saved[key]?.to ?? ""))
         delete saved[key];

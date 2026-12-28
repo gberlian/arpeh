@@ -1,0 +1,194 @@
+// Two people and a third who is not concerned: a name in a message, the count on the button, the notice in the personal agent
+// at both sizes, the way to the message, and a teammate's answer in a followed chat. The model is a stand-in.
+import { expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import type { Page } from "puppeteer-core";
+import { withTeam } from "./shared-chat-fixture.ts";
+
+const FAKE_GPT = `const real = globalThis.fetch, end = String.fromCharCode(10);
+globalThis.fetch = Object.assign(async (input, init) => {
+  const url = String(input?.url ?? input);
+  if (!url.startsWith("https://")) return real(input, init);
+  if (!url.endsWith("/responses")) return new Response("{}", { status: 404 });
+  const text = "Noted.";
+  const events = [{ type: "response.output_text.delta", delta: text }, { type: "response.completed", response: { status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text }] }], usage: { input_tokens: 1, output_tokens: 1 } } }];
+  return new Response(events.map((e) => "data: " + JSON.stringify(e) + end + end).join(""), { headers: { "content-type": "text/event-stream" } });
+}, { preconnect() {} });`;
+
+test("a teammate's name and answer reach the person in their personal agent and nobody else", async () => {
+  await withTeam(
+    async ({ owner, origin, project, browser, ann, bob, loginAs }) => {
+      const errors: string[] = [];
+      const shot = async (page: Page, name: string) => {
+        const to = process.env.NOTICE_SHOTS;
+        if (!to) return;
+        mkdirSync(to, { recursive: true });
+        await page.screenshot({
+          path: path.join(to, name + ".png") as `${string}.png`,
+        });
+      };
+      const open = async (base: string, width: number, height: number) => {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(15_000);
+        page.on("pageerror", (e) => errors.push(String(e)));
+        await page.setViewport({ width, height });
+        await page.goto(base + "/board/p/team?project=" + project);
+        await page.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
+        return page;
+      };
+      const step = async <T>(
+        page: Page,
+        name: string,
+        run: () => Promise<T>,
+      ) => {
+        try {
+          return await run();
+        } catch (error) {
+          await shot(page, "stuck");
+          throw Error(name + ": " + (error as Error).message);
+        }
+      };
+      const says = (page: Page, selector: string, text: string) =>
+        step(page, "wait for " + text, () =>
+          page.waitForFunction(
+            (s, t) => !!document.querySelector(s)?.textContent!.includes(t),
+            {},
+            selector,
+            text,
+          ),
+        );
+      const unseen = (page: Page) =>
+        page.evaluate(
+          async () =>
+            (await (await fetch("/api/personal/notices")).json())
+              .unseen as number,
+        );
+      const reached = (page: Page, text: string) =>
+        step(page, "reach " + text, () =>
+          page.waitForFunction(
+            (t) => {
+              const at = document.getElementById(location.hash.slice(1));
+              return (
+                !!at?.getClientRects().length && at.textContent!.includes(t)
+              );
+            },
+            {},
+            text,
+          ),
+        );
+
+      const { here } = await (
+          await fetch(owner + "/api/personal/notices?ray=team")
+        ).json(),
+        handle = here.find((x: { handle: string }) => /ann/i.test(x.handle))
+          .handle as string;
+      const page = await open(owner, 1440, 900);
+      await page.type("#chat-text", "@");
+      await step(page, "offer names", () =>
+        page.waitForSelector("#mention-list [role=option]", { visible: true }),
+      );
+      expect(
+        await page.$$eval("#mention-list [role=option]", (all) =>
+          all.map((e) => e.textContent!),
+        ),
+      ).toEqual(here.map((x: { handle: string }) => x.handle));
+      await page.type("#chat-text", handle.slice(0, 2));
+      await shot(page, "names-1440");
+      await page.keyboard.press("Enter");
+      expect(
+        await page.$eval("#chat-text", (e) => (e as HTMLTextAreaElement).value),
+      ).toBe("@" + handle + " ");
+      await page.type("#chat-text", "look at the hull");
+      await page.click("#chat-send");
+      await says(page, "#parallel-log", "look at the hull");
+      await page.goto(owner + "/board/p/team");
+      console.log("named with the picker: ok");
+
+      loginAs(ann);
+      const phone = await open(origin, 390, 844);
+      await phone.click("#pick-btn");
+      await step(phone, "count on the button", () =>
+        phone.waitForSelector("[data-tree-personal] [data-notices]", {
+          visible: true,
+        }),
+      );
+      expect(
+        await phone.$eval("[data-tree-personal] [data-notices]", (e) =>
+          e.textContent!.trim(),
+        ),
+      ).toBe("1");
+      await shot(phone, "button-390");
+      await phone.locator("[data-tree-personal]").click();
+      await step(phone, "notice on the voice screen", () =>
+        phone.waitForSelector("#voice-screen #notice-strip .notice-row", {
+          visible: true,
+        }),
+      );
+      await says(phone, "#notice-strip", "Owner mentioned you");
+      await shot(phone, "voice-390");
+      expect(
+        await phone.$eval(
+          "#chat-attach-image",
+          (e) => e.getBoundingClientRect().bottom <= innerHeight,
+        ),
+      ).toBe(true);
+      await phone.click("[data-personal-view=text]");
+      await phone.waitForSelector("#chat-compose #notice-strip .notice-row", {
+        visible: true,
+      });
+      await shot(phone, "text-390");
+      expect(await unseen(phone)).toBe(1);
+      await phone.click("#notice-strip .notice-row");
+      await reached(phone, "look at the hull");
+      expect(await unseen(phone)).toBe(0);
+      console.log("told, opened and seen on a phone: ok");
+
+      await phone.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
+      await phone.type("#chat-text", "I am on it");
+      await phone.click("#chat-send");
+      await says(phone, "#parallel-log", "I am on it");
+      await page.bringToFront();
+      await step(page, "count for the owner", () =>
+        page.waitForSelector("[data-tree-personal] [data-notices]", {
+          visible: true,
+        }),
+      );
+      await page.locator("[data-tree-personal]").click();
+      await page.waitForSelector("#voice-screen #notice-strip .notice-row", {
+        visible: true,
+      });
+      await shot(page, "voice-1440");
+      await page.click("[data-personal-view=text]");
+      await says(page, "#notice-strip", " wrote");
+      await shot(page, "text-1440");
+      await page.click(".notice-all");
+      await page.waitForSelector("dialog.notice-list[open] .notice-row", {
+        visible: true,
+      });
+      await shot(page, "all-1440");
+      await page.click("dialog.notice-list .notice-row");
+      await reached(page, "I am on it");
+      expect(await unseen(page)).toBe(0);
+      console.log("an answer in a followed chat: ok");
+
+      loginAs(bob);
+      await phone.bringToFront();
+      const other = await phone.evaluate(
+        async () => (await (await fetch("/api/personal/notices")).json()).items,
+      );
+      expect(other).toEqual([]);
+      expect(errors).toEqual([]);
+    },
+    {
+      prepare: (dir) => {
+        const fake = path.join(dir, "fake-gpt.ts");
+        writeFileSync(fake, FAKE_GPT);
+        return {
+          BUN_OPTIONS: "--preload=" + fake,
+          APETOWN_QUOTA_FILE: path.join(dir, "usage.json"),
+        };
+      },
+    },
+  );
+}, 150_000);

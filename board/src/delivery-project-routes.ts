@@ -1,3 +1,4 @@
+import { told } from "./notices.ts";
 import { memberName, memberAuthor } from "./people.ts";
 import { explainBoardCheck } from "./board-validator.ts";
 import { commitsWithReplies, projectReplies } from "./harness/project-chats.ts";
@@ -572,7 +573,7 @@ export async function handleDeliveryProjects(
         );
       const once = await onceModel(body, root, ray!);
       if (once.error) throw new DeliveryError(once.error);
-      queueProjectChat(root, ray!, chat.id, {
+      const sent = queueProjectChat(root, ray!, chat.id, {
         id: body.id,
         text: body.text,
         uploads,
@@ -584,6 +585,7 @@ export async function handleDeliveryProjects(
         queue: body.queue === true,
         ...once.pick,
       });
+      told(sent, req, root, ray!, chat.id, body.text);
       return Response.json({ id: chat.id, ...once.echo }, { status: 202 });
     } else if (!artifact && (action === "skills" || action === "decisions")) {
       getBoardProject(root, ray!, id);
