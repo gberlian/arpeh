@@ -598,6 +598,16 @@ test("the requirement board draws its lanes and cards, and a card opens its wind
           ?.getAttribute("data-card-ref") || "",
     }));
     // Copy reference in the card window: the button answers the click (the clipboard itself may be closed to a headless page).
+    // The page is drawn once more when its replies arrive, so wait until its button stays the same.
+    await page.waitForFunction(() => {
+      const button = document.querySelector(
+          ".task-detail [data-copy-task-ref]",
+        ),
+        seen = ((window as any).seenButton ??= {});
+      if (seen.button !== button)
+        Object.assign(seen, { button, at: performance.now() });
+      return !!button && performance.now() - seen.at > 600;
+    });
     await page.click(".task-detail [data-copy-task-ref]");
     await page.waitForFunction(
       '/^Cop/.test(document.querySelector(".task-detail [data-copy-task-ref]")?.textContent || "") && document.querySelector(".task-detail [data-copy-task-ref]").textContent !== "Copy reference"',

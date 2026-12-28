@@ -152,6 +152,7 @@ export const DELIVERY_BOARD_CSS = `
 .overview-row small { color:var(--mute); font-size:calc(12px * var(--font-scale)); white-space:nowrap; }
 .overview-row .overview-meta { grid-column:1 / -1; color:var(--mute); font-size:calc(14px * var(--font-scale)); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; } .overview-meta:empty { display:none; }
 .overview-part > .quiet { margin-top:8px; }
+.task-fold { margin:8px 0 14px; } .task-fold > summary { width:max-content; max-width:100%; padding:4px 0; color:var(--soft); cursor:pointer; } .task-fold > p { margin:4px 0 0; max-width:72ch; white-space:pre-wrap; overflow-wrap:anywhere; } .task-area { margin:14px 0 0; color:var(--soft); } .task-area .inline-brief { display:inline-block; } .check-proves:has([data-explain-check]) { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; }
 .check-proves { margin:0 0 10px; max-width:72ch; line-height:1.45; overflow-wrap:anywhere; }
 .overview-state { display:flex; flex-wrap:wrap; gap:4px 16px; width:fit-content; padding:0; border:0; background:none; color:var(--mute); font:inherit; cursor:pointer; } .overview-state .bad { color:var(--fail); font-weight:600; } .overview-state:is(:hover,:focus-visible) span { text-decoration:underline; text-underline-offset:3px; }
 .project-details .check-grid { grid-template-columns:minmax(0,1fr); gap:0; } .project-details .check-grid pre.check-log { max-height:min(38dvh,300px); }
