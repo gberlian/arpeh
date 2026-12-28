@@ -14,7 +14,7 @@ The private board accepts a transfer for one declared preview, not a shell comma
 |---|---|
 | `POST /api/rays/<workspace>/services/<name>/adopt` | Same origin on the private owner listener. Send `X-Arpeh-Preview-Pid` with the PID shown in Services. Verify the original PID, port, HTTP response and logs. |
 | `POST /api/rays/<workspace>/services/<name>/release` | Same header. Hand the original running process back before its first restart. Neither process nor logs are removed. |
-| Stop, Start or Restart | Use the normal service controls. The board routes them to the selected manager. A missing SDK registration is never a reason to launch another copy. |
+| Stop, Start or Restart | Use the normal service controls. The board routes them to the selected manager. A missing SDK registration is never a reason to launch another copy. While bgrun cannot read the state, the preview keeps its last known one. |
 
 ![[../board/src/local-bgrun.ts#previewSdk]]
 
@@ -48,7 +48,7 @@ bgrun starts the board with `--read-only` and one `--control <service>` for each
 | Agent | `service_control` with `restart` |
 | Script run by an agent | `$ARPEH_SERVICE status`, `restart` or `logs`, then the service name; exit code 0 means done. The variable exists only on an isolated board. |
 
-A workspace reaches the services of the bgrun group with its name, and those its Services tab matches by name or folder. Stop and Start are not possible from the board.
+A workspace reaches the services of the bgrun group with its name, and those its Services tab matches by name or folder. Stop and Start are not possible from the board. When bgrun cannot read the state of a service, the answer is `unknown` and the exit code 1.
 
 ![[../board/src/approved-services.ts#passOnRequests]]
 

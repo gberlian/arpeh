@@ -1276,6 +1276,10 @@ The server installs from `server-ready`, never from `master`.
 
 When GitHub has no free Mac it cancels the job after 15 minutes, before any step ran. `retry-unassigned.yml` then asks again, up to three times. A job that started and failed is not retried.
 
+The board tests also run the real board isolated by bgrun on Linux. That test needs bubblewrap and is skipped on a Mac; on GitHub it fails when it cannot run.
+
+![[../../board/src/isolated-board.test.ts]]
+
 ## Restarting the board
 
 The rollout does these steps itself.
@@ -1310,7 +1314,7 @@ The board can hand one running Mac preview to bgrun without stopping it. Before 
 
 ![[../services-on-bgrun.md#Mac]]
 
-**Services** checks the Mac and server separately. **Outdated link** means a successful check found no exact match. **Unknown** means no reliable state was received. Neither allows controls. **Manage** opens live output, errors and state-specific controls for linked bgrun apps. Stop and Restart ask for confirmation.
+**Services** checks the Mac and server separately. **Outdated link** means a successful check found no exact match. **Unknown** means no reliable state was received, also when bgrun itself could not read the state of the service. It is never shown as stopped. Neither allows controls. **Manage** opens live output, errors and state-specific controls for linked bgrun apps. Stop and Restart ask for confirmation.
 
 A row starts with the service's name, then where it runs. During a check the rows stay in place and only what changed in them is drawn, so a click is not lost. The time of the newest check stands once at the top; a row shows its own only when it is more than a minute older.
 
