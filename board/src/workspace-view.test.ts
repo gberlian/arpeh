@@ -16,7 +16,7 @@ test("a project card counts its requirements, documents and last activity", () =
     tasks: [
       { text: "a", script: "x", verdict: { exit: 0 } },
       { text: "b", script: "x", verdict: { exit: 1 } },
-      { text: "c" },
+      { text: "c", plan: "Open it and see the price." },
       {
         text: "stopped",
         script: "x",
@@ -29,7 +29,7 @@ test("a project card counts its requirements, documents and last activity", () =
     facts.total,
     facts.passing,
     facts.failing.map((t) => t.text),
-    facts.inbox,
+    facts.unbuilt,
     facts.unknown,
     facts.documents,
     facts.at,

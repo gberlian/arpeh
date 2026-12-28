@@ -7,7 +7,7 @@
 | Project agent | Works in the project's own chat and in a chat for each requirement card, all opened from the tree. Each chat has its own history, queue and checkout; up to three work at once and merge one at a time into the project's main branch |
 | Checks | One bash command per requirement card, run after every turn |
 
-A request: the owner writes in the chat of a workspace, a project or a card → that agent runs a turn (a workspace agent sends the work to the projects concerned) → the board commits, merges and runs the checks → cards move between Inbox, Failing and Passing.
+A request: the owner writes in the chat of a workspace, a project or a card → that agent runs a turn (a workspace agent sends the work to the projects concerned) → the board commits, merges and runs the checks → each card says Works, Does not work, Not built yet or Not known.
 
 Claude tries the destination workspace’s preferred sign-in first. When it runs out of quota, other authorized Claude accounts get the same model and thinking level before the board tries a different model. GPT requests go directly through the destination workspace’s selected ChatGPT subscription or custom URL. A request the provider refuses before any work was done is asked once on another model; refused content is not. Chat shows which model answered and why it changed.
 

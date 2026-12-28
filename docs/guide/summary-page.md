@@ -7,7 +7,7 @@ The Result panel shows the project's status page: `.apetown/results/<project id>
 Until the agent writes its own page, the board shows a starter in its place. It is generated each time it is opened, so it always shows the current states, and nothing is written into the repository. It shows:
 
 - the project's title, its result line and its purpose;
-- the requirements, each with its last check state (Passing, Failing, Not known, Needs detail, Check failed to write, Waiting for a check) and when it last ran;
+- the requirements, each with its state (Works, Does not work, Not built yet, Not known) and when it last ran;
 - a frame and an open link for each app service;
 - the repository's files (`index.html`, `README.md`, documents in `docs`), each opening in a new tab.
 

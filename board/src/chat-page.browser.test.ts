@@ -626,12 +626,18 @@ test("the requirement board draws its lanes and cards, and a card opens its wind
     expect(errors).toEqual([]);
     expect(board.cards).toBeGreaterThan(5);
     expect(board.ownResults).toBeGreaterThan(0);
-    expect(board.lanes).toEqual(["Inbox", "Failing", "Passing"]);
+    expect(board.lanes[0]).toBe("Requirements");
+    // The lists keep one order; the two in the middle show only when they hold a card.
+    const order = ["Does not work", "Not built yet", "Not known", "Works"];
+    expect(board.lanes.slice(1)).toEqual(
+      order.filter((word) => board.lanes.includes(word)),
+    );
+    expect(board.lanes).toContain("Works");
     expect(board.tabs).toBeGreaterThan(0);
     expect(board.title.length).toBeGreaterThan(0);
     expect(board.preview).toBe(true);
     expect(detail.title.length).toBeGreaterThan(10);
-    expect(detail.state).toBe("Passing");
+    expect(detail.state).toBe("Works");
     expect(detail.coloured).toBeGreaterThan(0);
     expect(detail.output).toBeGreaterThan(0);
   });
@@ -674,7 +680,7 @@ test("hovering a requirement card shows its check script and latest output", asy
     expect(seen.meta).toMatch(/^Passed/);
     expect(seen.output).toBeGreaterThan(0);
     expect(seen.window).toBe(false);
-    // Inbox takes the row; Passing starts at the same edge, or in the second column beside Failing.
+    // The box for a new requirement takes the row; Works starts at the same edge, or in the second column.
     expect(seen.lanes[0]).toBeLessThanOrEqual(seen.lanes[1]!);
   });
 }, 60000);

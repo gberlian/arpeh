@@ -16,7 +16,7 @@ import {
   saveBoardTask,
   withTaskCheck,
 } from "./board-tasks.ts";
-import { writeBoardCheck } from "./board-validator.ts";
+import { easierCheck, writeBoardCheck } from "./board-validator.ts";
 import {
   DeliveryError,
   getBoardProject,
@@ -33,6 +33,24 @@ export const CARD_ACTIONS: readonly CardAction[] = [
 
 /** Edit check (owner 6 Dec): a bash command written by hand replaces the card's check and runs at once on the project's
  * repository; the run joins the card's history. The card's Edit check button and the agent's check_save share it. */
+type Compare = typeof easierCheck;
+/** An agent's check is compared with the requirement before it is saved; a person's own check is not. */
+async function assertShowsEnough(
+  root: string,
+  ray: string,
+  task: Parameters<Compare>[2],
+  script: string,
+  compare?: Compare,
+) {
+  const why = await compare?.(root, ray, task, script);
+  if (why)
+    throw new DeliveryError(
+      "Not saved: this check shows less than the requirement asks for. " +
+        why +
+        (task.plan ? " The test described before the work: " + task.plan : ""),
+    );
+}
+
 export async function saveTaskCheck(
   root: string,
   ray: string,
@@ -40,6 +58,7 @@ export async function saveTaskCheck(
   id: string,
   script: string,
   proves = "",
+  compare?: Compare,
 ) {
   const text = script.trim();
   if (!text || text.length > 24_000)
@@ -47,6 +66,11 @@ export async function saveTaskCheck(
       "Enter a check command of up to 24,000 characters.",
     );
   const cwd = projectCodeRepository(root, ray, project) || path.join(root, ray);
+  const card = boardTask(root, ray, project, id);
+  if (compare && card.script !== text) {
+    assertCheckAllowed(root, ray, card, text);
+    await assertShowsEnough(root, ray, card, text, compare);
+  }
   return withTaskCheck(root, ray, project, id, async (task) => {
     assertCheckAllowed(root, ray, task, text); // before it runs, not only when it is saved
     return saveBoardTask(
@@ -56,6 +80,8 @@ export async function saveTaskCheck(
         {
           ...task,
           script: text,
+          // The first plain words of its test stay the measure for every later check.
+          plan: task.plan ?? task.proves ?? provesLine(proves),
           proves:
             provesLine(proves) ??
             (task.script === text ? task.proves : undefined),
@@ -80,6 +106,7 @@ export async function regenerateTaskCheck(
   await withTaskCheck(root, ray, project, id, async (task) =>
     saveBoardTask(root, ray, {
       ...task,
+      plan: task.plan ?? task.proves,
       script: undefined,
       proves: undefined,
       reason: undefined,
@@ -101,10 +128,19 @@ export async function addRequirement(
   text: string,
   check?: { script: string; proves?: string },
   name?: unknown,
+  compare?: Compare,
 ) {
   // A refused check leaves no half-made card behind.
-  if (check?.script?.trim())
+  if (check?.script?.trim()) {
     assertCheckAllowed(root, ray, { project, text }, check.script);
+    await assertShowsEnough(
+      root,
+      ray,
+      { text, proves: check.proves },
+      check.script,
+      compare,
+    );
+  }
   const task = addBoardTask(root, ray, project, {
     id: randomUUID(),
     text,

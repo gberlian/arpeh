@@ -149,8 +149,8 @@ export function scopedRequirements(
                   ? task.details.slice(0, 2000)
                   : undefined,
               status:
-                lane === "inbox"
-                  ? "not checked"
+                lane === "unbuilt"
+                  ? "not built yet"
                   : lane === "unknown"
                     ? "not known"
                     : lane,

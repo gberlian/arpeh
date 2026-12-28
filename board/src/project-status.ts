@@ -219,11 +219,11 @@ export async function projectStatus(
     at ? new Date(at).toISOString() : null;
   const npm = npmKey ? npmCache.get(npmKey) : undefined;
   const tasks = boardTasks(root, ray, id);
-  const lanes = { inbox: 0, failing: 0, unknown: 0, passing: 0 };
+  const lanes = { inbox: 0, failing: 0, unbuilt: 0, unknown: 0, passing: 0 };
   for (const task of tasks) lanes[taskLane(task)]++;
   // Result pages made before 28 Dec know three lanes: for them a state that is not known counts as not checked, never as
   // passing. `state` and `unknown` tell it apart.
-  lanes.inbox += lanes.unknown;
+  lanes.inbox += lanes.unknown + lanes.unbuilt;
   return {
     project: { id: project.id, title: project.title },
     at: new Date().toISOString(),
@@ -258,7 +258,9 @@ export async function projectStatus(
         return {
           id: task.id,
           text: task.text,
-          lane: taskLane(task) === "unknown" ? "inbox" : taskLane(task),
+          lane: ["passing", "failing"].includes(taskLane(task))
+            ? taskLane(task)
+            : "inbox",
           state: taskLane(task),
           exit: last?.exit ?? null,
           at: last?.at ?? null,

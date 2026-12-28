@@ -21,6 +21,9 @@ export const LISTS: Record<string, string> = {
 };
 const many = (n: number, word: string) => n + " " + word + (n === 1 ? "" : "s");
 
+const notWorking = (n: number) =>
+  n + (n === 1 ? " does not work" : " do not work");
+
 /** One line under the purpose: how the requirements stand, and a way to every list that holds something. */
 export function Facts({
   lanes,
@@ -38,7 +41,12 @@ export function Facts({
           class="bad"
           data-overview-requirements=""
         >
-          {lanes.failing + " failing"}
+          {notWorking(lanes.failing)}
+        </button>
+      ) : null}
+      {lanes?.unbuilt ? (
+        <button key="unbuilt" type="button" data-overview-requirements="">
+          {lanes.unbuilt + " not built yet"}
         </button>
       ) : null}
       {lanes?.unknown ? (
@@ -48,7 +56,7 @@ export function Facts({
       ) : null}
       {lanes?.passing ? (
         <button key="passing" type="button" data-overview-requirements="">
-          {lanes.passing + " passing"}
+          {lanes.passing + (lanes.passing === 1 ? " works" : " work")}
         </button>
       ) : null}
       {lists.map((list) => (
@@ -101,7 +109,7 @@ export function ProjectRows({
             <span class="project-row-name">
               <strong>{item.title}</strong>
               {facts.failing.length ? (
-                <small class="bad">{facts.failing.length + " failing"}</small>
+                <small class="bad">{notWorking(facts.failing.length)}</small>
               ) : null}
               {questions ? <small>{many(questions, "question")}</small> : null}
               {item.quotaWait ? (

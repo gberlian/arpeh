@@ -61,7 +61,7 @@ test("a bash check fails by its exit code and records the commit it ran at; a ve
       id: randomUUID(),
       text: "Create report.txt",
     });
-    expect(taskColumn(task)).toBe("Inbox");
+    expect(taskColumn(task)).toBe("Not known");
     const failing = await prepareBoardTask(
       root,
       ray,
@@ -71,7 +71,7 @@ test("a bash check fails by its exit code and records the commit it ran at; a ve
         script: "test -f report.txt",
       }),
     );
-    expect(taskColumn(failing)).toBe("Failing");
+    expect(taskColumn(failing)).toBe("Does not work");
     expect(failing.script).toBe("test -f report.txt");
     expect(failing.verdict?.commit).toBe(
       execFileSync("git", ["rev-parse", "HEAD"], {
@@ -86,7 +86,7 @@ test("a bash check fails by its exit code and records the commit it ran at; a ve
       at: new Date().toISOString(),
       agent: dev.id,
     });
-    expect(taskColumn(pass)).toBe("Passing");
+    expect(taskColumn(pass)).toBe("Works");
     expect(
       applyBoardVerdict(pass, {
         exit: 1,
@@ -189,9 +189,7 @@ test("a project's agent checks, merges and reads documents only for its own proj
       args: { task: task.id },
     });
     expect(checked.isError).toBe(false);
-    expect(taskColumn(boardTask(root, ray, project.id, task.id))).toBe(
-      "Passing",
-    );
+    expect(taskColumn(boardTask(root, ray, project.id, task.id))).toBe("Works");
     // Owner 7 Dec: a passing check no longer delivers; the agent's merge (or the end of its turn) brings it into main.
     expect(existsSync(path.join(repo, "README.md"))).toBe(false);
     const merged = await run({
@@ -255,7 +253,7 @@ test("a project's agent checks, merges and reads documents only for its own proj
       before.script,
       before.runs,
     ]);
-    expect(taskColumn(revised)).toBe("Passing");
+    expect(taskColumn(revised)).toBe("Works");
     const preview = await handleDeliveryProjects(
       new Request(base + "/preview/README.md"),
       root,
@@ -383,7 +381,7 @@ test("editing a card's words keeps its check, its run history and its lane (owne
   expect(fixed.script).toBe("bun test");
   expect(fixed.verdict).toEqual(task.verdict);
   expect(fixed.runs).toEqual(task.runs);
-  expect(taskColumn(fixed)).toBe("Passing");
+  expect(taskColumn(fixed)).toBe("Works");
 });
 
 test("the plain words of a check stay one line and end with a whole sentence", () => {

@@ -45,10 +45,10 @@ const newMark = (count?: number) =>
     </small>
   ) : null;
 const LANE = {
-  failing: "Failing",
+  failing: "Does not work",
+  unbuilt: "Not built yet",
   unknown: "Not known",
-  inbox: "Inbox",
-  passing: "Passing",
+  passing: "Works",
 };
 const OPEN = "arpeh-tree-open";
 /** A longer list of passing cards is folded into one row, so the cards that need work stay in sight. */
@@ -178,7 +178,9 @@ export function treeRows(
       const lane = (name: TreeCard["lane"]) =>
         cards.filter((card) => card.lane === name);
       rows.push(
-        ...[...lane("failing"), ...lane("unknown"), ...lane("inbox")].map(row),
+        ...[...lane("failing"), ...lane("unbuilt"), ...lane("unknown")].map(
+          row,
+        ),
       );
       const passing = lane("passing"),
         fold = key + "/passing";
@@ -187,7 +189,7 @@ export function treeRows(
         rows.push({
           key: fold,
           level: 3,
-          label: passing.length + " passing",
+          label: passing.length + " work",
           open: open.has(fold),
           working: passing.some((card) => card.working),
           unread: open.has(fold) ? 0 : within(project.id, passing),
@@ -310,7 +312,7 @@ export function mountTree(options: {
             ) : null}
             <span class="tree-name">{row.label}</span>
             {row.failing ? (
-              <small class="bad" title={row.failing + " failing"}>
+              <small class="bad" title={row.failing + " not working"}>
                 {String(row.failing)}
               </small>
             ) : null}
