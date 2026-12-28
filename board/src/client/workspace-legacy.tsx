@@ -80,6 +80,7 @@ import { openNewWorkspace } from "./new-workspace";
 import { createDictation, showDictation } from "./dictation";
 import { createConversation } from "./conversation";
 import { mountPersonalScreen } from "./personal-screen";
+import { productParts } from "../product-parts";
 import { overAnswerLimit } from "../decision-limits.ts";
 import { enterAddsLine } from "./touch";
 import { mountTree, placeOf, placeUrl } from "./board-tree";
@@ -13058,6 +13059,76 @@ export async function mountWorkspaceLegacy({
       note.classList.add("bad");
     }
   }
+  /** Owner 28 Dec: a project with 200 requirements is read by part of the product, each with what does not work in it. */
+  function partsNode(project, parts) {
+    const stateOf = (task) => (access ? task.lane : taskLane(task));
+    return (
+      <section class="product-parts" aria-label="Parts of the product">
+        {parts.map((part) => {
+          const key = project.id + "/part:" + part.name,
+            open = openLanes.has(key),
+            some = (state) =>
+              part.cards.filter((task) => stateOf(task) === state),
+            title = (task) => String(task.name || task.text).slice(0, 80);
+          return (
+            <div key={key} class="product-part" data-part={part.name}>
+              <button
+                type="button"
+                class="part-head"
+                data-passing-toggle={key}
+                aria-expanded={String(open)}
+              >
+                <strong>{part.name}</strong>
+                <small>
+                  {some("passing").length +
+                    " of " +
+                    part.cards.length +
+                    " work"}
+                </small>
+                {open
+                  ? null
+                  : ["failing", "unbuilt", "unknown"].map((state) => {
+                      const own = some(state);
+                      return own.length ? (
+                        <span key={state} class="part-off">
+                          <span class={"tree-lane " + state} />
+                          {laneTitle(state) +
+                            ": " +
+                            own.slice(0, 3).map(title).join(", ") +
+                            (own.length > 3
+                              ? " and " + (own.length - 3) + " more"
+                              : "")}
+                        </span>
+                      ) : null;
+                    })}
+              </button>
+              {open
+                ? ["failing", "unbuilt", "unknown", "passing"]
+                    .flatMap(some)
+                    .map((task) => (
+                      <div
+                        key={task.id}
+                        role="button"
+                        tabindex="0"
+                        class="board-task-card part-card"
+                        data-task-id={task.id}
+                        data-task-project={task.project}
+                      >
+                        <span
+                          class={"tree-lane " + stateOf(task)}
+                          role="img"
+                          aria-label={laneTitle(stateOf(task))}
+                        />
+                        <span class="task-card-title">{title(task)}</span>
+                      </div>
+                    ))
+                : null}
+            </div>
+          );
+        })}
+      </section>
+    );
+  }
   function projectTasksNodes(project) {
     const tasks = project.tasks || [];
     // Lanes come from taskLane (card-lane.ts), the server's own rule: Passing only when the card's check ran and passed.
@@ -13109,7 +13180,8 @@ export async function mountWorkspaceLegacy({
         <div class="task-items">{fold ? null : list}</div>
       </section>
     );
-    const error = taskErrors.get(project.id);
+    const error = taskErrors.get(project.id),
+      parts = productParts(live);
     return [
       <section class="task-inbox" aria-label="Requirements">
         {heading("Requirements", live.length)}
@@ -13136,10 +13208,11 @@ export async function mountWorkspaceLegacy({
         <div class="task-items"></div>
       </section>,
       <div class="task-lanes">
-        {lane("failing", failing)}
-        {unbuilt.length ? lane("unbuilt", unbuilt) : null}
-        {unknown.length ? lane("unknown", unknown) : null}
-        {lane("passing", passing, folded)}
+        {parts.length ? partsNode(project, parts) : null}
+        {parts.length ? null : lane("failing", failing)}
+        {!parts.length && unbuilt.length ? lane("unbuilt", unbuilt) : null}
+        {!parts.length && unknown.length ? lane("unknown", unknown) : null}
+        {parts.length ? null : lane("passing", passing, folded)}
       </div>,
     ];
   }
@@ -13717,10 +13790,12 @@ export async function mountWorkspaceLegacy({
           </div>
           {overviewNow(project)}
           {workingNode(project)}
+        </div>
+        <div class="project-work">{projectTasksNodes(project)}</div>
+        <div class="project-lead project-below">
           {previewNode(preview, project)}
           {changedNode(project)}
         </div>
-        <div class="project-work">{projectTasksNodes(project)}</div>
       </article>
     ) : data ? (
       <p class="delivery-empty">
@@ -14316,12 +14391,14 @@ export async function mountWorkspaceLegacy({
     if (taskId && session) session.editing = true;
     const original = button.dataset.value;
     const input = document.createElement(
-      field === "name" || (field === "title" && !taskId) ? "input" : "textarea",
+      field === "name" || field === "area" || (field === "title" && !taskId)
+        ? "input"
+        : "textarea",
     );
     input.className = "inline-input";
     input.setAttribute("aria-label", button.getAttribute("aria-label"));
     input.maxLength =
-      field === "name"
+      field === "name" || field === "area"
         ? 40
         : taskId
           ? 4000
@@ -14375,7 +14452,7 @@ export async function mountWorkspaceLegacy({
         try {
           const next = await projectAction(
             deliveryUrl + "/" + taskProject + "/tasks/" + taskId,
-            field === "name" ? { name: value } : { text: value },
+            field === "title" ? { text: value } : { [field]: value },
           );
           const tasks = deliveryData?.projects.find(
             (item) => item.id === taskProject,

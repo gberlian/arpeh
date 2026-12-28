@@ -182,6 +182,13 @@ export const DELIVERY_BOARD_CSS = `
 .task-lane.failing h3 { color:var(--fail); }
 .task-lane.passing h3 { color:var(--pass); }
 .task-lane.turn-failures { grid-column:1 / -1; }
+.product-parts { grid-column:1 / -1; min-width:0; }
+.product-part { border-top:1px solid var(--rule); padding:2px 0; }
+.part-head { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px 14px; width:100%; height:auto; padding:9px 0; border:0; background:none; color:var(--text); font:inherit; text-align:left; white-space:normal; cursor:pointer; }
+.part-head > small { color:var(--soft); white-space:nowrap; }
+.part-off { grid-column:1 / -1; color:var(--soft); font-size:.92em; } .part-off .tree-lane { display:inline-block; margin-inline-end:7px; }
+.product-part .part-card { display:flex; align-items:center; gap:9px; margin:0; padding:7px 0 7px 14px; border:0; background:none; box-shadow:none; min-height:0; }
+.state-words { order:1; flex-basis:100%; color:var(--soft); } .state-words summary { width:max-content; cursor:pointer; padding:4px 0; } .state-words p { margin:0 0 4px; max-width:68ch; }
 .task-items { display:flex; flex-direction:column; gap:7px; }
 .task-items:empty { display:none; }
 .task-inbox .task-items { margin-top:9px; }

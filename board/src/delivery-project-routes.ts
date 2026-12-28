@@ -83,6 +83,7 @@ import {
   type BoardTask,
   NAME_MOST,
   requirementName,
+  provesLine,
   saveTaskArea,
 } from "./board-tasks.ts";
 import { regenerateTaskCheck, saveTaskCheck } from "./card-actions.ts";
@@ -694,6 +695,16 @@ export async function handleDeliveryProjects(
         return Response.json(
           { ...boardTask(root, ray!, id, artifact), checking: true },
           { status: 202 },
+        );
+      }
+      if (input && Object.hasOwn(input, "proves")) {
+        const proves = provesLine(input.proves);
+        if (!proves)
+          throw new DeliveryError("Say in plain words how it is tested.");
+        return Response.json(
+          await withTaskCheck(root, ray!, id, artifact, async (task) =>
+            saveBoardTask(root, ray!, { ...task, proves }),
+          ),
         );
       }
       if (input && Object.hasOwn(input, "area"))
