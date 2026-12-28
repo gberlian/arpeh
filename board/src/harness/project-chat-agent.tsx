@@ -132,6 +132,7 @@ import {
 import { serviceControl } from "./service-tools.ts";
 import { projectPreviewSpecs } from "../delivery-projects.ts";
 import { keepToolImages } from "./chat-images.ts";
+import { easierCheck } from "../board-validator.ts";
 import {
   addRequirement,
   boardCardAction,
@@ -194,6 +195,7 @@ export function projectChatTools(
     ownerAccess?: boolean;
     repoFolder?: string | null;
     /** Tests: how a turn is started. */ start?: typeof queueProjectChat;
+    /** Tests: how an agent's check is compared with its requirement. */ compare?: typeof easierCheck;
     /** The running turn and the context sent with it, so history searches leave out what it holds. */ turnId?: string;
     context?: string;
     /** Tests: how a workspace is created. */ newWorkspace?: (
@@ -436,6 +438,7 @@ export function projectChatTools(
                   .id,
                 script,
                 proves,
+                deps.compare ?? easierCheck,
               )
             : await addRequirement(
                 root,
@@ -444,6 +447,7 @@ export function projectChatTools(
                 String(call.args.text ?? ""),
                 script.trim() ? { script, proves } : undefined,
                 call.args.name,
+                deps.compare ?? easierCheck,
               );
         const head =
           (call.name === "check_save"
@@ -1000,7 +1004,9 @@ export function projectChatTools(
       return withTaskCheck(root, ray, projectId, taskId, async (task) => {
         if (!task.script || !task.verdict)
           return {
-            content: "The board is still preparing this validator.",
+            content: task.script
+              ? "The board is still preparing this validator."
+              : "This requirement has no test command yet. Save one with check_save once it is built.",
             isError: true,
           };
         // Owner 7 Dec: task_check only runs the check and records it; the work reaches main through merge.

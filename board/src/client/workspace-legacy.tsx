@@ -39,6 +39,7 @@ import {
   setDocumentLinkOpener,
 } from "./document-markdown.js";
 import {
+  laneTitle,
   taskLane,
   taskWord,
   checkLine,
@@ -10283,13 +10284,10 @@ export async function mountWorkspaceLegacy({
         ? ["running", "Running"]
         : ["unchecked", "Writing check"];
     const lane = access ? task.lane : taskLane(task);
-    return lane === "passing"
-      ? ["passing", "Passing"]
-      : lane === "failing"
-        ? ["failing", "Failing"]
-        : lane === "unknown"
-          ? ["unchecked", "Not known"]
-          : ["unchecked", "Not checked yet"];
+    return [
+      lane === "passing" || lane === "failing" ? lane : "unchecked",
+      laneTitle(lane),
+    ];
   }
   function producedRequirementNode(item) {
     const task = producedTask(item.id),
@@ -13070,8 +13068,8 @@ export async function mountWorkspaceLegacy({
       live
         .filter((task) => (access ? task.lane : taskLane(task)) === lane)
         .map(taskNode);
-    const inbox = laneOf("inbox"),
-      failing = laneOf("failing"),
+    const failing = laneOf("failing"),
+      unbuilt = laneOf("unbuilt"),
       unknown = laneOf("unknown"),
       passing = laneOf("passing");
     const heading = (title, count, extra = null) => (
@@ -13087,17 +13085,17 @@ export async function mountWorkspaceLegacy({
     // line until it is opened; the tree lists them too.
     const long = passing.length > 12,
       folded = long && !openLanes.has(project.id);
-    const lane = (title, list, fold = false) => (
+    const lane = (state, list, fold = false) => (
       <section
         class={
           "task-lane " +
-          title.toLowerCase().replace(" ", "-") +
+          state +
           (list.length ? "" : " empty") +
           (fold ? " folded" : "")
         }
       >
         {heading(
-          title,
+          laneTitle(state),
           list.length,
           long && list === passing ? (
             <button
@@ -13116,7 +13114,7 @@ export async function mountWorkspaceLegacy({
     const error = taskErrors.get(project.id);
     return [
       <section class="task-inbox" aria-label="Requirements">
-        {heading("Inbox", inbox.length)}
+        {heading("Requirements", live.length)}
         {mayManage() ? (
           <form class="task-add" data-add-task={project.id}>
             <textarea
@@ -13137,12 +13135,13 @@ export async function mountWorkspaceLegacy({
         <p class="delivery-error task-add-error" role="alert">
           {String(error || "")}
         </p>
-        <div class="task-items">{inbox}</div>
+        <div class="task-items"></div>
       </section>,
       <div class="task-lanes">
-        {lane("Failing", failing)}
-        {unknown.length ? lane("Not known", unknown) : null}
-        {lane("Passing", passing, folded)}
+        {lane("failing", failing)}
+        {unbuilt.length ? lane("unbuilt", unbuilt) : null}
+        {unknown.length ? lane("unknown", unknown) : null}
+        {lane("passing", passing, folded)}
       </div>,
     ];
   }
@@ -13456,7 +13455,7 @@ export async function mountWorkspaceLegacy({
       }));
   }
   function pageFacts(project) {
-    const lanes = { failing: 0, unknown: 0, passing: 0, inbox: 0 };
+    const lanes = { failing: 0, unbuilt: 0, unknown: 0, passing: 0 };
     for (const task of project?.tasks || [])
       if (!task.archived) lanes[access ? task.lane : taskLane(task)]++;
     return Facts({ lanes, lists: pageLists(project) });
@@ -14767,20 +14766,7 @@ export async function mountWorkspaceLegacy({
         ? task.script
           ? "Running check"
           : "Writing check"
-        : { passing: "Passing", failing: "Failing", unknown: "Not known" }[
-            stateLane
-          ] ||
-          (access
-            ? "Inbox"
-            : task.checking
-              ? "Writing check"
-              : task.question
-                ? "Needs detail to write a check"
-                : task.error
-                  ? task.script
-                    ? "Check could not run"
-                    : "Check could not be written"
-                  : taskWord(task) || "Inbox");
+        : laneTitle(stateLane);
     // Owner 8 Dec ("Workspace checkout / Ran at 636184c - dont need to say that"): the state word alone; the run's age is in
     // its output heading.
     const result = (
@@ -14936,6 +14922,12 @@ export async function mountWorkspaceLegacy({
           <p key="proves" class="check-proves">
             <strong>What a pass shows </strong>
             {String(task.proves)}
+          </p>
+        ) : null}
+        {stateLane === "unbuilt" && task.plan ? (
+          <p key="plan" class="check-proves">
+            <strong>How it will be tested </strong>
+            {String(task.plan)}
           </p>
         ) : null}
         {root === pbody ? result : null}

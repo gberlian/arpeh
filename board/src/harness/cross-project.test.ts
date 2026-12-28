@@ -44,6 +44,7 @@ test("a project's agent reads another project's board, rejects handoffs and crea
     const agent = await enableDeliveryAgent(root, ray, guide);
     const checkout = await prepareProjectCheckout(root, ray, agent);
     const run = projectChatTools(root, ray, checkout, undefined, agent, {
+      compare: async () => undefined,
       repoFolder: null,
     });
     // Reads the other project's board.
@@ -116,7 +117,7 @@ test("owner workspace access permits real edits only with the private turn grant
         path.join(root, "first"),
         undefined,
         undefined,
-        { ownerAccess },
+        { compare: async () => undefined, ownerAccess },
       );
     const list = {
       name: "workspace_directory",
@@ -189,7 +190,7 @@ test("workspace agent creates a project and edits an existing one and its requir
       path.join(root, ray),
       undefined,
       agent,
-      { repoFolder: null },
+      { compare: async () => undefined, repoFolder: null },
     );
     expect(
       (
@@ -206,7 +207,7 @@ test("workspace agent creates a project and edits an existing one and its requir
       path.join(root, ray),
       undefined,
       agent,
-      { repoFolder: null, ownerAccess: true },
+      { compare: async () => undefined, repoFolder: null, ownerAccess: true },
     );
     const made = await run({
       name: "project_create",
@@ -352,6 +353,7 @@ test("in a turn the owner started a project's agent sends another project a requ
       return { id: String(input.id) };
     }) as any;
     const owner = projectChatTools(root, ray, checkout, undefined, agent, {
+      compare: async () => undefined,
       repoFolder: null,
       ownerAccess: true,
       start,
@@ -380,6 +382,7 @@ test("in a turn the owner started a project's agent sends another project a requ
       ).isError,
     ).toBe(true);
     const teammate = projectChatTools(root, ray, checkout, undefined, agent, {
+      compare: async () => undefined,
       repoFolder: null,
       start,
     });

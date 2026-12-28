@@ -66,7 +66,7 @@ test(
       expect(same).toBe(topic);
       const first = await told(topic, "What is missing?");
       expect(first).toContain(
-        `Card ${oven} (Failing): The oven reaches 200 degrees`,
+        `Card ${oven} (Does not work): The oven reaches 200 degrees`,
       );
       expect(first).toContain("echo oven: 140 degrees; exit 1");
       expect(
@@ -76,7 +76,7 @@ test(
           })
         ).ok,
       ).toBe(true);
-      expect(await told(topic, "And now?")).toContain(`Card ${oven} (Passing)`);
+      expect(await told(topic, "And now?")).toContain(`Card ${oven} (Works)`);
       expect(await told(project, "Something else")).not.toContain(
         "Card " + oven,
       );

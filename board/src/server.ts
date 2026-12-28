@@ -283,7 +283,12 @@ if (process.env.APETOWN_AGENTS !== "off") {
   // Owner 27 Dec: requirements without a short name get one once the board is up, and later ones within a quarter hour.
   const nameCards = () =>
     void import("./board-validator.ts")
-      .then((validator) => validator.nameEveryRequirement(s.root))
+      .then(async (validator) => {
+        const corrected = await validator.correctGuessedChecks(s.root);
+        if (corrected.length)
+          console.log("Not built yet: " + corrected.join(", "));
+        await validator.nameEveryRequirement(s.root);
+      })
       .catch((error) => console.error("Naming requirements:", error));
   setTimeout(nameCards, 90_000).unref?.();
   setInterval(nameCards, 900_000).unref?.();

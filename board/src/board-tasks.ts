@@ -40,6 +40,10 @@ export type BoardTask = {
   script?: string;
   /** What a passing run shows, in plain words, for an owner who does not read commands. */
   proves?: string;
+  /** How it will be tested once it is built, in plain words. The check written later has to show at least this. */
+  plan?: string;
+  /** When its check last passed. It outlives the kept runs, so what worked once is never called not built. */
+  worked?: string;
   reason?: string;
   verdict?: TaskVerdict;
   error?: string;
@@ -496,7 +500,7 @@ export function applyBoardVerdict(
   if (
     task.verdict?.exit === 0 &&
     verdict.agent !== task.verdict.agent &&
-    verdict.exit !== 0
+    verdict.exit === 1
   )
     return task;
   const runs = withRun(task, verdict);
@@ -514,6 +518,11 @@ export function applyBoardVerdict(
         : "Validation did not report a verdict. Retry the check.",
     };
   }
+  const worked = [
+    ...(task.runs ?? []),
+    ...(task.verdict ? [task.verdict] : []),
+    verdict,
+  ].reduce((last, run) => (run.exit === 0 ? run.at : last), task.worked);
   const failures =
     verdict.exit === 1 && task.verdict?.exit !== 1
       ? [
@@ -526,6 +535,7 @@ export function applyBoardVerdict(
     verdict,
     failures,
     runs,
+    ...(worked ? { worked } : {}),
     error: undefined,
     question: undefined,
   };

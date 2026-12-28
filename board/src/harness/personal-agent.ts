@@ -180,19 +180,24 @@ export function liveWork(root: string, workspaces: string[], now = Date.now()) {
               ]
             : []),
           ...[...projects].flatMap(([id, title]) => {
-            const unmet = boardTasks(root, ray, id)
-              .filter((task) => laneTitle(taskLane(task)) === "Failing")
-              .map((task) => task.name || task.text.slice(0, 60));
-            return unmet.length
-              ? [
-                  "- Requirements not met, " +
-                    title +
-                    ": " +
-                    unmet.length +
-                    ", among them: " +
-                    unmet.slice(0, 4).join("; "),
-                ]
-              : [];
+            const cards = boardTasks(root, ray, id);
+            return (["failing", "unbuilt"] as const).flatMap((state) => {
+              const some = cards
+                .filter((task) => taskLane(task) === state)
+                .map((task) => task.name || task.text.slice(0, 60));
+              return some.length
+                ? [
+                    "- Requirements, " +
+                      laneTitle(state).toLowerCase() +
+                      ", " +
+                      title +
+                      ": " +
+                      some.length +
+                      ", among them: " +
+                      some.slice(0, 4).join("; "),
+                  ]
+                : [];
+            });
           }),
         ];
         return (

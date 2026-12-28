@@ -101,8 +101,8 @@ export function projectAccess(grant: ProjectAccess) {
           details: detail,
           status,
           lane:
-            status === "not checked"
-              ? "inbox"
+            status === "not built yet"
+              ? "unbuilt"
               : status === "not known"
                 ? "unknown"
                 : status,
