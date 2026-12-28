@@ -53,6 +53,7 @@ import {
   requestStats,
   resetRequestStats,
 } from "./request-stats.ts";
+import { voiceRecords, voiceSection } from "./voice-answers-page.ts";
 import {
   answerByRevision,
   clearAnswers,
@@ -1711,8 +1712,11 @@ async function serveBoard(
               decisions,
               checks,
             )) ?? new Response("not found", { status: 404 }));
-    } else if (p === "/board/stats" && req.method === "GET")
-      r = html((await stats.get()).html);
+    } else if (p === "/board/stats" && req.method === "GET") {
+      const page = (await stats.get()).html;
+      r = html(page.replace("<section>", () => voiceSection() + "<section>"));
+    } else if (p === "/api/board/voice-answers" && req.method === "GET")
+      r = Response.json({ answers: voiceRecords() });
     else if (
       (p === "/api/board/stats" || p === "/api/stats") &&
       req.method === "GET"

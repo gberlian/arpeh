@@ -70,7 +70,7 @@ export function mountPersonalScreen(o: {
     if (mode === "speaking")
       note = line.includes("talk to interrupt")
         ? "Talk or press to interrupt"
-        : "Press to interrupt. Talking does not stop this voice.";
+        : "Press to interrupt. Talking may not stop this voice.";
     if (mode === "off" && !note && !o.canTalk())
       note = "This browser cannot recognise speech. Press to write instead.";
     if (mode === "off" && !note && open && !opening && o.field.value.trim())

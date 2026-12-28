@@ -320,7 +320,7 @@ export function createConversation(o: {
           echo = Math.min(0.3, Math.max(echo, peak * 1.5));
           if (t) t.holds++;
           if (t && talking && t === telling) {
-            if (t.holds >= HOLDS) show("Speaking · press to interrupt");
+            show("Speaking · press to interrupt");
             player.currentTime = Math.max(0, player.currentTime - 0.4);
             sound(t);
           }
@@ -339,7 +339,8 @@ export function createConversation(o: {
       keep = false,
       forward: ((pcm: Uint8Array) => void) | undefined,
       gone = () => {};
-    const last: Uint8Array[] = [];
+    const last: Uint8Array[] = [],
+      recent: boolean[] = [];
     const opened = await openMicrophone(
       (pcm) => {
         if (forward) return forward(pcm);
@@ -352,21 +353,32 @@ export function createConversation(o: {
         if (mine !== run) return;
         const level = Math.sqrt(sum / (pcm.length / 2));
         if (doubt) {
-          loud = peak = 0;
+          loud = peak = recent.length = 0;
           if (++doubt.pieces > ECHO_GONE && level > LOUD) doubt.loud++;
           if (doubt.loud > 1) doubt.settle(true);
           else if (doubt.pieces >= ECHO_GONE + DECIDE) doubt.settle(false);
           return;
         }
-        loud = level > (spoke ? Math.max(LOUD, echo) : LOUD) ? loud + 1 : 0;
+        if (spoke) {
+          // Words have short gaps, so three loud pieces among five are enough here.
+          recent.push(level > Math.max(LOUD, echo));
+          if (recent.length > 5) recent.shift();
+          loud = recent.filter(Boolean).length;
+        } else loud = level > LOUD ? loud + 1 : 0;
         peak = loud ? Math.max(peak, level) : 0;
         if (loud !== PIECES) return;
         if (closing) early = keep = true;
         else if (!spoke) {
           if (!deaf) interrupt("spoke");
         } else if (telling && telling.holds < HOLDS) {
-          // Where its own voice comes back, what was heard before the hold may be the agent's words.
-          last.splice(0, last.length - (echo > LOUD ? 0 : PIECES + 2));
+          // Where its own voice comes back, only what was louder than that echo is kept: it is the person's first word.
+          last.splice(
+            0,
+            last.length -
+              (echo > LOUD
+                ? recent.length - recent.indexOf(true) + 1
+                : PIECES + 2),
+          );
           hold(peak);
         }
       },
@@ -539,7 +551,7 @@ export function createConversation(o: {
         take()?.close();
       }
       show(
-        line.audio && t.holds < HOLDS
+        line.audio && t.holds < HOLDS && echo <= LOUD
           ? "Speaking · talk to interrupt"
           : "Speaking · press to interrupt",
       );
