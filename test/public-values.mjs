@@ -11,6 +11,27 @@ function publicValues(file, text) {
     text = text.replace(/\brefreshWorkspace(?:ConnectionControls)\b/g, "");
   if (fixture)
     text = text.replace(/\bM9QDwADhgGAWjR9aw(?:AAAABJRU5ErkJggg)==/g, "");
+  // Reserved networks that are never read from, the addresses that test them, and two MCP library names.
+  if (file === "board/src/app-description.ts")
+    text = text.replace(
+      /"(?:0[.]0[.]0[.]0|10[.]0[.]0[.]0|100[.]64[.]0[.]0|127[.]0[.]0[.]0|169[.]254[.]0[.]0|172[.]16[.]0[.]0|192[.]0[.]0[.]0|192[.]0[.]2[.]0|192[.]168[.]0[.]0|198[.]18[.]0[.]0|198[.]51[.]100[.]0|203[.]0[.]113[.]0|224[.]0[.]0[.]0|240[.]0[.]0[.]0)"(?=, [0-9]+])/g,
+      "",
+    );
+  if (file === "board/src/connected-apps.test.ts")
+    text = text.replace(
+      /"(?:10[.]1[.]2[.]3|100[.]100[.]1[.]1|169[.]254[.]169[.]254|192[.]168[.]1[.]1|1[.]1[.]1[.]1)"/g,
+      "",
+    );
+  if (
+    [
+      "board/src/connected-apps.test.ts",
+      "board/src/connected-apps.browser.test.ts",
+    ].includes(file)
+  )
+    text = text.replace(
+      /(?<![A-Za-z0-9])discover(?:AuthorizationServer|OAuthProtectedResource)Metadata(?![A-Za-z0-9])/g,
+      "",
+    );
   if (fixture || file.endsWith("/SKILL.md"))
     text = text.replace(
       /[\w.+-]+@(?:relay\.)?example\.(?:org|com|test)(?![\w.-])/g,
