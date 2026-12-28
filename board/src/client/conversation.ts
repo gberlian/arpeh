@@ -55,6 +55,8 @@ type Line = {
   text?: string;
   audio?: string;
   mime?: string;
+  /** Why Fish Audio gave no sound. */
+  service?: string;
   over?: boolean;
   wait?: boolean;
 };
@@ -62,6 +64,17 @@ type Line = {
 /** Words held back by an interruption are sent after this long, also when nothing more was said. */
 const HELD = 2500;
 const join = (...parts: string[]) => parts.filter(Boolean).join(" ");
+/** Why the browser reads a sentence, in words. */
+const whyBrowser = (service?: string) =>
+  !service
+    ? ""
+    : service === "no key"
+      ? "this board has no Fish Audio key"
+      : service === "not Russian"
+        ? "Fish Audio speaks only Russian here"
+        : service === "no answer"
+          ? "Fish Audio did not answer"
+          : "Fish Audio refused, " + service;
 const UNHEARD =
   "This browser cannot recognise speech, so the conversation goes on in text.";
 
@@ -610,7 +623,12 @@ export function createConversation(o: {
           ? "Speaking · talk to interrupt"
           : line.audio
             ? "Speaking · press to interrupt"
-            : "Speaking · browser voice · press to interrupt",
+            : [
+                "Speaking · browser voice · press to interrupt",
+                whyBrowser(line.service),
+              ]
+                .filter(Boolean)
+                .join(" · "),
       );
       await play(line, t);
       if (mine !== run) return;

@@ -15,6 +15,7 @@ globalThis.fetch = Object.assign(async (input, init) => {
   const text = !JSON.stringify(body).includes("live spoken conversation") ? "The build has been started."
     : said.includes("w7") ? "PASS. I am on it right now."
     : said.includes("w10") ? "You spoke over me."
+    : said.includes("что нового") ? "Работают два агента. OK."
     : "Two agents are working. The first one tests the build. The second one writes a document.";
   // Slow enough to go on speaking before the answer.
   if (said.includes("slow") || (said.includes("w5") && !said.includes("w6"))) await new Promise((r) => setTimeout(r, 4000));
@@ -247,6 +248,7 @@ test("with the speech account low on credit the conversation goes on with the br
   const fish = speechService();
   fish.control.credit = "0.04";
   fish.control.speaks = 402;
+  let saved = "";
   try {
     await withTeam(
       async ({ owner, project, browser }) => {
@@ -451,14 +453,55 @@ test("with the speech account low on credit the conversation goes on with the br
           model: "s2.1-pro-free",
         });
         expect(fish.control.sockets.size).toBe(0);
+        // A voice kept to Russian leaves English to the browser, and the screen and the record say so.
+        for (let i = 0; i < 100 && fish.control.asked.length < 3; i++)
+          await Bun.sleep(100);
+        await page.locator("#chat-talk").click();
+        await page.waitForFunction(
+          () => document.querySelector("#chat-talk")!.textContent === "Talk",
+        );
+        writeFileSync(
+          saved,
+          JSON.stringify({
+            key: KEY,
+            url: fish.url,
+            voice: "a".repeat(32),
+            russianOnly: true,
+          }),
+        );
+        fish.control.asked.length = 0;
+        await page.locator("#chat-talk").click();
+        await shows("Listening");
+        await says("what is going on");
+        await shows("Fish Audio speaks only Russian here");
+        await shows("Listening");
+        await measuring();
+        expect(fish.control.asked).toEqual([]);
+        // OK is too short to tell its language and keeps the voice of the sentence before it.
+        await says("что нового");
+        for (let i = 0; i < 150 && fish.control.asked.length < 2; i++)
+          await Bun.sleep(100);
+        expect(fish.control.asked).toEqual(
+          Array(2).fill({ voice: "a".repeat(32), model: "s2.1-pro-free" }),
+        );
+        const later = await page.evaluate(async () =>
+          (await fetch("/api/board/voice-answers")).json(),
+        );
+        expect(
+          later.answers.some(
+            (row: any) =>
+              row.voice === "browser" && row.service === "not Russian",
+          ),
+        ).toBe(true);
         expect(errors).toEqual([]);
       },
       {
         prepare: (dir) => {
           const file = path.join(dir, "fake-gpt.ts");
           writeFileSync(file, FAKE_GPT);
+          saved = path.join(dir, "data", "speech.json");
           writeFileSync(
-            path.join(dir, "data", "speech.json"),
+            saved,
             JSON.stringify({ key: KEY, url: fish.url, voice: "a".repeat(32) }),
             { mode: 0o600 },
           );
@@ -472,4 +515,4 @@ test("with the speech account low on credit the conversation goes on with the br
   } finally {
     fish.stop();
   }
-}, 90_000);
+}, 120_000);

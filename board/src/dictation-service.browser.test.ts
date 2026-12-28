@@ -397,6 +397,21 @@ test("dictation keeps every word through faults, falls back to the browser and n
         await page.$eval("#speech-service", (e) => e.scrollIntoView());
         await page.screenshot({ path: path.join(shots, "settings-phone.png") });
         await page.setViewport({ width: 1280, height: 800 });
+        // A key kept for the voice alone never starts paid dictation.
+        writeFileSync(
+          saved,
+          JSON.stringify({ key: KEY, url: fish.url, dictation: false }),
+          { mode: 0o600 },
+        );
+        expect(
+          await page.evaluate(async () => [
+            await (await fetch("/api/board/dictation")).json(),
+            await (await fetch("/api/board/speech-service")).json(),
+          ]),
+        ).toEqual([
+          { set: true, ready: false },
+          { set: true, state: "voice only" },
+        ]);
         await page.locator("#speech-service [data-speech-remove]").click();
         await says("[data-speech-state]", "browser's own recognition");
         expect(existsSync(saved)).toBe(false);

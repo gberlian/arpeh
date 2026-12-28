@@ -17,6 +17,7 @@ import { jsx } from "jsx-ai/jsx-runtime";
 import { FishError, fishVoice } from "voice-jsx-ai/fish";
 import { settings } from "../config.ts";
 import { FREE_VOICE, speech } from "../dictation-routes.ts";
+import { languageOf } from "./reply-language.ts";
 import { profiles } from "./chat-models.ts";
 import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
 import { modelCall } from "./model-call.ts";
@@ -62,6 +63,8 @@ type Voiced = {
 type Line = { text: string; voice: Promise<Voiced> };
 type Talk = {
   person: string;
+  /** Whether the last sentence was Russian; before the first one, whether the question was. */
+  russian: boolean;
   lines: Line[];
   over: boolean;
   /** The question was handed to the regular agent. */
@@ -96,9 +99,14 @@ export function sentences(text: string, ended: boolean) {
 
 /** Speaks with the model that costs nothing, so the balance does not matter. Without a key or an answer of the voice
  * service the page reads the sentence with the browser's voice, and `service` says why. */
-async function voiced(text: string, signal: AbortSignal): Promise<Voiced> {
+async function voiced(
+  text: string,
+  russian: boolean,
+  signal: AbortSignal,
+): Promise<Voiced> {
   const own = speech();
   if (!own) return { service: "no key" };
+  if (own.russianOnly && !russian) return { service: "not Russian" };
   try {
     const made = await fishVoice({
       apiKey: own.key,
@@ -121,8 +129,14 @@ async function voiced(text: string, signal: AbortSignal): Promise<Voiced> {
   }
 }
 function speak(talk: Talk, text: string) {
-  if (text && !talk.stop.signal.aborted)
-    talk.lines.push({ text, voice: voiced(text, talk.stop.signal) });
+  if (!text || talk.stop.signal.aborted) return;
+  // A sentence too short to tell its language, such as a name, keeps the voice of the one before it.
+  if (/\p{Script=Cyrillic}/u.test(text)) talk.russian = true;
+  else if (languageOf(text)) talk.russian = false;
+  talk.lines.push({
+    text,
+    voice: voiced(text, talk.russian, talk.stop.signal),
+  });
 }
 
 /** The answer's text as it is written. Resolves with the model that wrote it. */
@@ -404,6 +418,7 @@ export async function handleTalk(
     const id = randomUUID(),
       talk: Talk = {
         person: folder,
+        russian: languageOf(text) === "ru",
         // From here the files are the regular agent's: words added later never take them back.
         passed: uploads.length > 0,
         lines: [],

@@ -19,8 +19,16 @@ const LONGEST = 2 * 3600,
 const PER_PERSON = 3;
 const TERMS = ["GitHub", "Arpeh", "Claude", "ChatGPT"];
 
-/** `voice`: the Fish Audio voice the personal agent speaks with. */
-type Speech = { key: string; url?: string; reserve?: number; voice?: string };
+/** `voice`: the Fish Audio voice the personal agent speaks with. `russianOnly`: answers in another language are left to the
+ * browser's voice. `dictation: false`: the key only speaks, and dictation, which costs credit, stays with the browser. */
+type Speech = {
+  key: string;
+  url?: string;
+  reserve?: number;
+  voice?: string;
+  russianOnly?: boolean;
+  dictation?: boolean;
+};
 type Recording = {
   person: string;
   rate: number;
@@ -183,7 +191,8 @@ export async function handleDictation(
   if (req.method === "GET")
     return Response.json({
       set: !!own,
-      ready: !!own && (await creditOf(own)) === "ready",
+      ready:
+        !!own && own.dictation !== false && (await creditOf(own)) === "ready",
     });
   if (req.method !== "POST")
     return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
@@ -204,7 +213,7 @@ export async function handleDictation(
     rate > 96_000
   )
     return Response.json({ error: "Not a recording." }, { status: 400 });
-  const state = own ? await creditOf(own) : "low";
+  const state = own && own.dictation !== false ? await creditOf(own) : "low";
   let r = recordings.get(id);
   if (r && r.person !== person)
     return Response.json({ error: "Forbidden" }, { status: 403 });
@@ -266,10 +275,12 @@ export async function handleSpeechService(
   trusted: boolean,
 ): Promise<Response> {
   const status = async () => {
-    const own = speech();
+    const own = speech(),
+      state = own ? await creditOf(own) : "unknown";
     return Response.json({
       set: !!own,
-      state: own ? await creditOf(own) : "unknown",
+      state:
+        own?.dictation === false && state !== "refused" ? "voice only" : state,
     });
   };
   if (req.method === "GET") return status();

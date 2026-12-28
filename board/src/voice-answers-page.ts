@@ -38,7 +38,9 @@ const voiceName = (r: VoiceAnswer) =>
   (r.service
     ? r.service === "no key"
       ? " (no Fish Audio key)"
-      : " (Fish Audio: " + r.service + ")"
+      : r.service === "not Russian"
+        ? " (Fish Audio speaks only Russian here)"
+        : " (Fish Audio: " + r.service + ")"
     : "");
 
 export function voiceSection() {

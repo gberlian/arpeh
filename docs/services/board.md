@@ -283,6 +283,14 @@ With a Fish Audio key, a sentence is spoken with the voice saved as `voice` in `
 
 ![[../../board/src/harness/personal-talk.ts#voiced]]
 
+With `russianOnly: true` in `speech.json`, the browser reads every sentence that is not Russian:
+
+![[../../board/src/harness/personal-talk.ts#speak]]
+
+The screen names the reason:
+
+![[../../board/src/client/conversation.ts#whyBrowser]]
+
 For the last 500 answers the board keeps a playback estimate, which voice spoke, why Fish Audio did not, and the stop reason, not the conversation. The estimate counts finished sentences by length and the current sentence by audio position or browser word and timing events. It cannot tell what actually came out of a loudspeaker:
 
 ![[../../board/src/voice-answers.ts#keepVoiceAnswer]]
@@ -1208,7 +1216,7 @@ The board passes the audio to Fish Audio through the voice-jsx-ai package. A rec
 
 ![[../../board/src/dictation-routes.ts#finish]]
 
-The browser's own recognition takes over without a key, when Fish Audio refuses, when the key may not read the balance, or when the account has no more than the reserve left for the bots that share it.
+The browser's own recognition takes over without a key, when Fish Audio refuses, when the key may not read the balance, when `speech.json` has `dictation: false`, or when the account has no more than the reserve left for the bots that share it.
 
 ![[../../board/src/dictation-routes.ts#creditOf]]
 
