@@ -15,6 +15,14 @@ import { CommitList } from "./pane-parts";
 import { documentSummary, plainText } from "./document-summary";
 import { watchSent } from "./sent-status";
 import { watchTerminal } from "./terminal";
+import {
+  forgetQuoted,
+  mountQuoteButton,
+  plainWords,
+  QuoteList,
+  showQuoted,
+} from "./chat-quotes";
+import { quoteProblem } from "../chat-quote-text.ts";
 import { currentModels, fillModelMenu } from "./model-menu";
 import { mountTeamPeople } from "./team-people";
 import { mountSubscriptions } from "./subscriptions";
@@ -3467,6 +3475,7 @@ export async function mountWorkspaceLegacy({
     state.error = false;
     state.status = "Sending…";
     state.text = text;
+    const quotes = (state.sendingQuotes = state.quotes);
     // Owner 19 Dec: sending is instant: the box empties at once and gets the text back if the send fails.
     if (id && chatText.value === text) chatText.value = "";
     paintComposer();
@@ -3548,6 +3557,8 @@ export async function mountWorkspaceLegacy({
       }
       state.retry = null;
       clearSentImages(state, images);
+      state.quotes = withoutQuotes(state.quotes, quotes);
+      keepQuotes(state);
       if (state.text === text) state.text = "";
       keepDraft(state.id, state.text, state.ray);
       if (activeChat === id && chatText.value === text) chatText.value = "";
@@ -3558,6 +3569,7 @@ export async function mountWorkspaceLegacy({
       state.error = true;
     } finally {
       state.sending = false;
+      state.sendingQuotes = undefined;
       if (
         activeChat === id &&
         (id || TASK_BOARD || selectedProject === project)
@@ -7404,9 +7416,11 @@ export async function mountWorkspaceLegacy({
     for (const item of images || []) URL.revokeObjectURL(item.url);
   }
   async function chatMessageFor(state, text, images, settings = {}) {
+    const quotes = state.sendingQuotes;
     if (
       state.retry?.message.text === text &&
       state.retry.images === images &&
+      state.retry.quotes === state.sendingQuotes &&
       state.retry.message.resumeTurnId === settings.resumeTurnId
     )
       return state.retry.message;
@@ -7434,8 +7448,9 @@ export async function mountWorkspaceLegacy({
       text,
       ...settings,
       ...(encoded.length ? { images: encoded } : {}),
+      ...(quotes?.length ? { quotes } : {}),
     };
-    state.retry = { message, images };
+    state.retry = { message, images, quotes };
     return message;
   }
   chatAttachButton.onclick = () => chatAttachmentInput.click();
@@ -8532,6 +8547,119 @@ export async function mountWorkspaceLegacy({
       return null;
     }
   }
+  // Quotes above the message box are kept beside its draft and leave with the message that took them.
+  function quotesKey(id, ray) {
+    return "apetown-draft-quotes:" + ray + ":" + id;
+  }
+  function storedQuotes(id, ray) {
+    try {
+      const list = JSON.parse(
+        localStorage.getItem(quotesKey(id, ray)) || "null",
+      );
+      return Array.isArray(list) && list.length ? list : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  function withoutQuotes(list, gone) {
+    const left = new Set((gone || []).map((quote) => JSON.stringify(quote))),
+      rest = (list || []).filter((quote) => !left.has(JSON.stringify(quote)));
+    return rest.length ? rest : undefined;
+  }
+  function keepQuotes({ id, ray, quotes }) {
+    if (access) return;
+    try {
+      if (quotes?.length)
+        localStorage.setItem(quotesKey(id, ray), JSON.stringify(quotes));
+      else localStorage.removeItem(quotesKey(id, ray));
+    } catch {}
+  }
+  function savedQuotes(id) {
+    if (access) return undefined;
+    const stored = storedQuotes(id, draftRay(id)),
+      sent = stored && sentDraft(id)?.message;
+    try {
+      // Sent just before the page closed: the chat says whether they arrived.
+      if (sent && localStorage.getItem(draftKey(id)) === sent.text)
+        return withoutQuotes(stored, sent.quotes);
+    } catch {}
+    return stored;
+  }
+  function setQuotes(state, quotes) {
+    state.quotes = quotes?.length ? quotes : undefined;
+    state.retry = null;
+    state.status = "";
+    state.error = false;
+    keepQuotes(state);
+    paintComposer();
+  }
+  function addQuotes(added) {
+    const state = composerState(),
+      have = state.quotes || [];
+    if (!activeChat || !added.length) return;
+    const next = [...have, ...(withoutQuotes(added, have) || [])],
+      problem = quoteProblem(next);
+    if (problem) {
+      state.status = problem;
+      state.error = true;
+      paintComposer();
+    } else setQuotes(state, next);
+    chatText.focus({ preventScroll: true });
+  }
+  const quotedFrom = (turn, part) => ({
+    by: part === "reply" ? "Agent" : turn?.sender || turn?.by || "Owner",
+    at: turn?.at,
+  });
+  function quoteWhole(turn, part) {
+    addQuotes([
+      {
+        turn: turn.id,
+        part,
+        whole: true,
+        text: part === "reply" ? turn.answer : turn.text,
+        ...quotedFrom(turn, part),
+      },
+    ]);
+  }
+  const quoteShown = (quote) =>
+    quote.whole
+      ? cachedChatHtml(
+          "quote:" + quote.part + ":" + quote.turn,
+          quote.text,
+          () => plainWords(chatMd(quote.text)),
+        )
+      : quote.text;
+  const quotesNode = (quotes) =>
+    quotes?.length ? (
+      <QuoteList
+        key="quotes"
+        quotes={quotes}
+        shown={quoteShown}
+        open={openQuoted}
+      />
+    ) : null;
+  function paintQuotes(state) {
+    const box = document.getElementById("chat-quotes"),
+      quotes = withoutQuotes(state.quotes, state.sendingQuotes);
+    box.hidden = !quotes;
+    tradRender(
+      quotes ? (
+        <QuoteList
+          quotes={quotes}
+          shown={quoteShown}
+          open={openQuoted}
+          remove={(quote) => {
+            setQuotes(
+              state,
+              state.quotes.filter((other) => other !== quote),
+            );
+            chatText.focus({ preventScroll: true });
+          }}
+        />
+      ) : null,
+      box,
+    );
+  }
   function draftSending(state, { images, ...message }) {
     if (!message.text?.trim() || message.resumeTurnId) return;
     try {
@@ -8546,6 +8674,14 @@ export async function mountWorkspaceLegacy({
       const key = "apetown-draft:" + state.ray + ":" + state.id;
       // The text goes first: a page opening between the two still finds the note and asks the chat.
       if (localStorage.getItem(key) === text) localStorage.removeItem(key);
+      const sent = JSON.parse(
+        localStorage.getItem(sentDraftKey(state.id, state.ray)) || "null",
+      )?.message.quotes;
+      if (sent?.length)
+        keepQuotes({
+          ...state,
+          quotes: withoutQuotes(storedQuotes(state.id, state.ray), sent),
+        });
       localStorage.removeItem(sentDraftKey(state.id, state.ray));
     } catch {}
   }
@@ -8562,6 +8698,8 @@ export async function mountWorkspaceLegacy({
     ) {
       draftArrived(state, text);
       state.unconfirmed = null;
+      state.quotes = withoutQuotes(state.quotes, sent.message.quotes);
+      if (activeChat === id) paintQuotes(state);
       if (state.text === text) state.text = state.status = "";
       if (activeChat === id && chatText.value === text) chatText.value = "";
     } else if (
@@ -8570,9 +8708,17 @@ export async function mountWorkspaceLegacy({
       !(activeChat === id && chatText.value)
     ) {
       state.text = text;
+      const own = sent.message.quotes,
+        added = withoutQuotes(state.quotes, own);
+      state.quotes = added ? [...(own || []), ...added] : own;
+      if (activeChat === id) paintQuotes(state);
       state.unconfirmed = sent;
       if (!sent.files)
-        state.retry = { message: sent.message, images: state.images };
+        state.retry = {
+          message: sent.message,
+          images: state.images,
+          quotes: own,
+        };
       if (activeChat === id) chatText.value = text;
     }
   }
@@ -8592,6 +8738,7 @@ export async function mountWorkspaceLegacy({
         id,
         ray: draftRay(id),
         text: savedDraft(id),
+        quotes: savedQuotes(id),
         status: "",
         error: false,
         sending: false,
@@ -8627,6 +8774,7 @@ export async function mountWorkspaceLegacy({
       state.resetting
     );
     paintChatImages(state);
+    paintQuotes(state);
     paintChatDictation(state);
     sendBtn.disabled =
       (!chatText.value.trim() && !state.images?.length) ||
@@ -9476,6 +9624,10 @@ export async function mountWorkspaceLegacy({
           key={who}
           class={"msg" + (openMessages.has(key) ? " open" : "")}
           data-scroll-key={key}
+          data-quote-turn={turn.id}
+          data-quote-part={
+            data.feed ? undefined : who === "reply" ? "reply" : "message"
+          }
           ref={rawHtml(html)}
         />
       );
@@ -9520,9 +9672,23 @@ export async function mountWorkspaceLegacy({
             key="asked"
             class={"turn " + (turn.source ? "board-event" : "owner")}
           >
-            <small key="by" class="turn-by" data-no-translate="">
-              {sender}
-            </small>
+            <div key="head" class="turn-head">
+              <small key="by" class="turn-by" data-no-translate="">
+                {sender}
+              </small>
+              {data.feed ? null : (
+                <button
+                  key="quote"
+                  type="button"
+                  class="quote-whole"
+                  title="Quote this message in yours"
+                  onClick={() => quoteWhole(turn, "message")}
+                >
+                  Quote
+                </button>
+              )}
+            </div>
+            {quotesNode(turn.quotes)}
             {message("owner", incoming())}
           </div>
         )}
@@ -9565,6 +9731,17 @@ export async function mountWorkspaceLegacy({
               >
                 {"commit " + mergedTo.slice(0, 7)}
               </a>
+            ) : null}
+            {turn.answer && !live && !data.feed ? (
+              <button
+                key="quote"
+                type="button"
+                class="quote-whole"
+                title="Quote this reply in your message"
+                onClick={() => quoteWhole(turn, "reply")}
+              >
+                Quote
+              </button>
             ) : null}
             {/* Owner 11 Dec: Delete sits in a three-dot menu that shows when the pointer is on this row. */}
             {!live && !data.feed && mayManage() ? (
@@ -9753,6 +9930,7 @@ export async function mountWorkspaceLegacy({
               </button>
             ) : null}
           </small>
+          {quotesNode(item.quotes)}
           {edit ? (
             <div key="edit" class="msg open" style="opacity:1">
               <textarea
@@ -10049,7 +10227,9 @@ export async function mountWorkspaceLegacy({
     parallelLog
       .querySelectorAll("[data-highlight]")
       .forEach((el) => el.removeAttribute("data-highlight"));
+    const quoted = quotedPlace && location.hash === "#turn-" + quotedPlace.turn;
     linked &&
+      !quoted &&
       linked.querySelector(".owner")?.setAttribute("data-highlight", "");
     if (linked && linkedTurnShown !== location.hash) {
       linkedTurnShown = location.hash;
@@ -10070,6 +10250,8 @@ export async function mountWorkspaceLegacy({
       // The chat stays at the linked turn when it is drawn again, instead of following its end.
       followLog = false;
       linked.scrollIntoView({ block: "start" });
+      const original = quotedPlace?.part === "reply" ? reply : request;
+      if (quoted && original) showQuoted(original, quotedPlace);
       logDrawn();
     } else {
       if (keptFollow) parallelLog.scrollTop = parallelLog.scrollHeight;
@@ -10436,6 +10618,7 @@ export async function mountWorkspaceLegacy({
     const link = event.target.closest("a[href]");
     if (
       !link ||
+      link.classList.contains("quote-ref") ||
       event.button !== 0 ||
       event.ctrlKey ||
       event.metaKey ||
@@ -10486,7 +10669,38 @@ export async function mountWorkspaceLegacy({
   }
   parallelLog.addEventListener("click", openReplyLink);
   // A copied reference is a link to the message (#turn-<id>); opening it scrolls the chat to that message once.
-  let linkedTurnShown = "";
+  let linkedTurnShown = "",
+    quotedPlace = null;
+  /** Shows where a quote was taken, also when that message is not loaded yet. */
+  async function openQuoted(quote) {
+    const id = activeChat;
+    quotedPlace = quote;
+    linkedTurnShown = chatSignature = "";
+    history.replaceState(history.state, "", "#turn-" + quote.turn);
+    await loadParallelChat();
+    if (id !== activeChat || document.getElementById("turn-" + quote.turn))
+      return;
+    const state = composerState();
+    state.status = activeChatData?.turns.some((turn) => turn.id === quote.turn)
+      ? "The quoted message is hidden. Choose Everyone in personal settings to see it."
+      : "The quoted message is no longer in this chat.";
+    state.error = true;
+    paintComposer();
+  }
+  mountQuoteButton(
+    parallelLog,
+    () => !!activeChat && !compose.hidden,
+    (quotes) =>
+      addQuotes(
+        quotes.map((quote) => ({
+          ...quote,
+          ...quotedFrom(
+            activeChatData?.turns.find((turn) => turn.id === quote.turn),
+            quote.part,
+          ),
+        })),
+      ),
+  );
   const turnHash = () => /^#turn-([a-f0-9-]{36})$/.exec(location.hash)?.[1];
   async function resolveTurnLink() {
     const turn = turnHash();
@@ -10526,6 +10740,8 @@ export async function mountWorkspaceLegacy({
   window.addEventListener("hashchange", () => {
     linkedTurnShown = "";
     chatSignature = "";
+    quotedPlace = null;
+    forgetQuoted();
     void resolveTurnLink();
     void loadParallelChat();
   });
@@ -11582,6 +11798,7 @@ export async function mountWorkspaceLegacy({
         : null;
       showSentMessage(id, {
         id: "sending-" + Date.now(),
+        quotes: state.sendingQuotes,
         text:
           text.trim() ||
           (images || [])
@@ -11590,7 +11807,7 @@ export async function mountWorkspaceLegacy({
             .join(", "),
       });
       try {
-        await access.send(text, message?.images);
+        await access.send(text, message?.images, state.sendingQuotes);
       } finally {
         forgetSentMessage(id);
       }
@@ -11604,6 +11821,7 @@ export async function mountWorkspaceLegacy({
     draftSending(to, message);
     showSentMessage(id, {
       id: message.id,
+      quotes: message.quotes,
       text: settings?.resumeTurnId
         ? "Continue"
         : text.trim() ||

@@ -1,3 +1,5 @@
+import { withQuotes, type ChatQuote } from "../chat-quote-text.ts";
+import { QuoteError, settleQuotes } from "./chat-quotes.ts";
 import { traceText, traceValue, safePayload } from "./trace-privacy.ts";
 import { readFile as readText } from "node:fs/promises";
 import {
@@ -201,6 +203,7 @@ type Turn = RouteState & {
   originTurn?: string;
   stopped?: TurnStop;
   images?: ChatImage[];
+  /** Parts of earlier messages it answers, never the writer's own words. */ quotes?: ChatQuote[];
   /** The person who wrote it, when not the owner. */ by?: string;
   ownerAccess?: true;
   /** Sent from the workspace view's own chat. */ via?: "workspace";
@@ -2190,6 +2193,7 @@ export async function projectChatView(
         provider,
         auth,
         images,
+        quotes,
         continuedFrom,
         by,
         byOwner,
@@ -2238,6 +2242,7 @@ export async function projectChatView(
           ...(images?.length && !continuedFrom
             ? { images: chatImageView(images) }
             : {}),
+          ...(quotes?.length && !continuedFrom ? { quotes } : {}),
           continued:
             (error &&
               turns.some(
@@ -2510,7 +2515,7 @@ export function projectChatTurnDetails(
       auth: trace?.auth ?? turn.auth,
       ms: trace?.ms,
       usage: trace?.usage,
-      message: traceText(turn.text),
+      message: traceText(withQuotes(turn.quotes, turn.text)),
       answer: traceText(turn.answer ?? ""),
       error: turn.error && traceText(turn.error),
       steps: recorded.map((step) => ({ ...step, ms: step.ms ?? 0 })),
@@ -2642,6 +2647,8 @@ export function queueProjectChat(
     source?: Turn["source"];
     uploads?: ChatImageUpload[];
     retainedImages?: ChatImage[];
+    /** As the page sent them, checked here. */ quotes?: unknown;
+    /** From the queue, already checked. */ retainedQuotes?: ChatQuote[];
     resumeTurnId?: unknown;
     author?: string;
     by?: string;
@@ -2700,6 +2707,10 @@ export function queueProjectChat(
     existing?.text === text &&
     existing.continuedFrom === resume &&
     (resume ||
+      input.retainedQuotes ||
+      (existing.quotes?.length ?? 0) ===
+        (Array.isArray(input.quotes) ? input.quotes.length : 0)) &&
+    (resume ||
       ((existing.images?.length ?? 0) === requestedImages.length &&
         requestedImages.every(
           (image, i) =>
@@ -2712,6 +2723,19 @@ export function queueProjectChat(
     throw new ChatError("This message ID belongs to another message.", 409);
   const turns = getTurns(dir),
     last = turns.at(-1);
+  let quotes: ChatQuote[] = [];
+  try {
+    if (!resume)
+      quotes =
+        input.retainedQuotes ??
+        settleQuotes(input.quotes, (id) => {
+          const turn = turns.find((t) => t.id === id);
+          return turn && { ...turn, by: messageSender(turn) || undefined };
+        });
+  } catch (error) {
+    if (error instanceof QuoteError) throw new ChatError(error.message);
+    throw error;
+  }
   const parked =
     !turns.some(busy) &&
     queueState(root, ray, id).some((row) => row.mark?.model === cfg.model);
@@ -2745,6 +2769,7 @@ export function queueProjectChat(
             ? { ownerAccess: true as const }
             : {}),
         ...(input.via === "workspace" ? { via: "workspace" as const } : {}),
+        ...(quotes.length ? { quotes } : {}),
         model: cfg.model,
         effort: cfg.effort,
         override: !!input.model,
@@ -2787,6 +2812,7 @@ export function queueProjectChat(
         ? { ownerAccess: true as const }
         : {}),
       ...(images.length ? { images } : {}),
+      ...(quotes.length ? { quotes } : {}),
       ...(input.by ? { by: input.by, author: input.author } : {}),
       ...((resume ? last?.via : input.via) === "workspace"
         ? { via: "workspace" as const }
@@ -2861,6 +2887,7 @@ type Waiting = {
   ownerAccess?: true;
   via?: "workspace";
   images?: ChatImage[];
+  quotes?: ChatQuote[];
 };
 const queueName = (id: string) =>
   new Date().toISOString().replace(/[:.]/g, "-") + "-" + id + ".json";
@@ -2964,6 +2991,7 @@ function parkForQuota(
         : {}),
     ...(turn.via ? { via: turn.via } : {}),
     ...(turn.images?.length ? { images: turn.images } : {}),
+    ...(turn.quotes?.length ? { quotes: turn.quotes } : {}),
   };
   const steps = readEvents(dir, turn.id).filter(
     (event) => event.kind === "start" && !NOT_TOOLS.includes(event.name),
@@ -3271,6 +3299,7 @@ function waitingMessages(rows: QueueRow[]) {
     effort: item.effort,
     ...(mark ? { quota: true } : {}),
     ...(item.images?.length ? { images: chatImageView(item.images) } : {}),
+    ...(item.quotes?.length ? { quotes: item.quotes } : {}),
   }));
 }
 
@@ -3314,6 +3343,9 @@ export function startQueuedTurn(
           item.source ||
           first.override ||
           item.override ||
+          // A quote belongs to the words written under it.
+          !!first.quotes ||
+          !!item.quotes ||
           !!first.by ||
           !!item.by ||
           first.author ||
@@ -3354,6 +3386,7 @@ export function startQueuedTurn(
         ? { continues: { from: first.continuedFrom, origin: first.originTurn } }
         : {}),
       ...(images.length ? { retainedImages: images } : {}),
+      ...(first.quotes ? { retainedQuotes: first.quotes } : {}),
       ...(first.by ? { by: first.by, author: first.author } : {}),
       ...(items.some((item) => item.ownerAccess) &&
       items.every((item) => !item.by)
@@ -3408,6 +3441,7 @@ function stepAside(dir: string, turn: Turn) {
         : {}),
     ...(turn.via ? { via: turn.via } : {}),
     ...(turn.images?.length ? { images: turn.images } : {}),
+    ...(turn.quotes?.length ? { quotes: turn.quotes } : {}),
   } satisfies Waiting);
   save(heldFile(dir), { ...names, [turn.id]: name });
   rmSync(turnFile(dir, turn.id), { force: true });
@@ -3506,11 +3540,17 @@ export async function runProjectChatTurn(
       turn.continuedFrom && original
         ? (turn.by ? "[" + turn.by + "] " : "") +
           continuationMessage(
-            (original.by ? "[" + original.by + "] " : "") + original.text,
+            withQuotes(
+              original.quotes,
+              (original.by ? "[" + original.by + "] " : "") + original.text,
+            ),
             progressEvents(dir, turn.continuedFrom),
           )
-        : (turn.by ? "[" + turn.by + "] " : "") +
-          (turn.text || "Look at the attached image."); // owner 11 Dec: the agent sees who wrote
+        : withQuotes(
+            turn.quotes,
+            (turn.by ? "[" + turn.by + "] " : "") +
+              (turn.text || "Look at the attached image."),
+          ); // owner 11 Dec: the agent sees who wrote
     const message =
       conflictNote(readMerges(dir)) +
       outsideCommitsSection(outside) +

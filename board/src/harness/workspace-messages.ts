@@ -1,5 +1,6 @@
 /** Owner 21 Dec: a workspace agent (or a project agent in a turn the owner started) sends requests to another workspace,
  * on this Mac or on the server board reached through the SSH bridge, and reads that workspace's board and replies. */
+import { withQuotes } from "../chat-quote-text.ts";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { boardProjects } from "../delivery-projects.ts";
@@ -396,7 +397,7 @@ export async function readWorkspace(
               " on the " +
               board.name +
               " board",
-            "Asked: " + t.text,
+            "Asked: " + withQuotes(t.quotes, t.text),
             t.endedAt
               ? "Answered " +
                 t.endedAt +

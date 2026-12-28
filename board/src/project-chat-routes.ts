@@ -176,6 +176,7 @@ export async function handleProjectChats(
             id: input.id,
             text: input.text,
             uploads: parseChatImages(input.images),
+            quotes: input.quotes,
             resumeTurnId: input.resumeTurnId,
             via: input.via,
             by: memberName(req),

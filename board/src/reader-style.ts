@@ -85,7 +85,7 @@ aside.panel .document-reader .reader-scroll:focus-visible { outline:none !import
 .reader-text :is(.hljs-keyword,.hljs-built_in,.hljs-literal) { color:var(--syntax-keyword); } .reader-text .hljs-string { color:var(--syntax-string); } .reader-text .hljs-number { color:var(--syntax-number); }
 .reader-text :is(.hljs-variable,.hljs-type) { color:var(--syntax-type); } .reader-text :is(.hljs-attr,.hljs-title) { color:var(--syntax-title); } .reader-text .hljs-comment { color:var(--mute); font-style:italic; }
 .reader-text [data-quote-section] {vertical-align:middle;margin-left:8px;padding:2px 7px;font:normal 12px system-ui;user-select:none;color:var(--mute);border:1px solid var(--rule);border-radius:12px}
-.reader-text [data-quote-section]::after {content:'Quote'}
+.reader-text [data-quote-section]::after {content:'Quote image'}
 @media(hover:hover) { .reader-text [data-quote-section]:not(:focus-visible) { opacity:0; } .reader-text :is(h1,h2,h3,h4,h5,h6):hover > [data-quote-section] { opacity:1; } }
 .reader-scroll [data-quote-selection]:not([hidden]) {position:sticky;bottom:12px;display:block;margin:auto;z-index:3;background:var(--text);color:var(--ink);padding:8px 14px;border-radius:18px}
 #quote-preview{width:min(500px,96vw);max-height:94dvh;padding:14px;border:1px solid var(--rule);border-radius:14px;color:var(--text);background:var(--ink)}#quote-preview::backdrop{background:#12171c99}

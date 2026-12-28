@@ -802,6 +802,28 @@ The menu lists models only. Manage subscriptions in Settings. Existing documents
 
 ![[../../board/src/harness/message-sender.ts#forwardedFrom]]
 
+## Quoting a message
+
+Select words in any message of a chat and press **Quote** (or Q), or press **Quote** beside a whole message. The quote stands above the message box until it is sent or removed and is kept with the draft in this browser.
+
+![[../../board/src/client/chat-quotes.tsx#wordsIn]]
+
+![[../../board/src/client/chat-quotes.tsx#mountQuoteButton]]
+
+The page names the turn and the words. The board reads the writer and the time from the stored turn, accepts only turns of the same chat and marks words it cannot find in the original.
+
+![[../../board/src/harness/chat-quotes.ts#settleQuotes]]
+
+Quotes are stored beside the text, so they never count as the person’s own words. The agent reads them as marked material before the request.
+
+![[../../board/src/chat-quote-text.ts#withQuotes]]
+
+A quote in a sent message leads back to the original, which is loaded when it is not among the newest messages.
+
+![[../../board/src/client/workspace-legacy.tsx#openQuoted]]
+
+![[../../board/src/client/chat-quotes.tsx#showQuoted]]
+
 ## Continuing a stopped request
 
 A shared turn link opens the source project. **Continue** uses its saved progress; **Retry** is for a request with no tool work. Both create a follow-up as the signed-in sender, never with more access than the original. Mine and Everyone change visibility only. Check the latest reply instead if the chat has moved on.
@@ -1302,7 +1324,7 @@ Choose **Assign to** on an open decision. Only current workspace members are eli
 
 ## Quote images
 
-In **Read**, select text or choose **Quote** beside a heading. Copy or download the current PNG; use the arrows for longer passages. Rendering stays in the browser.
+In **Read**, select text and choose **Quote as image**, or choose **Quote image** beside a heading. Copy or download the current PNG; use the arrows for longer passages. Rendering stays in the browser.
 
 ![[../../board/src/client/quote.tsx#quoteActions]]
 

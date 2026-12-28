@@ -5,6 +5,7 @@
  * an error), <turn>.jsonl (tool start and end events) and turn-checks.json. Text mode reads those files directly.
  * SQL mode queries a SQLite index derived from them (<workspace>/.board/harness/history.sqlite): a cache, rebuilt
  * incrementally per turn and safe to delete. */
+import { withQuotes } from "../chat-quote-text.ts";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -137,7 +138,7 @@ export function turnEvents(
       row({
         kind: turn.source ? "board" : "owner",
         at: String(turn.at ?? ""),
-        input: String(turn.text),
+        input: withQuotes(turn.quotes, String(turn.text)),
       }),
     );
   const events: any[] = [];

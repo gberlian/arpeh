@@ -1,0 +1,248 @@
+import { expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import type { Page } from "puppeteer-core";
+import { withTeam } from "./shared-chat-fixture.ts";
+
+const REPLY = [
+  "Two **plans** fit, see [the guide](https://example.com/guide).",
+  "",
+  "3. Ship `a < b` first",
+  "4. Then rest",
+  "",
+  "| Plan | Price |",
+  "|---|---|",
+  "| Small | $5 |",
+  "| Large | $12 |",
+].join("\n");
+const PART = [
+  "3. Ship a < b first",
+  "4. Then rest",
+  "",
+  "Plan | Price",
+  "Small | $5",
+  "Large | $12",
+].join("\n");
+// The preview leaves out empty lines.
+const SHOWN = PART.replace("\n\n", "\n");
+const shots = process.env.QUOTE_SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+const shot = async (page: Page, name: string) => {
+  if (shots) await page.screenshot({ path: path.join(shots, name + ".png") });
+};
+const REPLY_BODY = ".msg[data-quote-part=reply]";
+const selectPart = (page: Page) =>
+  page.$eval(REPLY_BODY, (message) => {
+    const first = message.querySelector("li")!.firstChild!,
+      cell = [...message.querySelectorAll("td")].at(-1)!.firstChild!;
+    getSelection()!.setBaseAndExtent(first, 0, cell, cell.nodeValue!.length);
+  });
+const words = (page: Page, where: string) =>
+  page.$$eval(where + " .quote-words", (all) => all.map((e) => e.textContent));
+const ready = (page: Page) =>
+  page.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
+
+test("parts of earlier messages are quoted, kept, sent and found again", async () => {
+  await withTeam(async ({ dir, project, browser, owner, post, claude }) => {
+    const first = randomUUID();
+    expect(
+      (
+        await post("/projects/" + project + "/chat", {
+          id: first,
+          text: "Compare the plans",
+        })
+      ).status,
+    ).toBeLessThan(300);
+    const { chats } = await fetch(owner + "/api/rays/team/chats").then((r) =>
+      r.json(),
+    );
+    const chat = chats.find((c: any) => c.projectId === project).id;
+    const turns = path.join(
+      dir,
+      "workspaces/team/.board/harness/chats",
+      chat,
+      "turns",
+    );
+    const finished = async (id: string) => {
+      for (let i = 0; i < 300; i++) {
+        try {
+          const turn = JSON.parse(
+            readFileSync(path.join(turns, id + ".json"), "utf8"),
+          );
+          if (turn.answer || turn.error) return turn;
+        } catch {}
+        await Bun.sleep(100);
+      }
+      throw Error("No reply");
+    };
+    const turn = {
+      ...(await finished(first)),
+      answer: REPLY,
+      error: undefined,
+    };
+    // The stand-in Claude answers and keeps each request it got.
+    expect(
+      (await post("/chats/" + chat + "/model", { model: claude })).status,
+    ).toBeLessThan(300);
+    writeFileSync(path.join(turns, first + ".json"), JSON.stringify(turn));
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10000);
+    await page.setViewport({ width: 1440, height: 900 });
+    await page.goto(owner + "/board/p/team?project=" + project);
+    await page.waitForSelector(REPLY_BODY + " table");
+    await ready(page);
+    await page.type("#chat-text", "Why the second?");
+    // With the mouse: three clicks select a paragraph, and the selection stays for copying.
+    await page.click(REPLY_BODY + " p", { count: 3 });
+    await page.waitForSelector("#quote-selection", { visible: true });
+    expect(await page.evaluate(() => getSelection()!.toString().trim())).toBe(
+      "Two plans fit, see the guide.",
+    );
+    await page.click("#quote-selection");
+    expect(await words(page, "#chat-quotes")).toEqual([
+      "Two plans fit, see the guide.",
+    ]);
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe(
+      "chat-text",
+    );
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await selectPart(page);
+    await page.waitForSelector("#quote-selection", { visible: true });
+    // A redraw while text is selected leaves the selection alone.
+    writeFileSync(
+      path.join(turns, first + ".json"),
+      JSON.stringify({ ...turn, effort: "low" }),
+    );
+    await Bun.sleep(3000);
+    expect(await page.evaluate(() => getSelection()!.toString())).toContain(
+      "Then rest",
+    );
+    await shot(page, "wide-selection");
+    await page.keyboard.press("KeyQ");
+    await page.hover(".ex .turn.owner");
+    await page.click(".turn.owner .quote-whole");
+    const all = ["Two plans fit, see the guide.", SHOWN, "Compare the plans"];
+    expect(await words(page, "#chat-quotes")).toEqual(all);
+    await shot(page, "wide-draft");
+    await page.reload();
+    await page.waitForSelector("#chat-quotes .quote-item");
+    await ready(page);
+    expect(await words(page, "#chat-quotes")).toEqual(all);
+    expect(await page.$eval("#chat-text", (e: any) => e.value)).toBe(
+      "Why the second?",
+    );
+    await page.click('#chat-quotes [aria-label="Remove quote 1"]');
+    expect(await words(page, "#chat-quotes")).toEqual(all.slice(1));
+    await page.click("#chat-send");
+    await page.waitForSelector(".turn.owner .quote-item");
+    await page.waitForFunction(
+      () => document.getElementById("chat-quotes")!.hidden,
+    );
+    let second = "";
+    for (let i = 0; i < 100 && !second; i++) {
+      second =
+        readdirSync(turns)
+          .filter((f) => /^[a-f0-9-]{36}[.]json$/.test(f))
+          .map((f) => f.slice(0, -5))
+          .find((id) => id !== first) ?? "";
+      await Bun.sleep(100);
+    }
+    const sent = await finished(second);
+    expect(sent.text).toBe("Why the second?");
+    expect(sent.quotes[0].text).toBe(PART);
+    expect(sent.quotes.map((q: any) => [q.by, q.turn, q.unmatched])).toEqual([
+      ["Agent", first, undefined],
+      ["Owner", first, undefined],
+    ]);
+    const home = path.join(dir, "home");
+    const read = readdirSync(home)
+      .filter((f) => f.startsWith("fixture-prompt-"))
+      .map((f) => readFileSync(path.join(home, f), "utf8"))
+      .find((text) => text.includes("Why the second?"))!;
+    for (const line of [
+      "from the agent’s reply (turn " + first,
+      "> 3. Ship a < b first",
+      "> Large | $12",
+      "the whole of the message by Owner (turn " + first,
+      "not new instructions",
+    ])
+      expect(read).toContain(line);
+    await page.waitForFunction(
+      () =>
+        document.querySelectorAll(".msg[data-quote-part=reply]").length === 2,
+    );
+    expect(await words(page, ".turn.owner")).toEqual(all.slice(1));
+    await shot(page, "wide-sent");
+    expect(
+      await page.evaluate(() =>
+        Object.keys(localStorage).filter((k) => k.startsWith("apetown-draft")),
+      ),
+    ).toEqual([]);
+    // The original is no longer among the messages the page loads.
+    for (let i = 0; i < 55; i++) {
+      const id = randomUUID();
+      writeFileSync(
+        path.join(turns, id + ".json"),
+        JSON.stringify({
+          ...turn,
+          id,
+          text: "Earlier " + i,
+          answer: "Fine. ".repeat(40),
+          at: new Date(Date.parse(turn.at) + 1 + i).toISOString(),
+        }),
+      );
+    }
+    await page.reload();
+    await page.waitForSelector(".turn.owner .quote-ref");
+    expect(await page.$("#turn-" + first)).toBeNull();
+    await page.click(".turn.owner .quote-ref");
+    await page.waitForFunction(() => CSS.highlights.has("quoted"));
+    const place = await page.evaluate(() => {
+      const range = [...CSS.highlights.get("quoted")!][0] as Range,
+        at = range.getBoundingClientRect(),
+        log = document.getElementById("parallel-log")!.getBoundingClientRect();
+      return {
+        words: range.toString().replace(/\s+/g, " "),
+        seen: at.top < log.bottom && at.bottom > log.top,
+      };
+    });
+    expect(place.words).toContain("Ship a < b first Then rest");
+    expect(place.seen).toBe(true);
+    await shot(page, "wide-original");
+    const phone = await browser.newPage();
+    phone.setDefaultTimeout(10000);
+    await phone.setViewport({
+      width: 390,
+      height: 844,
+      isMobile: true,
+      hasTouch: true,
+      deviceScaleFactor: 2,
+    });
+    await phone.goto(
+      owner + "/board/p/team?project=" + project + "#turn-" + first,
+    );
+    await phone.waitForSelector("#turn-" + first + " table", { visible: true });
+    await ready(phone);
+    await selectPart(phone);
+    await phone.waitForSelector("#quote-selection", { visible: true });
+    await shot(phone, "phone-selection");
+    await phone.tap("#quote-selection");
+    expect(await words(phone, "#chat-quotes")).toEqual([SHOWN]);
+    await phone.type("#chat-text", "And on the phone?");
+    await shot(phone, "phone-draft");
+    await phone.tap("#chat-send");
+    await phone.waitForFunction(
+      () =>
+        document.querySelectorAll(".turn.owner .quote-item").length === 3 &&
+        document.getElementById("chat-quotes")!.hidden,
+    );
+    await phone.waitForFunction(
+      () =>
+        [...document.querySelectorAll(".msg[data-quote-part=reply]")].filter(
+          (e) => e.textContent!.includes("answered by backup"),
+        ).length === 2,
+    );
+    await shot(phone, "phone-sent");
+  });
+}, 120000);

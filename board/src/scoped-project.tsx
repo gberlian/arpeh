@@ -1,4 +1,6 @@
 // @jsxImportSource jsx-ai
+import { withQuotes, type ChatQuote } from "./chat-quote-text.ts";
+import { QuoteError, settleQuotes } from "./harness/chat-quotes.ts";
 import { SourceSession, sourceTools } from "./staging-source.tsx";
 import { mkdirSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -96,6 +98,7 @@ type Turn = RouteState & {
   error?: string;
   release?: Release;
   images?: ChatImage[];
+  quotes?: ChatQuote[];
 };
 /** One conversation per project (owner 13 Dec): every teammate assigned to it reads the same turns and waits for the same reply. */
 const room = (member: { workspace: string; projectId?: string }) =>
@@ -242,7 +245,10 @@ export class ScopedProject {
             ")"
           : "");
       const said = (item: Turn) =>
-        several && item.by ? `${item.by}: ${written(item)}` : written(item);
+        withQuotes(
+          item.quotes,
+          several && item.by ? `${item.by}: ${written(item)}` : written(item),
+        );
       const conversation: ExtractedMessage[] = history
         .filter((item) => item.reply)
         .slice(-8)
@@ -646,7 +652,9 @@ export class ScopedProject {
     if (
       !input ||
       typeof input !== "object" ||
-      Object.keys(input).some((key) => key !== "text" && key !== "images")
+      Object.keys(input).some(
+        (key) => !["text", "images", "quotes"].includes(key),
+      )
     )
       return failure("Enter a message of up to 16,000 characters.", 400);
     let uploads;
@@ -664,6 +672,19 @@ export class ScopedProject {
         "Enter a message of up to 16,000 characters or attach a file.",
         400,
       );
+    let quotes = retry?.quotes ?? [];
+    try {
+      if (!retry)
+        quotes = settleQuotes(input.quotes, (id) => {
+          const from = prior.find((item) => item.id === id);
+          return (
+            from && { ...from, by: from.by || "Member", answer: from.reply }
+          );
+        });
+    } catch (error) {
+      if (error instanceof QuoteError) return failure(error.message, 400);
+      throw error;
+    }
     if (!active()) return forbidden();
     if (!config || !answers(config, grant.workspace))
       return failure(
@@ -684,6 +705,7 @@ export class ScopedProject {
         by: member.name,
         account: member.id,
         ...(images.length ? { images } : {}),
+        ...(quotes.length ? { quotes } : {}),
       };
     this.save(grant, [...history, turn]);
     this.pending.set(room(grant), turn.id);

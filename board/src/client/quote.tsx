@@ -136,7 +136,7 @@ export function quoteActions(text: HTMLElement, title: string) {
     action.type = "button";
     action.dataset.quoteSection = "";
     action.setAttribute("aria-label", "Quote " + label);
-    action.title = "Quote section";
+    action.title = "Make an image of this section";
     action.onclick = () => {
       const scope = h.closest(".reader-embed-body") || text;
       const range = document.createRange();
@@ -165,7 +165,7 @@ export function quoteActions(text: HTMLElement, title: string) {
   const button = document.createElement("button");
   button.type = "button";
   button.dataset.quoteSelection = "";
-  button.textContent = "Quote selection";
+  button.textContent = "Quote as image";
   button.hidden = true;
   text.parentElement!.append(button);
   let selected = "";

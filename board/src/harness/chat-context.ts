@@ -3,6 +3,7 @@
  * each tool's input, outcome, duration and output size, and the turn's tokens and time). The owner edits it from the
  * Context button; the agent rewrites its working memory and compacts old turns with checkpoint. The format and the
  * fold live in jsx-ai (contextPrompt, appendTurnRecord, compactTurnRecords); this file only knows where chats live. */
+import { withQuotes, type ChatQuote } from "../chat-quote-text.ts";
 import {
   existsSync,
   readFileSync,
@@ -178,7 +179,7 @@ export function storedTurnRecord(
     (turn.endedAt ? Date.parse(turn.endedAt) - Date.parse(turn.at) : undefined);
   return {
     at: turn.at,
-    message: turn.text,
+    message: withQuotes((turn as { quotes?: ChatQuote[] }).quotes, turn.text),
     from: (turn as { by?: string }).by || sourceLabel(turn.source),
     reply: turn.answer,
     error: turn.error ? turnErrorSummary(turn.error) : undefined,
