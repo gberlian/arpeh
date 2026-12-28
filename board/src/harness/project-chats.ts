@@ -2,6 +2,13 @@ import { serviceCommand } from "../approved-services.ts";
 import { processBirth, replyRuns } from "../process-identity.ts";
 import { withQuotes, type ChatQuote } from "../chat-quote-text.ts";
 import { QuoteError, settleQuotes } from "./chat-quotes.ts";
+import { replyReader, settledText } from "./reply-access.ts";
+import { repliesForAgent } from "../reply-embeds.ts";
+import {
+  replyRefs,
+  withoutPointers,
+  withoutReplies,
+} from "../reply-embed-ref.ts";
 import { traceText, traceValue, safePayload } from "./trace-privacy.ts";
 import { readFile as readText } from "node:fs/promises";
 import {
@@ -1415,7 +1422,7 @@ export function chatUploads(root: string, ray: string, project?: string) {
 }
 /** The first line of a message as plain text, short enough for a list. */
 function firstLine(text: string, limit = 160) {
-  const lines = text
+  const lines = withoutReplies(text)
     .split(/\r?\n/)
     .map((line) =>
       line
@@ -2427,7 +2434,10 @@ export function projectChatTurnDetails(
   ].join("/");
   const liveCommandsById = busy(turn) ? liveCommands(dir, turnId) : {};
   if (want.revision === revision) return { unchanged: true, liveCommandsById };
-  const restricted = !!want.member && !!turn.ownerAccess;
+  // The recorded request also holds the words of replies this message shows from places a teammate may not open.
+  const restricted =
+    !!want.member &&
+    (!!turn.ownerAccess || replyRefs(turn.text).some((ref) => ref.ray !== ray));
   const trace = traceSteps(dir, turnId);
   const events = readEvents(dir, turnId);
   const order = [
@@ -2528,7 +2538,8 @@ export function projectChatTurnDetails(
   const traced = new Set((trace?.steps ?? []).map((step) => step.index));
   const light = details.steps.map((step, i) => ({
     ...step,
-    responseText: step.responseText && traceText(step.responseText),
+    responseText:
+      step.responseText && traceText(withoutPointers(step.responseText)),
     pending: step.tools.length > 0,
     rawPending: !restricted && traced.has(recorded[i]!.index),
     restricted,
@@ -2651,6 +2662,7 @@ export function queueProjectChat(
     byOwner?: boolean;
     ownerAccess?: boolean;
     via?: unknown;
+    /** The address of the page a person wrote it on. */ page?: string;
     /** Owner 22 Dec: a model and thinking level for this one request; the chat keeps its own saved choice. */ model?: string;
     effort?: ThinkingEffort;
     /** Owner 20 Dec: wait in the chat's queue while a turn runs instead of refusing. */ queue?: boolean;
@@ -2684,7 +2696,7 @@ export function queueProjectChat(
   );
   if (typeof input.id !== "string" || !CHAT_ID.test(input.id))
     throw new ChatError("Invalid message ID.");
-  const text = resume
+  let text = resume
     ? "Continue"
     : typeof input.text === "string"
       ? input.text.trim()
@@ -2697,6 +2709,7 @@ export function queueProjectChat(
     throw new ChatError(
       "Enter a message of up to 16,000 characters or attach a file.",
     );
+  text = settledText(root, ray, text, input, input.page);
   const dir = directory(root, ray, id);
   const existing = read<Turn>(turnFile(dir, input.id));
   if (
@@ -3255,6 +3268,7 @@ export function editQueuedMessage(
   value: unknown,
   owner: boolean,
   author?: string,
+  page?: string,
 ) {
   getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
@@ -3279,8 +3293,9 @@ export function editQueuedMessage(
       throw new ChatError("Enter 1 to 16,000 characters.");
     if (messageSender({ ...m, text }) !== messageSender(m))
       throw new ChatError("Keep the original sender prefix.");
-    save(path.join(queuedDir(dir), row.file), { ...m, text });
-    return { text };
+    const kept = settledText(root, ray, text, m, page);
+    save(path.join(queuedDir(dir), row.file), { ...m, text: kept });
+    return { text: kept };
   });
 }
 function waitingMessages(rows: QueueRow[]) {
@@ -3530,7 +3545,8 @@ export async function runProjectChatTurn(
     // Read after the stop watcher starts, so a Stop during these git calls is still acknowledged at once.
     const outside = await turnOutsideCommits(root, ray, id, dir, turnId);
     if (stop.signal.aborted) throw stop.signal.reason;
-    const attachments = chatImageAttachments(root, ray, turn.images);
+    const attachments = chatImageAttachments(root, ray, turn.images),
+      reader = replyReader(root, ray, turn);
     const original =
       turn.originTurn && read<Turn>(turnFile(dir, turn.originTurn));
     const request =
@@ -3552,7 +3568,12 @@ export async function runProjectChatTurn(
       conflictNote(readMerges(dir)) +
       outsideCommitsSection(outside) +
       request +
-      chatFileNote(root, ray, turn.images);
+      chatFileNote(root, ray, turn.images) +
+      repliesForAgent(
+        reader.root,
+        (turn.continuedFrom && original ? original : turn).text,
+        reader.mayRead,
+      );
     const earlier = getTurns(dir).filter((t) => t.id !== turnId);
     const maxSteps = readWorkspaceSettings(path.join(root, ray)).maxSteps;
     let answer = await reply({
@@ -3640,6 +3661,11 @@ export async function runProjectChatTurn(
         "Could not note the Result files this turn changed:",
         error,
       );
+    }
+    try {
+      answer = settledText(root, ray, answer, turn);
+    } catch (error) {
+      console.error("Could not settle the replies shown in an answer:", error);
     }
     turn = { ...turn, answer, endedAt: new Date().toISOString() };
   } catch (error) {

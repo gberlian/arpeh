@@ -80,6 +80,9 @@ import { openNewWorkspace } from "./new-workspace";
 import { createDictation, showDictation } from "./dictation";
 import { createConversation } from "./conversation";
 import { mountPersonalScreen } from "./personal-screen";
+import { mountReplyFrames } from "./reply-frames";
+import { pickPlace } from "./reply-pick";
+import { endsOf, replyEmbedLine, replyRefs } from "../reply-embed-ref";
 import { overAnswerLimit } from "../decision-limits.ts";
 import { enterAddsLine } from "./touch";
 import { mountTree, placeOf, placeUrl } from "./board-tree";
@@ -3596,6 +3599,7 @@ export async function mountWorkspaceLegacy({
   // Owner 20 Dec: a picture in a reply shows when its file is in the chat's checkout (where its agent saves screenshots),
   // the project (repository or Result) or the workspace, tried in that order; when none loads its alt text stays as plain text.
   function chatImageSources(src, env) {
+    const ray = env?.ray || RAY;
     if (/^(https?:|data:image\/)/i.test(src) || /^\/(board|api)\//.test(src))
       return [src];
     let file;
@@ -3616,17 +3620,17 @@ export async function mountWorkspaceLegacy({
     return [
       chat
         ? "/api/decisions/image?" +
-          new URLSearchParams({ ray: RAY, chat, path: file })
+          new URLSearchParams({ ray: ray, chat, path: file })
         : "",
       project
         ? "/api/rays/" +
-          encodeURIComponent(RAY) +
+          encodeURIComponent(ray) +
           "/projects/" +
           encodeURIComponent(project) +
           "/preview/" +
           file.split("/").map(encodeURIComponent).join("/")
         : "",
-      "/api/decisions/image?" + new URLSearchParams({ ray: RAY, path: file }),
+      "/api/decisions/image?" + new URLSearchParams({ ray: ray, path: file }),
     ].filter(Boolean);
   }
   document.addEventListener(
@@ -8610,6 +8614,51 @@ export async function mountWorkspaceLegacy({
     } else setQuotes(state, next);
     chatText.focus({ preventScroll: true });
   }
+  /** A conversation with a personal agent stays private, so nothing of it is offered to other chats. */
+  const showsElsewhere = () =>
+    !access && !TASK_BOARD && !personalOpen && !!activeChat;
+  const replyHref = (turn) =>
+    "/board/p/" +
+    RAY +
+    (workspaceView ? "" : "?project=" + selectedProject) +
+    "#turn-" +
+    turn;
+  /** Puts replies of this chat, or parts of them, into the message box of the chat the person picks. */
+  async function quoteElsewhere(lines) {
+    const next = await pickPlace(treeList, place());
+    if (!next || !lines.length) return;
+    openPlace(next);
+    await loadParallelChats();
+    await loadDeliveryBoard();
+    const now = place();
+    if (personalOpen || now.ray !== next.ray || now.project !== next.project)
+      return;
+    const gap = String.fromCharCode(10, 10);
+    chatText.value =
+      [chatText.value.trimEnd(), ...lines].filter(Boolean).join(gap) + gap;
+    chatText.dispatchEvent(new Event("input", { bubbles: true }));
+    chatText.focus({ preventScroll: true });
+  }
+  const composedReplies = document.getElementById("chat-replies");
+  let composedShown = "";
+  /** The replies that the message being written will show, as its readers will see them. */
+  function paintReplies() {
+    if (!composedReplies) return;
+    const text = chatText.value,
+      lines =
+        access || !text.includes("#turn-")
+          ? []
+          : replyRefs(text, true).map(
+              (ref) =>
+                "![[" + ref.href + (ref.part ? "#" + ref.part : "") + "]]",
+            ),
+      wanted = lines.join(String.fromCharCode(10, 10));
+    if (wanted === composedShown) return;
+    composedShown = wanted;
+    composedReplies.hidden = !lines.length;
+    markdownInto(composedReplies, wanted ? chatMd(wanted) : "");
+    mountReplyFrames(composedReplies, chatMd);
+  }
   const quotedFrom = (turn, part) => ({
     by: part === "reply" ? "Agent" : turn?.sender || turn?.by || "Owner",
     at: turn?.at,
@@ -8752,6 +8801,7 @@ export async function mountWorkspaceLegacy({
   }
   function paintComposer() {
     const state = composerState();
+    paintReplies();
     if (grownText !== chatText.value) requestAnimationFrame(growChatText);
     chatStatus.textContent =
       state.status || (TASK_BOARD && activeChatData?.busy ? "Working…" : "");
@@ -9280,6 +9330,7 @@ export async function mountWorkspaceLegacy({
       if (el && el.__html !== html) {
         markdownInto(el, html);
         el.__html = html;
+        if (html.includes("data-reply-embed")) mountReplyFrames(el, chatMd);
       }
     };
   }
@@ -9745,6 +9796,19 @@ export async function mountWorkspaceLegacy({
                 onClick={() => quoteWhole(turn, "reply")}
               >
                 Quote
+              </button>
+            ) : null}
+            {turn.answer && !live && !data.feed && showsElsewhere() ? (
+              <button
+                key="elsewhere"
+                type="button"
+                class="quote-whole reply-elsewhere"
+                title="Show this reply in another chat"
+                onClick={() =>
+                  void quoteElsewhere([replyEmbedLine(replyHref(turn.id))])
+                }
+              >
+                In another chat
               </button>
             ) : null}
             {/* Owner 11 Dec: Delete sits in a three-dot menu that shows when the pointer is on this row. */}
@@ -10622,6 +10686,7 @@ export async function mountWorkspaceLegacy({
     if (
       !link ||
       link.classList.contains("quote-ref") ||
+      link.classList.contains("reply-source") ||
       event.button !== 0 ||
       event.ctrlKey ||
       event.metaKey ||
@@ -10703,7 +10768,39 @@ export async function mountWorkspaceLegacy({
           ),
         })),
       ),
+    {
+      allowed: showsElsewhere,
+      quote: (quotes) =>
+        void quoteElsewhere(
+          quotes
+            .filter((quote) => quote.part === "reply")
+            .map((quote) =>
+              replyEmbedLine(replyHref(quote.turn), ...endsOf(quote.text)),
+            ),
+        ),
+    },
   );
+  /** The original of a shown reply opens in this page, and Back returns. */
+  function openShownReply(event) {
+    const link = event.target.closest("a.reply-source");
+    if (
+      !link ||
+      link.target ||
+      access ||
+      event.button !== 0 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    const to = new URL(link.href);
+    event.preventDefault();
+    history.pushState({ pane: "chat" }, "", to.pathname + to.search + to.hash);
+    dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+  }
+  parallelLog.addEventListener("click", openShownReply);
+  composedReplies?.addEventListener("click", openShownReply);
   const turnHash = () => /^#turn-([a-f0-9-]{36})$/.exec(location.hash)?.[1];
   async function resolveTurnLink() {
     const turn = turnHash();

@@ -326,6 +326,8 @@ export function resultHelp(ray: string, projectId: string) {
     "/preview/<path>; pptx, docx, xlsx, zip and pdf download from there."
   );
 }
+export const REPLY_LINE =
+  'When your reply rests on what a reply in another chat said, show that reply instead of retyping it: on a line of its own, without a list mark, write ![[/board/p/<workspace>#turn-<turn ID>]] for the whole reply, or for a part ![[/board/p/<workspace>#turn-<turn ID>#"first words" … "last words"]] (only #"words" for one paragraph), with four to eight words copied exactly from it. The board fills in the saved words, the project, the writer and the time, and shows them only to people who may open that chat. Read the original first, show the smallest part that matters, and never show a conversation with a personal agent.';
 export const HISTORY_LINE =
   "Use what your context already holds first: the message, working memory, Earlier and Previous turns. Search only for what is missing: message_search for words, turn_read for one turn, history_sql for a query, turn_review for where turns lost time. Before you deploy, publish, set up a domain or a service, or repeat a kind of work, find how it was done before, in this workspace and others (all_chats, workspace), in replies and commands as well as owner messages. Read the board for current requirements and decisions.";
 
@@ -704,6 +706,7 @@ export function projectChatPrompt(
         " so they open on the owner's device.",
       CONTEXT_LINE,
       HISTORY_LINE,
+      REPLY_LINE,
       replyInstruction(cfg.replyLanguage),
       chatSetup(ray, chat, checkout, {
         project: project.title + " (ID " + project.id + ")",
@@ -739,6 +742,7 @@ export function projectChatPrompt(
     "For completed code or document edits, run the relevant checks, commit only your changes on this chat's branch, and report what you verified. Leave integration and card status to the workspace.",
     CONTEXT_LINE,
     HISTORY_LINE,
+    REPLY_LINE,
     chatSetup(ray, chat, checkout),
     replyInstruction(cfg.replyLanguage),
   ].join("\n\n");
@@ -1023,6 +1027,7 @@ function workspaceAgentPrompt(
     DOCUMENT_REPLY,
     CONTEXT_LINE,
     HISTORY_LINE,
+    REPLY_LINE,
     DECIDED_LINE,
     "Create a new workspace with workspace_create only when the owner asks for one, then move projects into it with project_move.",
     "To reach another workspace, on this Mac or the server board, send workspace_message yourself (its workspace agent, or a named project) and read its board and the replies with workspace_read; never ask the owner to paste text into another workspace.",

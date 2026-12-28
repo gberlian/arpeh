@@ -117,6 +117,7 @@ export async function handleProjectChats(
             asked.text,
             privateOwner && !memberName(req),
             memberAuthor(req),
+            new URL(req.url).origin,
           ),
         );
       if (asked?.terminal) {
@@ -179,6 +180,7 @@ export async function handleProjectChats(
             quotes: input.quotes,
             resumeTurnId: input.resumeTurnId,
             via: input.via,
+            page: new URL(req.url).origin,
             by: memberName(req),
             author: memberAuthor(req),
             ownerAccess: privateOwner,

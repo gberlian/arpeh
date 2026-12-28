@@ -72,7 +72,7 @@ export function memberMay(
       return true;
     if (
       p.startsWith(rays) &&
-      /^(?:assignments|uploads(?:\/[a-z0-9.-]+)?|feed|agent|theme|route|chat|usage|model|docs|embed|source|book|pdf|history|projects(?:\/[a-z0-9-]+\/(?:artifacts(?:\/[a-z0-9-]+)?|tasks|code(?:\/commits)?|skills|decisions|status|summary|preview\/.+))?|chats(?:\/[a-z0-9-]+(?:\/(?:context|model|turns(?:\/[a-z0-9-]+)?))?)?|chat-images\/[a-z0-9._-]+)$/.test(
+      /^(?:assignments|uploads(?:\/[a-z0-9.-]+)?|feed|reply|agent|theme|route|chat|usage|model|docs|embed|source|book|pdf|history|projects(?:\/[a-z0-9-]+\/(?:artifacts(?:\/[a-z0-9-]+)?|tasks|code(?:\/commits)?|skills|decisions|status|summary|preview\/.+))?|chats(?:\/[a-z0-9-]+(?:\/(?:context|model|turns(?:\/[a-z0-9-]+)?))?)?|chat-images\/[a-z0-9._-]+)$/.test(
         p.slice(rays.length),
       )
     )

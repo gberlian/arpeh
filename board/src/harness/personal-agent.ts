@@ -18,6 +18,8 @@ import { authorIn } from "../people.ts";
 import { loginOf } from "./personal-login.ts";
 import { olderOwnerWords } from "./history-search.ts";
 import { CONVERSATION } from "./conversation-rules.ts";
+import { findReplies, repliesText } from "./reply-find.ts";
+import { readMarks } from "../read-marks.ts";
 import { answerIn } from "./reply-language.ts";
 import {
   fitting,
@@ -413,6 +415,11 @@ const param = (name: string, children: string, required = false) =>
 export const WHOLE_PICTURE =
   "Asked how it is going, judge from all of it: what moved forward in the last day and what that gives the person, what is stuck and on whom it waits, and the one or two things that need them first, named by their subject and not only counted. Asked what is running now, start with the replies that are running and say in plain words what each one is doing at this step, never the title of a step or what a test is called.";
 /** How the personal level talks. The other three levels are in levelLine (project-chat-prompt.ts). */
+const CATCH_UP = [
+  "Asked what is going on, which replies they have not read, or what was concluded about something, look with replies_find before you answer; for a conclusion try the topic's other words too, also in the language of the replies. Answer in a few short points in your own words, what needs the person first.",
+  'Under each point that rests on a reply, show the passage that proves it: copy its Show line from replies_find unchanged, without the word Show, onto a line of its own, without a list mark, an empty line before and after it. The board fills in the saved words, the project and the time and marks what is unread, so never retype or quote a reply yourself. One passage for a point, at most five in one answer. Only for a part that has no Show line write ![[<Link>#"first words" … "last words"]] with four to eight words copied exactly from one paragraph.',
+  "When a later reply changed an earlier conclusion, give the later one as what holds now, and name the earlier one with its date as replaced. When nothing was found, say so in one sentence and show nothing. These replies are of this board only: replies on the other board are not searched, so say that when it matters.",
+].join(" ");
 export function personalAgentPrompt(all: any) {
   const children: any[] = [
     jsx("tool", {
@@ -445,6 +452,19 @@ export function personalAgentPrompt(all: any) {
       ],
     }),
     jsx("tool", {
+      name: "replies_find",
+      description:
+        "Finds saved replies of the agents in the workspaces this person can open, newest first, with the link that shows each one: those the person has not read, those about a topic, or simply the newest. It never marks anything as read.",
+      children: [
+        param(
+          "pattern",
+          "A regular expression for the topic, case-insensitive, with other words for the same thing: voice|speech|spoken. Leave out for all.",
+        ),
+        param("unread", "yes: only replies the person has not read."),
+        param("workspace", "One workspace; leave out for all."),
+      ],
+    }),
+    jsx("tool", {
       name: "words_search",
       description:
         "Finds what the person wrote or decided themselves, in one workspace or in all of them. The fitting ones already stand in the message.",
@@ -463,6 +483,7 @@ export function personalAgentPrompt(all: any) {
         WHOLE_PICTURE +
         " That state is only seconds old, so do not call work_now before your first answer. Leave out what does not matter. Speak as in a conversation: two to five short sentences that also work read aloud, without headings, tables, lists, commits, IDs, file names or technical terms. For more detail read the project with workspace_read and say whose answer it is, or name the project whose agent can show the evidence.",
       CONVERSATION,
+      CATCH_UP,
       "An order starts at once: read the project first, then send workspace_message to the one project it belongs to, naming the existing requirement it fits, or asking for a new one when none does. Send separate topics separately. Quote in words the sentences of theirs it rests on, exactly as they wrote them. In text ask for what those sentences say, in their wording, and add no detail, feature, reason or step of your own. Do not list what they left open: the project asks when it cannot start without it. The answer appears in the chat of that project, so say where it will be and never promise to pass it on. Then say in a few words what you started and where. When one message holds both an order and a thought, say also what you only kept. A thought is never sent. It stays in this conversation, where words_search finds it later; checkpoint is only for what must be at hand every time.",
       "Anything irreversible, public or costing money needs their explicit yes first: say in one or two sentences exactly what would happen and ask for their yes to that once, not whether you understood. After that yes send exactly that.",
       "You have no web tools. Never answer a question about the outside world (health, products, prices, law, methods) from your own knowledge: send it to the fitting project or workspace to research and say in whose chat the answer will appear.",
@@ -564,6 +585,28 @@ export async function personalTool(
           )) +
           " " +
           languageLine(folder),
+      };
+    }
+    if (call.name === "replies_find") {
+      if (ray && !mine.includes(ray))
+        throw Error("No workspace " + ray + " on this board.");
+      const topic = String(call.args.pattern ?? "").trim(),
+        unread = /^(yes|true|1)$/i.test(String(call.args.unread ?? "").trim());
+      return {
+        content: repliesText(
+          findReplies(
+            root,
+            ray ? [ray] : mine,
+            readMarks(installDir(), who.id),
+            {
+              ...(topic ? { pattern: new RegExp(topic, "i") } : {}),
+              unread,
+            },
+          ),
+          [unread ? "not read yet" : "", topic ? "about " + topic : ""]
+            .filter(Boolean)
+            .join(" ") || "saved",
+        ).slice(0, 24_000),
       };
     }
     if (call.name === "words_search") {

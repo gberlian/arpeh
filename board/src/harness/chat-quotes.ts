@@ -28,7 +28,7 @@ const decoded = (html: string) =>
     .replaceAll("&amp;", "&");
 let draw: ReturnType<typeof createChatMarkdown> | undefined;
 /** The words and link addresses a reader of this message sees. */
-function seen(source: string) {
+export function seen(source: string) {
   draw ??= createChatMarkdown(MarkdownIt);
   const html = draw(source);
   return {

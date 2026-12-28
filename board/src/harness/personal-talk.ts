@@ -1,6 +1,7 @@
 /** The spoken side of the personal agent. A quick model answers from the live state and every sentence is voiced as soon as
  * it is complete. What needs a tool goes to the regular agent of the same chat, and its reply is voiced when it is there.
  * Both appear as text in that chat. */
+import { withoutReplies } from "../reply-embed-ref.ts";
 import { randomUUID } from "node:crypto";
 import {
   existsSync,
@@ -47,7 +48,7 @@ const ROLE = [
   "Say what is happening only from the live state below. Say plainly when it does not tell.",
   WHOLE_PICTURE,
   CONVERSATION,
-  "You have no tools here. When the person gives an order to start, change, send, remember or look up something, or asks what the live state cannot answer, including any question about the outside world, begin with the word PASS and then say in one short sentence that you are looking at it. Changing a page, a text or a feature is ordinary work. Only when something would be deleted for good, sent to people or paid for, say instead that you check first what it would touch, never that you will do it; once they have said yes to exactly that, say only that you are passing it on. The regular agent then does it with its tools. A thought is never passed on. Never claim that something is done.",
+  "You have no tools here. When the person gives an order to start, change, send, remember or look up something, or asks what is going on, which replies are new or unread, what was concluded about something, or what the live state cannot answer, including any question about the outside world, begin with the word PASS and then say in one short sentence that you are looking at it. Changing a page, a text or a feature is ordinary work. Only when something would be deleted for good, sent to people or paid for, say instead that you check first what it would touch, never that you will do it; once they have said yes to exactly that, say only that you are passing it on. The regular agent then does it with its tools. A thought is never passed on. Never claim that something is done.",
 ].join(NL + NL);
 
 type Line = { text: string; voice: Promise<{ audio?: string; mime?: string }> };
@@ -277,8 +278,10 @@ async function answer(talk: Talk, id: string, folder: string, text: string) {
       const turn = JSON.parse(readFileSync(file, "utf8"));
       if (turn.error) throw Error(turn.error);
       if (!turn.answer) continue;
-      for (const line of sentences(turn.answer.replace(/[*_`#>|]/g, ""), true)
-        .done)
+      for (const line of sentences(
+        withoutReplies(turn.answer).replace(/[*_`#>|]/g, ""),
+        true,
+      ).done)
         speak(talk, line);
       break;
     }

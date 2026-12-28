@@ -1,3 +1,4 @@
+import { replyLine } from "./reply-embed-ref.ts";
 const loopback = new Set(["localhost", "127.0.0.1", "[::1]"]);
 export function boardTurn(url: URL) {
   return (
@@ -81,6 +82,29 @@ export function createChatMarkdown(
       }
     }
   });
+  // A reply of another chat on a line of its own; the page fills the frame (client/reply-frames.ts).
+  md.block.ruler.before(
+    "paragraph",
+    "reply_embed",
+    (state, line, end, silent) => {
+      if (state.sCount[line]! - state.blkIndent > 3) return false;
+      const raw = state.src.slice(
+        state.bMarks[line]! + state.tShift[line]!,
+        state.eMarks[line],
+      );
+      if (!replyLine(raw)) return false;
+      if (silent) return true;
+      const token = state.push("reply_embed", "", 0);
+      token.content = raw.trim().slice(3, -2);
+      state.line = line + 1;
+      return true;
+    },
+    { alt: ["paragraph"] },
+  );
+  md.renderer.rules.reply_embed = (tokens, index) =>
+    '<div data-reply-embed="' +
+    md.utils.escapeHtml(tokens[index]!.content) +
+    '"></div>';
   md.renderer.rules.table_open = () =>
     '<div class="chat-table" tabindex="0" role="region" aria-label="Table"><table>';
   md.renderer.rules.table_close = () => "</table></div>\n";

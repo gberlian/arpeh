@@ -205,6 +205,12 @@ With every message it gets what the person wrote or decided earlier that fits. W
 
 ![[../../board/src/harness/personal-agent.ts#earlierWords]]
 
+To say what is unread or what was concluded, it searches the saved replies of the workspaces the person can open and shows the passage under each point. Searching marks nothing as read, and spoken answers leave the passages out:
+
+![[../../board/src/harness/reply-find.ts#findReplies]]
+
+![[../../board/src/harness/personal-agent.ts#CATCH_UP]]
+
 ![[../../board/src/harness/own-words.ts#ownMessages]]
 
 ![[../../board/src/harness/own-words.ts#ownDecisions]]
@@ -837,6 +843,32 @@ A quote in a sent message leads back to the original, which is loaded when it is
 ![[../../board/src/client/workspace-legacy.tsx#openQuoted]]
 
 ![[../../board/src/client/chat-quotes.tsx#showQuoted]]
+
+## Showing a reply of another chat
+
+A message can show a reply of another chat, whole or a part, in a frame that folds. A person selects words and presses **In another chat**, presses it beside a whole reply, or puts a message link on a line of its own. An agent writes the link and a few words of the part:
+
+![[../../board/src/reply-embed-ref.ts#replyRef]]
+
+The message is stored with the link and line numbers only, so no word of the other chat stands in it:
+
+![[../../board/src/reply-embeds.ts#settleReplies]]
+
+![[../../board/src/reply-passage.ts#placeOf]]
+
+The words are read from the saved reply each time a frame comes into view, after the board has checked that this reader may open that workspace. A long passage arrives without its words until it is unfolded. A removed reply, a passage that is not there and a closed workspace are each named in the frame:
+
+![[../../board/src/reply-embeds.ts#shownReply]]
+
+![[../../board/src/client/reply-frames.ts#mountReplyFrames]]
+
+The agent that receives the message reads the words as material, within the access of the person who wrote it:
+
+![[../../board/src/reply-embeds.ts#repliesForAgent]]
+
+![[../../board/src/harness/reply-access.ts#replyReader]]
+
+Conversations with a personal agent lie outside every workspace, so no link reaches them. Replies of another board are not shown; the frame links to the original.
 
 ## Continuing a stopped request
 

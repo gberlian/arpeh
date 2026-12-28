@@ -714,7 +714,8 @@ export function movedProjectLocation(
   const page = /^\/board\/([pw])\/([a-z0-9-]+)\/?$/.exec(pathname);
   const params = new URLSearchParams(search);
   // A link to one message names only the workspace and the turn: it is looked up where its chat moved to.
-  const feed = /^\/api\/rays\/([a-z0-9-]+)\/feed$/.exec(pathname)?.[1],
+  const [, feed, kind] =
+      /^\/api\/rays\/([a-z0-9-]+)\/(feed|reply)$/.exec(pathname) ?? [],
     turn = params.get("turn");
   if (feed && turn) {
     const old = nowCalled(root, feed);
@@ -727,7 +728,7 @@ export function movedProjectLocation(
     ]);
     for (const to of new Set(named.map((name) => nowCalled(root, name))))
       if (to !== old && linkedChat(root, to, turn))
-        return "/api/rays/" + to + "/feed" + search;
+        return "/api/rays/" + to + "/" + kind + search;
     return null;
   }
   const id =

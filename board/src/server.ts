@@ -141,6 +141,7 @@ import {
 } from "./harness/claude-code.ts";
 import { handleWorkspaceChat, WORKSPACE_CHAT_ROUTE } from "./workspace-chat.ts";
 import { remoteTurn } from "./remote-turn.ts";
+import { REPLY_ROUTE, shownReply } from "./reply-embeds.ts";
 import {
   movedProjectLocation,
   renamedWorkspaceLocation,
@@ -1448,6 +1449,17 @@ async function serveBoard(
               > | null,
             )
           : Response.json({ error: "Forbidden" }, { status: 403 });
+    } else if (REPLY_ROUTE.test(p) && req.method === "GET") {
+      // Who may read this workspace was decided above, for this reader and this moment.
+      const ws = REPLY_ROUTE.exec(p)![1]!;
+      r = projectNames(s.root).includes(ws)
+        ? shownReply(
+            s.root,
+            ws,
+            u.searchParams,
+            readMarks(installDir(), member?.id ?? "owner"),
+          )
+        : Response.json({ error: "Not found." }, { status: 404 });
     } else if (WORKSPACE_CHAT_ROUTE.test(p) && req.method === "GET") {
       const [, ws, kind] = WORKSPACE_CHAT_ROUTE.exec(p)!;
       r = projectNames(s.root).includes(ws!)

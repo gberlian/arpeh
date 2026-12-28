@@ -577,6 +577,7 @@ export async function handleDeliveryProjects(
         text: body.text,
         uploads,
         via: body.via,
+        page: new URL(req.url).origin,
         by: memberName(req),
         author: memberAuthor(req),
         ownerAccess: privateOwner,
