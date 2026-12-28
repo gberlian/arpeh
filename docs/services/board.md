@@ -622,9 +622,35 @@ A source reference never opens a dot-folder (.git, .board, .env), with one excep
 
 ## Files attached in a chat
 
-Every chat accepts up to four files (32 MB together, 8 MB for one picture): the owner's chat, a whole-workspace teammate's chat, a project-only teammate's chat and the conversation with the personal agent. Each file is checked and saved under its own extension; a picture's bytes must match its type.
+Every chat accepts up to four files of up to 200 MB each: the owner's chat, a whole-workspace teammate's chat, a project-only teammate's chat and the conversation with the personal agent. Each file is checked and saved under its own extension; a picture's bytes must match its type.
+
+The limits stand in one place:
+
+![[../../board/src/chat-image-limits.ts]]
+
+The page sends a file in parts as soon as it is attached. After a lost connection or a board restart it goes on from the last byte the board has:
+
+![[../../board/src/client/file-upload.ts#uploadFile]]
+
+The board checks the free disk first and writes each part to disk as it arrives. An upload nobody sends is removed after a day:
+
+![[../../board/src/harness/file-uploads.ts#handleUploads]]
+
+![[../../board/src/harness/file-uploads.ts#append]]
+
+![[../../board/src/harness/file-uploads.ts#sweepUploads]]
+
+The message names the upload, and only the person who uploaded a file can send it:
 
 ![[../../board/src/harness/chat-images.ts#parseChatImages]]
+
+A picture that is too large for a model goes to it as a smaller copy; the original stays for download:
+
+![[../../board/src/harness/file-uploads.ts#smaller]]
+
+Downloads are read from disk while they are sent:
+
+![[../../board/src/file-response.ts#fileResponse]]
 
 An agent with a shell gets each saved file's path:
 
@@ -634,7 +660,7 @@ A project-only teammate's agent has no shell, so it gets a text file's contents 
 
 ![[../../board/src/harness/chat-images.ts#chatFileContents]]
 
-A refused file says why under the message box (wrong picture type, too many files, too large: the board answers 413 with the reason), never failing silently.
+A refused file says why under the message box: over the limit (before anything is sent), too many files, a wrong picture type or too little free disk.
 
 ## Workspace agent: rename, move, delete
 

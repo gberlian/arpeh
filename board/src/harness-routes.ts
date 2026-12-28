@@ -1,3 +1,4 @@
+import { UPLOADER_HEADER } from "./harness/file-uploads.ts";
 import { refreshSubscriptionModels } from "./harness/chat-models.ts";
 import { answeringSubscriptions } from "./harness/answering.ts";
 import { memberName } from "./people.ts";
@@ -419,7 +420,10 @@ export async function handleHarnessRoutes(
     text = input?.text;
   let uploads;
   try {
-    uploads = parseChatImages(input?.images);
+    uploads = parseChatImages(
+      input?.images,
+      req.headers.get(UPLOADER_HEADER) ?? "",
+    );
   } catch (error) {
     if (error instanceof ChatImageError)
       return json({ error: error.message }, error.status);

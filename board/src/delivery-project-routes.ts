@@ -1,3 +1,4 @@
+import { UPLOADER_HEADER } from "./harness/file-uploads.ts";
 import { told } from "./notices.ts";
 import { memberName, memberAuthor } from "./people.ts";
 import { explainBoardCheck } from "./board-validator.ts";
@@ -540,7 +541,10 @@ export async function handleDeliveryProjects(
         throw new DeliveryError("Invalid request.");
       if (action === "edit")
         return Response.json(updateDeliveryProject(root, ray!, id, body));
-      const uploads = parseChatImages(body.images);
+      const uploads = parseChatImages(
+        body.images,
+        req.headers.get(UPLOADER_HEADER) ?? "",
+      );
       if (
         typeof body.text !== "string" ||
         (!body.text.trim() && !uploads.length) ||

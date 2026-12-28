@@ -2,6 +2,7 @@
  * it is complete. What needs a tool goes to the regular agent of the same chat, and its reply is voiced when it is there.
  * Both appear as text in that chat. */
 import { parseChatImages, type ChatImageUpload } from "./chat-images.ts";
+import { UPLOADER_HEADER } from "./file-uploads.ts";
 import { withoutReplies } from "../reply-embed-ref.ts";
 import { randomUUID } from "node:crypto";
 import {
@@ -421,7 +422,10 @@ export async function handleTalk(
       );
     let uploads: ChatImageUpload[];
     try {
-      uploads = parseChatImages(body.images);
+      uploads = parseChatImages(
+        body.images,
+        req.headers.get(UPLOADER_HEADER) ?? "",
+      );
     } catch (error) {
       return Response.json(
         { error: (error as Error).message },

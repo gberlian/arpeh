@@ -38,6 +38,15 @@ import {
   handleDecisionsApi,
   MAX_ANSWER_BYTES,
 } from "./decisions.ts";
+import { pipeline } from "node:stream/promises";
+import { Readable } from "node:stream";
+import { STREAMED } from "./file-response.ts";
+import {
+  handleUploads,
+  sweepUploads,
+  UPLOAD_ROUTE,
+  UPLOADER_HEADER,
+} from "./harness/file-uploads.ts";
 import { chatUploads } from "./harness/project-chats";
 import { assignments } from "./assignments";
 import { handleNotices, NOTICES_ROUTE } from "./notices";
@@ -432,13 +441,30 @@ async function request(
     body: body as Buffer<ArrayBuffer> | undefined,
   });
 }
-async function send(res: import("node:http").ServerResponse, r: Response) {
-  res.writeHead(r.status, {
-    ...Object.fromEntries(r.headers),
+/** Sends an answer. A file marked for it is read from disk while it is sent; anything else is collected first. */
+async function send(
+  res: import("node:http").ServerResponse,
+  r: Response,
+  counted: (bytes: number) => void = () => {},
+) {
+  const { [STREAMED]: streamed, ...headers } = Object.fromEntries(r.headers);
+  Object.assign(headers, {
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
   });
-  res.end(Buffer.from(await r.arrayBuffer()));
+  if (streamed && r.body) {
+    counted(Number(headers["content-length"]) || 0);
+    res.writeHead(r.status, headers);
+    // A person who closes the page in the middle of a download is not an error.
+    await pipeline(Readable.fromWeb(r.body as any), res).catch(() =>
+      res.destroy(),
+    );
+    return;
+  }
+  const out = Buffer.from(await r.arrayBuffer());
+  counted(out.length);
+  res.writeHead(r.status, headers);
+  res.end(out);
 }
 const guest =
   s.sharePort === undefined
@@ -522,6 +548,8 @@ const teamSignIn = () =>
 const teamListener = publicBoard
   ? createServer((req, res) => void serveBoard(req, res, true))
   : null;
+sweepUploads();
+setInterval(sweepUploads, 3600_000).unref();
 const guestListeners = [
   [guest, s.sharePort],
   [publicGuest, publicPort],
@@ -616,6 +644,7 @@ async function serveBoard(
       );
     delete req.headers[MEMBER_HEADER];
     delete req.headers[AUTHOR_HEADER];
+    delete req.headers[UPLOADER_HEADER];
     // Only a connected app shows a key of its own; no other route ever sees this header.
     const authorization = team ? req.headers.authorization : undefined;
     if (team)
@@ -730,6 +759,16 @@ async function serveBoard(
         !current.also?.length
       );
     };
+    // Read before any other route collects the request: a part of a file goes straight to disk.
+    if (UPLOAD_ROUTE.test(p)) {
+      await send(
+        res,
+        team && (!member || member.mustChange)
+          ? Response.json({ error: "Forbidden" }, { status: 403 })
+          : await handleUploads(req, p, member?.id ?? "owner", sameOrigin),
+      );
+      return;
+    }
     // Dictation opens nothing of the project, so a project-only login has it too; its page holds no decision token.
     if (member?.projectId !== undefined && p === DICTATION_ROUTE) {
       await send(
@@ -802,6 +841,7 @@ async function serveBoard(
       // Downstream workspace routes only run after the teammate allowlist.
       tailnet = true;
     }
+    req.headers[UPLOADER_HEADER] = member?.id ?? "owner";
     // Owner 22 Dec: a moved project's old links (its page, turns, documents, Result) forward to its new workspace.
     if (req.method === "GET" || req.method === "HEAD") {
       const to =
@@ -881,7 +921,7 @@ async function serveBoard(
         ? Response.json(rows)
         : CHAT_IMAGE_ROUTE.test(`/api/rays/${ws}/chat-images/${file}`) &&
             rows.some((x) => x.file === file)
-          ? serveChatImage(s.root, ws, file)
+          ? serveChatImage(s.root, ws, file, req.headers.range)
           : new Response("File not found", { status: 404 });
       r.headers.set("cache-control", "private, no-store");
     } else if (assignment && projectNames(s.root).includes(assignment)) {
@@ -920,7 +960,7 @@ async function serveBoard(
           : Response.json({ error: "Forbidden" }, { status: 403 });
     } else if (image && req.method === "GET") {
       r = projectNames(s.root).includes(image[1]!)
-        ? serveChatImage(s.root, image[1]!, image[2]!)
+        ? serveChatImage(s.root, image[1]!, image[2]!, req.headers.range)
         : new Response("Image not found", { status: 404 });
     } else if (
       req.method === "POST" &&
@@ -1981,14 +2021,7 @@ async function serveBoard(
       );
     }
     if (member) r = await withoutHostFolders(r, p, s.root);
-    res.writeHead(r.status, {
-      ...Object.fromEntries(r.headers),
-      "cache-control": "no-store",
-      "x-content-type-options": "nosniff",
-    });
-    const out = Buffer.from(await r.arrayBuffer());
-    sent = out.length;
-    res.end(out);
+    await send(res, r, (bytes) => (sent = bytes));
   } catch (e) {
     console.error(e);
     const big = (e as { status?: number })?.status === 413;
@@ -2001,7 +2034,7 @@ async function serveBoard(
       big
         ? JSON.stringify({
             error:
-              "These files are too large to send. Attachments can total up to 32 MB.",
+              "This request is too large. Reload the page and attach the files again.",
           })
         : "board error",
     );

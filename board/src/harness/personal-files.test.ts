@@ -130,7 +130,7 @@ test("the personal agent reads the files of its own person and takes them along 
 
     const [file] = filesToSend("owner", "- plan.md");
     expect(file!.name).toBe("plan.md");
-    expect(file!.bytes.toString()).toBe("the new plan");
+    expect(await Bun.file(file!.from!.file).text()).toBe("the new plan");
     expect(filesToSend("owner", undefined)).toEqual([]);
     // Someone else's conversation has none of them.
     expect(fileList("p-other")).toBe("");

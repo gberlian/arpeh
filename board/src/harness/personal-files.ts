@@ -1,6 +1,6 @@
 /** The files a person attached in their private conversation. The personal agent has no shell, so it reads them here, and a
  * task it passes on takes a copy of the file with it. */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { inflateRawSync } from "node:zlib";
 import {
@@ -279,6 +279,17 @@ async function textOf(
   );
 }
 
+/** Reading takes the board's own memory, so a very large file is left to a project's agent. */
+function readable(folder: string, file: Kept) {
+  const saved = savedUpload(personalRoot(), folder, file).from!.file;
+  if (statSync(saved).size > LARGEST)
+    throw Error(
+      file.name +
+        " is over 40 MB, too large to read here. It can still go with a task: the project's agent gets the file itself.",
+    );
+  return readFileSync(saved);
+}
+
 export async function readKept(folder: string, args: Record<string, unknown>) {
   const file = named(folder, String(args.name ?? "")),
     root = personalRoot();
@@ -289,7 +300,7 @@ export async function readKept(folder: string, args: Record<string, unknown>) {
     };
   const text = await textOf(
       file.name,
-      savedUpload(root, folder, file).bytes,
+      readable(folder, file),
       String(args.part ?? "").trim(),
     ),
     from = Math.max(0, Math.floor(Number(args.from) || 0)),

@@ -25,7 +25,12 @@ export async function handlePersonalChats(
   if (file) {
     if (req.method !== "GET")
       return new Response(null, { status: 405, headers: { Allow: "GET" } });
-    const saved = serveChatImage(personalRoot(), folder, file);
+    const saved = serveChatImage(
+      personalRoot(),
+      folder,
+      file,
+      req.headers.get("range"),
+    );
     saved.headers.set("cache-control", "private, no-store");
     return saved;
   }

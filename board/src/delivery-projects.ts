@@ -1,3 +1,5 @@
+import { MAX_CHAT_FILE_BYTES, tooLarge } from "./chat-image-limits.ts";
+import { fileResponse } from "./file-response.ts";
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
@@ -550,8 +552,8 @@ export function publishArtifact(
     if ((privatePath && !screenshot) || !source || !statSync(source).isFile()) {
       throw new DeliveryError("Use a file inside this project's checkout.");
     }
-    if (statSync(source).size > 25 * 1024 * 1024)
-      throw new DeliveryError("File artifacts are limited to 25 MB.");
+    if (statSync(source).size > MAX_CHAT_FILE_BYTES)
+      throw new DeliveryError(tooLarge(path.basename(source)));
     artifact = { ...base, kind, source: rel, filename: path.basename(source) };
   } else throw new DeliveryError("Choose a file, link, or note.");
   const dir = path.join(artifactFolder(root, ray, projectId), id);
@@ -832,68 +834,39 @@ export function openRepositoryPreview(
   if (
     !file ||
     !statSync(file).isFile() ||
-    statSync(file).size > 25 * 1024 * 1024 ||
+    statSync(file).size > MAX_CHAT_FILE_BYTES ||
     (download && !committed(file))
   )
     throw new DeliveryError("Preview file not found.", 404);
-  if (download)
-    return new Response(readFileSync(file) as Buffer<ArrayBuffer>, {
-      headers: {
-        "Content-Type": download,
-        "Content-Disposition":
-          "attachment; filename*=UTF-8''" +
-          encodeURIComponent(path.basename(file)),
-        "Content-Security-Policy": "default-src 'none'; sandbox",
-        "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "private, no-store",
-      },
-    });
-  // Safari plays a sound only from a server that answers with the part it asked for.
-  const asked = ext === ".mp3" && /^bytes=([0-9]+)-([0-9]*)$/.exec(range ?? "");
-  if (asked) {
-    const all = readFileSync(file),
-      from = Number(asked[1]),
-      to = Math.min(all.length - 1, asked[2] ? Number(asked[2]) : Infinity);
-    const headers = {
-      "Content-Type": type!,
-      "Accept-Ranges": "bytes",
-      "X-Content-Type-Options": "nosniff",
-      "Cache-Control": "private, no-store",
-    };
-    if (from > to)
-      return new Response(null, {
-        status: 416,
-        headers: { ...headers, "Content-Range": "bytes */" + all.length },
-      });
-    return new Response(all.subarray(from, to + 1) as Buffer<ArrayBuffer>, {
-      status: 206,
-      headers: {
-        ...headers,
-        "Content-Range": "bytes " + from + "-" + to + "/" + all.length,
-      },
-    });
-  }
-  let body: string | Buffer;
-  if (tsx) {
-    try {
-      body = compileResultModule(readFileSync(file, "utf8"));
-    } catch (error) {
-      throw new DeliveryError(
-        "Could not compile the Result JSX: " + (error as Error).message,
-        422,
-      );
-    }
-  } else body = readFileSync(file);
-  return new Response(body as string | Buffer<ArrayBuffer>, {
-    headers: {
-      "Content-Type": type!,
-      "Content-Security-Policy": relativePath.startsWith(".apetown/")
+  const headers = {
+    "Content-Type": type!,
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "private, no-store",
+    "Content-Security-Policy": download
+      ? "default-src 'none'; sandbox"
+      : relativePath.startsWith(".apetown/")
         ? OUTCOME_POLICY
         : previewPolicy,
-      "X-Content-Type-Options": "nosniff",
-      "Cache-Control": "private, no-store",
-    },
-  });
+    ...(download
+      ? {
+          "Content-Disposition":
+            "attachment; filename*=UTF-8''" +
+            encodeURIComponent(path.basename(file)),
+        }
+      : {}),
+  };
+  // Safari plays a sound only from a server that answers with the part it asked for.
+  if (!tsx) return fileResponse(file, headers, range);
+  try {
+    return new Response(compileResultModule(readFileSync(file, "utf8")), {
+      headers,
+    });
+  } catch (error) {
+    throw new DeliveryError(
+      "Could not compile the Result JSX: " + (error as Error).message,
+      422,
+    );
+  }
 }
 
 export function storedArtifact(
@@ -921,23 +894,20 @@ export function openArtifact(
   const { artifact, file } = storedArtifact(root, ray, projectId, id);
   if (artifact?.kind !== "file")
     throw new DeliveryError("File artifact not found.", 404);
-  const content = readFileSync(file);
   const ext = path.extname(artifact.filename).toLowerCase();
   const type = ext === ".html" ? webTypes[ext] : previewTypes[ext];
   const filename = encodeURIComponent(artifact.filename).replace(
     /['()]/g,
     (char) => "%" + char.charCodeAt(0).toString(16),
   );
-  return new Response(content, {
-    headers: {
-      "Content-Type": type ?? "application/octet-stream",
-      "Content-Disposition":
-        (type ? "inline" : "attachment") + "; filename*=UTF-8''" + filename,
-      "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy":
-        ext === ".html" ? previewPolicy : "default-src 'none'; sandbox",
-      "Cache-Control": "private, no-store",
-    },
+  return fileResponse(file, {
+    "Content-Type": type ?? "application/octet-stream",
+    "Content-Disposition":
+      (type ? "inline" : "attachment") + "; filename*=UTF-8''" + filename,
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy":
+      ext === ".html" ? previewPolicy : "default-src 'none'; sandbox",
+    "Cache-Control": "private, no-store",
   });
 }
 

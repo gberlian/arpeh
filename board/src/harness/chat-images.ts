@@ -1,8 +1,9 @@
 import {
   CHAT_IMAGE_TYPES,
-  MAX_CHAT_FILE_BYTES,
+  inMB,
   MAX_CHAT_IMAGE_BYTES,
   MAX_CHAT_IMAGES,
+  MAX_INLINE_BYTES,
 } from "../chat-image-limits.ts";
 export {
   CHAT_IMAGE_TYPES,
@@ -12,43 +13,32 @@ export {
 } from "../chat-image-limits.ts";
 import { createHash, randomUUID } from "node:crypto";
 import {
+  constants,
+  copyFileSync,
+  existsSync,
+  linkSync,
   lstatSync,
-  closeSync,
   mkdirSync,
-  openSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
 import type { MessageAttachment } from "jsx-ai";
+import { fileResponse } from "../file-response.ts";
+import {
+  chatFileExtension,
+  chatFileName,
+  formats,
+  stagedFile,
+  type Format,
+} from "./file-uploads.ts";
 import { harnessDir } from "./inbox.ts";
 
-const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-const formats = {
-  png: {
-    mime: "image/png",
-    valid: (b: Buffer) => b.subarray(0, 8).equals(png),
-  },
-  jpg: {
-    mime: "image/jpeg",
-    valid: (b: Buffer) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
-  },
-  gif: {
-    mime: "image/gif",
-    valid: (b: Buffer) => /^GIF8[79]a$/.test(b.toString("ascii", 0, 6)),
-  },
-  webp: {
-    mime: "image/webp",
-    valid: (b: Buffer) =>
-      b.toString("ascii", 0, 4) === "RIFF" &&
-      b.toString("ascii", 8, 12) === "WEBP",
-  },
-} as const;
-type Format = keyof typeof formats;
 const extensions = Object.keys(formats) as Format[];
 export const MAX_CHAT_IMAGE_JSON =
-  Math.ceil(MAX_CHAT_FILE_BYTES / 3) * 4 + 128 * 1024;
+  Math.ceil(MAX_INLINE_BYTES / 3) * 4 + 128 * 1024;
 export const CHAT_IMAGE_ROUTE =
   /^\/api\/rays\/([a-z0-9-]+)\/chat-images\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.[a-z0-9]{1,8})$/;
 export const CHAT_IMAGE_SEND_ROUTE =
@@ -60,17 +50,32 @@ export class ChatImageError extends Error {
 export type ChatImage = { file: string; name: string; hash: string };
 export type ChatImageUpload = Omit<ChatImage, "file"> & {
   ext: string;
-  bytes: Buffer;
+  /** The file itself, or where it is on this disk. */
+  bytes?: Buffer;
+  from?: { file: string; small?: string; staged?: boolean };
 };
 const imageDirectory = (root: string, ray: string) =>
   path.join(harnessDir(root, ray), "chat-images");
 
-export function parseChatImages(value: unknown): ChatImageUpload[] {
+/** `person`: who sends the message; only their own uploads can go with it. */
+export function parseChatImages(
+  value: unknown,
+  person = "",
+): ChatImageUpload[] {
   if (value == null) return [];
   if (!Array.isArray(value) || value.length > MAX_CHAT_IMAGES)
     throw new ChatImageError("Attach up to four files.");
   let size = 0;
   return value.map((item) => {
+    if (typeof item?.upload === "string") {
+      const file = stagedFile(item.upload, person);
+      if (!file)
+        throw new ChatImageError(
+          (chatFileName(item.name) || "A file") +
+            " did not arrive completely. Attach it again.",
+        );
+      return file;
+    }
     const { name, data, mimeType } = item ?? {};
     if (
       typeof data !== "string" ||
@@ -82,18 +87,11 @@ export function parseChatImages(value: unknown): ChatImageUpload[] {
     }
     const bytes = Buffer.from(data, "base64");
     size += bytes.length;
-    if (size > MAX_CHAT_FILE_BYTES)
+    if (size > MAX_INLINE_BYTES)
       throw new ChatImageError("Attachments can total up to 32 MB.");
     if (bytes.toString("base64") !== data)
       throw new ChatImageError("The file could not be read.");
-    const filename =
-      typeof name === "string"
-        ? name
-            .split(/[\\/]/)
-            .at(-1)
-            ?.replace(/[\u0000-\u001f\u007f]/g, "")
-            .slice(0, 160)
-        : "";
+    const filename = chatFileName(name);
     let ext: string;
     if (CHAT_IMAGE_TYPES.includes(mimeType)) {
       // A picture is shown to the model, so its bytes must be what its type says.
@@ -105,14 +103,14 @@ export function parseChatImages(value: unknown): ChatImageUpload[] {
           "Attach a valid PNG, JPEG, GIF or WebP image.",
         );
       if (bytes.length > MAX_CHAT_IMAGE_BYTES)
-        throw new ChatImageError("An image can be up to 8 MB.");
+        throw new ChatImageError(
+          "An image inside a message can be up to " +
+            inMB(MAX_CHAT_IMAGE_BYTES) +
+            ".",
+        );
       ext = found;
     } else {
-      // Any other file keeps its own extension; one named like a picture but not sent as one is not treated as a picture.
-      const named = /\.([a-z0-9]{1,8})$/.exec(
-        (filename || "").toLowerCase(),
-      )?.[1];
-      ext = named && !(named in formats) ? named : "bin";
+      ext = chatFileExtension(filename);
     }
     return {
       name: filename || "File",
@@ -121,6 +119,17 @@ export function parseChatImages(value: unknown): ChatImageUpload[] {
       hash: createHash("sha256").update(bytes).digest("hex"),
     };
   });
+}
+
+const smallerCopy = (file: string) =>
+  file.slice(0, -path.extname(file).length) + ".small.webp";
+/** An upload is linked, so it takes no second space and a message sent again still finds it. */
+function place(from: string, to: string, staged?: boolean) {
+  if (staged)
+    try {
+      return linkSync(from, to);
+    } catch {}
+  copyFileSync(from, to, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
 }
 
 export function saveChatImages(
@@ -133,15 +142,14 @@ export function saveChatImages(
     saved: ChatImage[] = [];
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   try {
-    for (const { name, hash, bytes, ext } of uploads) {
-      const file = randomUUID() + "." + ext;
-      const fd = openSync(path.join(dir, file), "wx", 0o600);
+    for (const { name, hash, bytes, from, ext } of uploads) {
+      const file = randomUUID() + "." + ext,
+        target = path.join(dir, file);
       saved.push({ name, hash, file });
-      try {
-        writeFileSync(fd, bytes);
-      } finally {
-        closeSync(fd);
-      }
+      if (from) {
+        place(from.file, target, from.staged);
+        if (from.small) place(from.small, smallerCopy(target), from.staged);
+      } else writeFileSync(target, bytes!, { flag: "wx", mode: 0o600 });
     }
     return saved;
   } catch (error) {
@@ -155,8 +163,11 @@ export function discardChatImages(
   ray: string,
   images: readonly ChatImage[],
 ) {
-  for (const image of images)
-    rmSync(path.join(imageDirectory(root, ray), image.file), { force: true });
+  for (const image of images) {
+    const file = path.join(imageDirectory(root, ray), image.file);
+    rmSync(file, { force: true });
+    rmSync(smallerCopy(file), { force: true });
+  }
 }
 
 /** A saved file as an upload again, so that it can go with a task into another chat. */
@@ -165,46 +176,70 @@ export function savedUpload(
   ray: string,
   image: ChatImage,
 ): ChatImageUpload {
+  const file = path.join(imageDirectory(root, ray), image.file),
+    small = smallerCopy(file);
   return {
     name: image.name,
     hash: image.hash,
     ext: path.extname(image.file).slice(1),
-    bytes: readFileSync(path.join(imageDirectory(root, ray), image.file)),
+    from: { file, ...(existsSync(small) ? { small } : {}) },
   };
 }
 
-/** Files in the form a board's page sends them, for a message to another board. */
+export const mimeOf = (ext: string) =>
+  ext in formats ? formats[ext as Format].mime : "application/octet-stream";
+/** Files inside the message itself, for a message to another board. */
 export const sentImages = (uploads: readonly ChatImageUpload[]) =>
-  uploads.map(({ name, ext, bytes }) => ({
+  uploads.map(({ name, ext, bytes, from }) => ({
     name,
-    mimeType:
-      ext in formats ? formats[ext as Format].mime : "application/octet-stream",
-    data: bytes.toString("base64"),
+    mimeType: mimeOf(ext),
+    data: (bytes ?? readFileSync(from!.file)).toString("base64"),
   }));
 
+const isPicture = (image: ChatImage) =>
+  path.extname(image.file).slice(1) in formats;
+/** A picture larger than a model takes. */
+const oversized = (root: string, ray: string, image: ChatImage) => {
+  if (!isPicture(image)) return false;
+  const file = path.join(imageDirectory(root, ray), image.file);
+  return (
+    existsSync(smallerCopy(file)) ||
+    (statSync(file, { throwIfNoEntry: false })?.size ?? 0) >
+      MAX_CHAT_IMAGE_BYTES
+  );
+};
+
+/** The pictures as the model sees them: a large one as its smaller copy. */
 export function chatImageAttachments(
   root: string,
   ray: string,
   images: readonly ChatImage[] = [],
 ): MessageAttachment[] {
-  return images
-    .filter((image) => path.extname(image.file).slice(1) in formats)
-    .map((image) => ({
-      type: "image",
-      path: path.join(imageDirectory(root, ray), image.file),
-      alt: image.name,
-      mimeType: formats[path.extname(image.file).slice(1) as Format].mime,
-    }));
+  return images.filter(isPicture).flatMap((image) => {
+    const file = path.join(imageDirectory(root, ray), image.file),
+      large = oversized(root, ray, image);
+    if (large && !existsSync(smallerCopy(file))) return [];
+    return [
+      {
+        type: "image" as const,
+        path: large ? smallerCopy(file) : file,
+        alt: image.name,
+        mimeType: large
+          ? formats.webp.mime
+          : formats[path.extname(image.file).slice(1) as Format].mime,
+      },
+    ];
+  });
 }
 
-/** Attachments that are not pictures, by name and saved path, added to the message so the agent can open them. */
+/** Attachments that are not pictures, and pictures the model sees only smaller, by name and saved path, added to the message so the agent can open them. */
 export function chatFileNote(
   root: string,
   ray: string,
   images: readonly ChatImage[] = [],
 ) {
   const files = images.filter(
-    (image) => !(path.extname(image.file).slice(1) in formats),
+    (image) => !isPicture(image) || oversized(root, ray, image),
   );
   if (!files.length) return "";
   return (
@@ -231,17 +266,17 @@ export function chatFileContents(
   return images
     .filter((image) => !(path.extname(image.file).slice(1) in formats))
     .map((image) => {
-      const bytes = readFileSync(
-        path.join(imageDirectory(root, ray), image.file),
-      );
+      const file = path.join(imageDirectory(root, ray), image.file),
+        size = statSync(file).size,
+        bytes = size <= limit ? readFileSync(file) : undefined;
       let text: string | null = null;
-      if (bytes.length <= limit && !bytes.includes(0)) {
+      if (bytes && !bytes.includes(0)) {
         try {
           text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
         } catch {}
       }
       return text === null
-        ? `\n\nAttached file ${image.name} (${Math.ceil(bytes.length / 1024)} KB) is not text, so it cannot be read here.`
+        ? `\n\nAttached file ${image.name} (${Math.ceil(size / 1024)} KB) is not text, so it cannot be read here.`
         : `\n\nAttached file ${image.name}:\n~~~~\n${text}\n~~~~`;
     })
     .join("");
@@ -285,7 +320,12 @@ export function chatImageView(images: readonly ChatImage[] = []) {
   return images.map(({ file, name }) => ({ file, name }));
 }
 
-export function serveChatImage(root: string, ray: string, file: string) {
+export function serveChatImage(
+  root: string,
+  ray: string,
+  file: string,
+  range?: string | null,
+) {
   const format: { mime: string } | undefined =
     formats[path.extname(file).slice(1) as Format];
   try {
@@ -297,9 +337,9 @@ export function serveChatImage(root: string, ray: string, file: string) {
       !lstatSync(target).isFile()
     )
       return new Response("File not found", { status: 404 });
-    const bytes = readFileSync(target);
-    return new Response(bytes, {
-      headers: {
+    return fileResponse(
+      target,
+      {
         "content-type": format?.mime ?? "application/octet-stream",
         ...(format
           ? {}
@@ -309,7 +349,8 @@ export function serveChatImage(root: string, ray: string, file: string) {
             }),
         "cross-origin-resource-policy": "same-origin",
       },
-    });
+      range,
+    );
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return new Response("Image not found", { status: 404 });

@@ -659,7 +659,7 @@ export class ScopedProject {
       return failure("Enter a message of up to 16,000 characters.", 400);
     let uploads;
     try {
-      uploads = parseChatImages(input.images);
+      uploads = parseChatImages(input.images, member.id);
     } catch (error) {
       if (error instanceof ChatImageError) return failure(error.message, 400);
       throw error;

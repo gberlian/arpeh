@@ -1,6 +1,12 @@
 /** Owner 21 Dec: a workspace agent (or a project agent in a turn the owner started) sends requests to another workspace,
  * on this Mac or on the server board reached through the SSH bridge, and reads that workspace's board and replies. */
-import { sentImages, type ChatImageUpload } from "./chat-images.ts";
+import { statSync } from "node:fs";
+import {
+  MAX_CHAT_IMAGE_BYTES,
+  MAX_INLINE_BYTES,
+  UPLOAD_PART_BYTES,
+} from "../chat-image-limits.ts";
+import { mimeOf, sentImages, type ChatImageUpload } from "./chat-images.ts";
 import { withQuotes } from "../chat-quote-text.ts";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -92,9 +98,11 @@ export async function remoteJson(
   const r = await fetch(url + route, {
     ...init,
     // Attached files need longer than words.
-    signal: AbortSignal.timeout(
-      TIMEOUT + Math.ceil(String(init.body ?? "").length / 500),
-    ),
+    signal:
+      init.signal ??
+      AbortSignal.timeout(
+        TIMEOUT + Math.ceil(String(init.body ?? "").length / 500),
+      ),
   });
   const data = (await r.json().catch(() => ({}))) as any;
   if (!r.ok)
@@ -111,6 +119,50 @@ export async function remoteWorkspaces(board: RemoteBoard): Promise<string[]> {
   } catch {
     return [];
   }
+}
+/** Files for a message to another board: in the message itself when they are small, otherwise uploaded there in parts. */
+async function filesFor(board: RemoteBoard, files: ChatImageUpload[]) {
+  const all = files.map((file) => {
+    const body = file.bytes
+      ? new Blob([file.bytes as Buffer<ArrayBuffer>])
+      : Bun.file(file.from!.file);
+    return {
+      name: file.name,
+      mimeType: mimeOf(file.ext),
+      size: file.bytes?.length ?? statSync(file.from!.file).size,
+      body,
+    };
+  });
+  if (
+    all.reduce((sum, file) => sum + file.size, 0) <= MAX_INLINE_BYTES &&
+    !all.some(
+      (file) =>
+        file.mimeType.startsWith("image/") && file.size > MAX_CHAT_IMAGE_BYTES,
+    )
+  )
+    return sentImages(files);
+  const post = (route: string, body: string | ArrayBuffer) =>
+    remoteJson(board.url, "/api/board/uploads" + route, {
+      method: "POST",
+      headers: { origin: new URL(board.url).origin },
+      body,
+      signal: AbortSignal.timeout(120_000),
+    });
+  const sent: { name: string; upload: string }[] = [];
+  for (const { body, ...file } of all) {
+    const { id } = await post("", JSON.stringify(file));
+    for (let at = 0; at < file.size;) {
+      const { received } = await post(
+        "/" + id + "/" + at,
+        await body.slice(at, at + UPLOAD_PART_BYTES).arrayBuffer(),
+      );
+      if (!(received > at))
+        throw new Error(file.name + " did not reach the other board.");
+      at = received;
+    }
+    sent.push({ name: file.name, upload: id });
+  }
+  return sent;
 }
 export async function remoteWrite(
   board: RemoteBoard,
@@ -280,7 +332,9 @@ export async function sendToWorkspace(
   }
   const { board } = where,
     ws = encodeURIComponent(workspace),
-    attached = deps.files?.length ? { images: sentImages(deps.files) } : {};
+    attached = deps.files?.length
+      ? { images: await filesFor(board, deps.files) }
+      : {};
   const wanted: { once?: boolean; model?: string; effort?: string } =
     typeof args.model === "string" && args.model.trim()
       ? {

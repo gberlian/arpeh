@@ -4,11 +4,6 @@ import { injectSidebar } from "./personal-sidebar.ts";
 import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import {
-  chatFileNote,
-  parseChatImages,
-  saveChatImages,
-} from "./harness/chat-images.ts";
 import { projectPage, projectsPage } from "./projects-page.ts";
 
 import { buildBoardClients } from "./client-entry.ts";
@@ -3026,99 +3021,6 @@ test("the document window's Download .md saves the document's Markdown file exac
       ).toBe(true);
     });
   } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}, 60000);
-
-test("a Markdown file chosen or dropped in the chat box reaches the agent by its saved path with its contents intact", async () => {
-  const text =
-    "# Notes — ü ✓\n\n- one\n- **two**\n\n```ts\nconst a = 1;\n```\n";
-  const dir = mkdtempSync(path.join(tmpdir(), "apetown-md-attach-")),
-    chosen = path.join(dir, "notes.md");
-  writeFileSync(chosen, text);
-  let posted: any = null;
-  intercept = async (r: any, u: string) => {
-    if (r.method() !== "POST" || !/\/chats\/[^/?]+(\?|$)/.test(u)) return false;
-    posted = JSON.parse(r.postData() || "{}");
-    await r.respond({
-      status: 202,
-      contentType: "application/json",
-      body: JSON.stringify({ id: posted.id, queued: true }),
-    });
-    return true;
-  };
-  try {
-    await withPage(false, async (page) => {
-      await (await page.$("#chat-image-file")).uploadFile(chosen);
-      await page.evaluate((body: string) => {
-        const data = new DataTransfer();
-        data.items.add(
-          new File([body], "dropped.md", { type: "text/markdown" }),
-        );
-        const box = document.getElementById("chat-compose")!;
-        box.dispatchEvent(
-          new DragEvent("dragover", {
-            bubbles: true,
-            cancelable: true,
-            dataTransfer: data,
-          }),
-        );
-        box.dispatchEvent(
-          new DragEvent("drop", {
-            bubbles: true,
-            cancelable: true,
-            dataTransfer: data,
-          }),
-        );
-      }, text);
-      await page.waitForFunction(
-        'document.querySelectorAll("#chat-image-drafts .chat-image-draft.file").length === 2',
-        { timeout: 5000 },
-      );
-      expect(
-        await page.evaluate(
-          '[...document.querySelectorAll("#chat-image-drafts .chat-image-draft.file span")].map(e => e.textContent)',
-        ),
-      ).toEqual(["notes.md", "dropped.md"]);
-      await page.evaluate(
-        '(t => { t.value = "two notes"; t.dispatchEvent(new Event("input", { bubbles:true })); })(document.getElementById("chat-text"))',
-      );
-      await page.evaluate('document.getElementById("chat-send").click()');
-      for (let i = 0; i < 40 && !posted; i++) await sleep(200);
-    });
-    if (!posted) return;
-    expect(posted.images.map((file: any) => file.name)).toEqual([
-      "notes.md",
-      "dropped.md",
-    ]);
-    // What the board does with the message it received: save each file and name its path to the agent.
-    const root = mkdtempSync(path.join(tmpdir(), "apetown-md-saved-"));
-    try {
-      const saved = saveChatImages(
-          root,
-          "gallery",
-          parseChatImages(posted.images),
-        ),
-        note = chatFileNote(root, "gallery", saved);
-      console.log(
-        "sent as:",
-        posted.images.map((file: any) => file.mimeType).join(", "),
-        "| agent sees:",
-        note.trim().split("\n").slice(1).join(" | ").replaceAll(root, "<root>"),
-      );
-      for (const name of ["notes.md", "dropped.md"]) {
-        const file = new RegExp(
-          "- " + name.replace(".", "\\.") + ": (\\S+\\.md)$",
-          "m",
-        ).exec(note)?.[1];
-        expect(file).toBeTruthy();
-        expect(readFileSync(file!, "utf8")).toBe(text);
-      }
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  } finally {
-    intercept = null;
     rmSync(dir, { recursive: true, force: true });
   }
 }, 60000);

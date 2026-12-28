@@ -12,6 +12,7 @@ import { clock, silent, watchCommand, showOutput } from "./live-command";
 import { watchAssignments, assignPicker } from "./assignments";
 import { mountMentions, watchNotices } from "./notices";
 import { readUploads, showUploads } from "./uploads";
+import { uploadFile } from "./file-upload";
 import { CommitList } from "./pane-parts";
 import { documentSummary, plainText } from "./document-summary";
 import { watchSent } from "./sent-status";
@@ -52,8 +53,8 @@ import { choiceTaken, takenLabels } from "../decision-kind.ts";
 import {
   CHAT_IMAGE_TYPES,
   MAX_CHAT_IMAGES,
-  MAX_CHAT_IMAGE_BYTES,
   MAX_CHAT_FILE_BYTES,
+  tooLarge,
 } from "../chat-image-limits.ts";
 import {
   boardDecision,
@@ -7323,11 +7324,9 @@ export async function mountWorkspaceLegacy({
   const chatImageDrafts = document.getElementById("chat-image-drafts");
   const voiceFilesNote = document.getElementById("voice-files-note");
   let legacyChatAttachments = false;
-  let renderedDraftImages, renderedDraftSending;
+  let renderedDraftImages, renderedDraftSending, renderedDraftOwner;
   const imageFormats = CHAT_IMAGE_TYPES;
-  const imageCountLimit = MAX_CHAT_IMAGES,
-    imageBytesLimit = MAX_CHAT_IMAGE_BYTES,
-    fileBytesLimit = MAX_CHAT_FILE_BYTES;
+  const imageCountLimit = MAX_CHAT_IMAGES;
   const imageExtensions = {
     png: "image/png",
     jpg: "image/jpeg",
@@ -7353,10 +7352,12 @@ export async function mountWorkspaceLegacy({
           ? "Goes with what you say next."
           : "";
     if (
+      renderedDraftOwner === state &&
       renderedDraftImages === state.images &&
       renderedDraftSending === state.sending
     )
       return;
+    renderedDraftOwner = state;
     renderedDraftImages = state.images;
     renderedDraftSending = state.sending;
     chatImageDrafts.hidden = !state.images?.length;
@@ -7376,15 +7377,40 @@ export async function mountWorkspaceLegacy({
         const remove = document.createElement("button");
         remove.type = "button";
         remove.textContent = "×";
-        remove.setAttribute("aria-label", "Remove " + image.alt);
-        remove.disabled = state.sending;
         remove.onclick = () => {
+          item.upload.cancel();
           state.images = state.images.filter((other) => other !== item);
           state.retry = null;
           URL.revokeObjectURL(item.url);
           paintComposer();
         };
-        preview.append(image, remove);
+        const bar = document.createElement("progress"),
+          told = document.createElement("small");
+        const paint = (item.upload.changed = () => {
+          const at = item.upload.state,
+            share = Math.min(1, item.upload.sent / item.file.size),
+            percent = Math.floor(share * 100) + "%";
+          bar.hidden = told.hidden = at === "ready";
+          bar.value = share;
+          bar.setAttribute("aria-label", "Uploading " + image.alt);
+          told.textContent =
+            at === "failed"
+              ? "Not uploaded"
+              : at === "waiting"
+                ? "Reconnecting · " + percent
+                : percent;
+          preview.classList.toggle("failed", at === "failed");
+          // What is still uploading can be cancelled also after Send.
+          remove.disabled = state.sending && at === "ready";
+          remove.setAttribute(
+            "aria-label",
+            (at === "ready" || at === "failed"
+              ? "Remove "
+              : "Cancel the upload of ") + image.alt,
+          );
+        });
+        paint();
+        preview.append(image, told, bar, remove);
         return preview;
       }),
     );
@@ -7398,26 +7424,27 @@ export async function mountWorkspaceLegacy({
     if (!canAttachImages()) error = "Open an agent chat to attach files.";
     else if (selected.some((file) => !file.size))
       error = "An empty file cannot be attached.";
-    else if (
-      selected.some(
-        (file) => isChatPicture(file) && file.size > imageBytesLimit,
-      )
-    )
-      error = "An image can be up to 8 MB.";
+    else if (selected.some((file) => file.size > MAX_CHAT_FILE_BYTES))
+      error = tooLarge(
+        selected.find((file) => file.size > MAX_CHAT_FILE_BYTES).name,
+      );
     else if (previous.length + selected.length > imageCountLimit)
       error = "Attach up to four files.";
-    else if (
-      previous.reduce((sum, item) => sum + item.file.size, 0) +
-        selected.reduce((sum, file) => sum + file.size, 0) >
-      fileBytesLimit
-    ) {
-      error = "Attachments can total up to 32 MB.";
-    }
     if (!error) {
-      state.images = [
-        ...previous,
-        ...selected.map((file) => ({ file, url: URL.createObjectURL(file) })),
-      ];
+      const added = selected.map((file) => ({
+        file,
+        url: URL.createObjectURL(file),
+        upload: uploadFile(file, chatFileType(file)),
+      }));
+      state.images = [...previous, ...added];
+      for (const item of added)
+        item.upload.ready().catch((failure) => {
+          // While the message is being sent, sending tells it.
+          if (state.sending || !state.images?.includes(item)) return;
+          state.error = true;
+          state.status = failure.message;
+          if (composerState() === state) paintComposer();
+        });
       state.retry = null;
       chatText.focus();
     }
@@ -7430,28 +7457,23 @@ export async function mountWorkspaceLegacy({
     state.images = undefined;
     for (const item of images || []) URL.revokeObjectURL(item.url);
   }
-  /** Files as they are sent to the board. */
-  function encodeChatImages(images) {
-    return Promise.all(
-      (images || []).map(
-        ({ file }) =>
-          new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onerror = () =>
-              reject(
-                Error("Could not read " + (file.name || "the image") + "."),
-              );
-            reader.onload = () =>
-              resolve({
-                name: file.name,
-                mimeType: chatFileType(file),
-                data: String(reader.result).split(",", 2)[1],
-              });
-            reader.readAsDataURL(file);
-          }),
-      ),
+  /** Files as a message names them, once the board has them whole. */
+  async function encodeChatImages(images = []) {
+    const sent = await Promise.all(
+      images.map(async ({ file, upload }) => ({
+        name: file.name,
+        upload: await upload.ready(),
+      })),
     );
+    for (const { upload } of images) upload.goes();
+    return sent;
   }
+  // Files attached but never sent do not wait on the board for a day.
+  window.addEventListener("pagehide", (event) => {
+    if (event.persisted) return;
+    for (const state of composerStates.values())
+      for (const { upload } of state.images || []) upload.cancel();
+  });
   async function chatMessageFor(state, text, images, settings = {}) {
     const quotes = state.sendingQuotes;
     if (
@@ -11997,7 +12019,7 @@ export async function mountWorkspaceLegacy({
       throw Error(
         data.error ||
           (response.status === 413
-            ? "These files are too large to send. Attachments can total up to 32 MB."
+            ? "This message is too large to send."
             : "Could not send this message (" + response.status + ")."),
       );
     }

@@ -1,3 +1,4 @@
+import { UPLOADER_HEADER } from "./harness/file-uploads.ts";
 import { ownerTerminal, sessionPath } from "./harness/interactive.ts";
 import { told } from "./notices.ts";
 import { memberName, memberAuthor } from "./people.ts";
@@ -178,7 +179,10 @@ export async function handleProjectChats(
             queueProjectChat(root, ray, id, {
               id: input.id,
               text: input.text,
-              uploads: parseChatImages(input.images),
+              uploads: parseChatImages(
+                input.images,
+                req.headers.get(UPLOADER_HEADER) ?? "",
+              ),
               quotes: input.quotes,
               resumeTurnId: input.resumeTurnId,
               via: input.via,

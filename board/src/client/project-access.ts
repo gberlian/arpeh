@@ -35,9 +35,8 @@ type Turn = {
   release?: { revision: string };
   images?: { file: string; name: string }[];
 };
-type Upload = { name: string; mimeType: string; data: string };
-const TOO_LARGE =
-  "These files are too large to send. Attachments can total up to 32 MB.";
+type Upload = { name: string; upload: string };
+const TOO_LARGE = "This message is too large to send.";
 type Chat = {
   model?: string;
   effort?: string;
