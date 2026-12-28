@@ -20,8 +20,9 @@ const bgrun = (file: string) =>
   new URL("./src/" + file, import.meta.resolve("bgrun/package.json"));
 const possible =
   process.platform === "linux" &&
-  !!Bun.which("bwrap") &&
-  existsSync(bgrun("control.ts"));
+  // On GitHub it must run: without bubblewrap it fails there instead of being skipped.
+  (!!process.env.CI ||
+    (!!Bun.which("bwrap") && existsSync(bgrun("control.ts"))));
 let end = async () => {};
 afterAll(() => end());
 

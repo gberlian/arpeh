@@ -16,7 +16,8 @@ import { atomicWrite } from "./harness/tasks.ts";
 export type ApprovedService = {
   name: string;
   group: string | null;
-  status: "running" | "stopped";
+  /** unknown: bgrun could not read its state. It is never shown as stopped. */
+  status: "running" | "stopped" | "unknown";
   pid: number | null;
   ports: number[];
   startedAt: string | null;
@@ -62,7 +63,10 @@ export async function answerRequest(
     const now = action === "restart" ? await control.restart(name) : found;
     return {
       ok: now.status === "running",
-      text: now.name + ": " + now.status + ", started " + now.startedAt,
+      text:
+        now.status === "unknown"
+          ? now.name + ": unknown. bgrun could not read its state."
+          : now.name + ": " + now.status + ", started " + now.startedAt,
     };
   } catch (error) {
     return { ok: false, text: (error as Error).message };

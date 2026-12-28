@@ -19,7 +19,8 @@ type Row = {
   name: string;
   group: string | null;
   pid: number | null;
-  status: "running" | "stopped";
+  /** unknown: bgrun could not read its state. It is never shown as stopped. */
+  status: "running" | "stopped" | "unknown";
   ports: number[];
   guarded: boolean;
   adopted: boolean;
@@ -128,9 +129,11 @@ function snapshot(st: ServiceState, row: Row): ServiceState {
     status:
       row.status === "running"
         ? "running"
-        : st.wanted === "down"
-          ? "stopped"
-          : "crashed",
+        : row.status === "unknown"
+          ? st.status
+          : st.wanted === "down"
+            ? "stopped"
+            : "crashed",
     pid: row.pid,
     birth: processBirth(row.pid),
     startedAt: row.startedAt ?? st.startedAt,
@@ -245,8 +248,12 @@ export async function managePreview(
     delete next.backend;
     return next;
   }
-  if (op === "stop")
-    return snapshot({ ...st, wanted: "down" }, await stopPreview(b, name));
+  if (op === "stop") {
+    row = await stopPreview(b, name);
+    if (row.status === "unknown")
+      throw Error("bgrun could not confirm that the preview stopped.");
+    return snapshot({ ...st, wanted: "down" }, row);
+  }
   if (op === "sync" && st.wanted === "down") return snapshot(st, row);
   if (op === "restart" || signature(spec) !== st.signature)
     row = await b.restart(name, d);

@@ -78,7 +78,8 @@ export class ManagerBackend implements ServiceBackend {
 /** The part of the bgrun SDK Arpeh uses (bgrun/src/sdk.ts), so a fake can stand in for tests. */
 export type BgrunProc = {
   name: string;
-  status: "running" | "stopped";
+  /** unknown: bgrun could not read its state. It is never shown as stopped. */
+  status: "running" | "stopped" | "unknown";
   pid: number | null;
   ports: number[];
 };
