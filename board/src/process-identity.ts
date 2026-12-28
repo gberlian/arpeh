@@ -2,6 +2,7 @@
  * whenever the board restarts. A record therefore also keeps when its program was born, and only that program counts. */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
 
 export type SavedProcess = {
   pid?: number | null;
@@ -64,12 +65,47 @@ function viaPs(pid: number): Look {
   recent.set(pid, { until: performance.now() + (look ? 30_000 : 1000), look });
   return look;
 }
+type Ask = (pid: number, into: Uint8Array) => number;
+let ask: Ask | null | undefined;
+/** Owner 28 Dec: pages stayed empty because the board left requests unanswered since it started ps for this. macOS is
+ * asked directly, without starting a program. undefined: it gave no answer, so ps decides. */
+function viaKernel(pid: number): Look {
+  if (process.platform !== "darwin" || !process.versions.bun) return undefined;
+  if (ask === undefined)
+    try {
+      const { dlopen, ptr } = createRequire(import.meta.url)(
+        "bun:ffi",
+      ) as typeof import("bun:ffi");
+      const lib = dlopen("/usr/lib/libSystem.B.dylib", {
+        proc_pidinfo: {
+          args: ["i32", "i32", "u64", "ptr", "i32"],
+          returns: "i32",
+        },
+      });
+      ask = (id, into) =>
+        Number(lib.symbols.proc_pidinfo(id, 3, 0, ptr(into), into.length));
+    } catch {
+      ask = null;
+    }
+  // struct proc_bsdinfo: its status at 4, its number at 12, the second it started at 120.
+  const info = new Uint8Array(136);
+  if (!ask || ask(pid, info) !== info.length) return undefined;
+  const view = new DataView(info.buffer);
+  if (view.getUint32(12, true) !== pid) return undefined;
+  if (view.getUint32(4, true) === 5) return null; // a zombie
+  const second = Number(view.getBigUint64(120, true));
+  return { birth: pid + "@" + second, started: () => second * 1000 };
+}
+function viaMac(pid: number): Look {
+  const seen = viaKernel(pid);
+  return seen === undefined ? viaPs(pid) : seen;
+}
 const look = (pid: number): Look =>
   hasProc
     ? viaProc(pid)
     : process.platform === "win32"
       ? undefined
-      : viaPs(pid);
+      : viaMac(pid);
 
 let own: string | undefined;
 /** What to save beside a process number. Undefined where this computer cannot tell (Windows). */
