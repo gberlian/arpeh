@@ -12645,7 +12645,7 @@ export async function mountWorkspaceLegacy({
       ? task.script
         ? "Running check…"
         : "Writing check…"
-      : taskResult(task);
+      : stateResult(task);
     // Owner 8 Dec: no per-card Write check button, and no words that repeat the lane (an Inbox card has no check). A failing
     // card's line is one muted red line cut with "…"; the whole output is in the card's window.
     const bad = !writing && (access ? task.lane : taskLane(task)) === "failing";
@@ -13128,6 +13128,15 @@ export async function mountWorkspaceLegacy({
         })}
       </section>
     );
+  }
+  /** A teammate of one project gets no test command, so its absence says nothing about the test. */
+  function stateWord(task) {
+    if (!access) return taskWord(task);
+    return task.lane === "unbuilt" ? task.plan || "" : "";
+  }
+  /** The line under a requirement in a list; a teammate of one project gets no test output either. */
+  function stateResult(task) {
+    return access ? stateWord(task) : taskResult(task);
   }
   function projectTasksNodes(project) {
     const tasks = project.tasks || [];
@@ -15037,7 +15046,7 @@ export async function mountWorkspaceLegacy({
           <p key="missing" class="check-proves">
             {(lastPass ? "It last passed " + plainTime(lastPass) + ". " : "") +
               "The latest test stopped at: " +
-              taskResult(task)}
+              stateResult(task)}
           </p>
         ) : null}
         {stateLane === "unknown" && !task.checking && !access ? (
@@ -15054,7 +15063,7 @@ export async function mountWorkspaceLegacy({
           {stateLane === "unknown" && !task.checking
             ? access
               ? ""
-              : taskWord(task)
+              : stateWord(task)
             : errorLine(task.error)}
         </output>
         {next ? <h3 key="next-title">Next</h3> : null}

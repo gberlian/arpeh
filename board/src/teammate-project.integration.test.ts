@@ -752,7 +752,7 @@ globalThis.fetch=async (url, options)=>{
           ).toEqual(["Experimental staging"]);
           expect(
             await tab.$eval(
-              ".task-inbox .board-task-card",
+              ".task-lane.unknown .board-task-card",
               (el) => el.textContent,
             ),
           ).toContain(stageMarker);
@@ -768,6 +768,10 @@ globalThis.fetch=async (url, options)=>{
               (el) => el.textContent,
             ),
           ).toContain("Retry staging");
+          // Its test ran, so the page never says that it has none.
+          expect(
+            await tab.$eval(".project-work", (el) => el.textContent),
+          ).not.toContain("Nobody has said");
           expect(
             await tab.evaluate(() => document.body.innerText),
           ).not.toContain("Production");
