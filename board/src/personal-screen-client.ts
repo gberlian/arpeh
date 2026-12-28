@@ -1,0 +1,32 @@
+/** The personal agent's own screen: its heading with the switch between voice and text, and the voice screen. */
+export const PERSONAL_SCREEN = `<div class="personal-head" id="personal-head" hidden><strong>Personal agent</strong><div class="personal-switch" role="group" aria-label="Conversation view"><button type="button" data-personal-view="voice" aria-pressed="true">Voice</button><button type="button" data-personal-view="text" aria-pressed="false">Text</button></div></div><div class="voice-screen" id="voice-screen" data-mode="off" hidden><div class="voice-shape"><canvas aria-hidden="true"></canvas><button type="button" id="voice-press" aria-label="Start talking" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><g class="voice-mic"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></g><rect class="voice-end" x="7" y="7" width="10" height="10" rx="1.5"/><path class="voice-pause" d="M9 7v10M15 7v10"/></svg></button></div><p class="voice-state" role="status"></p><p class="voice-caption" data-no-translate></p><p class="voice-note"></p></div>`;
+
+export const PERSONAL_SCREEN_CSS = `
+:is(.personal-head,.voice-screen)[hidden] { display:none !important; }
+.personal-head { flex:1; display:flex; align-items:center; gap:12px; min-width:0; }
+.personal-head strong { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); }
+.personal-switch { flex:none; display:flex; gap:2px; padding:2px; border:1px solid var(--rule); border-radius:8px; }
+.project-top .personal-switch button { height:auto; padding:5px 14px; border:0; border-radius:6px; background:none; color:var(--mute); font:inherit; cursor:pointer; }
+.project-top .personal-switch button[aria-pressed=true] { background:var(--card); color:var(--text); font-weight:600; }
+.delivery-layout.proj.personal-view { display:flex !important; flex-direction:column; height:100dvh !important; }
+.delivery-layout.personal-view > .left-pane { flex:none; min-height:0; }
+.delivery-layout.personal-view :is(.main-pane,.project-details,.project-detail-tabs,.workspace-home-link,.project-sidebar-heading,.workspace-location,.chat-resize,.project-nav-row,.workspace-intro) { display:none !important; }
+.delivery-layout.personal-view > .chat { display:flex !important; flex:1; height:auto !important; min-height:0; border:0 !important; }
+.delivery-layout.voice-view > .chat > :not(.voice-screen), .delivery-layout.personal-opening > .chat > :not(.voice-screen) { display:none !important; }
+.board-tree:has(.tree-personal[aria-pressed=true]) .tree-row.on { background:none; box-shadow:none; }
+.voice-screen { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; align-items:center; padding:12px 20px 20px; background:var(--ink); text-align:center; }
+.voice-screen::before, .voice-screen::after { content:""; flex:1; }
+.voice-shape { position:relative; flex:none; width:max(200px,min(100%,660px,calc(100dvh - 270px))); aspect-ratio:1; }
+.voice-shape canvas { display:block; width:100%; height:100%; }
+.voice-shape #voice-press { position:absolute; inset:0; margin:auto; display:grid; place-items:center; width:max(60px,18%); height:auto; min-height:0; aspect-ratio:1; padding:0; border:0; border-radius:50%; background:var(--text); color:var(--ink); cursor:pointer; }
+#voice-press:hover { opacity:.88; } #voice-press:disabled { opacity:.45; cursor:default; }
+#voice-press:focus-visible { outline:3px solid var(--done); outline-offset:4px; }
+#voice-press svg { width:46%; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; }
+#voice-press .voice-end { fill:currentColor; }
+.voice-screen:not([data-mode=off]) .voice-mic, .voice-screen:not(:is([data-mode=listening],[data-mode=thinking])) .voice-end, .voice-screen:not([data-mode=speaking]) .voice-pause { display:none; }
+.voice-screen p { margin:0; max-width:min(100%,680px); overflow-wrap:anywhere; }
+.voice-screen .voice-state { font-size:calc(24px * var(--font-scale)); font-weight:600; line-height:1.3; color:var(--text); }
+.voice-screen[data-mode=listening] .voice-state { color:var(--done); } .voice-screen[data-mode=speaking] .voice-state { color:var(--busy); }
+.voice-screen .voice-caption { min-height:3em; margin-top:8px; font-size:calc(18px * var(--font-scale)); line-height:1.5; color:var(--soft); }
+.voice-screen .voice-note { min-height:1.5em; margin-top:6px; font-size:calc(15px * var(--font-scale)); line-height:1.5; color:var(--mute); }
+`;

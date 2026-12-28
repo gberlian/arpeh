@@ -504,6 +504,13 @@ export function createDictation(
     };
   }
 
+  const serviceUsable = () =>
+    state.ready &&
+    !!service &&
+    window.isSecureContext &&
+    !!navigator.mediaDevices?.getUserMedia &&
+    typeof AudioWorkletNode === "function";
+
   function toggle(target: DictationTarget) {
     if (session?.target.button === target.button) {
       void finish();
@@ -511,12 +518,7 @@ export function createDictation(
     }
     cancel();
     const { field, button, status } = target;
-    const own =
-      state.ready &&
-      !!service &&
-      window.isSecureContext &&
-      !!navigator.mediaDevices?.getUserMedia &&
-      typeof AudioWorkletNode === "function";
+    const own = serviceUsable();
     if (!own && (!Recognizer || !window.isSecureContext)) {
       field.focus();
       showDictation(status, "Use your keyboard’s dictation in this browser.");
@@ -579,6 +581,9 @@ export function createDictation(
     languageChanged,
     refresh,
     own: () => session?.own === true,
+    /** Whether speech can be recognised here, by the board's service or by the browser. */
+    available: () =>
+      serviceUsable() || (!!Recognizer && window.isSecureContext),
     target: () => session?.target,
   };
 }

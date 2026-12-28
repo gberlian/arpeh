@@ -70,6 +70,7 @@ import { openFileExplorer } from "./file-explorer";
 import { openNewWorkspace } from "./new-workspace";
 import { createDictation, showDictation } from "./dictation";
 import { createConversation } from "./conversation";
+import { mountPersonalScreen } from "./personal-screen";
 import { overAnswerLimit } from "../decision-limits.ts";
 import { enterAddsLine } from "./touch";
 import { mountTree, placeOf, placeUrl } from "./board-tree";
@@ -7587,6 +7588,19 @@ export async function mountWorkspaceLegacy({
     },
   });
   talkButton.onclick = () => conversation.toggle();
+  const personalScreen = TASK_BOARD
+    ? null
+    : mountPersonalScreen({
+        conversation,
+        canTalk: dictation.available,
+        status: dictationStatus,
+        field: chatText,
+        textShown() {
+          growChatText();
+          requestAnimationFrame(followLatest);
+          chatText.focus();
+        },
+      });
   dictateButton.onclick = () => {
     if (conversation.on()) conversation.stop();
     else dictation.toggle(dictationTarget());
@@ -8017,9 +8031,10 @@ export async function mountWorkspaceLegacy({
     grownText = chatText.value;
   }
   const parallelTools = new Map();
-  // Owner 27 Dec: the signed-in person's own agent, above every workspace. It opens in the chat pane; the page beside it stays.
+  // Owner 28 Dec: the signed-in person's own agent, above every workspace, fills both panes. The item under it stays chosen.
   let personalChat = "",
-    personalOpen = false;
+    personalOpen = false,
+    personalOpening = false;
   let parallelChats = [],
     activeChat = "",
     activeChatData = null,
@@ -8053,28 +8068,46 @@ export async function mountWorkspaceLegacy({
     (id && id === personalChat ? "/api/personal/chats" : chatListUrl) +
     "/" +
     encodeURIComponent(id);
-  async function openPersonal() {
-    if (personalOpen && chatOnScreen(personalChat)) {
-      personalOpen = false;
-      scopedChatProject = null;
-      syncProjectChat();
-      tree?.paint();
+  /** `push`: a step of its own for Back. Pressed while it is open, the button returns to the page under it. */
+  async function openPersonal({ push = true } = {}) {
+    if (personalOpen) {
+      if (!push) return;
+      if (history.state?.personal) history.back();
+      else openPlace(place(), { pane: paneName() });
       return;
     }
+    closeList();
+    const modal = !panel.hidden && history.state?.boardModal;
+    if (!panel.hidden) hidePanel();
+    if (VIEW !== "project") showView("project", false);
+    if (push && !personalOpening) {
+      const here = new URL(location.href);
+      here.searchParams.delete("doc");
+      here.searchParams.set("personal", "1");
+      here.hash = "";
+      history[modal ? "replaceState" : "pushState"](
+        { ...history.state, boardModal: false, personal: true },
+        "",
+        here,
+      );
+    }
+    personalOpening = !personalChat;
+    if (personalOpening) personalScreen.show(true, true);
     try {
-      personalChat ||= (await projectAction("/api/personal", {})).id;
+      if (!personalChat) {
+        const { id } = await projectAction("/api/personal", {});
+        personalChat = id;
+        // Another item was opened meanwhile.
+        if (!personalOpening) return;
+      }
+      personalOpening = false;
       personalOpen = true;
       syncProjectChat();
       tree?.paint();
       if (!wideLayout.matches) showProjectDetails("chat");
-      chatText.focus();
+      personalScreen.focus();
     } catch (error) {
-      tradRender(
-        <p class="mute" role="status">
-          {error.message}
-        </p>,
-        parallelLog,
-      );
+      personalScreen.fail(error.message);
     }
   }
   if (TASK_BOARD) {
@@ -8159,6 +8192,7 @@ export async function mountWorkspaceLegacy({
   }
   function syncProjectChat() {
     if (TASK_BOARD) return;
+    personalScreen.show(personalOpen || personalOpening, personalOpening);
     talkButton.hidden = !personalOpen;
     if (!personalOpen) conversation.stop();
     if (personalOpen) {
@@ -8232,7 +8266,7 @@ export async function mountWorkspaceLegacy({
     else {
       paintComposer();
     }
-    if (selected) topicAddress(selected);
+    if (selected && !personalOpening) topicAddress(selected);
     tree?.paint();
     if (missing) {
       composerState().status =
@@ -13740,8 +13774,18 @@ export async function mountWorkspaceLegacy({
         topic === (open?.topic ? activeChat : ""),
       // An address opened directly names no pane: closing a window over it leaves the page where it is.
       pane = history.state?.pane || (same ? paneName() : "chat");
-    if (same && pane === paneName()) return;
-    openPlace(next, { push: false, topic, pane });
+    const personal = url.searchParams.get("personal") === "1",
+      item = ["ray", "project", "card"].every((key) => now[key] === next[key]);
+    // Closing a window over the personal agent leaves its conversation running.
+    if (personal && item && personalOpen) return;
+    if (
+      same &&
+      pane === paneName() &&
+      personal === (personalOpen || personalOpening)
+    )
+      return;
+    if (!personal || !item) openPlace(next, { push: false, topic, pane });
+    if (personal) void openPersonal({ push: false });
   });
   function openPlace(
     next,
@@ -13752,7 +13796,7 @@ export async function mountWorkspaceLegacy({
     cancelChatDictation();
     composerState().text = chatText.value;
     composerKept = true;
-    personalOpen = false;
+    personalOpen = personalOpening = false;
     const now = place(),
       same = ["ray", "project", "card"].every((key) => now[key] === next[key]),
       modal = !panel.hidden;
@@ -16229,7 +16273,7 @@ export async function mountWorkspaceLegacy({
       .closest(".chat")
       .classList.toggle(
         "has-project-details",
-        show && !moved && !wideLayout.matches,
+        show && !moved && !wideLayout.matches && !personalOpen,
       );
     paintFolderButtons();
     if (kind !== "check") checkSession = null;
@@ -18273,7 +18317,9 @@ export async function mountWorkspaceLegacy({
       activeChat !== id
     )
       return false;
-    return TASK_BOARD || wideLayout.matches || paneName() === "chat";
+    return (
+      TASK_BOARD || personalOpen || wideLayout.matches || paneName() === "chat"
+    );
   }
   async function showTurnNotice(chat, body, turn) {
     const title =
@@ -18441,12 +18487,8 @@ export async function mountWorkspaceLegacy({
       documentRef = query.get("doc"),
       edit = query.get("editDoc") === "1";
     // From a page without the tree, such as Home.
-    if (query.get("personal") === "1" && !TASK_BOARD && !access) {
-      const here = new URL(location.href);
-      here.searchParams.delete("personal");
-      history.replaceState(history.state, "", here);
-      void openPersonal();
-    }
+    if (query.get("personal") === "1" && !TASK_BOARD && !access)
+      void openPersonal({ push: false });
     if (documentRef?.startsWith("doc:"))
       void openDocument(documentRef.slice(4), edit);
     else if (documentRef)

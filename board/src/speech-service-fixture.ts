@@ -3,7 +3,7 @@ import { decode, encode } from "@msgpack/msgpack";
 
 export const KEY = "speech-key-not-for-the-page";
 
-/** A quiet tone as a WAV file. */
+/** A tone as a WAV file: half a second loud, half a second almost silent, and so on. */
 function tone(seconds: number) {
   const rate = 8000,
     wav = Buffer.alloc(44 + rate * seconds * 2);
@@ -20,7 +20,10 @@ function tone(seconds: number) {
   wav.write("data", 36);
   wav.writeUInt32LE(wav.length - 44, 40);
   for (let i = 0; i < rate * seconds; i++)
-    wav.writeInt16LE(Math.round(900 * Math.sin(i / 4)), 44 + i * 2);
+    wav.writeInt16LE(
+      Math.round((i % rate < rate / 2 ? 6000 : 60) * Math.sin(i / 4)),
+      44 + i * 2,
+    );
   return wav;
 }
 

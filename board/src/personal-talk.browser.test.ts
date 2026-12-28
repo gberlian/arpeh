@@ -85,6 +85,7 @@ test("a spoken conversation answers aloud, can be interrupted without losing a w
           await page.$eval("#chat-talk", (e) => (e as HTMLElement).hidden),
         ).toBe(true);
         await page.click("[data-tree-personal]");
+        await page.locator("[data-personal-view=text]").click();
         await page.waitForSelector("#chat-talk", { visible: true });
         await page.waitForSelector("#parallel-model:not(:disabled)");
         const status = () =>
@@ -108,7 +109,11 @@ test("a spoken conversation answers aloud, can be interrupted without losing a w
           wait(text, async () => !!(await status())?.includes(text));
         const chat = (text: string) =>
           wait("chat has " + text, () =>
-            page.$eval(".chat", (e, t) => e.textContent!.includes(t), text),
+            page.$eval(
+              "#parallel-log",
+              (e, t) => e.textContent!.includes(t),
+              text,
+            ),
           );
         const speak = (words: number[]) =>
           page.evaluate((n) => (window as any).speak(n), words);
@@ -159,7 +164,7 @@ test("a spoken conversation answers aloud, can be interrupted without losing a w
         await Bun.sleep(4500);
         expect(
           await page.$eval(
-            ".chat",
+            "#parallel-log",
             (e) => e.textContent!.split("w5").length - 1,
           ),
         ).toBe(1);
@@ -289,6 +294,7 @@ test("with the speech account low on credit the conversation goes on with the br
         await known;
         await page.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
         await page.click("[data-tree-personal]");
+        await page.locator("[data-personal-view=text]").click();
         await page.waitForSelector("#chat-talk", { visible: true });
         await page.waitForSelector("#parallel-model:not(:disabled)");
         const shows = (text: string) =>
@@ -302,7 +308,8 @@ test("with the speech account low on credit the conversation goes on with the br
           );
         const chat = (text: string) =>
           page.waitForFunction(
-            (t) => document.querySelector(".chat")!.textContent!.includes(t),
+            (t) =>
+              document.querySelector("#parallel-log")!.textContent!.includes(t),
             {},
             text,
           );
@@ -318,7 +325,11 @@ test("with the speech account low on credit the conversation goes on with the br
         await shows("browser recognition");
         await says("what is going on");
         await shows("Speaking");
-        await page.waitForFunction(() => (window as any).tracks.length === 1);
+        // The microphone that measured loudness beside the browser's recognition is closed; one listens for an interruption.
+        await page.waitForFunction(() => {
+          const states = (window as any).tracks.map((t: any) => t.readyState);
+          return states.join() === "ended,live";
+        });
         await Bun.sleep(400);
         const before = await page.evaluate(() => (window as any).heard.length);
         await page.evaluate(() => (window as any).loud());
@@ -328,17 +339,24 @@ test("with the speech account low on credit the conversation goes on with the br
           before,
         );
         await shows("Listening");
-        // The browser opens the microphone itself, so the board's own is let go.
-        expect(
-          await page.evaluate(() =>
-            (window as any).tracks.every((t: any) => t.readyState === "ended"),
-          ),
-        ).toBe(true);
+        // The browser opens the microphone itself, so the one that heard the interruption is let go.
+        const measuring = () =>
+          page.waitForFunction(() => {
+            const states = (window as any).tracks.map((t: any) => t.readyState);
+            return (
+              states.at(-1) === "live" &&
+              states.filter((s: string) => s === "live").length === 1
+            );
+          });
+        await page.waitForFunction(
+          () => (window as any).tracks[1].readyState === "ended",
+        );
         await says("w10");
         await chat("what is going on");
         await chat("You spoke over me.");
         // A noise while it thinks holds the question back for a moment and never loses it.
         await shows("Listening");
+        await measuring();
         const count = await page.evaluate(() => (window as any).tracks.length);
         await says("a slow question");
         await shows("Thinking");
@@ -355,7 +373,7 @@ test("with the speech account low on credit the conversation goes on with the br
         await chat("a slow question");
         expect(
           await page.$eval(
-            ".chat",
+            "#parallel-log",
             (e) => e.textContent!.split("a slow question").length - 1,
           ),
         ).toBe(1);
@@ -385,6 +403,9 @@ test("with the speech account low on credit the conversation goes on with the br
         await page.locator("#chat-talk").click();
         await page.waitForFunction(
           () => document.querySelector("#chat-talk")!.textContent === "Talk",
+        );
+        await page.waitForFunction(() =>
+          (window as any).tracks.every((t: any) => t.readyState === "ended"),
         );
         expect(fish.control.sockets.size).toBe(0);
         expect(errors).toEqual([]);

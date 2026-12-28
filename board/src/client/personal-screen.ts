@@ -1,0 +1,161 @@
+/** The personal agent fills both panes: a voice screen, or the text of the same conversation. Changing between them only
+ * changes what is shown; the conversation, the draft and the history stay where they are. */
+import type { createConversation } from "./conversation";
+import { mountVoiceShape } from "./voice-shape";
+
+type View = "voice" | "text";
+const VIEW = "arpeh-personal-view";
+const STATE = {
+  off: "Press to talk",
+  listening: "Listening",
+  thinking: "Thinking",
+  speaking: "Speaking",
+};
+const PRESS = {
+  off: "Start talking",
+  listening: "End the conversation",
+  thinking: "End the conversation",
+  speaking: "Interrupt",
+};
+/** The part of the dictation line that the large state already says. */
+const SAID =
+  /^(Listening|Speaking|Thinking…|Finishing dictation…|Starting microphone…)( · )?/;
+
+export function mountPersonalScreen(o: {
+  conversation: ReturnType<typeof createConversation>;
+  /** Whether speech can be recognised in this browser. */
+  canTalk(): boolean;
+  /** The dictation line and the message box of the chat. */
+  status: HTMLElement;
+  field: HTMLTextAreaElement;
+  /** The text has just come into sight. */
+  textShown(): void;
+}) {
+  const layout = document.getElementById("project-layout")!,
+    head = document.getElementById("personal-head")!,
+    stage = document.getElementById("voice-screen")!,
+    press = document.getElementById("voice-press") as HTMLButtonElement,
+    part = (name: string) => stage.querySelector<HTMLElement>(name)!,
+    shape = mountVoiceShape(
+      stage.querySelector("canvas")!,
+      o.conversation.levels,
+    );
+  document.querySelector(".project-top")!.append(head);
+  let open = false,
+    opening = false,
+    failed = "",
+    view: View = "voice";
+  try {
+    if (sessionStorage.getItem(VIEW) === "text") view = "text";
+  } catch {}
+
+  // A status line is read aloud when it changes, so it is only written when it does.
+  const write = (element: HTMLElement, text: string) => {
+    if (element.textContent !== text) element.textContent = text;
+  };
+  function paint() {
+    const mode = o.conversation.mode(),
+      line = o.status.hidden ? "" : o.status.textContent!,
+      starting = mode === "listening" && line.startsWith("Starting"),
+      caption = o.conversation.caption().text.trim();
+    // The browser's own recognition: its language, and whether the board's service was expected instead.
+    const browser = /^Listening · ([^·]+?)( · .+)?$/.exec(line);
+    let note = failed || line.replace(SAID, "");
+    if (browser && !failed)
+      note =
+        "This browser recognises your words, in " +
+        browser[1] +
+        "." +
+        (browser[2] ? " The speech service is not available." : "");
+    if (mode === "speaking") note = "Talk or press to interrupt";
+    if (mode === "off" && !note && !o.canTalk())
+      note = "This browser cannot recognise speech. Press to write instead.";
+    if (mode === "off" && !note && open && !opening && o.field.value.trim())
+      note = "Your unsent words are kept in Text.";
+    stage.dataset.mode = mode;
+    write(
+      part(".voice-state"),
+      failed
+        ? "The personal agent did not open"
+        : opening
+          ? "Opening…"
+          : starting
+            ? "Starting microphone…"
+            : STATE[mode],
+    );
+    write(
+      part(".voice-caption"),
+      mode === "off"
+        ? ""
+        : caption.length > 170
+          ? "…" + caption.slice(-170)
+          : caption,
+    );
+    write(part(".voice-note"), note.charAt(0).toUpperCase() + note.slice(1));
+    press.setAttribute("aria-label", PRESS[mode]);
+    press.title = PRESS[mode];
+    press.disabled = !open || opening;
+    shape.mode(starting ? "off" : mode);
+  }
+  function arrange() {
+    const voice = open && (opening || view === "voice");
+    layout.classList.toggle("personal-view", open);
+    layout.classList.toggle("voice-view", voice);
+    layout.classList.toggle("personal-opening", open && opening);
+    head.hidden = !open;
+    stage.hidden = !voice;
+    for (const button of head.querySelectorAll<HTMLElement>("button"))
+      button.setAttribute(
+        "aria-pressed",
+        String(button.dataset.personalView === view),
+      );
+    paint();
+    shape.visible(voice);
+  }
+  function focus() {
+    if (view === "voice") press.focus({ preventScroll: true });
+    else o.textShown();
+  }
+  function choose(next: View) {
+    view = next;
+    try {
+      sessionStorage.setItem(VIEW, next);
+    } catch {}
+    arrange();
+    focus();
+  }
+  head.addEventListener("click", (e) => {
+    const next = (e.target as Element).closest<HTMLElement>(
+      "[data-personal-view]",
+    )?.dataset.personalView as View | undefined;
+    if (next && next !== view) choose(next);
+  });
+  press.onclick = () => {
+    if (!o.conversation.on() && !o.canTalk()) return choose("text");
+    if (o.conversation.mode() === "speaking") o.conversation.interrupt();
+    else o.conversation.toggle();
+    paint();
+  };
+  new MutationObserver(paint).observe(o.status, {
+    childList: true,
+    characterData: true,
+    subtree: true,
+    attributes: true,
+  });
+  o.field.addEventListener("input", paint);
+  return {
+    /** `wait`: the screen is there already, its conversation is still being opened. */
+    show(on: boolean, wait = false) {
+      if (on === open && wait === opening) return;
+      open = on;
+      opening = wait;
+      failed = "";
+      arrange();
+    },
+    fail(message: string) {
+      failed = message;
+      paint();
+    },
+    focus,
+  };
+}

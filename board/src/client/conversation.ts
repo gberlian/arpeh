@@ -6,6 +6,7 @@ import {
   type DictationTarget,
 } from "./dictation";
 import { openMicrophone, type Microphone } from "./microphone";
+import { loudness, type VoiceLevels, type VoiceMode } from "./voice-shape";
 
 const SILENCE =
   "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
@@ -27,6 +28,26 @@ type Line = {
 /** Words held back by an interruption are sent after this long, also when nothing more was said. */
 const HELD = 2500;
 const join = (...parts: string[]) => parts.filter(Boolean).join(" ");
+const UNHEARD =
+  "This browser cannot recognise speech, so the conversation goes on in text.";
+
+/** How loud a voiced sentence is at each fiftieth of a second. Read from the sound itself, so playing it stays untouched. */
+async function loudnessOf(audio: string) {
+  const bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0)),
+    sound = await new OfflineAudioContext(1, 1, 24000).decodeAudioData(
+      bytes.buffer,
+    ),
+    wave = sound.getChannelData(0),
+    step = Math.round(sound.sampleRate / 50),
+    loud = new Float32Array(Math.ceil(wave.length / step));
+  for (let i = 0; i < loud.length; i++) {
+    const piece = wave.subarray(i * step, (i + 1) * step);
+    loud[i] = Math.sqrt(
+      piece.reduce((sum, x) => sum + x * x, 0) / piece.length,
+    );
+  }
+  return (seconds: number) => loud[Math.floor(seconds * 50)] ?? 0;
+}
 
 export function createConversation(o: {
   dictation: ReturnType<typeof createDictation>;
@@ -46,6 +67,11 @@ export function createConversation(o: {
   let pause: ReturnType<typeof setTimeout> | undefined,
     abort: AbortController | undefined;
   let guard: Guard | undefined, lineOver: (() => void) | undefined;
+  /** The microphone the words are heard with, and one that only measures loudness beside the browser's own recognition. */
+  let ear: Microphone | undefined, gauge: Microphone | undefined;
+  let talking = false,
+    agentLevel = () => 0,
+    caption = { agent: false, text: "" };
   /** The question being answered; whether its answer was heard; whether it was held back once and nothing was added, so a
    * noise does not hold it back again; whether the person went on while their last words were still being recognised. */
   let asked: { text: string; started: Promise<{ id: string }> } | undefined,
@@ -76,12 +102,30 @@ export function createConversation(o: {
       () => o.saved(),
       () => {},
     );
+  function unmeasure() {
+    gauge?.close();
+    gauge = undefined;
+  }
+  /** Only desktop Chromium lets a page measure the microphone while its own recognition listens. */
+  async function measure(mine: number) {
+    const agent = (navigator as { userAgentData?: { mobile: boolean } })
+      .userAgentData;
+    if (agent?.mobile !== false) return;
+    const opened = await openMicrophone(
+      () => {},
+      () => {},
+    ).catch(() => undefined);
+    if (mine !== run || !on) return opened?.close();
+    gauge = opened;
+  }
   function quiet() {
     run++;
     abort?.abort();
     player.pause();
     window.speechSynthesis?.cancel();
     lineOver?.();
+    talking = false;
+    unmeasure();
     guard?.close();
     guard = undefined;
     if (current) silence(current);
@@ -109,18 +153,19 @@ export function createConversation(o: {
     run++;
     clearTimeout(pause);
     if (held) pause = setTimeout(() => void answer(), HELD);
+    unmeasure();
     let used = false;
-    const target = o.target();
+    const mine = run,
+      target = o.target();
     o.dictation.toggle({
       ...target,
-      open:
-        taken &&
-        ((heard, lost) => {
-          used = true;
-          return taken.handOver(heard, lost);
-        }),
+      open: async (heard, lost) => {
+        used = true;
+        return (ear = await (taken?.handOver ?? openMicrophone)(heard, lost));
+      },
       written() {
         target.written?.();
+        caption = { agent: false, text: target.field.value };
         clearTimeout(pause);
         pause = setTimeout(() => void answer(), PAUSE);
       },
@@ -131,6 +176,9 @@ export function createConversation(o: {
     });
     // The browser's own recognition opens the microphone itself.
     if (!used) taken?.close();
+    if (!on) return;
+    if (!o.dictating()) return stop(UNHEARD);
+    if (!used) void measure(mine);
   }
   function take() {
     const taken = guard;
@@ -195,13 +243,24 @@ export function createConversation(o: {
   const play = (line: Line) =>
     new Promise<void>((done) => {
       lineOver = done;
+      agentLevel = () => 0;
       if (line.audio) {
+        void loudnessOf(line.audio).then(
+          (at) => {
+            if (lineOver === done) agentLevel = () => at(player.currentTime);
+          },
+          () => {},
+        );
         player.onended = player.onerror = () => done();
         player.src = "data:" + line.mime + ";base64," + line.audio;
         player.play().catch(() => done());
       } else if (window.speechSynthesis) {
         const words = new SpeechSynthesisUtterance(line.text);
         if (/[\u0400-\u04ff]/.test(line.text ?? "")) words.lang = "ru-RU";
+        // The browser's voice gives no sound to measure, only the moment each word begins.
+        let word = -1e9;
+        words.onboundary = () => (word = performance.now());
+        agentLevel = () => 0.1 * Math.exp((word - performance.now()) / 150);
         words.onend = words.onerror = () => done();
         window.speechSynthesis.speak(words);
       } else done();
@@ -217,6 +276,7 @@ export function createConversation(o: {
     // The browser's own recognition needs the microphone for itself until it is done.
     if (own) void watch(mine);
     await o.dictation.finish("", true);
+    if (mine === run) unmeasure();
     const before = held ? await held : "";
     closing = false;
     if (mine !== run) return;
@@ -235,6 +295,7 @@ export function createConversation(o: {
     const signal = (abort = new AbortController()).signal,
       started: Promise<{ id: string }> = o.post({ text });
     asked = { text, started };
+    caption = { agent: false, text };
     show("Thinking…");
     try {
       const { id } = await started;
@@ -256,10 +317,12 @@ export function createConversation(o: {
         if (line.over) break;
         next = get(n);
         next.catch(() => {});
-        spoke = true;
+        spoke = talking = true;
+        caption = { agent: true, text: line.text ?? "" };
         show("Speaking · talk to interrupt");
         await play(line);
         if (mine !== run) return;
+        talking = false;
         show("Thinking…");
       }
       current = "";
@@ -277,6 +340,7 @@ export function createConversation(o: {
     if (on) return stop();
     if (o.dictating()) o.dictation.cancel();
     on = true;
+    caption = { agent: false, text: "" };
     home = o.target();
     draft = home.field.value;
     if (draft) fill("");
@@ -291,5 +355,34 @@ export function createConversation(o: {
     if (document.hidden)
       stop("The conversation ended when you left this page.");
   });
-  return { toggle, stop, answer, on: () => on };
+  const mode = (): VoiceMode =>
+    !on
+      ? "off"
+      : talking
+        ? "speaking"
+        : o.dictating() && !closing
+          ? "listening"
+          : "thinking";
+  function levels(): VoiceLevels {
+    if (!on) return { you: 0, agent: 0 };
+    const you = Math.max(...[ear, gauge, guard].map((m) => m?.level() ?? 0));
+    return {
+      // What is left of the agent's own voice in the microphone is not the person.
+      you: talking && you <= LOUD ? 0 : loudness(you),
+      agent: talking ? loudness(agentLevel()) : 0,
+    };
+  }
+  return {
+    toggle,
+    stop,
+    answer,
+    on: () => on,
+    mode,
+    levels,
+    caption: () => caption,
+    /** Stops the agent's voice and listens. */
+    interrupt() {
+      if (talking) interrupt();
+    },
+  };
 }

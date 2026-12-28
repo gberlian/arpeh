@@ -4,7 +4,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { withTeam } from "./shared-chat-fixture.ts";
 
-test("the personal agent opens beside the page, keeps its own words and is another one for every person", async () => {
+test("the personal agent opens over the page, keeps its own words and is another one for every person", async () => {
   await withTeam(
     async ({
       owner,
@@ -56,7 +56,8 @@ test("the personal agent opens beside the page, keeps its own words and is anoth
       await page.click("[data-tree-personal]");
       await titled("Personal agent", true);
       expect(await words()).toBe("");
-      expect(page.url()).toBe(address);
+      expect(page.url()).toBe(address + "&personal=1");
+      await page.click("[data-personal-view=text]");
       await page.waitForSelector("#parallel-model:not(:disabled)");
       // The ChatGPT account of the test board cannot answer; its Claude account can.
       await Promise.all([
@@ -155,7 +156,7 @@ test("the personal agent opens beside the page, keeps its own words and is anoth
               .querySelector(".chat")!
               .textContent!.includes("how is it going?"),
         );
-        expect(home.url()).not.toContain("personal=");
+        expect(home.url()).toContain("personal=1");
         await home.close();
       }
       const his = prompts("how is it going?");
@@ -184,6 +185,7 @@ test("the personal agent opens beside the page, keeps its own words and is anoth
         hers.select("#parallel-model", claude),
       ]);
       await hers.waitForSelector("#parallel-model:not(:disabled)");
+      await hers.click("[data-personal-view=text]");
       await hers.type("#chat-text", "what is new for me?");
       await hers.keyboard.press("Enter");
       await hers.waitForFunction(() =>

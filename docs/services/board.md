@@ -215,7 +215,17 @@ An order is sent only with sentences the person really wrote:
 
 ![[../../board/src/harness/own-words.ts#notTheirs]]
 
-**Talk** in this chat starts a spoken conversation that lasts until it is pressed again. About 1.4 seconds without a new word end what the person says; speaking while the agent talks stops it:
+It fills both panes; the tree stays. The address carries `personal=1`, so Back, Forward and a reload return to it. **Voice** and **Text** only change what is shown, so a running conversation, the draft and the history stay:
+
+![[../../board/src/client/personal-screen.ts#mountPersonalScreen]]
+
+The rings follow measured loudness: the person's travels inward, the agent's outward. With reduced motion they light up in place:
+
+![[../../board/src/client/voice-shape.ts#mountVoiceShape]]
+
+![[../../board/src/client/voice-shape.ts#loudness]]
+
+The press in the middle, or **Talk** beside the message box, starts a spoken conversation; the microphone is never opened before that. It lasts until it is ended. About 1.4 seconds without a new word end what the person says; speaking while the agent talks stops it:
 
 ![[../../board/src/client/conversation.ts#createConversation]]
 

@@ -12,7 +12,12 @@ const WORKLET = `registerProcessor('pcm16', class extends AudioWorkletProcessor 
   }
 })`;
 
-export type Microphone = { rate: number; close(): void };
+export type Microphone = {
+  rate: number;
+  /** Root mean square of the last moment of sound; 0 once closed. */
+  level(): number;
+  close(): void;
+};
 
 /** Call it inside the press of the button: phones give the microphone and sound only there. */
 export async function openMicrophone(
@@ -26,8 +31,10 @@ export async function openMicrophone(
     context = new AudioContext();
   }
   void context.resume().catch(() => {});
-  let stream: MediaStream | undefined;
+  let stream: MediaStream | undefined,
+    open = true;
   const close = () => {
+    open = false;
     stream?.getTracks().forEach((track) => track.stop());
     void context.close().catch(() => {});
   };
@@ -70,10 +77,21 @@ export async function openMicrophone(
     node.port.onmessage = (event) => heard(new Uint8Array(event.data));
     const mute = now.createGain();
     mute.gain.value = 0;
-    source.connect(node).connect(mute).connect(now.destination);
+    const meter = now.createAnalyser();
+    meter.fftSize = 1024;
+    const wave = new Float32Array(meter.fftSize);
+    source.connect(meter).connect(node).connect(mute).connect(now.destination);
     for (const track of stream.getTracks())
       track.addEventListener("ended", lost);
-    return { rate: now.sampleRate, close };
+    return {
+      rate: now.sampleRate,
+      level() {
+        if (!open) return 0;
+        meter.getFloatTimeDomainData(wave);
+        return Math.sqrt(wave.reduce((sum, x) => sum + x * x, 0) / wave.length);
+      },
+      close,
+    };
   } catch (error) {
     close();
     throw error;
