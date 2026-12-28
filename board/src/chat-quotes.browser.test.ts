@@ -210,6 +210,33 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
     expect(place.words).toContain("Ship a < b first Then rest");
     expect(place.seen).toBe(true);
     await shot(page, "wide-original");
+    // The button stays beside the selected words while the chat scrolls.
+    const gaps = await page.evaluate(async () => {
+      const log = document.getElementById("parallel-log")!,
+        button = document.getElementById("quote-selection")!,
+        item = log.querySelector(".msg li")!,
+        wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+      item.scrollIntoView({ block: "center" });
+      getSelection()!.selectAllChildren(item);
+      await wait(600);
+      const gap = () =>
+        button.hidden
+          ? null
+          : Math.round(
+              button.getBoundingClientRect().top -
+                [...getSelection()!.getRangeAt(0).getClientRects()].at(-1)!
+                  .bottom,
+            );
+      const all = [gap()];
+      for (const by of [40, -40]) {
+        log.scrollTop += by;
+        await wait(150);
+        all.push(gap());
+      }
+      getSelection()!.removeAllRanges();
+      return all;
+    });
+    expect(gaps).toEqual([6, 6, 6]);
     const phone = await browser.newPage();
     phone.setDefaultTimeout(10000);
     await phone.setViewport({

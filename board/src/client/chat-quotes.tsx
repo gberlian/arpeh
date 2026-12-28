@@ -144,6 +144,11 @@ export function mountQuoteButton(
   let found: ChatQuote[] = [],
     held = false,
     timer: ReturnType<typeof setTimeout> | undefined;
+  // The selection's place within the messages, so scrolling moves the button without reading the selection again.
+  let first = 0,
+    end = 0,
+    right = 0,
+    tall = 0;
   const update = () => {
     const selection = getSelection();
     const range =
@@ -157,16 +162,25 @@ export function mountQuoteButton(
     button.hidden = !found.length;
     if (!range || button.hidden) return;
     const area = log.getBoundingClientRect(),
-      { width, height } = button.getBoundingClientRect();
-    const lines = [...range.getClientRects()].filter((r) => r.width > 0),
-      last = lines.at(-1) ?? area;
-    let left = last.right - width / 2,
-      top = last.bottom + 6;
+      lines = [...range.getClientRects()].filter((r) => r.width > 0),
+      last = lines.at(-1) ?? area,
+      from = area.top - log.scrollTop;
+    first = (lines[0] ?? area).top - from;
+    end = last.bottom - from;
+    right = last.right - area.left;
+    tall = log.scrollHeight;
+    place();
+  };
+  const place = () => {
+    const area = log.getBoundingClientRect(),
+      { width, height } = button.getBoundingClientRect(),
+      from = area.top - log.scrollTop;
+    let left = area.left + right - width / 2,
+      top = from + end + 6;
     if (matchMedia("(pointer: coarse)").matches) {
       left = area.left + (area.width - width) / 2;
       top = area.bottom - height - 12;
-    } else if (top + height > area.bottom)
-      top = (lines[0] ?? area).top - height - 6;
+    } else if (top + height > area.bottom) top = from + first - height - 6;
     const within = (value: number, low: number, high: number) =>
       Math.max(low, Math.min(value, high));
     button.style.left =
@@ -200,11 +214,19 @@ export function mountQuoteButton(
   document.addEventListener("selectionchange", () => {
     if (!held) soon(250);
   });
-  const move = () => {
+  log.addEventListener(
+    "scroll",
+    () => {
+      if (button.hidden) return;
+      // Messages were added or changed height, so the kept place no longer holds.
+      if (log.scrollHeight === tall) place();
+      else update();
+    },
+    { passive: true },
+  );
+  addEventListener("resize", () => {
     if (!button.hidden) update();
-  };
-  log.addEventListener("scroll", move, { passive: true });
-  addEventListener("resize", move);
+  });
   document.addEventListener("keydown", (event) => {
     if (button.hidden) return;
     if (event.key === "Escape") button.hidden = true;
