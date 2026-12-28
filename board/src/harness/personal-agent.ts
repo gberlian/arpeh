@@ -181,23 +181,25 @@ export function liveWork(root: string, workspaces: string[], now = Date.now()) {
             : []),
           ...[...projects].flatMap(([id, title]) => {
             const cards = boardTasks(root, ray, id);
-            return (["failing", "unbuilt"] as const).flatMap((state) => {
-              const some = cards
-                .filter((task) => taskLane(task) === state)
-                .map((task) => task.name || task.text.slice(0, 60));
-              return some.length
-                ? [
-                    "- Requirements, " +
-                      laneTitle(state).toLowerCase() +
-                      ", " +
-                      title +
-                      ": " +
-                      some.length +
-                      ", among them: " +
-                      some.slice(0, 4).join("; "),
-                  ]
-                : [];
-            });
+            return (["failing", "unbuilt", "unknown"] as const).flatMap(
+              (state) => {
+                const some = cards
+                  .filter((task) => taskLane(task) === state)
+                  .map((task) => task.name || task.text.slice(0, 60));
+                return some.length
+                  ? [
+                      "- Requirements, " +
+                        laneTitle(state).toLowerCase() +
+                        ", " +
+                        title +
+                        ": " +
+                        some.length +
+                        ", among them: " +
+                        some.slice(0, 4).join("; "),
+                    ]
+                  : [];
+              },
+            );
           }),
         ];
         return (
