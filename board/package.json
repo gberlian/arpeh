@@ -15,6 +15,7 @@
     "puppeteer-core": "^26.0.0",
     "sucrase": "3.35.1",
     "tradjs": "4.6.5",
+    "unpdf": "3.1.0",
     "voice-jsx-ai": "0.2.8",
     "zod": "4.6.7"
   },

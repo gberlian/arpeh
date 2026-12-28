@@ -35,6 +35,8 @@ export type DictationTarget = {
   open?: typeof openMicrophone;
   /** The recording is over, with the line that is shown. */
   ended?: (message: string) => void;
+  /** The page is only covered, by the window to choose a file: the recording goes on. */
+  covered?: () => boolean;
 };
 export type SpeechService = {
   state(): Promise<{ set: boolean; ready: boolean }>;
@@ -567,9 +569,10 @@ export function createDictation(
   document.addEventListener("input", edited);
   document.addEventListener("change", edited);
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden)
+    if (!document.hidden) {
+      if (!session) refresh();
+    } else if (!session?.target.covered?.())
       void finish("Dictation ended when you left this page.");
-    else refresh();
   });
   window.addEventListener("pagehide", () => cancel());
   languageChanged();

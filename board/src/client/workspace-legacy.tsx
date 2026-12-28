@@ -7320,6 +7320,7 @@ export async function mountWorkspaceLegacy({
   const chatAttachmentInput = document.getElementById("chat-image-file");
   const chatAttachButton = document.getElementById("chat-attach-image");
   const chatImageDrafts = document.getElementById("chat-image-drafts");
+  const voiceFilesNote = document.getElementById("voice-files-note");
   let legacyChatAttachments = false;
   let renderedDraftImages, renderedDraftSending;
   const imageFormats = CHAT_IMAGE_TYPES;
@@ -7339,11 +7340,17 @@ export async function mountWorkspaceLegacy({
     "application/octet-stream";
   const isChatPicture = (file) => imageFormats.includes(chatFileType(file));
   const canAttachImages = () =>
-    !personalOpen &&
+    !personalOpening &&
     (!!access || !TASK_BOARD || !!activeChat || legacyChatAttachments);
   function paintChatImages(state) {
     chatAttachButton.hidden = !canAttachImages();
     chatAttachButton.disabled = state.sending;
+    if (voiceFilesNote)
+      voiceFilesNote.textContent = state.error
+        ? state.status
+        : state.images?.length
+          ? "Goes with what you say next."
+          : "";
     if (
       renderedDraftImages === state.images &&
       renderedDraftSending === state.sending
@@ -7422,16 +7429,9 @@ export async function mountWorkspaceLegacy({
     state.images = undefined;
     for (const item of images || []) URL.revokeObjectURL(item.url);
   }
-  async function chatMessageFor(state, text, images, settings = {}) {
-    const quotes = state.sendingQuotes;
-    if (
-      state.retry?.message.text === text &&
-      state.retry.images === images &&
-      state.retry.quotes === state.sendingQuotes &&
-      state.retry.message.resumeTurnId === settings.resumeTurnId
-    )
-      return state.retry.message;
-    const encoded = await Promise.all(
+  /** Files as they are sent to the board. */
+  function encodeChatImages(images) {
+    return Promise.all(
       (images || []).map(
         ({ file }) =>
           new Promise((resolve, reject) => {
@@ -7450,6 +7450,17 @@ export async function mountWorkspaceLegacy({
           }),
       ),
     );
+  }
+  async function chatMessageFor(state, text, images, settings = {}) {
+    const quotes = state.sendingQuotes;
+    if (
+      state.retry?.message.text === text &&
+      state.retry.images === images &&
+      state.retry.quotes === state.sendingQuotes &&
+      state.retry.message.resumeTurnId === settings.resumeTurnId
+    )
+      return state.retry.message;
+    const encoded = await encodeChatImages(images);
     const message = {
       id: crypto.randomUUID(),
       text,
@@ -7460,36 +7471,49 @@ export async function mountWorkspaceLegacy({
     state.retry = { message, images, quotes };
     return message;
   }
-  chatAttachButton.onclick = () => chatAttachmentInput.click();
+  chatAttachButton.onclick = () => {
+    conversation.choosing(true);
+    chatAttachmentInput.click();
+  };
+  chatAttachmentInput.addEventListener("cancel", () =>
+    conversation.choosing(false),
+  );
   chatAttachmentInput.onchange = () => {
+    conversation.choosing(false);
     addChatImages(chatAttachmentInput.files);
     chatAttachmentInput.value = "";
   };
-  compose.addEventListener("dragover", (event) => {
-    if (!Array.from(event.dataTransfer?.types || []).includes("Files")) return;
-    event.preventDefault();
-    const acceptsFiles = canAttachImages() && !composerState().sending;
-    event.dataTransfer.dropEffect = acceptsFiles ? "copy" : "none";
-    compose.classList.toggle("image-drop", acceptsFiles);
-  });
-  compose.addEventListener("dragleave", (event) => {
-    if (!compose.contains(event.relatedTarget))
-      compose.classList.remove("image-drop");
-  });
-  compose.addEventListener("drop", (event) => {
-    compose.classList.remove("image-drop");
-    if (!Array.from(event.dataTransfer?.types || []).includes("Files")) return;
-    event.preventDefault();
-    addChatImages(event.dataTransfer.files);
-  });
-  chatText.addEventListener("paste", (event) => {
-    const files = Array.from(event.clipboardData?.files || []).filter((file) =>
-      chatFileType(file)?.startsWith("image/"),
-    );
-    if (!files.length) return;
-    event.preventDefault();
-    addChatImages(files);
-  });
+  // Files can be dropped or pasted on the message box and on the voice screen.
+  for (const area of [compose, document.getElementById("voice-screen")]) {
+    if (!area) continue;
+    area.addEventListener("dragover", (event) => {
+      if (!Array.from(event.dataTransfer?.types || []).includes("Files"))
+        return;
+      event.preventDefault();
+      const acceptsFiles = canAttachImages() && !composerState().sending;
+      event.dataTransfer.dropEffect = acceptsFiles ? "copy" : "none";
+      area.classList.toggle("image-drop", acceptsFiles);
+    });
+    area.addEventListener("dragleave", (event) => {
+      if (!area.contains(event.relatedTarget))
+        area.classList.remove("image-drop");
+    });
+    area.addEventListener("drop", (event) => {
+      area.classList.remove("image-drop");
+      if (!Array.from(event.dataTransfer?.types || []).includes("Files"))
+        return;
+      event.preventDefault();
+      addChatImages(event.dataTransfer.files);
+    });
+    area.addEventListener("paste", (event) => {
+      const files = Array.from(event.clipboardData?.files || []).filter(
+        (file) => chatFileType(file)?.startsWith("image/"),
+      );
+      if (!files.length) return;
+      event.preventDefault();
+      addChatImages(files);
+    });
+  }
   function chatImagesHtml(images) {
     if (!images?.length) return "";
     return (
@@ -7498,8 +7522,9 @@ export async function mountWorkspaceLegacy({
         .map((image) => {
           const href =
             image.url ||
-            "/api/rays/" +
-              encodeURIComponent(RAY) +
+            (personalOpen
+              ? "/api/personal"
+              : "/api/rays/" + encodeURIComponent(RAY)) +
               "/chat-images/" +
               encodeURIComponent(image.file);
           if (!/\.(png|jpg|gif|webp)$/.test(image.file))
@@ -7606,6 +7631,19 @@ export async function mountWorkspaceLegacy({
       if (!r.ok) throw Error(data.error || "The board did not answer.");
       return data;
     },
+    files: () => {
+      const state = composerState(),
+        images = state.images;
+      if (!personalOpen || !images?.length) return;
+      return {
+        images: encodeChatImages(images),
+        sent() {
+          clearSentImages(state, images);
+          state.retry = null;
+          paintComposer();
+        },
+      };
+    },
     saved: () => {
       if (personalOpen) void loadParallelChat();
     },
@@ -7615,6 +7653,8 @@ export async function mountWorkspaceLegacy({
     ? null
     : mountPersonalScreen({
         conversation,
+        attach: chatAttachButton,
+        drafts: chatImageDrafts,
         canTalk: dictation.available,
         status: dictationStatus,
         field: chatText,

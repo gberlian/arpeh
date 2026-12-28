@@ -1,5 +1,6 @@
 /** Owner 21 Dec: a workspace agent (or a project agent in a turn the owner started) sends requests to another workspace,
  * on this Mac or on the server board reached through the SSH bridge, and reads that workspace's board and replies. */
+import { sentImages, type ChatImageUpload } from "./chat-images.ts";
 import { withQuotes } from "../chat-quote-text.ts";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -74,6 +75,8 @@ export const ranOn = (c: { model?: string; effort?: any }) =>
     : " Runs on the chat's own model.";
 export { remoteBoards, type RemoteBoard } from "../remote-boards.ts";
 type Deps = {
+  /** Files that go with the message; the receiving chat gets its own copy. */
+  files?: ChatImageUpload[];
   /** The teammate who sends; without it the message is the owner's. */
   from?: { by: string; author: string };
   remotes?: RemoteBoard[];
@@ -88,7 +91,10 @@ export async function remoteJson(
 ) {
   const r = await fetch(url + route, {
     ...init,
-    signal: AbortSignal.timeout(TIMEOUT),
+    // Attached files need longer than words.
+    signal: AbortSignal.timeout(
+      TIMEOUT + Math.ceil(String(init.body ?? "").length / 500),
+    ),
   });
   const data = (await r.json().catch(() => ({}))) as any;
   if (!r.ok)
@@ -253,6 +259,7 @@ export async function sendToWorkspace(
       turnId,
       choice,
       deps.from,
+      deps.files,
     );
     return (
       "Sent to " +
@@ -272,7 +279,8 @@ export async function sendToWorkspace(
     );
   }
   const { board } = where,
-    ws = encodeURIComponent(workspace);
+    ws = encodeURIComponent(workspace),
+    attached = deps.files?.length ? { images: sentImages(deps.files) } : {};
   const wanted: { once?: boolean; model?: string; effort?: string } =
     typeof args.model === "string" && args.model.trim()
       ? {
@@ -294,7 +302,7 @@ export async function sendToWorkspace(
       board,
       workspace,
       "/api/rays/" + ws + "/projects/" + project.id + "/chat",
-      { id: turnId, text: message, queue: true, ...wanted },
+      { id: turnId, text: message, queue: true, ...wanted, ...attached },
     );
     target = project.title;
     href =
@@ -311,7 +319,7 @@ export async function sendToWorkspace(
       board,
       workspace,
       "/api/rays/" + ws + "/chats/" + agent.id,
-      { id: turnId, text: message, queue: true, ...wanted },
+      { id: turnId, text: message, queue: true, ...wanted, ...attached },
     );
     target = "workspace agent";
     href = board.url + "/board/p/" + ws + "#turn-" + turnId;

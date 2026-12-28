@@ -1,6 +1,7 @@
 /** The spoken side of the personal agent. A quick model answers from the live state and every sentence is voiced as soon as
  * it is complete. What needs a tool goes to the regular agent of the same chat, and its reply is voiced when it is there.
  * Both appear as text in that chat. */
+import { parseChatImages, type ChatImageUpload } from "./chat-images.ts";
 import { withoutReplies } from "../reply-embed-ref.ts";
 import { randomUUID } from "node:crypto";
 import {
@@ -48,7 +49,7 @@ const ROLE = [
   "Say what is happening only from the live state below. Say plainly when it does not tell.",
   WHOLE_PICTURE,
   CONVERSATION,
-  "You have no tools here. When the person gives an order to start, change, send, remember or look up something, or asks what is going on, which replies are new or unread, what was concluded about something, or what the live state cannot answer, including any question about the outside world, begin with the word PASS and then say in one short sentence that you are looking at it. Changing a page, a text or a feature is ordinary work. Only when something would be deleted for good, sent to people or paid for, say instead that you check first what it would touch, never that you will do it; once they have said yes to exactly that, say only that you are passing it on. The regular agent then does it with its tools. A thought is never passed on. Never claim that something is done.",
+  "You have no tools here. When the person gives an order to start, change, send, remember or look up something, or asks what is going on, which replies are new or unread, what was concluded about something, what stands in a file they attached, or what the live state cannot answer, including any question about the outside world, begin with the word PASS and then say in one short sentence that you are looking at it. Changing a page, a text or a feature is ordinary work. Only when something would be deleted for good, sent to people or paid for, say instead that you check first what it would touch, never that you will do it; once they have said yes to exactly that, say only that you are passing it on. The regular agent then does it with its tools. A thought is never passed on. Never claim that something is done.",
 ].join(NL + NL);
 
 type Line = { text: string; voice: Promise<{ audio?: string; mime?: string }> };
@@ -214,6 +215,11 @@ function recent(dir: string) {
       (turn) =>
         "Person: " +
         turn.text.slice(0, 600) +
+        (turn.images?.length
+          ? " (attached: " +
+            turn.images.map((file: { name: string }) => file.name).join(", ") +
+            ")"
+          : "") +
         NL +
         "You: " +
         turn.answer.slice(0, 600),
@@ -221,7 +227,13 @@ function recent(dir: string) {
     .join(NL);
 }
 
-async function answer(talk: Talk, id: string, folder: string, text: string) {
+async function answer(
+  talk: Talk,
+  id: string,
+  folder: string,
+  text: string,
+  uploads: ChatImageUpload[],
+) {
   const at = new Date().toISOString(),
     root = personalRoot(),
     chat = await ensurePersonalAgent(folder),
@@ -229,7 +241,8 @@ async function answer(talk: Talk, id: string, folder: string, text: string) {
     file = path.join(dir, "turns", id + ".json");
   let rest = "",
     first = true,
-    passed = false;
+    // Only the regular agent can open files.
+    passed = uploads.length > 0;
   const take = (ended: boolean) => {
     const cut = sentences(rest, ended);
     rest = cut.rest;
@@ -244,27 +257,38 @@ async function answer(talk: Talk, id: string, folder: string, text: string) {
       speak(talk, line);
     }
   };
-  const system = [
-    ROLE,
-    "# What you remember" +
-      NL +
-      readChatMemory(root, folder, chat.id).slice(0, 6000),
-    "# The conversation so far" + NL + recent(dir),
-    earlierWords(folder, text),
-    "# Live state of the boards" + NL + (await liveState(folder)),
-    languageLine(folder, text),
-  ].join(NL + NL);
-  const model = await ask(folder, system, text, talk.stop.signal, (piece) => {
-    rest += piece;
-    take(false);
-  });
-  talk.stop.signal.throwIfAborted();
-  take(true);
+  const system = async () =>
+    [
+      ROLE,
+      "# What you remember" +
+        NL +
+        readChatMemory(root, folder, chat.id).slice(0, 6000),
+      "# The conversation so far" + NL + recent(dir),
+      earlierWords(folder, text),
+      "# Live state of the boards" + NL + (await liveState(folder)),
+      languageLine(folder, text),
+    ].join(NL + NL);
+  let model = QUICK;
+  if (!passed) {
+    model = await ask(
+      folder,
+      await system(),
+      text,
+      talk.stop.signal,
+      (piece) => {
+        rest += piece;
+        take(false);
+      },
+    );
+    talk.stop.signal.throwIfAborted();
+    take(true);
+  }
   if (passed) {
     talk.passed = true;
     queueProjectChat(root, folder, chat.id, {
       id,
       text,
+      uploads,
       queue: true,
       ...signedBy(folder),
     });
@@ -341,6 +365,7 @@ export async function handleTalk(
     stop?: unknown;
     drop?: unknown;
     heard?: unknown;
+    images?: unknown;
   };
   if (typeof body.text === "string") {
     const text = body.text.trim();
@@ -349,9 +374,20 @@ export async function handleTalk(
         { error: "Say up to 16,000 characters." },
         { status: 400 },
       );
+    let uploads: ChatImageUpload[];
+    try {
+      uploads = parseChatImages(body.images);
+    } catch (error) {
+      return Response.json(
+        { error: (error as Error).message },
+        { status: 400 },
+      );
+    }
     const id = randomUUID(),
       talk: Talk = {
         person: folder,
+        // From here the files are the regular agent's: words added later never take them back.
+        passed: uploads.length > 0,
         lines: [],
         over: false,
         error: "",
@@ -359,7 +395,7 @@ export async function handleTalk(
         device: deviceOf(req.headers.get("user-agent") ?? ""),
       };
     talks.set(id, talk);
-    void answer(talk, id, folder, text)
+    void answer(talk, id, folder, text, uploads)
       .catch((error) => {
         if (!talk.stop.signal.aborted)
           talk.error =

@@ -221,6 +221,16 @@ An order is sent only with sentences the person really wrote:
 
 ![[../../board/src/harness/own-words.ts#notTheirs]]
 
+Files attached in this conversation open only for the person it belongs to. The personal agent has no shell, so it reads them with a tool of its own: text, PDF, Word, Excel, PowerPoint and the files of a zip archive. Pictures are shown to the model:
+
+![[../../board/src/harness/personal-files.ts#readKept]]
+
+A task takes along the files it names. The receiving chat, also one on a connected board, gets its own copy:
+
+![[../../board/src/harness/personal-files.ts#filesToSend]]
+
+A file added on the voice screen waits there and goes with the next spoken words. The window to choose a file does not end the conversation, although it covers the page on a phone. Spoken words that come with a file go to the regular agent, because the quick one cannot open files.
+
 It fills both panes; the tree stays. The address carries `personal=1`, so Back, Forward and a reload return to it. **Voice** and **Text** only change what is shown, so a running conversation, the draft and the history stay:
 
 ![[../../board/src/client/personal-screen.ts#mountPersonalScreen]]
@@ -578,7 +588,7 @@ A source reference never opens a dot-folder (.git, .board, .env), with one excep
 
 ## Files attached in a chat
 
-Every chat accepts up to four files (32 MB together, 8 MB for one picture): the owner's chat, a whole-workspace teammate's chat and a project-only teammate's chat. Each file is checked and saved under its own extension; a picture's bytes must match its type.
+Every chat accepts up to four files (32 MB together, 8 MB for one picture): the owner's chat, a whole-workspace teammate's chat, a project-only teammate's chat and the conversation with the personal agent. Each file is checked and saved under its own extension; a picture's bytes must match its type.
 
 ![[../../board/src/harness/chat-images.ts#parseChatImages]]
 

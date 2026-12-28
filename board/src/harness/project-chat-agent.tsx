@@ -1,4 +1,5 @@
 // @jsxImportSource jsx-ai
+import { fileList } from "./personal-files.ts";
 import { askBoard, isolated } from "../approved-services.ts";
 import {
   earlierWords,
@@ -1146,10 +1147,13 @@ if (import.meta.main) {
       const message = personal
         ? [
             written,
+            fileList(ray),
             earlierWords(ray),
             "# Live state of the boards\n" + (await liveState(ray)),
             languageLine(ray),
-          ].join("\n\n")
+          ]
+            .filter(Boolean)
+            .join("\n\n")
         : // Deep in the instructions it lost to the chat's earlier replies, so it stands beside the newest message.
           [written, "# Your level (from the board)\n" + levelLine(chat)].join(
             "\n\n",

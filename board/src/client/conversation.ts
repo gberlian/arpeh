@@ -89,6 +89,8 @@ export function createConversation(o: {
   dictating(): boolean;
   button: HTMLButtonElement;
   post(body: object, signal?: AbortSignal): Promise<any>;
+  /** Files that wait to go with the next words; `sent` takes them off the screen once the board has them. */
+  files?(): { images: Promise<object[]>; sent(): void } | undefined;
   /** The chat has a new message. */
   saved(): void;
 }) {
@@ -123,6 +125,34 @@ export function createConversation(o: {
     earless = false;
   /** Browsers may drop an utterance nobody refers to, and its end is then never told. */
   let utterance: SpeechSynthesisUtterance | undefined;
+
+  /** The window to choose files is open. On a phone it covers the page, which is not leaving it, and what was said waits
+   * for the file. Not every browser tells that it was closed, so a return to the page ends it too, a little later. */
+  let picking = false,
+    picked: ReturnType<typeof setTimeout> | undefined;
+  const sendSoon = (wait: number) => {
+    clearTimeout(pause);
+    pause = setTimeout(() => {
+      if (!picking) void answer();
+    }, wait);
+  };
+  function choosing(open: boolean) {
+    clearTimeout(picked);
+    if (open) {
+      picking = on;
+      return;
+    }
+    if (!picking) return;
+    picking = false;
+    if (on && o.dictating() && (held || o.target().field.value.trim()))
+      sendSoon(PAUSE);
+  }
+  const returned = () => {
+    if (!picking) return;
+    clearTimeout(picked);
+    picked = setTimeout(() => choosing(false), 3000);
+  };
+  window.addEventListener("focus", returned);
 
   const fill = (text: string) => {
     const { field } = o.target();
@@ -222,7 +252,7 @@ export function createConversation(o: {
     if (!on || o.dictating()) return taken?.close();
     run++;
     clearTimeout(pause);
-    if (held) pause = setTimeout(() => void answer(), HELD);
+    if (held) sendSoon(HELD);
     else if (waiting) awaitWords();
     unmeasure();
     let used = false;
@@ -242,9 +272,9 @@ export function createConversation(o: {
           waiting = undefined;
         }
         caption = { agent: false, text: target.field.value };
-        clearTimeout(pause);
-        pause = setTimeout(() => void answer(), PAUSE);
+        sendSoon(PAUSE);
       },
+      covered: () => picking,
       // Ended by itself: typed over, left alone, or without a microphone.
       ended(message) {
         if (!closing) stop(message);
@@ -627,12 +657,16 @@ export function createConversation(o: {
     if (!own) void watch(mine);
     spoke = false;
     deaf = !words;
-    const started: Promise<{ id: string }> = o.post({ text });
+    const files = o.files?.(),
+      started: Promise<{ id: string }> = files
+        ? files.images.then((images) => o.post({ text, images }))
+        : o.post({ text });
     asked = { text, started };
     caption = { agent: false, text };
     show("Thinking…");
     try {
       const { id } = await started;
+      files?.sent();
       if (mine !== run) {
         if (!on) silence(id);
         return;
@@ -684,8 +718,8 @@ export function createConversation(o: {
     listen();
   }
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden)
-      stop("The conversation ended when you left this page.");
+    if (!document.hidden) returned();
+    else if (!picking) stop("The conversation ended when you left this page.");
   });
   const mode = (): VoiceMode =>
     !on
@@ -708,6 +742,8 @@ export function createConversation(o: {
     toggle,
     stop,
     answer,
+    /** The person opens the window to choose files, or it has closed. */
+    choosing,
     on: () => on,
     mode,
     levels,

@@ -460,8 +460,9 @@ function toolImages(
   if (end.images?.length)
     return end.images.map((image) => ({
       src:
-        "/api/rays/" +
-        encodeURIComponent(ray) +
+        (isPersonal(root)
+          ? "/api/personal"
+          : "/api/rays/" + encodeURIComponent(ray)) +
         "/chat-images/" +
         encodeURIComponent(image.file),
       name: image.name,
@@ -3163,15 +3164,18 @@ export function sendToChat(
   turnId?: string,
   choice: { model?: string; effort?: ThinkingEffort } = {},
   from: { by?: string; author?: string; byOwner?: boolean } = {},
+  uploads: ChatImageUpload[] = [],
 ): "started" | "queued" {
   const chat = getProjectChat(root, ray, id);
   const snapshot =
     turnId && !choice.model ? chatConfig(root, ray, chat) : choice;
   const dir = directory(root, ray, id);
   mkdirSync(queuedDir(dir), { recursive: true });
+  const images = saveChatImages(root, ray, uploads);
   save(path.join(queuedDir(dir), queueName(randomUUID())), {
     text,
     at: new Date().toISOString(),
+    ...(images.length ? { images } : {}),
     ...(from.by
       ? { by: from.by, author: from.author }
       : from.byOwner
@@ -3568,7 +3572,8 @@ export async function runProjectChatTurn(
       conflictNote(readMerges(dir)) +
       outsideCommitsSection(outside) +
       request +
-      chatFileNote(root, ray, turn.images) +
+      // The personal agent has no shell: it gets the list of files and a tool that reads them.
+      (isPersonal(root) ? "" : chatFileNote(root, ray, turn.images)) +
       repliesForAgent(
         reader.root,
         (turn.continuedFrom && original ? original : turn).text,

@@ -52,7 +52,7 @@ export const MAX_CHAT_IMAGE_JSON =
 export const CHAT_IMAGE_ROUTE =
   /^\/api\/rays\/([a-z0-9-]+)\/chat-images\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.[a-z0-9]{1,8})$/;
 export const CHAT_IMAGE_SEND_ROUTE =
-  /^\/api\/(?:rays\/[a-z0-9-]+\/(?:chat|chats\/[a-z0-9-]+|projects\/[a-z0-9-]+\/chat)|board\/project\/[a-z0-9-]+\/chat|team\/project)$/;
+  /^\/api\/(?:personal\/(?:talk|chats\/[a-z0-9-]+)|rays\/[a-z0-9-]+\/(?:chat|chats\/[a-z0-9-]+|projects\/[a-z0-9-]+\/chat)|board\/project\/[a-z0-9-]+\/chat|team\/project)$/;
 export class ChatImageError extends Error {
   readonly status = 400;
 }
@@ -158,6 +158,29 @@ export function discardChatImages(
   for (const image of images)
     rmSync(path.join(imageDirectory(root, ray), image.file), { force: true });
 }
+
+/** A saved file as an upload again, so that it can go with a task into another chat. */
+export function savedUpload(
+  root: string,
+  ray: string,
+  image: ChatImage,
+): ChatImageUpload {
+  return {
+    name: image.name,
+    hash: image.hash,
+    ext: path.extname(image.file).slice(1),
+    bytes: readFileSync(path.join(imageDirectory(root, ray), image.file)),
+  };
+}
+
+/** Files in the form a board's page sends them, for a message to another board. */
+export const sentImages = (uploads: readonly ChatImageUpload[]) =>
+  uploads.map(({ name, ext, bytes }) => ({
+    name,
+    mimeType:
+      ext in formats ? formats[ext as Format].mime : "application/octet-stream",
+    data: bytes.toString("base64"),
+  }));
 
 export function chatImageAttachments(
   root: string,

@@ -1,5 +1,5 @@
 /** The personal agent's own screen: its heading with the switch between voice and text, and the voice screen. */
-export const PERSONAL_SCREEN = `<div class="personal-head" id="personal-head" hidden><strong>Personal agent</strong><div class="personal-switch" role="group" aria-label="Conversation view"><button type="button" data-personal-view="voice" aria-pressed="true">Voice</button><button type="button" data-personal-view="text" aria-pressed="false">Text</button></div></div><div class="voice-screen" id="voice-screen" data-mode="off" hidden><div class="voice-shape"><canvas aria-hidden="true"></canvas><button type="button" id="voice-press" aria-label="Start talking" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><g class="voice-mic"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></g><rect class="voice-end" x="7" y="7" width="10" height="10" rx="1.5"/><path class="voice-pause" d="M9 7v10M15 7v10"/></svg></button></div><p class="voice-state" role="status"></p><p class="voice-caption" data-no-translate></p><p class="voice-note"></p></div>`;
+export const PERSONAL_SCREEN = `<div class="personal-head" id="personal-head" hidden><strong>Personal agent</strong><div class="personal-switch" role="group" aria-label="Conversation view"><button type="button" data-personal-view="voice" aria-pressed="true">Voice</button><button type="button" data-personal-view="text" aria-pressed="false">Text</button></div></div><div class="voice-screen" id="voice-screen" data-mode="off" hidden><div class="voice-shape"><canvas aria-hidden="true"></canvas><button type="button" id="voice-press" aria-label="Start talking" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><g class="voice-mic"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></g><rect class="voice-end" x="7" y="7" width="10" height="10" rx="1.5"/><path class="voice-pause" d="M9 7v10M15 7v10"/></svg></button></div><p class="voice-state" role="status"></p><p class="voice-caption" data-no-translate></p><p class="voice-note"></p><div class="voice-files"><p id="voice-files-note" role="status"></p></div></div>`;
 
 export const PERSONAL_SCREEN_CSS = `
 :is(.personal-head,.voice-screen)[hidden] { display:none !important; }
@@ -16,7 +16,7 @@ export const PERSONAL_SCREEN_CSS = `
 .board-tree:has(.tree-personal[aria-pressed=true]) .tree-row.on { background:none; box-shadow:none; }
 .voice-screen { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; align-items:center; padding:12px 20px 20px; background:var(--ink); text-align:center; }
 .voice-screen::before, .voice-screen::after { content:""; flex:1; }
-.voice-shape { position:relative; flex:none; width:max(200px,min(100%,660px,calc(100dvh - 270px))); aspect-ratio:1; }
+.voice-shape { position:relative; flex:none; width:max(200px,min(100%,660px,calc(100dvh - 340px))); aspect-ratio:1; }
 .voice-shape canvas { display:block; width:100%; height:100%; }
 .voice-shape #voice-press { position:absolute; inset:0; margin:auto; display:grid; place-items:center; width:max(60px,18%); height:auto; min-height:0; aspect-ratio:1; padding:0; border:0; border-radius:50%; background:var(--text); color:var(--ink); cursor:pointer; }
 #voice-press:hover { opacity:.88; } #voice-press:disabled { opacity:.45; cursor:default; }
@@ -29,4 +29,13 @@ export const PERSONAL_SCREEN_CSS = `
 .voice-screen[data-mode=listening] .voice-state { color:var(--done); } .voice-screen[data-mode=speaking] .voice-state { color:var(--busy); }
 .voice-screen .voice-caption { min-height:3em; margin-top:8px; font-size:calc(18px * var(--font-scale)); line-height:1.5; color:var(--soft); }
 .voice-screen .voice-note { min-height:1.5em; margin-top:6px; font-size:calc(15px * var(--font-scale)); line-height:1.5; color:var(--mute); }
+.voice-screen:has(.chat-image-draft) .voice-shape { width:max(180px,min(100%,660px,calc(100dvh - 430px))); }
+.voice-files { flex:none; display:flex; flex-direction:column; align-items:center; gap:8px; margin-top:10px; max-width:100%; }
+.voice-files .chat-image-drafts { order:-1; justify-content:center; padding:0; }
+.voice-files .chat-image-drafts[hidden], .voice-files p:empty { display:none; }
+.voice-files p { font-size:calc(15px * var(--font-scale)); line-height:1.5; color:var(--soft); }
+.voice-files #chat-attach-image:not([hidden]) { display:grid; place-items:center; width:44px; height:44px; padding:0; border:1px solid var(--rule); border-radius:50%; background:none; color:var(--text); font-size:24px; line-height:1; cursor:pointer; }
+.voice-files #chat-attach-image:hover { background:var(--card); }
+.voice-files #chat-attach-image:focus-visible { outline:3px solid var(--done); outline-offset:3px; }
+.voice-screen.image-drop { outline:2px dashed var(--done); outline-offset:-8px; }
 `;

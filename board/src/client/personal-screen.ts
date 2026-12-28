@@ -25,6 +25,9 @@ export function mountPersonalScreen(o: {
   conversation: ReturnType<typeof createConversation>;
   /** Whether speech can be recognised in this browser. */
   canTalk(): boolean;
+  /** The message box's own attach button and waiting files; the voice screen borrows them while it is shown. */
+  attach: HTMLElement;
+  drafts: HTMLElement;
   /** The dictation line and the message box of the chat. */
   status: HTMLElement;
   field: HTMLTextAreaElement;
@@ -40,6 +43,11 @@ export function mountPersonalScreen(o: {
       stage.querySelector("canvas")!,
       o.conversation.levels,
     );
+  const borrowed = [o.drafts, o.attach].map((element) => {
+    const home = document.createComment("");
+    element.before(home);
+    return { element, home };
+  });
   const bar = document.querySelector(".project-top")!;
   let open = false,
     opening = false,
@@ -110,6 +118,10 @@ export function mountPersonalScreen(o: {
     if (!open) head.remove();
     else if (head.parentElement !== bar) bar.append(head);
     stage.hidden = !voice;
+    const box = part(".voice-files");
+    for (const { element, home } of borrowed)
+      if (voice && element.parentElement !== box) box.append(element);
+      else if (!voice && element.parentElement === box) home.after(element);
     for (const button of head.querySelectorAll<HTMLElement>("button"))
       button.setAttribute(
         "aria-pressed",
