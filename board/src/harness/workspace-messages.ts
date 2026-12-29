@@ -1,5 +1,6 @@
 /** Owner 21 Dec: a workspace agent (or a project agent in a turn the owner started) sends requests to another workspace,
  * on this Mac or on the server board reached through the SSH bridge, and reads that workspace's board and replies. */
+import { placeQuery } from "./card-messages.ts";
 import { statSync } from "node:fs";
 import {
   MAX_CHAT_IMAGE_BYTES,
@@ -324,7 +325,7 @@ export async function sendToWorkspace(
         );
         chatId = found.chat;
         target += " · " + cardName(found.card);
-        href += "&card=" + found.card.id;
+        href += placeQuery(found.card.id);
         if (found.made) made = newCard(cardName(found.card));
       } else chatId = (await enableDeliveryAgent(root, workspace, project)).id;
       href += "#turn-" + turnId;
@@ -413,7 +414,7 @@ export async function sendToWorkspace(
       ws +
       "?project=" +
       project.id +
-      (found ? "&card=" + found.card.id : "") +
+      (found ? placeQuery(found.card.id) : "") +
       "#turn-" +
       turnId;
   } else {

@@ -1,5 +1,6 @@
 /** Owner 26 Dec: the board's left side is one tree of every workspace the person can open, its projects and their
  * requirement cards. The page polls this small list instead of every workspace's whole board. */
+import { itemId, projectItems } from "./project-items.ts";
 import { boardTasks } from "./board-tasks.ts";
 import type { TreeChat, TreeWorkspace } from "./board-tree-types.ts";
 import { taskLane } from "./card-lane.ts";
@@ -35,7 +36,9 @@ function otherChats(
       String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")),
     )
     .filter((chat) => {
-      const card = chat.topic?.card;
+      const card = chat.topic?.item
+        ? itemId(chat.topic.item)
+        : chat.topic?.card;
       if (!card || !cards.has(card) || opened.has(card)) return true;
       opened.add(card);
       return false;
@@ -45,6 +48,16 @@ function otherChats(
       title: chat.title,
       ...light(!!chat.running),
     }));
+}
+
+/** A project whose files cannot be read keeps its row and its commands. */
+function itemsOf(root: string, ray: string, project: string) {
+  try {
+    return projectItems(root, ray, project);
+  } catch (error) {
+    console.error("Artifacts and documents of " + project + ":", error);
+    return [];
+  }
 }
 
 function buildBranch(root: string, ray: string): Branch {
@@ -84,7 +97,28 @@ function buildBranch(root: string, ray: string): Branch {
             lane: taskLane(task),
             ...light(running.some((chat) => chat.topic?.card === task.id)),
           }));
-        const other = otherChats(own, new Set(cards.map((card) => card.id)));
+        const about = (chat: (typeof chats)[number], id: string) =>
+          !!chat.topic?.item && itemId(chat.topic.item) === id;
+        const items = itemsOf(root, ray, project.id).map((item) => ({
+          id: itemId(item),
+          kind: item.kind,
+          name: item.name,
+          ...light(
+            running.some(
+              (chat) =>
+                chat.projectId === project.id && about(chat, itemId(item)),
+            ),
+          ),
+        }));
+        for (const { id } of items)
+          opens(
+            project.id + "/" + id,
+            own.find((chat) => about(chat, id)),
+          );
+        const other = otherChats(
+          own,
+          new Set([...cards, ...items].map((item) => item.id)),
+        );
         for (const { id } of cards)
           opens(
             id,
@@ -100,6 +134,7 @@ function buildBranch(root: string, ray: string): Branch {
           title: project.title,
           ...light(running.some((chat) => chat.projectId === project.id)),
           cards,
+          items,
           ...(other.length ? { chats: other } : {}),
         };
       })
@@ -140,6 +175,10 @@ function forPerson({ replies, ...branch }: Branch, marks: ReadMarks) {
       ...project,
       ...news(project.id),
       cards: project.cards.map((card) => ({ ...card, ...news(card.id) })),
+      items: project.items?.map((item) => ({
+        ...item,
+        ...news(project.id + "/" + item.id),
+      })),
       ...(project.chats
         ? {
             chats: project.chats.map((chat) => ({ ...chat, ...news(chat.id) })),

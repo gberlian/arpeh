@@ -1,3 +1,4 @@
+import { findProjectItem, itemId, type ItemRef } from "../project-items.ts";
 import { serviceCommand } from "../approved-services.ts";
 import { processBirth, replyRuns } from "../process-identity.ts";
 import { withQuotes, type ChatQuote } from "../chat-quote-text.ts";
@@ -160,6 +161,8 @@ type Card = {
 export type ChatTopic = {
   /** The requirement card this topic is about (owner 26 Dec). */
   card?: string;
+  /** The artifact or document this agent improves (owner 29 Dec). */
+  item?: ItemRef;
   by?: string;
   author?: string;
   from?: {
@@ -1220,7 +1223,7 @@ export async function createProjectTopic(
   root: string,
   ray: string,
   project: DeliveryProject,
-  input: { title?: unknown; from?: unknown; card?: unknown },
+  input: { title?: unknown; from?: unknown; card?: unknown; item?: ItemRef },
   who: { by?: string; author?: string } = {},
 ) {
   const title =
@@ -1264,6 +1267,9 @@ export async function createProjectTopic(
         ...(who.by ? { by: who.by, author: who.author } : {}),
         ...(from ? { from } : {}),
         ...(card ? { card } : {}),
+        ...(input.item
+          ? { item: { kind: input.item.kind, path: input.item.path } }
+          : {}),
       },
     },
     project,
@@ -1295,6 +1301,42 @@ export async function openCardTopic(
     {
       title: words.length > 80 ? words.slice(0, 79).trimEnd() + "…" : words,
       card: card.id,
+    },
+    who,
+  );
+  startingCards.set(key, start);
+  void start.finally(() => startingCards.delete(key)).catch(() => {});
+  return start;
+}
+/** The agent of one artifact or document: the chat it already has, or a new one. */
+export async function openItemTopic(
+  root: string,
+  ray: string,
+  project: DeliveryProject,
+  input: unknown,
+  who: { by?: string; author?: string } = {},
+) {
+  const item = findProjectItem(root, ray, project.id, input),
+    key = directory(root, ray, project.id) + "\n" + itemId(item),
+    starting = startingCards.get(key);
+  if (starting) return starting;
+  const made = listProjectChats(root, ray).find(
+    (chat) =>
+      chat.projectId === project.id &&
+      chat.topic?.item &&
+      itemId(chat.topic.item) === itemId(item),
+  );
+  if (made) return getProjectChat(root, ray, made.id);
+  const start = createProjectTopic(
+    root,
+    ray,
+    project,
+    {
+      title:
+        item.name.length > 80
+          ? item.name.slice(0, 79).trimEnd() + "…"
+          : item.name,
+      item,
     },
     who,
   );
@@ -1721,6 +1763,7 @@ export function listProjectChats(root: string, ray: string, replies = false) {
                 topic: {
                   by: chat.topic.by,
                   card: chat.topic.card,
+                  item: chat.topic.item,
                   ...(chat.topic.from
                     ? {
                         from: {

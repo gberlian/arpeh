@@ -8282,7 +8282,9 @@ export async function mountWorkspaceLegacy({
   function shownPane() {
     const pane = TASK_BOARD ? paneName() : fitPane(paneName());
     if (TASK_BOARD || !wideLayout.matches || pane !== "chat") return pane;
-    return VIEW === "project" && !workspaceView && selectedCard
+    return VIEW === "project" &&
+      !workspaceView &&
+      (selectedCard || selectedItem)
       ? "check"
       : "overview";
   }
@@ -8311,7 +8313,7 @@ export async function mountWorkspaceLegacy({
     let last = history.state?.pane || "";
     // A link to a card, a topic or a message opens its chat, whatever tab was open last.
     const linked =
-      /[?&](card|topic)=/.test(location.search) ||
+      /[?&](card|item|topic)=/.test(location.search) ||
       location.hash.startsWith("#turn-");
     try {
       if (!last && !linked && localStorage.getItem(MOBILE_PANE_KEY) === "board")
@@ -8336,7 +8338,12 @@ export async function mountWorkspaceLegacy({
       return;
     }
     const spot = () =>
-      [RAY, workspaceView ? "" : selectedProject, selectedCard].join("/");
+      [
+        RAY,
+        workspaceView ? "" : selectedProject,
+        selectedCard,
+        selectedItem,
+      ].join("/");
     // Owner 19 Dec: on the workspace view the chat is the workspace's own agent.
     if (workspaceView && workspaceAgentChat !== "") {
       scopedChatProject = spot();
@@ -8363,9 +8370,16 @@ export async function mountWorkspaceLegacy({
     const selected =
       asked ||
       retained ||
-      (selectedCard ? cardTopic(selectedCard) : primary || choices[0]);
+      (selectedItem
+        ? itemTopic(selectedItem)
+        : selectedCard
+          ? cardTopic(selectedCard)
+          : primary || choices[0]);
     // The tree shows the card of the topic that is open.
-    if (selected) selectedCard = selected.topic?.card || "";
+    if (selected) {
+      selectedCard = selected.topic?.card || "";
+      selectedItem = itemOf(selected);
+    }
     scopedChatProject = spot();
     chatTitle.textContent =
       primary && selected && selected !== primary ? selected.title : "Agent";
@@ -8390,6 +8404,8 @@ export async function mountWorkspaceLegacy({
         tradRender(
           openTask() ? (
             <p class="card-lead">{String(openTask().text)}</p>
+          ) : selectedItem ? (
+            <p class="mute">Its agent has not worked on it yet.</p>
           ) : null,
           parallelLog,
         );
@@ -8412,7 +8428,11 @@ export async function mountWorkspaceLegacy({
   function topicAddress(chat) {
     if (access || TASK_BOARD || workspaceView) return;
     const url = new URL(location.href),
-      wanted = { card: selectedCard, topic: chat.topic ? chat.id : "" };
+      wanted = {
+        card: selectedCard,
+        item: selectedItem,
+        topic: chat.topic ? chat.id : "",
+      };
     if (
       Object.entries(wanted).every(
         ([key, value]) => (url.searchParams.get(key) || "") === value,
@@ -8429,7 +8449,13 @@ export async function mountWorkspaceLegacy({
     ray: RAY,
     project: workspaceView ? "" : selectedProject,
     card: workspaceView ? "" : selectedCard,
+    item: workspaceView ? "" : selectedItem,
   });
+  function samePlace(a, b) {
+    return ["ray", "project", "card", "item"].every(
+      (key) => (a[key] || "") === (b[key] || ""),
+    );
+  }
   /** The open chat when the tree lists it by itself: one about no card, or an older one of a card. */
   function ownRowChat() {
     const id = askedTopic || activeChat;
@@ -8459,6 +8485,255 @@ export async function mountWorkspaceLegacy({
       .sort((a, b) =>
         String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")),
       )[0];
+  }
+  function itemOf(chat) {
+    const item = chat?.topic?.item;
+    return item ? item.kind + ":" + item.path : "";
+  }
+  /** The chat that is the log of an artifact's or document's agent. */
+  function itemTopic(item, project = selectedProject) {
+    return parallelChats
+      .filter((chat) => chat.projectId === project && itemOf(chat) === item)
+      .sort((a, b) =>
+        String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")),
+      )[0];
+  }
+  function itemsOfProject(id) {
+    return (
+      treeList
+        ?.find((item) => item.ray === RAY)
+        ?.projects.find((item) => item.id === id)?.items || []
+    );
+  }
+  function itemTitle(id) {
+    return (
+      itemsOfProject(selectedProject).find((item) => item.id === id)?.name ||
+      id.slice(id.indexOf(":") + 1)
+    );
+  }
+  /** The artifacts and documents above the commands on a project's page; each opens as its own page. */
+  function projectItemsNodes(project) {
+    if (access) return [];
+    return [
+      ["artifact", "Artifacts"],
+      ["document", "Documents"],
+    ].flatMap(([kind, title]) => {
+      const own = itemsOfProject(project.id).filter(
+        (item) => item.kind === kind,
+      );
+      return own.length
+        ? [
+            <section class="project-items" data-items={kind}>
+              <div class="task-heading">
+                <h3>{title}</h3>
+                <span class="task-count">{String(own.length)}</span>
+              </div>
+              <ul>
+                {own.slice(0, 12).map((item) => (
+                  <li>
+                    <a
+                      href={placeUrl({
+                        ray: RAY,
+                        project: project.id,
+                        card: "",
+                        item: item.id,
+                      })}
+                      data-open-pane="overview"
+                    >
+                      {item.name}
+                    </a>
+                  </li>
+                ))}
+                {own.length > 12 ? (
+                  <li>
+                    <button
+                      type="button"
+                      class="quiet"
+                      data-open-list="documents"
+                    >
+                      {"All " + own.length}
+                    </button>
+                  </li>
+                ) : null}
+              </ul>
+            </section>,
+          ]
+        : [];
+    });
+  }
+  function improveBar() {
+    let bar = document.getElementById("item-agent");
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "item-agent";
+      bar.hidden = true;
+      bar.append(...tradNodes(...improveNodes()));
+      compose.after(bar);
+    }
+    return bar;
+  }
+  /** The button that starts the agent of the open item, and why it did not start. */
+  function improveNodes() {
+    return [
+      <button key="improve" type="button" data-improve="" hidden>
+        Improve
+      </button>,
+      <output key="improve-error" data-improve-error="" role="status" />,
+    ];
+  }
+  function paintImprove() {
+    if (TASK_BOARD) return;
+    const bar = improveBar(),
+      on = logOnly() && canTalk(),
+      here = [RAY, selectedProject, selectedCard, selectedItem].join("|"),
+      now = bar.started?.here === here ? bar.started : null,
+      chat = selectedItem ? itemTopic(selectedItem) : cardTopic(selectedCard),
+      busy = !!(now?.sending || chat?.busy || chat?.queued),
+      task = openTask(),
+      lane = task ? taskLane(task) : "",
+      label = busy
+        ? "Working…"
+        : lane === "failing"
+          ? "Fix"
+          : lane === "unbuilt"
+            ? "Build"
+            : "Improve";
+    // Beside the page the button stands on the page itself.
+    bar.hidden = !on || wideLayout.matches;
+    for (const button of document.querySelectorAll("[data-improve]")) {
+      button.hidden = !on;
+      button.disabled = busy;
+      if (button.textContent !== label) button.textContent = label;
+    }
+    for (const line of document.querySelectorAll("[data-improve-error]"))
+      if (line.textContent !== (now?.error || ""))
+        line.textContent = now?.error || "";
+  }
+  async function improveOpenItem() {
+    const project = selectedProject,
+      card = selectedCard,
+      item = selectedItem,
+      cut = item.indexOf(":"),
+      started = {
+        here: [RAY, project, card, item].join("|"),
+        sending: true,
+        error: "",
+      };
+    improveBar().started = started;
+    paintImprove();
+    try {
+      await projectAction(deliveryUrl + "/" + project + "/topics", {
+        improve: true,
+        ...(item
+          ? { item: { kind: item.slice(0, cut), path: item.slice(cut + 1) } }
+          : { card }),
+      });
+      await loadParallelChats();
+      void loadParallelChat();
+    } catch (error) {
+      started.error = error.message;
+    } finally {
+      started.sending = false;
+      paintImprove();
+    }
+  }
+  document.addEventListener("click", (e) => {
+    if (e.target.closest?.("[data-improve]")) void improveOpenItem();
+  });
+  /** An artifact or a document fills the page; it is drawn again when its file changed, never while someone edits it. */
+  function drawItemPage(project) {
+    const item = selectedItem,
+      kind = item.slice(0, item.indexOf(":")),
+      path = item.slice(kind.length + 1),
+      shell = path.replace(/index[.]tsx$/, "index.html"),
+      file = (project.previews || []).find(
+        (one) => one.name === path || one.name === shell,
+      ),
+      key = [RAY, project.id, item].join("|"),
+      last = projectDetails.itemSession,
+      same = last?.key === key && projectDetails.contains(last.host),
+      chat = itemTopic(item),
+      // A page the project list does not name is read again when its agent ends a turn.
+      version = String(
+        file?.version ??
+          (chat?.busy ? (same ? last.version : "") : chat?.updatedAt || ""),
+      );
+    if (same && (last.editing || last.version === version)) return;
+    const host = document.createElement("div"),
+      session = { key, version, host, editing: false };
+    projectDetails.itemSession = session;
+    const address =
+      deliveryUrl +
+      "/" +
+      project.id +
+      "/preview/" +
+      shell.split("/").map(encodeURIComponent).join("/") +
+      "?v=" +
+      encodeURIComponent(version);
+    host.className =
+      "pcard item-page" + (kind === "artifact" ? " artifact-page" : "");
+    host.append(
+      ...tradNodes(
+        <div class="item-head">
+          <h2>{itemTitle(item)}</h2>
+          {kind === "artifact" ? (
+            <a href={address} target="_blank" rel="noopener noreferrer">
+              Open in new tab
+            </a>
+          ) : (
+            <small>{path}</small>
+          )}
+          {improveNodes()}
+        </div>,
+        kind === "artifact" ? (
+          <iframe
+            title={itemTitle(item)}
+            src={address}
+            sandbox={previewSandbox({ key: OUTCOME_KEY })}
+          />
+        ) : (
+          <div class="board-document" />
+        ),
+      ),
+    );
+    projectDetails.replaceChildren(host);
+    if (kind === "artifact") return;
+    const ref = "repo:" + project.id + "/" + path;
+    mountDocumentTabs({
+      heading: host.querySelector(".item-head"),
+      documentBody: host.querySelector(".board-document"),
+      workspace: RAY,
+      parts: [{ ref }],
+      editable: P?.editEnabled !== false,
+      isOpen: () =>
+        projectDetails.itemSession === session && projectDetails.contains(host),
+      setEditing: (editing) => {
+        session.editing = editing;
+      },
+      copyReference: (button) =>
+        void copyDocumentReference(documentReference(ref).href, button),
+      reference: documentReference,
+      openSource: (source) => void openSourceInPanel(source, 0, true),
+      openLinked: (source, line) => void openSourceInPanel(source, line),
+      async saveSource(url, change) {
+        await projectAction(url, change);
+        documentPreviews.clear();
+        projectDetails.itemSession = null;
+        renderProjectDetails();
+        void loadDeliveryBoard();
+      },
+    });
+  }
+  /** Owner 29 Dec: the agent of an artifact, document or command is followed, not written to. */
+  function logOnly() {
+    return (
+      !access &&
+      !TASK_BOARD &&
+      !personalOpen &&
+      !workspaceView &&
+      !window.__arpehMe?.projectId &&
+      !!(selectedCard || selectedItem)
+    );
   }
   /** Discuss on a card opens the card's own chat. */
   function discussCard(button, card, project) {
@@ -8925,7 +9200,9 @@ export async function mountWorkspaceLegacy({
           !!activeChat ||
           (!finding && !!selectedProject && !!deliveryData?.connected);
       compose.hidden =
-        !(access || !P || P.editEnabled || window.__arpehMe?.guest) || !ready;
+        !(access || !P || P.editEnabled || window.__arpehMe?.guest) ||
+        !ready ||
+        logOnly();
       noProjectAgent.hidden = ready || finding || !deliveryData;
       // Owner 6 Dec: the message box stays at the bottom of an empty chat, and Context is there before the first message.
       parallelLog.hidden = !activeChat && !ready && !!deliveryData && !finding;
@@ -8950,6 +9227,7 @@ export async function mountWorkspaceLegacy({
         !(selectedProject && deliveryData?.connected)) ||
       (!!activeChat &&
         (state.modelSaving || (!!access && !!activeChatData?.busy)));
+    paintImprove();
   }
   async function loadParallelChats() {
     if (access) return;
@@ -12229,8 +12507,10 @@ export async function mountWorkspaceLegacy({
     deliveryLoading = null,
     deliveryDraft,
     deliverySignature = "";
+  // Owner 29 Dec: an artifact or document of the project, by its kind and path (document:docs/plan.md).
   let selectedProject = "",
-    selectedCard = "";
+    selectedCard = "",
+    selectedItem = "";
   try {
     selectedProject = sessionStorage.getItem("board-project-" + RAY) || "";
   } catch {}
@@ -12243,8 +12523,11 @@ export async function mountWorkspaceLegacy({
     queueMicrotask(() => setMobilePane("agents"));
   if (askedProject) {
     selectedProject = askedProject;
-    if (!TASK_BOARD && !access)
-      selectedCard = new URLSearchParams(location.search).get("card") || "";
+    if (!TASK_BOARD && !access) {
+      const asked = new URLSearchParams(location.search);
+      selectedCard = asked.get("card") || "";
+      selectedItem = asked.get("item") || "";
+    }
     try {
       sessionStorage.setItem("board-project-" + RAY, askedProject);
     } catch {}
@@ -12284,7 +12567,7 @@ export async function mountWorkspaceLegacy({
     if (selectedProject !== id) cancelChatDictation();
     if (selectedProject !== id && !activeChat)
       composerState().text = chatText.value;
-    if (selectedProject !== id) selectedCard = "";
+    if (selectedProject !== id) selectedCard = selectedItem = "";
     selectedProject = id;
     try {
       sessionStorage.setItem("board-project-" + RAY, id);
@@ -13380,8 +13663,9 @@ export async function mountWorkspaceLegacy({
     );
     const error = taskErrors.get(project.id);
     return [
-      <section class="task-inbox" aria-label="Requirements">
-        {heading("Requirements", live.length)}
+      ...projectItemsNodes(project),
+      <section class="task-inbox" aria-label="Commands">
+        {heading("Commands", live.length)}
         {mayManage() ? (
           <form class="task-add" data-add-task={project.id}>
             <textarea
@@ -13390,8 +13674,8 @@ export async function mountWorkspaceLegacy({
               enterkeyhint="enter"
               maxlength="4000"
               required={true}
-              aria-label="New requirement"
-              placeholder="Describe a requirement…"
+              aria-label="New command"
+              placeholder="What should a command check?"
               value={taskDrafts.get(project.id)?.text || ""}
             />
             <button type="submit" class="task-add-send">
@@ -13926,6 +14210,7 @@ export async function mountWorkspaceLegacy({
       Math.floor(Date.now() / 60000),
       deliveryData ? pageLists(workspaceView ? null : project) : 0,
       [...openLanes],
+      itemsOfProject(project?.id),
     ]);
     if (signature === deliverySignature) return;
     deliverySignature = signature;
@@ -14220,7 +14505,7 @@ export async function mountWorkspaceLegacy({
       (url.hash && !url.hash.startsWith("#turn-")) ||
       !["", "chat", "result"].includes(asked) ||
       [...url.searchParams.keys()].some(
-        (key) => !["project", "card", "topic", "pane"].includes(key),
+        (key) => !["project", "card", "item", "topic", "pane"].includes(key),
       )
     )
       return false;
@@ -14236,7 +14521,7 @@ export async function mountWorkspaceLegacy({
       url.pathname = "/board/p/" + encodeURIComponent(home.ray);
     }
     const now = place(),
-      same = ["ray", "project", "card"].every((key) => now[key] === next[key]),
+      same = samePlace(now, next),
       open = deliveryData?.projects.find((item) => item.id === next.project),
       // Until 28 Dec agents gave a project's own address as its Result's. Where that project is open already, such a
       // link in a reply can only mean the Result.
@@ -14246,6 +14531,7 @@ export async function mountWorkspaceLegacy({
         !asked &&
         !url.hash &&
         !next.card &&
+        !next.item &&
         !next.topic &&
         !personalOpen &&
         !parallelChats.find((chat) => chat.id === activeChat)?.topic &&
@@ -14308,13 +14594,11 @@ export async function mountWorkspaceLegacy({
     const topic = url.searchParams.get("topic") || "",
       now = place(),
       open = parallelChats.find((chat) => chat.id === activeChat),
-      same =
-        ["ray", "project", "card"].every((key) => now[key] === next[key]) &&
-        topic === (open?.topic ? activeChat : ""),
+      same = samePlace(now, next) && topic === (open?.topic ? activeChat : ""),
       // An address opened directly names no pane: closing a window over it leaves the page where it is.
       pane = history.state?.pane || (same ? paneName() : "chat");
     const personal = url.searchParams.get("personal") === "1",
-      item = ["ray", "project", "card"].every((key) => now[key] === next[key]);
+      item = samePlace(now, next);
     // Closing a window over the personal agent leaves its conversation running.
     if (personal && item && (personalOpen || agentWide)) return;
     // Back in its own pane; the page beside it was only hidden.
@@ -14349,13 +14633,18 @@ export async function mountWorkspaceLegacy({
     personalOpen = personalOpening = false;
     setAgentWide(false);
     const now = place(),
-      same = ["ray", "project", "card"].every((key) => now[key] === next[key]),
+      same = samePlace(now, next),
       modal = !panel.hidden;
     // Clicking what is already open adds nothing to Back; another topic of the same item does.
     const shown = parallelChats.find((chat) => chat.id === activeChat)?.topic
         ? activeChat
         : "",
-      wanted = topic || (next.card && cardTopic(next.card)?.id) || "";
+      wanted =
+        topic ||
+        (next.item
+          ? itemTopic(next.item, next.project)?.id
+          : next.card && cardTopic(next.card)?.id) ||
+        "";
     if (modal) hidePanel();
     for (const open of document.querySelectorAll("dialog[open]")) open.close();
     if (push)
@@ -14366,7 +14655,8 @@ export async function mountWorkspaceLegacy({
       ]({ pane }, "", placeUrl(next, { topic }));
     if (next.ray !== RAY) changeWorkspace(next.ray);
     workspaceView = !next.project;
-    selectedCard = next.project ? next.card : "";
+    selectedCard = next.project ? next.card || "" : "";
+    selectedItem = next.project ? next.item || "" : "";
     if (next.project) {
       selectedProject = next.project;
       try {
@@ -14422,9 +14712,11 @@ export async function mountWorkspaceLegacy({
       : chats.find((chat) =>
           next.topic
             ? chat.id === next.topic
-            : next.card
-              ? chat.topic?.card === next.card
-              : chat.projectId === next.project && !chat.topic,
+            : next.item
+              ? chat.projectId === next.project && itemOf(chat) === next.item
+              : next.card
+                ? chat.topic?.card === next.card
+                : chat.projectId === next.project && !chat.topic,
         )?.id;
     const url = base + "/chats/" + id;
     if (id && !held(url)) void ask(url);
@@ -15228,6 +15520,7 @@ export async function mountWorkspaceLegacy({
               </small>
             ) : null}
             {rerun}
+            {improveNodes()}
             <button type="button" class="quiet" data-copy-task-ref="1">
               Copy reference
             </button>
@@ -16757,7 +17050,7 @@ export async function mountWorkspaceLegacy({
   }
   /** What the selected item can show. A requirement is one page, with its own decisions and documents on it. */
   function paneFits(kind) {
-    const card = !workspaceView && !!selectedCard;
+    const card = !workspaceView && !!(selectedCard || selectedItem);
     if (kind === "chat") return !wideLayout.matches;
     if (kind === "check") return card;
     return kind === "overview" && !card;
@@ -16765,7 +17058,8 @@ export async function mountWorkspaceLegacy({
   function listFits(kind) {
     if (access && !["documents", "files"].includes(kind)) return false;
     if (kind === "changed") return true;
-    if (!LISTS[kind] || (!workspaceView && selectedCard)) return false;
+    if (!LISTS[kind] || (!workspaceView && (selectedCard || selectedItem)))
+      return false;
     if (deliveryData && !deliveryData.projects.length) return false;
     return kind !== "skills" || !workspaceView;
   }
@@ -16818,7 +17112,7 @@ export async function mountWorkspaceLegacy({
     if (paneFits(kind)) return kind;
     if (kind === "check") return "overview";
     return !workspaceView &&
-      selectedCard &&
+      (selectedCard || selectedItem) &&
       ["overview", "decisions", "documents", "files"].includes(kind)
       ? "check"
       : "chat";
@@ -16861,7 +17155,11 @@ export async function mountWorkspaceLegacy({
     title.textContent = workspaceView ? "" : project?.title || "";
     if (project && !access)
       title.href = placeUrl({ ray: RAY, project: project.id });
-    cardTitle.textContent = task ? String(task.name || task.text) : "";
+    cardTitle.textContent = task
+      ? String(task.name || task.text)
+      : !workspaceView && selectedItem
+        ? itemTitle(selectedItem)
+        : "";
     cardTitle.title = task ? String(task.text) : "";
     const tabs = [...detailTabs.querySelectorAll("button")];
     for (const button of tabs) {
@@ -16894,8 +17192,10 @@ export async function mountWorkspaceLegacy({
     if (!show) return;
     if (kind === "check") {
       projectDetails.rendered = null;
-      if (task) drawCheckTab(task);
+      if (selectedItem) drawItemPage(project);
+      else if (task) drawCheckTab(task);
       else projectDetails.replaceChildren();
+      paintImprove();
       return;
     }
     if (kind === "services") {
@@ -19120,7 +19420,9 @@ export async function mountWorkspaceLegacy({
     });
   /** Beside the personal agent a workspace or project opens as its page, unless its chat has something new. */
   function firstPane(next) {
-    if (!agentPane?.on() || next.card || next.topic) return "chat";
+    // An item opens as its page; its log stands beside it or one press away.
+    if (next.item || (next.card && !next.topic)) return "overview";
+    if (!agentPane?.on() || next.topic) return "chat";
     const home = treeList.find((item) => item.ray === next.ray),
       row = next.project
         ? home?.projects.find((item) => item.id === next.project)

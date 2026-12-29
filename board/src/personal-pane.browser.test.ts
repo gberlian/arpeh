@@ -100,7 +100,18 @@ test("the personal agent stays at the right while the page beside it changes", a
     await page.waitForFunction(() => location.search.includes("project="));
     expect(await look()).toMatchObject(steady);
 
-    // A requirement has its own chat within its page; the agent stays.
+    // Owner 29 Dec: a command's own agent is started by a button and has no message box; the personal agent stays.
+    const followed = async () => {
+      await page.waitForSelector(".task-detail [data-improve]", {
+        visible: true,
+      });
+      expect(
+        await page.$eval(
+          "#chat-compose",
+          (e) => (e as HTMLElement).offsetHeight,
+        ),
+      ).toBe(0);
+    };
     const card = crypto.randomUUID();
     await post("/projects/" + project + "/tasks", {
       id: card,
@@ -111,20 +122,15 @@ test("the personal agent stays at the right while the page beside it changes", a
     await page.waitForSelector(row, { visible: true, timeout: 30000 });
     await page.click(row);
     await page.waitForFunction((id) => location.search.includes(id), {}, card);
-    await page.waitForSelector("#chat-text", { visible: true });
-    await page.type("#chat-text", "only about the door");
+    await followed();
     const onCard = await look();
     console.log("requirement", JSON.stringify(onCard));
     await shot("requirement-1440");
     expect(onCard).toMatchObject(steady);
     await page.setViewport({ width: 1920, height: 900 });
-    await page.waitForSelector(".task-detail", { visible: true });
-    await page.waitForSelector("#chat-text", { visible: true });
+    await followed();
     await shot("requirement-1920");
     expect(await look()).toMatchObject({ ...steady, right: 1920 });
-    expect(
-      await page.$eval("#chat-text", (e) => (e as HTMLTextAreaElement).value),
-    ).toBe("only about the door");
     await page.setViewport({ width: 1440, height: 900 });
     await page.click('a[data-tree="team/' + project + '"]');
     await page.waitForFunction((id) => !location.search.includes(id), {}, card);

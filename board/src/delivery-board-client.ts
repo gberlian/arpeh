@@ -139,7 +139,14 @@ export const DELIVERY_BOARD_CSS = `
 .project-details .repo-path code { min-width:0; overflow:auto; color:var(--mute);overflow-wrap:anywhere; }
 .project-details .repo-path button { flex:none; }
 .delivery-layout .chat.has-project-details .agent-menu-trigger { display:none !important; }
-.delivery-layout .chat.has-project-details > :is(#no-project-agent,#parallel-meta,#parallel-log,#chat-compose) { display:none !important; }
+.delivery-layout .chat.has-project-details > :is(#no-project-agent,#parallel-meta,#parallel-log,#chat-compose,#item-agent) { display:none !important; }
+#item-agent { flex:none; display:flex; align-items:center; gap:12px; padding:10px 12px 12px; border-top:1px solid var(--rule); }
+#item-agent[hidden], [data-improve][hidden] { display:none !important; }
+.item-head { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; } .item-head h2 { margin:0; } .item-head small { color:var(--mute); overflow-wrap:anywhere; } .item-head [data-improve] { margin-left:auto; }
+[data-improve-error] { color:var(--fail); } [data-improve-error]:empty { display:none; }
+.artifact-page { display:flex; flex-direction:column; gap:10px; height:100%; box-sizing:border-box; }
+.artifact-page iframe { flex:1; width:100%; min-height:60vh; border:1px solid var(--rule); border-radius:8px; color-scheme:light; background:white; }
+.project-items { grid-column:1 / -1; margin:0 0 18px; } .project-items ul { list-style:none; display:flex; flex-wrap:wrap; gap:6px 18px; margin:0; padding:0; } .project-items a { color:var(--text); overflow-wrap:anywhere; }
 .board-service-group + .board-service-group { margin-top:18px; }
 .project-lead { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; margin-bottom:22px; }
 .project-lead:has(.delivery-preview:not([data-preview-key=""])) .project-context { margin-bottom:0; }
@@ -428,10 +435,10 @@ details.earlier > summary:hover { color:var(--text); }
 .tree-list { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:2px 6px 16px; }
 .tree-list .mute { margin:10px; }
 .tree-row { display:flex; align-items:center; border-radius:6px; }
-.tree-level-2 { padding-left:14px; } .tree-level-3 { padding-left:30px; }
+.tree-level-2 { padding-left:14px; } .tree-level-3 { padding-left:30px; } .tree-level-4 { padding-left:48px; }
 .tree-row:hover { background:var(--hover); } .tree-row.on { background:var(--card); box-shadow:inset 0 0 0 1px var(--rule); }
 .tree-row > :is(.tree-arrow,.tree-gap) { flex:none; width:22px; padding:0; border:0; background:none; color:var(--mute); font:inherit; cursor:pointer; align-self:stretch; }
-.tree-level-3 > .tree-gap { width:4px; }
+:is(.tree-level-3,.tree-level-4) > .tree-gap { width:4px; }
 .tree-row > :is(a,.tree-fold) { flex:1; min-width:0; display:flex; align-items:center; gap:7px; padding:6px 8px 6px 2px; color:var(--soft); font:inherit; text-align:left; text-decoration:none; background:none; border:0; cursor:pointer; }
 .tree-level-1 > a { color:var(--text); font-weight:600; } .tree-row.on > a { color:var(--text); }
 .tree-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

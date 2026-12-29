@@ -9,6 +9,15 @@ export type TreeCard = {
   /** Replies in the chat this row opens that the person has not seen; left out when there are none. */
   unread?: number;
 };
+/** An artifact (an index.tsx page) or a document of the project. */
+export type TreeItem = {
+  /** Its kind and path: document:docs/plan.md */
+  id: string;
+  kind: "artifact" | "document";
+  name: string;
+  working?: true;
+  unread?: number;
+};
 /** A chat of the project that its own row and its cards do not open: one about no card, or an older one of a card. */
 export type TreeChat = {
   id: string;
@@ -21,7 +30,10 @@ export type TreeProject = {
   title: string;
   working?: true;
   unread?: number;
+  /** Its commands: what a requirement and its check became (owner 29 Dec). */
   cards: TreeCard[];
+  /** Absent in a tree from a board of an earlier version. */
+  items?: TreeItem[];
   /** Left out when there are none. */
   chats?: TreeChat[];
 };

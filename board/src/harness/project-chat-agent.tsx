@@ -1,4 +1,7 @@
 // @jsxImportSource jsx-ai
+import { itemId, itemNamed } from "../project-items.ts";
+import { placeQuery } from "./card-messages.ts";
+import { openItemTopic } from "./project-chats.ts";
 import { cardName } from "./card-messages.ts";
 import { rememberSent, sentTool, type Placed } from "./sent-requests.ts";
 import { fileList } from "./personal-files.ts";
@@ -929,9 +932,12 @@ export function projectChatTools(
             content: "Write the request for " + project.title + "'s agent.",
             isError: true,
           };
-        const card = String(call.args.card ?? "").trim()
-          ? findBoardTask(root, ray, project.id, String(call.args.card))
-          : undefined;
+        const item = itemNamed(call.args.card),
+          card = item
+            ? { id: itemId(item), name: item.path, text: item.path }
+            : String(call.args.card ?? "").trim()
+              ? findBoardTask(root, ray, project.id, String(call.args.card))
+              : undefined;
         if (project.id === projectId && !card)
           return { content: "That is this project.", isError: true };
         const sender = chat?.workspace
@@ -939,9 +945,11 @@ export function projectChatTools(
           : (projects.find((p) => p.id === projectId)?.title ??
               chat?.title ??
               "project") + " project's agent";
-        const target = card
-            ? await openCardTopic(root, ray, project, card.id)
-            : await enableDeliveryAgent(root, ray, project),
+        const target = item
+            ? await openItemTopic(root, ray, project, item)
+            : card
+              ? await openCardTopic(root, ray, project, card.id)
+              : await enableDeliveryAgent(root, ray, project),
           place = project.title + (card ? " · " + cardName(card) : ""),
           message = "[" + sender + "] " + withoutSenderLabels(text),
           turnId = randomUUID();
@@ -959,7 +967,7 @@ export function projectChatTools(
                 ray +
                 "?project=" +
                 project.id +
-                (card ? "&card=" + card.id : "") +
+                (card ? placeQuery(card.id) : "") +
                 "#turn-" +
                 turnId,
             },

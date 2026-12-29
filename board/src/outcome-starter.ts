@@ -85,6 +85,21 @@ export function starterOutcomeModule() {
   });
 }
 
+/** The page around an artifact that is only an index.tsx. */
+export function artifactShell() {
+  return new Response(
+    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>:root{color-scheme:light dark}body{margin:0;padding:20px;font:15px/1.5 system-ui,sans-serif}</style></head><body><main id="app"></main><script type="module" src="./index.tsx"></script></body></html>',
+    {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Security-Policy": OUTCOME_POLICY,
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+      },
+    },
+  );
+}
+
 export function starterOutcomePage(
   root: string,
   ray: string,

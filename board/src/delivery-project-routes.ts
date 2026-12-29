@@ -1,3 +1,6 @@
+import { taskLane } from "./card-lane.ts";
+import { artifactShell } from "./outcome-starter.ts";
+import { openItemTopic } from "./harness/project-chats.ts";
 import { UPLOADER_HEADER } from "./harness/file-uploads.ts";
 import { told } from "./notices.ts";
 import { memberName, memberAuthor } from "./people.ts";
@@ -330,6 +333,13 @@ export async function handleDeliveryProjects(
           !repositoryPreviewFile(root, ray!, id, OUTCOME_MODULE)
         )
           return starterOutcomeModule();
+        if (
+          file.startsWith(".apetown/") &&
+          file.endsWith("/index.html") &&
+          !repositoryPreviewFile(root, ray!, id, file) &&
+          repositoryPreviewFile(root, ray!, id, file.slice(0, -4) + "tsx")
+        )
+          return artifactShell();
         return openRepositoryPreview(
           root,
           ray!,
@@ -781,13 +791,47 @@ export async function handleDeliveryProjects(
         throw new DeliveryError("Invalid request.");
       const board = getBoardProject(root, ray!, id),
         who = { by: memberName(req), author: memberAuthor(req) };
+      // {item: {kind, path}} is the agent of an artifact or document.
       // {topic, card} moves a topic under a card; {card} alone is Discuss on that card; {title} starts a named topic.
       const topic =
         body.topic !== undefined
           ? attachTopic(root, ray!, board, body.topic, body.card)
-          : body.card && body.title === undefined
-            ? await openCardTopic(root, ray!, board, body.card, who)
-            : await createProjectTopic(root, ray!, board, body, who);
+          : body.item !== undefined
+            ? await openItemTopic(root, ray!, board, body.item, who)
+            : body.card && body.title === undefined
+              ? await openCardTopic(root, ray!, board, body.card, who)
+              : await createProjectTopic(root, ray!, board, body, who);
+      // The button on an artifact, document or command: its agent starts a turn, and nobody writes a message.
+      if (body.improve === true) {
+        const { item, card } = topic.topic ?? {};
+        if (!item && !card)
+          throw new DeliveryError(
+            "Choose an artifact, a document or a command.",
+          );
+        const now = listProjectChats(root, ray!).find(
+          (chat) => chat.id === topic.id,
+        );
+        if (now?.busy || now?.queued)
+          throw new DeliveryError("Its agent is already working.", 409);
+        const lane = card && taskLane(boardTask(root, ray!, id, card));
+        const sent = queueProjectChat(root, ray!, topic.id, {
+          id: crypto.randomUUID(),
+          text: item
+            ? "Improve this " + item.kind + "."
+            : lane === "failing"
+              ? "Fix what this command found."
+              : lane === "unbuilt"
+                ? "Build what this command will test, and write the command."
+                : "Improve this command and what it tests.",
+          ...who,
+          ownerAccess: privateOwner,
+          queue: true,
+        });
+        return Response.json(
+          { id: topic.id, title: topic.title, turn: sent.id },
+          { status: 202 },
+        );
+      }
       return Response.json(
         { id: topic.id, title: topic.title },
         { status: 201 },

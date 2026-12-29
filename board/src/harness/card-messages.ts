@@ -6,7 +6,8 @@ import { boardTasks, type BoardTask } from "../board-tasks.ts";
 import { laneTitle, taskLane } from "../card-lane.ts";
 import { boardProjects, type DeliveryProject } from "../delivery-projects.ts";
 import type { RemoteBoard } from "../remote-boards.ts";
-import { openCardTopic } from "./project-chats.ts";
+import { itemId, itemNamed, projectItems } from "../project-items.ts";
+import { openCardTopic, openItemTopic } from "./project-chats.ts";
 import {
   remoteJson,
   remoteWorkspaces,
@@ -95,7 +96,15 @@ export async function cardFor(
 }
 
 export type MakeCard = typeof addRequirement;
-/** The card and its own chat on this board. */
+/** Where the page of a command, artifact or document opens, after the project's address. */
+export const placeQuery = (id: string) =>
+  itemNamed(id) ? "&item=" + encodeURIComponent(id) : "&card=" + id;
+type Found = {
+  card: Pick<BoardTask, "id" | "name" | "text">;
+  made: boolean;
+  chat: string;
+};
+/** The card, or the artifact or document it names, and its own chat on this board. */
 export async function localCardChat(
   root: string,
   ray: string,
@@ -103,7 +112,16 @@ export async function localCardChat(
   args: Record<string, unknown>,
   who: { by?: string; author?: string } = {},
   make: MakeCard = addRequirement,
-) {
+): Promise<Found> {
+  const item = itemNamed(args.card);
+  if (item) {
+    const chat = await openItemTopic(root, ray, project, item, who);
+    return {
+      card: { id: itemId(item), name: chat.title, text: item.path },
+      made: false,
+      chat: chat.id,
+    };
+  }
   const { card, made } = await cardFor(
     boardTasks(root, ray, project.id),
     args,
@@ -118,8 +136,17 @@ export async function remoteCardChat(
   ray: string,
   project: { id: string; tasks?: BoardTask[] },
   args: Record<string, unknown>,
-) {
+): Promise<Found> {
   const at = "/api/rays/" + encodeURIComponent(ray) + "/projects/" + project.id;
+  const item = itemNamed(args.card);
+  if (item) {
+    const chat = await remoteWrite(board, ray, at + "/topics", { item });
+    return {
+      card: { id: itemId(item), name: String(chat.title), text: item.path },
+      made: false,
+      chat: String(chat.id),
+    };
+  }
   const { card, made } = await cardFor(
     (project.tasks ?? []).filter((task) => !task.archived),
     args,
@@ -151,6 +178,7 @@ export async function findCards(
   const wanted = new RegExp(pattern || ".", "iu"),
     all = new RegExp(pattern || ".", "giu");
   const rows: { place: string; card: BoardTask; score: number }[] = [],
+    items: string[] = [],
     away: string[] = [];
   const take = (
     place: string,
@@ -178,6 +206,21 @@ export async function findCards(
       }
     }
   };
+  for (const ray of workspaces)
+    if (!only || only === ray)
+      for (const project of boardProjects(root, ray)) {
+        if (
+          named &&
+          project.id !== named &&
+          project.title.toLowerCase() !== named
+        )
+          continue;
+        for (const item of projectItems(root, ray, project.id))
+          if (wanted.test(item.name) || wanted.test(item.path))
+            items.push(
+              "- " + itemId(item) + " | " + ray + " / " + project.title,
+            );
+      }
   for (const ray of workspaces)
     if (!only || only === ray)
       take(
@@ -235,6 +278,13 @@ export async function findCards(
           (card.name ? card.name + ": " : "") +
           card.text.replace(/\s+/g, " ").slice(0, 260),
       ),
+    items.length
+      ? "Artifacts and documents with these words, each with an agent of its own:"
+      : "",
+    ...items.slice(0, 20),
+    items.length > 20
+      ? items.length - 20 + " more; narrower words show them."
+      : "",
     away.length ? "Could not be read now: " + away.join(", ") + "." : "",
   ]
     .filter(Boolean)

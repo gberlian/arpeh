@@ -1,0 +1,144 @@
+// Owner 29 Dec: a project holds artifacts, documents and commands; each has an agent that is followed, not written to.
+import { expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { projectCodeRepository } from "./delivery-projects.ts";
+import { withTeam } from "./shared-chat-fixture.ts";
+
+test("artifacts, documents and commands open with their own agent's log and no message box", async () => {
+  await withTeam(async ({ dir, owner, browser, project, claude, post }) => {
+    const root = path.join(dir, "workspaces"),
+      repo = projectCodeRepository(root, "team", project)!,
+      result = path.join(root, "team/.apetown/results", project, "menu"),
+      errors: string[] = [];
+    mkdirSync(path.join(repo, "docs"), { recursive: true });
+    writeFileSync(
+      path.join(repo, "docs/plan.md"),
+      "# Bakery plan\n\nBread first.\n",
+    );
+    for (const args of [
+      ["add", "docs"],
+      [
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=t@example.test",
+        "commit",
+        "-qm",
+        "Plan",
+      ],
+    ])
+      // A blocking call here drops the connection to the Chrome that has just started.
+      expect(await Bun.spawn(["git", "-C", repo, ...args]).exited).toBe(0);
+    mkdirSync(result, { recursive: true });
+    writeFileSync(
+      path.join(result, "index.tsx"),
+      'import { h, render } from "/board/vendor/tradjs-render.js";\nrender(<h1>Menu page</h1>, document.getElementById("app"));\n',
+    );
+    await post("/chats/" + project + "/model", {
+      model: claude,
+      effort: "high",
+    });
+    const card = crypto.randomUUID();
+    await post("/projects/" + project + "/tasks", {
+      id: card,
+      text: "The door opens",
+      name: "Door opens",
+    });
+
+    const page = await browser.newPage();
+    page.setDefaultTimeout(15000);
+    page.on("pageerror", (e) => errors.push(String(e)));
+    const shot = async (name: string) => {
+      if (process.env.SHOT_DIR)
+        await page.screenshot({
+          path: (process.env.SHOT_DIR + "/" + name + ".png") as `${string}.png`,
+        });
+    };
+    const row = (id: string) =>
+      'a[data-tree="team/' + project + "/" + id + '"]';
+    const box = () =>
+      page.$eval("#chat-compose", (e) => (e as HTMLElement).offsetHeight > 0);
+    await page.setViewport({ width: 1920, height: 950 });
+    await page.goto(owner + "/board/p/team?project=" + project);
+    await page.waitForSelector(row("document:docs/plan.md"), {
+      visible: true,
+      timeout: 30000,
+    });
+    const groups = await page.$$eval(".tree-level-3", (rows) =>
+      rows.map((e) => e.textContent!.replace(/[▾▸]/g, "").trim()),
+    );
+    console.log("tree", JSON.stringify(groups));
+    expect(groups.map((name) => name.split(" ")[0])).toEqual([
+      "Artifacts",
+      "Documents",
+      "Commands",
+    ]);
+    await shot("project");
+
+    await page.click(row("document:docs/plan.md"));
+    await page.waitForFunction(() =>
+      document
+        .querySelector(".item-page")
+        ?.textContent?.includes("Bread first."),
+    );
+    expect(new URL(page.url()).searchParams.get("item")).toBe(
+      "document:docs/plan.md",
+    );
+    expect(await box()).toBe(false);
+    await page.waitForSelector(".item-page [data-improve]:not(:disabled)", {
+      visible: true,
+    });
+    await shot("document");
+    await page.click(".item-page [data-improve]");
+    await page.waitForFunction(
+      () => {
+        const log = document.querySelector("#parallel-log")!.textContent!;
+        return (
+          log.includes("Improve this document.") && log.includes("answered by")
+        );
+      },
+      { timeout: 30000 },
+    );
+    await page.waitForSelector(".item-page [data-improve]:not(:disabled)", {
+      visible: true,
+    });
+    expect(await box()).toBe(false);
+    await shot("document-log");
+    await page.reload();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector(".item-page")
+          ?.textContent?.includes("Bread first.") &&
+        document
+          .querySelector("#parallel-log")
+          ?.textContent?.includes("Improve this document."),
+    );
+
+    await page.click(row("artifact:.apetown/menu/index.tsx"));
+    const frame = await (await page.waitForSelector(".artifact-page iframe", {
+      visible: true,
+    }))!.contentFrame();
+    await frame!.waitForFunction(
+      () => document.querySelector("h1")?.textContent === "Menu page",
+    );
+    expect(
+      await page.$eval("#parallel-log", (e) => e.textContent),
+    ).not.toContain("Improve this document.");
+    expect(await box()).toBe(false);
+    await shot("artifact");
+
+    await page.click(row(card));
+    await page.waitForSelector(".task-detail [data-improve]", {
+      visible: true,
+    });
+    expect(await box()).toBe(false);
+    await shot("command");
+    await page.setViewport({ width: 1440, height: 900 });
+    await page.goBack();
+    await page.waitForSelector(".artifact-page iframe", { visible: true });
+    await shot("artifact-1440");
+    expect(errors).toEqual([]);
+  });
+}, 150000);
