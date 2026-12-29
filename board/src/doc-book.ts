@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { renderMarkdown } from "md-aio/render";
 import { codeLanguageOf, highlightCodeHtml } from "./code-highlight.ts";
+import { markChanges } from "./doc-changes.ts";
 const articleCss = readFileSync(
   new URL(import.meta.resolve("md-aio/render/article.css")),
   "utf8",
@@ -227,6 +228,27 @@ export function readingHtml(
         "</section>",
     )
     .join("");
+}
+/** Owner 29 Dec: the document at one of its versions, with what that version removed crossed out and what it added marked.
+ * A transclusion stays the line it is: the file it names has moved on since. */
+export function versionHtml(
+  ref: string,
+  version: { before: string; after: string },
+  picture: Picture,
+) {
+  const html = (text: string) =>
+    /\.(md|markdown)$/i.test(ref)
+      ? separateEmbedLines(
+          pictured(renderMarkdown(text).html, ref, picture, null),
+        )
+      : text && "<pre><code>" + esc(text) + "</code></pre>";
+  return (
+    '<section data-ref="' +
+    attr(ref) +
+    '">' +
+    markChanges(html(version.before), html(version.after)) +
+    "</section>"
+  );
 }
 /** The page the PDF is printed from. */
 export function printHtml(

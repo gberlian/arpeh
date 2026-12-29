@@ -97,6 +97,16 @@ aside.panel .document-reader .reader-scroll:focus-visible { outline:none !import
 .reader-bar button { flex:none; } aside.panel .document-reader .reader-bar button[data-reader] { border-color:transparent !important; background:transparent !important; color:var(--soft) !important; }
 aside.panel .document-reader .reader-bar button[data-reader]:is(:hover,:focus-visible) { color:var(--text) !important; background:color-mix(in srgb, var(--text) 7%, transparent) !important; } .reader-bar button:disabled { visibility:hidden; }
 .reader-contents { display:none !important; }
+.doc-version { flex:1; min-height:0; display:flex; flex-direction:column; } .doc-version[hidden] { display:none; } .doc-version[aria-busy] .reader-text { opacity:.55; }
+.doc-version-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:8px 0; font:400 calc(13.5px * var(--font-scale, 1))/1.35 var(--font, system-ui); }
+.doc-version-bar output { color:var(--mute); font-variant-numeric:tabular-nums; white-space:nowrap; } .doc-version-bar button { flex:none; } .doc-version-bar button:disabled { opacity:.4; cursor:default; }
+.doc-version-change { flex:1 1 30ch; min-width:0; display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 10px; } .doc-version-change .doc-change-summary { flex:0 1 auto; }
+.reader-text .doc-ins { text-decoration:none; background:rgba(46,160,67,.22); border-radius:3px; }
+.reader-text .doc-del { text-decoration:line-through; text-decoration-color:#f85149; background:rgba(248,81,73,.14); color:var(--mute); border-radius:3px; }
+.reader-text del.doc-del { margin-right:.2em; } .reader-text .doc-del :is(strong,a,code,th) { color:inherit; }
+.reader-text tr.doc-del > * { text-decoration:line-through; text-decoration-color:#f85149; } .reader-text .doc-del img { opacity:.45; }
+.reader-text :is(del,ins):is(.doc-del,.doc-ins):has(> :is(p,ul,ol,dl,pre,table,blockquote,div,figure,hr,section)) { display:block; margin:0 0 1em; padding:4px 10px; } .reader-text :is(.doc-del,.doc-ins) > :is(p,ul,ol,pre,table,blockquote,figure):last-child { margin-bottom:0; }
+.reader-text del.doc-line, .reader-text .doc-line { display:block; margin:0; }
 @media(max-width:760px) {
   aside.panel.wide:not([hidden]):has(.document-reader:not([hidden])) { top:0; width:100vw; height:100dvh; max-height:100dvh; border-radius:0; border-width:0; }
 ${NARROW}}

@@ -72,11 +72,18 @@ function contents(pages: readonly HTMLElement[], title: string): Entry[] {
         "h1,h2,h3,details.reader-embed.whole",
       ),
     ].filter((mark) => !mark.parentElement?.closest("details.reader-embed"));
-    const text = (mark: HTMLElement) =>
-      (mark instanceof HTMLDetailsElement
-        ? mark.querySelector("summary > span")
-        : mark
-      )?.textContent?.trim() || title;
+    const text = (mark: HTMLElement) => {
+      const named =
+        mark instanceof HTMLDetailsElement
+          ? mark.querySelector("summary > span")
+          : mark;
+      if (!named?.querySelector(".doc-del"))
+        return named?.textContent?.trim() || title;
+      // A reworded heading of an older version is listed by the words it has now.
+      const now = named.cloneNode(true) as Element;
+      for (const gone of now.querySelectorAll(".doc-del")) gone.remove();
+      return now.textContent?.trim() || title;
+    };
     const [first, ...rest] =
       marks[0] && headingLevel(marks[0]) ? marks : [undefined, ...marks];
     return [

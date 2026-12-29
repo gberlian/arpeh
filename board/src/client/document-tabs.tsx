@@ -10,10 +10,10 @@ const tabs = [
   ["history", "History"],
   ["source", "Markdown source"],
 ] as const;
-type Tab = "plain" | (typeof tabs)[number][0];
+type Tab = "plain" | "version" | (typeof tabs)[number][0];
 type Range = { change?: string; from?: string; to?: string };
 type Part = { ref: string; title?: string };
-type Change = DocChange & { part?: string };
+type Change = DocChange & { ref: string; part?: string };
 type Options = {
   heading: HTMLElement;
   documentBody: HTMLElement;
@@ -37,14 +37,13 @@ type Options = {
 };
 
 const KIND = { added: "Added", edited: "Edited", deleted: "Deleted" } as const;
-/** Owner 21 Dec: one entry per change: what it did, its summary, when, who and which turn, then the lines. */
-function HistoryChange({
+/** What a change did, its summary, when, who and which turn. */
+function ChangeFacts({
   change,
   workspace,
 }: {
   change: Change;
   workspace: string;
-  key?: number;
 }) {
   const kind = change.kind ?? "edited";
   const facts = [
@@ -63,23 +62,44 @@ function HistoryChange({
     change.turn &&
     `/board/p/${encodeURIComponent(workspace)}?project=${encodeURIComponent(change.turn.chat)}#turn-${change.turn.turn}`;
   return (
+    <>
+      <span className={"doc-change-kind " + kind}>{KIND[kind]}</span>
+      <b className="doc-change-summary">{change.subject || "No message"}</b>
+      <span className="doc-change-facts">
+        {facts}
+        {turn && (
+          <>
+            {" "}
+            · <a href={turn}>open the turn</a>
+          </>
+        )}
+      </span>
+    </>
+  );
+}
+
+/** Owner 21 Dec: one entry per change, then the lines. Owner 29 Dec: it opens the whole document at that change. */
+function HistoryChange({
+  change,
+  workspace,
+  open,
+}: {
+  change: Change;
+  workspace: string;
+  open: (change: Change) => void;
+  key?: number;
+}) {
+  return (
     <section
       className={"doc-change" + (change.selected ? " selected" : "")}
       data-hash={change.hash}
-      data-change-kind={kind}
+      data-change-kind={change.kind ?? "edited"}
     >
       <header>
-        <span className={"doc-change-kind " + kind}>{KIND[kind]}</span>
-        <b className="doc-change-summary">{change.subject || "No message"}</b>
-        <span className="doc-change-facts">
-          {facts}
-          {turn && (
-            <>
-              {" "}
-              · <a href={turn}>open the turn</a>
-            </>
-          )}
-        </span>
+        <ChangeFacts change={change} workspace={workspace} />
+        <button type="button" data-open-version="" onClick={() => open(change)}>
+          Open this version
+        </button>
       </header>
       {change.diff && (
         <pre>
@@ -120,20 +140,39 @@ export function mountDocumentTabs(options: Options) {
     plain: documentBody,
     read: document.createElement("div"),
     history: document.createElement("div"),
+    version: document.createElement("div"),
     source: document.createElement("div"),
   };
   panels.read.className = "document-reader";
   panels.history.className = "doc-history";
+  panels.version.className = "doc-version";
+  const versionBar = document.createElement("div");
+  versionBar.className = "doc-version-bar";
   // These slots live inside the legacy controller's rendered card. Claim the new roots
   // while detached; they are independent of the card's renderer.
-  for (const slot of [actions, panels.read, panels.history, panels.source])
+  for (const slot of [
+    actions,
+    panels.read,
+    panels.history,
+    panels.version,
+    versionBar,
+    panels.source,
+  ])
     render(null, slot);
   heading.after(actions);
-  documentBody.after(panels.read, panels.history, panels.source);
+  documentBody.after(
+    panels.read,
+    panels.history,
+    panels.version,
+    panels.source,
+  );
   const base = "/api/rays/" + encodeURIComponent(options.workspace);
   const partQuery = new URLSearchParams(parts.map((part) => ["ref", part.ref]));
   let sourceLoading = false;
   let editor: HTMLTextAreaElement | undefined;
+  /** Each document's changes in the order of its repository, newest first: what Older and Newer step through. */
+  const versions = new Map<string, Change[]>();
+  let opening = 0;
 
   async function loadHistory() {
     render(<p className="mute">Loading…</p>, panels.history);
@@ -149,13 +188,16 @@ export function mountDocumentTabs(options: Options) {
           await response.json();
         if (!response.ok)
           throw Error(data.error || "Could not read the history.");
-        for (const change of data.commits || [])
-          all.push({
-            ...change,
-            part: refs.length > 1 ? part.title : undefined,
-          });
+        const changes = (data.commits || []).map((change) => ({
+          ...change,
+          ref: part.ref,
+          part: refs.length > 1 ? part.title : undefined,
+        }));
+        versions.set(part.ref, changes);
+        all.push(...changes);
       }
-      all.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+      if (refs.length > 1)
+        all.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
       if (!options.isOpen()) return;
       render(
         all.length ? (
@@ -165,6 +207,7 @@ export function mountDocumentTabs(options: Options) {
                 key={index}
                 change={change}
                 workspace={options.workspace}
+                open={(change) => void openVersion(change)}
               />
             ))}
           </>
@@ -179,6 +222,126 @@ export function mountDocumentTabs(options: Options) {
     } catch (error) {
       if (options.isOpen())
         render(<p>{errorMessage(error)}</p>, panels.history);
+    }
+  }
+
+  function goToChange(host: HTMLElement, next: boolean) {
+    const scroller = host.querySelector<HTMLElement>(".reader-scroll");
+    const marks = [...host.querySelectorAll<HTMLElement>(".doc-del, .doc-ins")];
+    if (!scroller || !marks.length) return;
+    const view = scroller.getBoundingClientRect();
+    // The changes already in view are read; the next one is the first below them, then the first of all again.
+    const target =
+      (next &&
+        marks.find(
+          (mark) => mark.getBoundingClientRect().top > view.bottom - 24,
+        )) ||
+      marks[0]!;
+    scroller.scrollTop +=
+      target.getBoundingClientRect().top - view.top - view.height / 4;
+  }
+
+  /** Owner 29 Dec: the whole document at one of its commits, what that commit removed crossed out and what it added
+   * green, with the older and the newer version one press away. */
+  async function openVersion(change: Change) {
+    const mine = ++opening,
+      list = versions.get(change.ref) ?? [change],
+      at = list.indexOf(change),
+      older = list[at + 1],
+      newer = list[at - 1];
+    const host = document.createElement("div");
+    host.className = "document-reader";
+    render(<p className="mute">Loading…</p>, host);
+    const drawBar = (changes: number) =>
+      render(
+        <>
+          <button
+            type="button"
+            data-version="older"
+            disabled={!older}
+            onClick={() => older && void openVersion(older)}
+          >
+            ‹ Older
+          </button>
+          <output data-version="place">{`${list.length - at} / ${list.length}`}</output>
+          <button
+            type="button"
+            data-version="newer"
+            disabled={!newer}
+            onClick={() => newer && void openVersion(newer)}
+          >
+            Newer ›
+          </button>
+          <div className="doc-version-change">
+            <ChangeFacts change={change} workspace={options.workspace} />
+          </div>
+          {changes > 1 && (
+            <button
+              type="button"
+              data-version="next-change"
+              onClick={() => goToChange(host, true)}
+            >
+              Next change
+            </button>
+          )}
+          <button
+            type="button"
+            data-version="list"
+            onClick={() => {
+              select("history");
+              panels.history
+                .querySelector(`[data-hash="${change.hash}"]`)
+                ?.scrollIntoView({ block: "center" });
+            }}
+          >
+            All versions
+          </button>
+        </>,
+        versionBar,
+      );
+    // The version being read stays until the next one is here, so stepping does not blink.
+    const shown = panels.version.querySelector(".document-reader");
+    if (!shown) panels.version.replaceChildren(versionBar, host);
+    panels.version.setAttribute("aria-busy", "true");
+    drawBar(0);
+    if (panels.version.hidden) select("version");
+    const put = () => {
+      if (!host.isConnected) panels.version.replaceChildren(versionBar, host);
+      panels.version.removeAttribute("aria-busy");
+    };
+    try {
+      const response = await fetch(
+        `${base}/history?${new URLSearchParams({ ref: change.ref, version: change.hash })}`,
+        { cache: "no-store" },
+      );
+      const version: { html: string; error?: string } = await response.json();
+      if (!response.ok)
+        throw Error(version.error || "Could not open this version.");
+      if (mine !== opening || !options.isOpen()) return;
+      const pressed = versionBar.contains(document.activeElement)
+        ? (document.activeElement as HTMLElement)
+        : null;
+      const content = document.createElement("div");
+      markdownInto(content, version.html);
+      render(null, host);
+      put();
+      mountReader({
+        host,
+        parts: [...content.children] as HTMLElement[],
+        title:
+          parts.find((part) => part.ref === change.ref)?.title ||
+          change.ref.split("/").at(-1)!,
+        workspace: options.workspace,
+        open: options.openLinked,
+      });
+      drawBar(host.querySelectorAll(".doc-del, .doc-ins").length);
+      goToChange(host, false);
+      if (pressed?.isConnected && !pressed.matches(":disabled"))
+        pressed.focus({ preventScroll: true });
+    } catch (error) {
+      if (mine !== opening || !options.isOpen()) return;
+      render(<p className="mute">{errorMessage(error)}</p>, host);
+      put();
     }
   }
 
@@ -314,6 +477,11 @@ export function mountDocumentTabs(options: Options) {
   function select(tab: Tab) {
     for (const [name, panel] of Object.entries(panels))
       panel.hidden = name !== tab;
+    if (tab !== "version") {
+      // A closed version leaves nothing behind that could answer the arrow keys.
+      opening++;
+      panels.version.replaceChildren();
+    }
     options.setEditing(tab === "source");
     render(
       <>
@@ -329,7 +497,10 @@ export function mountDocumentTabs(options: Options) {
                   type="button"
                   role="tab"
                   data-doc-tab={id}
-                  aria-selected={String(id === tab) as "true" | "false"}
+                  aria-selected={
+                    String(id === (tab === "version" ? "history" : tab)) as
+                      "true" | "false"
+                  }
                   onClick={() => select(id)}
                 >
                   {title}

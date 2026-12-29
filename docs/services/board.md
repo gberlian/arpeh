@@ -784,6 +784,14 @@ A merge records which files it added and deleted and its commits; a document lin
 
 ![[../../board/src/doc-history.ts#documentHistory]]
 
+**Open this version** in History shows the whole document as it stood at that commit: what the commit removed is crossed out in place, what it added is green. **Older** and **Newer** step through the versions, **Next change** goes to the next mark, **All versions** returns to the list. An embed stays the line it is, because the file it names has changed since.
+
+![[../../board/src/doc-history.ts#documentVersion]]
+
+![[../../board/src/doc-book.ts#versionHtml]]
+
+![[../../board/src/doc-changes.ts#markChanges]]
+
 ## Read tab, PDF and transclusions
 
 A document opens in Read. The server renders it once, with its transclusions and pictures inside:
