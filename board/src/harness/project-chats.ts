@@ -3191,7 +3191,12 @@ export function sendToChat(
   start = queueProjectChat,
   turnId?: string,
   choice: { model?: string; effort?: ThinkingEffort } = {},
-  from: { by?: string; author?: string; byOwner?: boolean } = {},
+  from: {
+    by?: string;
+    author?: string;
+    byOwner?: boolean;
+    /** The sending turn was the owner's own; the request keeps those rights while it waits. */ ownerAccess?: boolean;
+  } = {},
   uploads: ChatImageUpload[] = [],
 ): "started" | "queued" {
   const chat = getProjectChat(root, ray, id);
@@ -3208,7 +3213,9 @@ export function sendToChat(
       ? { by: from.by, author: from.author }
       : from.byOwner
         ? { byOwner: true as const }
-        : {}),
+        : from.ownerAccess
+          ? { ownerAccess: true as const }
+          : {}),
     ...(turnId ? { id: turnId } : {}),
     ...(snapshot.model
       ? { model: snapshot.model, effort: snapshot.effort, override: true }

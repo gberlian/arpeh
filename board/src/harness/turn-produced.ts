@@ -153,7 +153,10 @@ export function turnProduced(
         add("m:" + turn, {
           kind: "message",
           ...badge,
-          project: project.title,
+          project:
+            /^(?:Sent to )?(.+?)(?:'s agent is busy| [(]turn )/.exec(
+              end.output,
+            )?.[1] ?? project.title,
           projectId: project.id,
           turn,
           text: String(input?.text ?? "")

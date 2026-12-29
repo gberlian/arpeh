@@ -1,4 +1,5 @@
 // @jsxImportSource jsx-ai
+import { cardName } from "./card-messages.ts";
 import { fileList } from "./personal-files.ts";
 import { askBoard, isolated } from "../approved-services.ts";
 import {
@@ -48,6 +49,7 @@ import { readConfig, usesClaudeCode, type HarnessConfig } from "./provider.ts";
 import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
 import { callClaudeCode } from "./claude-code.ts";
 import {
+  openCardTopic,
   ChatError,
   queueProjectChat,
   sendToChat,
@@ -884,17 +886,50 @@ export function projectChatTools(
             content: "Write the request for " + project.title + "'s agent.",
             isError: true,
           };
-        if (project.id === projectId)
+        const card = String(call.args.card ?? "").trim()
+          ? findBoardTask(root, ray, project.id, String(call.args.card))
+          : undefined;
+        if (project.id === projectId && !card)
           return { content: "That is this project.", isError: true };
         const sender = chat?.workspace
           ? "Workspace agent"
           : (projects.find((p) => p.id === projectId)?.title ??
               chat?.title ??
               "project") + " project's agent";
-        const target = await enableDeliveryAgent(root, ray, project),
+        const target = card
+            ? await openCardTopic(root, ray, project, card.id)
+            : await enableDeliveryAgent(root, ray, project),
+          place = project.title + (card ? " · " + cardName(card) : ""),
           message = "[" + sender + "] " + withoutSenderLabels(text),
           turnId = randomUUID();
+        if (target.id === chat?.id)
+          return { content: "That is this chat.", isError: true };
         const choice = await chosenModel(root, ray, call.args);
+        if (card) {
+          // A card's chat counts among the project's simultaneous replies, so it may have to wait for a place.
+          const state = sendToChat(
+            root,
+            ray,
+            target.id,
+            message,
+            deps.start,
+            turnId,
+            choice,
+            { ownerAccess: deps.ownerAccess === true },
+          );
+          return {
+            content:
+              "Sent to " +
+              place +
+              " (turn " +
+              turnId +
+              "); " +
+              (state === "started"
+                ? "its agent started a turn."
+                : "it starts when that chat and a place in the project are free.") +
+              ranOn(choice),
+          };
+        }
         try {
           (deps.start ?? queueProjectChat)(root, ray, target.id, {
             id: turnId,
@@ -906,7 +941,7 @@ export function projectChatTools(
           return {
             content:
               "Sent to " +
-              project.title +
+              place +
               " (turn " +
               turnId +
               "); its agent started a turn." +
@@ -916,10 +951,12 @@ export function projectChatTools(
           if (!(error instanceof ChatError) || error.status !== 409)
             throw error;
         }
-        sendToChat(root, ray, target.id, message, deps.start, turnId, choice);
+        sendToChat(root, ray, target.id, message, deps.start, turnId, choice, {
+          ownerAccess: deps.ownerAccess === true,
+        });
         return {
           content:
-            project.title +
+            place +
             "'s agent is busy; it starts on this request (turn " +
             turnId +
             ") when its current turn ends." +

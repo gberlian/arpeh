@@ -866,6 +866,12 @@ export const projectMessageTool = () =>
         children: "The project's ID or exact title.",
       }),
       jsx("param", {
+        name: "card",
+        type: "string",
+        children:
+          "The requirement the request is about, by ID or exact name: it then starts in that card's own chat, beside other work of the project. Also for a card of your own project. Leave out for work that belongs to no single card.",
+      }),
+      jsx("param", {
         name: "model",
         type: "string",
         children:
@@ -902,6 +908,12 @@ export const workspaceMessageTool = () =>
         type: "string",
         children:
           "One of its projects, by ID or exact title; leave out to reach its workspace agent.",
+      }),
+      jsx("param", {
+        name: "card",
+        type: "string",
+        children:
+          "A requirement of that project, by ID or exact name: the request then starts in that card's own chat.",
       }),
       jsx("param", {
         name: "model",

@@ -9,6 +9,13 @@ import {
 import { mimeOf, sentImages, type ChatImageUpload } from "./chat-images.ts";
 import { withQuotes } from "../chat-quote-text.ts";
 import { randomUUID } from "node:crypto";
+import {
+  cardName,
+  localCardChat,
+  remoteCardChat,
+  wantsCard,
+  type MakeCard,
+} from "./card-messages.ts";
 import path from "node:path";
 import { boardProjects } from "../delivery-projects.ts";
 import { projectNames } from "../projects.ts";
@@ -84,7 +91,8 @@ type Deps = {
   /** Files that go with the message; the receiving chat gets its own copy. */
   files?: ChatImageUpload[];
   /** The teammate who sends; without it the message is the owner's. */
-  from?: { by: string; author: string };
+  from?: { by?: string; author?: string; ownerAccess?: boolean };
+  makeCard?: MakeCard;
   remotes?: RemoteBoard[];
   start?: typeof queueProjectChat;
 };
@@ -266,6 +274,11 @@ export async function sendToWorkspace(
     text = String(args.text ?? "").trim();
   if (!workspace) throw new Error("Name the workspace to send to.");
   if (!text) throw new Error("Write the request.");
+  if (wantsCard(args) && !named)
+    throw new Error("Name the project the requirement belongs to.");
+  let made = "";
+  const newCard = (name: string) =>
+    " Made the new requirement " + JSON.stringify(name) + " for it.";
   if (workspace === ray)
     throw new Error(
       "That is this workspace: use project_message for its projects.",
@@ -292,10 +305,23 @@ export async function sendToWorkspace(
           );
         throw noProject(named, workspace, projects);
       }
-      chatId = (await enableDeliveryAgent(root, workspace, project)).id;
       target = project.title;
-      href =
-        "/board/p/" + workspace + "?project=" + project.id + "#turn-" + turnId;
+      href = "/board/p/" + workspace + "?project=" + project.id;
+      if (wantsCard(args)) {
+        const found = await localCardChat(
+          root,
+          workspace,
+          project,
+          args,
+          { by: deps.from?.by, author: deps.from?.author },
+          deps.makeCard,
+        );
+        chatId = found.chat;
+        target += " · " + cardName(found.card);
+        href += "&card=" + found.card.id;
+        if (found.made) made = newCard(cardName(found.card));
+      } else chatId = (await enableDeliveryAgent(root, workspace, project)).id;
+      href += "#turn-" + turnId;
     } else {
       chatId = (await ensureWorkspaceAgent(root, workspace)).id;
       target = "workspace agent";
@@ -325,6 +351,7 @@ export async function sendToWorkspace(
         ? "its agent started a turn"
         : "it starts when the current turn ends") +
       "." +
+      made +
       ranOn(choice) +
       " Opens at " +
       href
@@ -352,19 +379,26 @@ export async function sendToWorkspace(
     ).projects ?? []) as { id: string; title: string }[];
     const project = pick(projects, named);
     if (!project) throw noProject(named, workspace, projects);
+    const found = wantsCard(args)
+      ? await remoteCardChat(board, workspace, project, args)
+      : undefined;
+    if (found?.made) made = newCard(cardName(found.card));
     sent = await remoteWrite(
       board,
       workspace,
-      "/api/rays/" + ws + "/projects/" + project.id + "/chat",
+      found
+        ? "/api/rays/" + ws + "/chats/" + found.chat
+        : "/api/rays/" + ws + "/projects/" + project.id + "/chat",
       { id: turnId, text: message, queue: true, ...wanted, ...attached },
     );
-    target = project.title;
+    target = project.title + (found ? " · " + cardName(found.card) : "");
     href =
       board.url +
       "/board/p/" +
       ws +
       "?project=" +
       project.id +
+      (found ? "&card=" + found.card.id : "") +
       "#turn-" +
       turnId;
   } else {
@@ -387,7 +421,9 @@ export async function sendToWorkspace(
     turnId +
     ") on the " +
     board.name +
-    " board; it starts there at once or after the current turn. Opens at " +
+    " board; it starts there at once or after the current turn." +
+    made +
+    " Opens at " +
     href +
     "." +
     (!wanted.model
