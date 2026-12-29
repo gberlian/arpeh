@@ -12,7 +12,14 @@ globalThis.fetch = Object.assign(async (input, init) => {
   const url = String(input?.url ?? input);
   if (!url.startsWith("https://")) return real(input, init);
   if (!url.endsWith("/responses")) return new Response("{}", { status: 404 });
-  const text = "Noted.";
+  const body = JSON.parse(init.body), all = JSON.stringify(body.input), personal = JSON.stringify(body.tools ?? []).includes("file_read");
+  const order = all.includes("I am on it") ? "I am on it" : /@[^ "]+ look at the hull/.exec(all)?.[0];
+  const sent = body.input.some((x) => x.type === "function_call_output");
+  if (personal && order && !sent && !all.includes("Passed on.")) {
+    const output = [{ type: "function_call", id: "fc1", call_id: "c1", name: "workspace_message", arguments: JSON.stringify({ workspace: "team", project: "Demo", words: order, text: "Please do." }), status: "completed" }];
+    return new Response("data: " + JSON.stringify({ type: "response.completed", response: { status: "completed", output, usage: { input_tokens: 1, output_tokens: 1 } } }) + end + end, { headers: { "content-type": "text/event-stream" } });
+  }
+  const text = personal ? "Passed on." : "Noted.";
   const events = [{ type: "response.output_text.delta", delta: text }, { type: "response.completed", response: { status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text }] }], usage: { input_tokens: 1, output_tokens: 1 } } }];
   return new Response(events.map((e) => "data: " + JSON.stringify(e) + end + end).join(""), { headers: { "content-type": "text/event-stream" } });
 }, { preconnect() {} });`;
@@ -85,24 +92,35 @@ test("a teammate's name and answer reach the person in their personal agent and 
         handle = here.find((x: { handle: string }) => /ann/i.test(x.handle))
           .handle as string;
       const page = await open(owner, 1440, 900);
-      await page.type("#chat-text", "@");
+      // People write to their personal agent; a name in it calls the teammate once the message is passed on.
+      const beside = (await (await page.waitForSelector(
+        "#personal-pane iframe",
+      ))!.contentFrame()) as unknown as Page;
+      await beside.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
+      await beside.waitForSelector("#chat-text", { visible: true });
+      await beside.type("#chat-text", "@");
       await step(page, "offer names", () =>
-        page.waitForSelector("#mention-list [role=option]", { visible: true }),
+        beside.waitForSelector("#mention-list [role=option]", {
+          visible: true,
+        }),
       );
       expect(
-        await page.$$eval("#mention-list [role=option]", (all) =>
+        await beside.$$eval("#mention-list [role=option]", (all) =>
           all.map((e) => e.textContent!),
         ),
       ).toEqual(here.map((x: { handle: string }) => x.handle));
-      await page.type("#chat-text", handle.slice(0, 2));
+      await beside.type("#chat-text", handle.slice(0, 2));
       await shot(page, "names-1440");
       await page.keyboard.press("Enter");
       expect(
-        await page.$eval("#chat-text", (e) => (e as HTMLTextAreaElement).value),
+        await beside.$eval(
+          "#chat-text",
+          (e) => (e as HTMLTextAreaElement).value,
+        ),
       ).toBe("@" + handle + " ");
-      await page.type("#chat-text", "look at the hull");
-      await page.click("#chat-send");
-      await says(page, "#parallel-log", "look at the hull");
+      await beside.type("#chat-text", "look at the hull");
+      await beside.click("#chat-send");
+      await says(beside, "#parallel-log", "Passed on.");
       await page.goto(owner + "/board/p/team");
       console.log("named with the picker: ok");
 
@@ -145,10 +163,13 @@ test("a teammate's name and answer reach the person in their personal agent and 
       expect(await unseen(phone)).toBe(0);
       console.log("told, opened and seen on a phone: ok");
 
+      await phone.locator("#personal-open").click();
+      await phone.locator("[data-personal-view=text]").click();
+      await phone.waitForSelector("#chat-text", { visible: true });
       await phone.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
       await phone.type("#chat-text", "I am on it");
       await phone.click("#chat-send");
-      await says(phone, "#parallel-log", "I am on it");
+      await says(phone, "#parallel-log", "Passed on.");
       await page.bringToFront();
       await step(page, "count for the owner", () =>
         page.waitForSelector("[data-tree-personal] [data-notices]", {

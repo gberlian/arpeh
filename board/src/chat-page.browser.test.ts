@@ -1303,7 +1303,7 @@ test("Repo is a tab of its own, Skills opens from the project menu and Settings 
             'Array.from(document.querySelectorAll(".page-facts [data-open-list]")).map(e => e.dataset.openList)',
           )) as string[]
         ).filter((tab) => !["decisions", "files", "services"].includes(tab)),
-      ).toEqual(["documents", "code"]);
+      ).toEqual(["documents", "code", "messages"]);
       await page.evaluate(
         'document.querySelector("[data-open-list=code]").click()',
       );
