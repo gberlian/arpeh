@@ -150,6 +150,8 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
     await page.reload();
     agent = await messageBox(page);
     await agent.waitForSelector("#chat-quotes .quote-item");
+    // Messages that were open before a reload are open after it.
+    await page.waitForSelector(REPLY_BODY, { visible: true });
     expect(await words(agent, "#chat-quotes")).toEqual(all);
     expect(await agent.$eval("#chat-text", (e: any) => e.value)).toBe(
       "Why the second?",

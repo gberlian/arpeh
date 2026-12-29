@@ -8333,7 +8333,7 @@ export async function mountWorkspaceLegacy({
     try {
       if (
         ONE_CHAT
-          ? !linked && (!last || last === "chat")
+          ? !linked && !last
           : !last &&
             !linked &&
             localStorage.getItem(MOBILE_PANE_KEY) === "board"
