@@ -10,6 +10,8 @@ import {
 /** added and deleted (owner 21 Dec) mark how a merge changed each file; from..to are its commits. */
 export type Changed = {
   project?: string;
+  /** The files are documents of the workspace itself, written by its agent. */
+  workspace?: true;
   files?: string[];
   result?: string[];
   added?: string[];
@@ -194,7 +196,14 @@ export function turnProduced(
   };
   for (const c of changed) {
     for (const file of c.files ?? [])
-      if (c.project && isDocument(file) && !outsideOwnFiles(file)) {
+      if (
+        (c.project || c.workspace) &&
+        isDocument(file) &&
+        !outsideOwnFiles(file)
+      ) {
+        const ref = c.project
+          ? "repo:" + c.project + "/" + file
+          : "rays:" + ray + "/" + file;
         const change = c.added?.includes(file)
           ? ("added" as const)
           : c.deleted?.includes(file)
@@ -202,9 +211,9 @@ export function turnProduced(
             : c.added || c.deleted
               ? ("edited" as const)
               : undefined;
-        addDoc("f:" + c.project + "/" + file, {
+        addDoc("f:" + ref, {
           kind: "document",
-          ref: "repo:" + c.project + "/" + file,
+          ref,
           name: file,
           ...(change ? { change } : {}),
           ...(change && c.from && c.to ? { from: c.from, to: c.to } : {}),

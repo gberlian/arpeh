@@ -11,6 +11,7 @@ import { markedProcess, processMark } from "../process-identity.ts";
 import {
   existsSync,
   linkSync,
+  lstatSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -150,6 +151,8 @@ async function mergeBranch(input: {
   /** Builds the repository's public documents into the checkout first (workspace + repository folder name). */
   docs?: { workspace: string; repoName: string; opts?: BuildOptions };
   mainBranch?: string;
+  /** The workspace agent: only its Markdown under docs/ is committed and merged, nothing else in its checkout. */
+  documentsOnly?: true;
 }): Promise<MergeResult> {
   const { repo, checkout, project } = input;
   const at = new Date().toISOString(),
@@ -177,13 +180,45 @@ async function mergeBranch(input: {
         console.error("Building public documents:", (error as Error).message);
       }
     }
-    if (await out(checkout, ["status", "--porcelain"])) {
-      await out(checkout, ["add", "-A"]);
+    // The private workspace may ignore everything. Never force-add all of docs/:
+    // it may contain unrelated drafts, private sources or generated documents.
+    const only: string[] = [];
+    if (input.documentsOnly) {
+      const candidates = await out(checkout, [
+        "ls-files",
+        "-z",
+        "--modified",
+        "--others",
+        "--cached",
+        "--",
+        "docs/reports",
+        "docs/research",
+      ]);
+      const reports = [...new Set(candidates.split("\0"))].filter(
+        (name) =>
+          /^docs\/(reports|research)\/\d{4}-\d{2}-\d{2}-.+\.md$/.test(name) &&
+          lstatSync(path.join(checkout, name), {
+            throwIfNoEntry: false,
+          })?.isFile(),
+      );
+      if (!reports.length) return { ...base, status: "nothing", line: "" };
+      only.push("--", ...reports.map((name) => ":(literal)" + name));
+      await out(checkout, ["add", "-f", ...only]);
+    }
+    const pending = await out(
+      checkout,
+      input.documentsOnly
+        ? ["diff", "--cached", "--name-only", ...only]
+        : ["status", "--porcelain"],
+    );
+    if (pending) {
+      if (!input.documentsOnly) await out(checkout, ["add", "-A"]);
       const r = await git(checkout, [
         "commit",
         "--quiet",
         "-m",
         commitMessage(input.summary),
+        ...only,
       ]);
       if (r.status !== 0)
         return {
@@ -261,8 +296,33 @@ async function mergeBranch(input: {
     }
     const head = await out(checkout, ["rev-parse", "HEAD"]);
     const changed = lines(
-      await out(checkout, ["diff", "--name-only", mainHead, head]),
+      await out(checkout, [
+        "-c",
+        "core.quotePath=false",
+        "diff",
+        "--no-renames",
+        "--name-only",
+        mainHead,
+        head,
+      ]),
     );
+    const others = input.documentsOnly
+      ? changed.filter(
+          (file) =>
+            !/^docs\/(reports|research)\/\d{4}-\d{2}-\d{2}-.+\.md$/.test(file),
+        )
+      : [];
+    if (others.length)
+      return {
+        ...base,
+        main,
+        status: "blocked",
+        files: others.slice(0, 20),
+        line:
+          "The document is not saved to the workspace yet: this chat's branch also changes " +
+          others.slice(0, 5).join(", ") +
+          ". Only dated reports and research are merged from here.",
+      };
     const generated = await addedGeneratedDirs(checkout, mainHead, head);
     if (generated.dirs.length) {
       const names = [

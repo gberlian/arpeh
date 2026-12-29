@@ -136,10 +136,12 @@ test("parallel chats branch from the same commit, retain their own edits, and st
       root,
     );
     for (const phrase of [
-      "linked under the reply",
-      "one or two sentences",
-      "essential caveats",
-      "unless the user explicitly asks",
+      "short message",
+      "without a table",
+      "anything not verified stays in it",
+      "only when the person asks for it there",
+      "docs/reports/<YYYY-MM-DD>-<topic>.md",
+      "Replaced on <date> by:",
       "raw preview URL",
     ])
       expect(system).toContain(phrase);

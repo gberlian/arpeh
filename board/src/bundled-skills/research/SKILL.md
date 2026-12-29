@@ -22,7 +22,7 @@ This covers every question whose answer depends on the outside world. It does no
 | Question | Search | Answer |
 |---|---|---|
 | Short, everyday | two or three wordings plus the experience search; open at least three pages, first-hand ones among them | in chat, under 250 words, links inline |
-| A decision with money, health or weeks at stake, or "research" | the whole method below | `docs/research/<topic>.md` |
+| A decision with money, health or weeks at stake, or "research" | the whole method below | `docs/research/<YYYY-MM-DD>-<topic>.md` |
 
 A short question is still searched. Do not hold it back to ask questions first: state what you assumed.
 
@@ -75,7 +75,7 @@ Note each key source's date, who paid for it, and whether it concerns people or 
 
 Start with what the sources show, including how strong that is, then warnings, then the experiences, then the gaps. Where there is a choice, say what the evidence implies for each option and leave the choice to the owner.
 
-A document (`docs/research/<topic>.md`) has: the finding in the first three lines; what the evidence implies for each choice and what would change that; one section per question with the finding as its heading; what is unknown and how to find out; numbered sources with date and link, each claim that matters carrying its number.
+A document (`docs/research/<YYYY-MM-DD>-<topic>.md`) has: the finding in the first three lines; what the evidence implies for each choice and what would change that; one section per question with the finding as its heading; what is unknown and how to find out; numbered sources with date and link, each claim that matters carrying its number.
 
 ## 5. The check
 

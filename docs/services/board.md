@@ -948,9 +948,26 @@ The chat shows the reason and code of a request ChatGPT refuses. The same turn n
 
 The menu lists models only. Manage subscriptions in Settings. Existing documents linked under replies open in Read; History selects the turn’s changes. Deleted documents open directly in History.
 
-![[../../board/src/harness/document-reply.ts#DOCUMENT_REPLY]]
 ![[../../board/src/harness/answering.ts#answeringSubscriptions]]
 ![[../../board/src/harness/project-chats.ts#startQueuedTurn]]
+
+## Short replies and dated documents
+
+![[../../board/src/harness/document-reply.ts#SHORT_REPLY]]
+
+![[../../board/src/harness/document-reply.ts#RESULT_DOCUMENT]]
+
+A finished reply that is too long or holds a table goes back to its agent once. Nothing is cut off. The personal agent reports the work of the agent that wrote the document.
+
+![[../../board/src/harness/depth-review.ts#lengthReview]]
+
+The workspace agent writes its own findings as documents under docs/ in its checkout. When its reply ends, only dated reports and research are merged into the workspace's repository and linked under the reply; any other file it changed stays behind.
+
+![[../../board/src/harness/project-chats.ts#mergeChatProjects]]
+
+A report and the one it replaces embed each other. The Read tab opens each of them once; the inner reference is a link.
+
+![[../../board/src/doc-book.ts#expandEmbeds]]
 
 ## Who sent a message
 

@@ -17,7 +17,12 @@ import {
   type RequirementChange,
 } from "./requirement-changes.ts";
 import { statfsSync } from "node:fs";
-import { depthReview, outsideReview, reviews } from "./depth-review.ts";
+import {
+  depthReview,
+  lengthReview,
+  outsideReview,
+  reviews,
+} from "./depth-review.ts";
 import { isPersonal } from "./personal-agent.ts";
 import { followThrough } from "./follow-through.ts";
 import { handOver } from "./hand-over.ts";
@@ -766,6 +771,17 @@ export async function prepareProjectCheckout(
   const project = chat.projectId,
     checkout = checkoutPath(root, ray, chat.id);
   const repo = project && projectAgentRepository(root, ray, project);
+  // The workspace agent reads and continues the newest documents: its checkout follows the workspace's branch.
+  if (
+    chat.workspace &&
+    !isPersonal(root) &&
+    existsSync(path.join(checkout, ".git")) &&
+    !samePath(path.join(root, ray), checkout) &&
+    checkoutOfRepository(checkout, path.join(root, ray))
+  )
+    await git(path.join(root, ray), ["rev-parse", "HEAD"])
+      .then((head) => git(checkout, ["merge", "--ff-only", head]))
+      .catch(() => {});
   // A delivery project made before repositories were provisioned works in the chat's own checkout.
   if (!repo || (existsSync(checkout) && samePath(repo, checkout)))
     return checkout;
@@ -858,6 +874,35 @@ export async function mergeChatProjects(
     if (result.status === "merged" && result.files?.length)
       noteChanged(dir, {
         project,
+        files: result.files.slice(0, 200),
+        ...changeKinds(repo, result.from, result.to),
+      });
+    results.push(result);
+  }
+  const repo = path.join(root, ray),
+    checkout = checkoutPath(root, ray, chat.id);
+  // Owner 29 Dec: findings of the workspace agent become a document of the workspace, linked under its reply.
+  if (
+    chat.workspace &&
+    !isPersonal(root) &&
+    existsSync(path.join(checkout, ".git")) &&
+    !samePath(repo, checkout) &&
+    checkoutOfRepository(checkout, repo)
+  ) {
+    const result = await mergeAgentBranch({
+      repo,
+      checkout,
+      summary,
+      documentsOnly: true,
+    });
+    if (
+      result.status !== "nothing" ||
+      (readMerges(dir).workspace?.status ?? "nothing") !== "nothing"
+    )
+      saveMerge(dir, "workspace", result);
+    if (result.status === "merged" && result.files?.length)
+      noteChanged(dir, {
+        workspace: true,
         files: result.files.slice(0, 200),
         ...changeKinds(repo, result.from, result.to),
       });
@@ -3708,6 +3753,10 @@ export async function runProjectChatTurn(
               maxSteps,
               () => readEvents(dir, turnId),
             ),
+        lengthReview(
+          (turn.continuedFrom && original ? original : turn).text,
+          maxSteps,
+        ),
       ),
       ownerAccess: turn.ownerAccess === true && !turn.by,
       context,

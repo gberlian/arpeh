@@ -1256,14 +1256,18 @@ if (import.meta.main) {
             .filter(Boolean)
             .join("\n\n")
         : // Deep in the instructions it lost to the chat's earlier replies, so it stands beside the newest message.
-          [written, "# Your level (from the board)\n" + levelLine(chat)].join(
-            "\n\n",
-          );
+          [
+            written,
+            // Without it a dated document got an invented date (29 Dec).
+            "# Today (from the board)\n" + new Date().toLocaleDateString("sv"),
+            "# Your level (from the board)\n" + levelLine(chat),
+          ].join("\n\n");
       // A project's agent (one per project) runs its tools after each model response, in the board's own scheduler.
       const projectAgent = !!chat.projectId;
-      const checkout = projectAgent
-        ? await prepareProjectCheckout(root, ray, chat)
-        : checkoutPath(root, ray, id);
+      const checkout =
+        projectAgent || (chat.workspace && !isPersonal(root))
+          ? await prepareProjectCheckout(root, ray, chat)
+          : checkoutPath(root, ray, id);
       if (stop.aborted) throw stop.reason;
       const { system, tools } = projectChatPrompt(
         ray,

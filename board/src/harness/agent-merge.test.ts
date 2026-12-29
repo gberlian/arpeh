@@ -275,3 +275,36 @@ test("two topics that finish together both reach main, and a clash merges only t
     rmSync(base, { recursive: true, force: true });
   }
 });
+
+test("a workspace agent's document is merged alone, also where the repository ignores everything", async () => {
+  const { base, repo, checkout } = fixture();
+  try {
+    writeFileSync(path.join(repo, ".git/info/exclude"), "*\n");
+    const nothing = await mergeAgentBranch({
+      repo,
+      checkout,
+      summary: "Answered",
+      documentsOnly: true,
+    });
+    assert.equal(nothing.status, "nothing", nothing.line);
+    mkdirSync(path.join(checkout, "docs/reports"), { recursive: true });
+    writeFileSync(
+      path.join(checkout, "docs/reports/2026-12-29-overview.md"),
+      "# Overview\n",
+    );
+    writeFileSync(path.join(checkout, "secret.txt"), "private\n");
+    writeFileSync(path.join(checkout, "notes.md"), "changed by the agent\n");
+    const r = await mergeAgentBranch({
+      repo,
+      checkout,
+      summary: "Compared the projects.",
+      documentsOnly: true,
+    });
+    assert.equal(r.status, "merged", r.line);
+    assert.deepEqual(r.files, ["docs/reports/2026-12-29-overview.md"]);
+    assert.equal(readFileSync(path.join(repo, "notes.md"), "utf8"), "notes\n");
+    assert.equal(existsSync(path.join(repo, "secret.txt")), false);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});

@@ -117,3 +117,43 @@ test("a question about the conversation or with an everyday word inside another 
   );
   expect(asked("почему аналог работает больше часа?", readFile)).toBe(false);
 });
+
+import { lengthReview, replyLength } from "./depth-review.ts";
+
+const sentBack = (request: string, reply: string) =>
+  lengthReview(request, 100)({ text: reply }, { step: 1 });
+
+test("a long reply or a table goes back once, and nothing is cut off", () => {
+  const long = "The belts cut better than the rack. ".repeat(60);
+  const review = lengthReview("Compare belts with a rack", 100);
+  expect(review({ text: long }, { step: 1 })).toContain("short message");
+  expect(review({ text: long }, { step: 2 })).toBeUndefined();
+  expect(
+    sentBack(
+      "Compare them",
+      ["| A | B |", "|---|---:|", "| 1 | 2 |"].join(String.fromCharCode(10)),
+    ),
+  ).toContain("holds a table");
+  expect(
+    lengthReview("Compare them", 10)({ text: long }, { step: 8 }),
+  ).toBeUndefined();
+});
+
+test("a short reply goes out as it is, and link addresses do not count", () => {
+  expect(sentBack("is it live?", "Yes, since 14:02.")).toBeUndefined();
+  const link = "[the comparison](https://example.org/" + "a".repeat(3000) + ")";
+  expect(replyLength(link)).toBe("[the comparison]".length);
+  expect(
+    sentBack("Compare them", "Keep the belts, see " + link),
+  ).toBeUndefined();
+});
+
+test("a researched answer in chat keeps room for its sources and warnings", () => {
+  const answer = "The review found no harm in healthy adults. ".repeat(35);
+  expect(
+    sentBack("is creatine safe for me to take daily?", answer),
+  ).toBeUndefined();
+  expect(sentBack("why does our board restart?", answer)).toContain(
+    "short message",
+  );
+});

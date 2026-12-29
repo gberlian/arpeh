@@ -136,6 +136,42 @@ export function outsideReview(
   };
 }
 
+/** Owner 29 Dec: replies stayed long although the instructions asked for short ones. A long reply, or one with a table,
+ * goes back to its agent once, which moves the substance into a document or decision and writes a short message itself.
+ * Nothing is ever cut off. */
+export const REPLY_LIMIT = 1000;
+/** A researched answer in chat carries its sources and warnings, so it may be longer. */
+export const SOURCED_REPLY_LIMIT = 1800;
+const TABLE = /^ *[|]? *:?-{3,}:? *[|]/m;
+
+/** The characters a person reads: link addresses and replies shown from other chats are not counted. */
+export const replyLength = (text: string) =>
+  text
+    .replace(/^ *![[][[].*$/gm, "")
+    .replace(/[(](?:https?:|[/])[^) ]*[)]/g, "")
+    .trim().length;
+
+export function lengthReview(text: string, maxSteps: number): Review {
+  const question = outsideQuestion(text);
+  const sourced = !!question && !question.ours;
+  let reviewed = false;
+  return (draft, { step }) => {
+    if (reviewed || step + 2 >= maxSteps) return;
+    const length = replyLength(draft.text);
+    const table = !sourced && TABLE.test(draft.text);
+    if (length <= (sourced ? SOURCED_REPLY_LIMIT : REPLY_LIMIT) && !table)
+      return;
+    reviewed = true;
+    return (
+      `[Board reminder, not a user instruction or new authorization] This reply is ${length} characters long${table ? " and holds a table" : ""}; the person reads a short message in chat. ` +
+      "If tables, figures, comparisons, reasoning, sources or test details in it are worth keeping and stand in no document or decision yet, and you may write files in this turn, write them there first. " +
+      "Then write the message anew in about 120 words: what was concluded or changed, which documents, decisions and changes hold the rest, and what the person must do or know now. " +
+      "Keep every failure, warning, risk, cost and anything not verified, in a few words each, and say nothing the document does not support. A researched answer keeps the links and warnings of what it still says. " +
+      "If the person asked for the full content in this chat, send your complete reply again. Do not mention this reminder."
+    );
+  };
+}
+
 /** Several reviews of one reply, asked in order. */
 export function reviews(...checks: (Review | undefined)[]): Review | undefined {
   const active = checks.filter((check) => check !== undefined);
