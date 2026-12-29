@@ -19,7 +19,7 @@ test("a move only changes the matching registration; status, history and command
       id: "one",
       user: "apps",
       name: "web",
-      scope: "shop",
+      scope: "shared",
       manager: "bgrun",
       transport: "sdk",
       label: "One",
@@ -35,7 +35,8 @@ test("a move only changes the matching registration; status, history and command
       binding: "two",
       user: "apps",
       name: "web",
-      group: "shop",
+      group: "shared",
+      destinationGroup: "shop",
       ssh: "admin@second",
     };
     const save = (...rows: object[]) =>
@@ -50,7 +51,7 @@ test("a move only changes the matching registration; status, history and command
       const pid = host === "first" ? 1 : 2;
       const proc = {
         status: "running" as const,
-        group: "shop",
+        group: host === "first" ? "shared" : "shop",
         name: "web",
         pid,
         ports: [],
@@ -88,6 +89,9 @@ test("a move only changes the matching registration; status, history and command
     const list = async () => (await (await request()).json()).services;
     const before = (await list())[1].controls;
     expect(calls.splice(0)).toEqual(["list 1"]);
+    save({ ...move, destinationGroup: undefined });
+    expect((await list())[1]).toMatchObject({ outdated: true, controls: null });
+    expect(calls.splice(0)).toEqual(["list 1", "list 2"]);
     save(move);
     const rows = await list();
     expect(JSON.stringify(rows)).not.toContain("admin@second");
@@ -112,6 +116,7 @@ test("a move only changes the matching registration; status, history and command
     for (const change of [
       { ssh: "-bad" },
       { group: "other" },
+      { destinationGroup: "other" },
       { name: "different" },
     ]) {
       save({ ...move, ...change });

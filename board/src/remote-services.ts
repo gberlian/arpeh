@@ -76,7 +76,7 @@ export function serviceBindings(
   }
   if (!Array.isArray(rows)) throw Error("Invalid service bindings.");
   const seen = new Set<string>();
-  const destination = serviceRoutes(dir);
+  const assigned = serviceRoutes(dir);
   return rows
     .filter(
       (b) => b?.workspace === workspace && (!project || b.project === project),
@@ -122,7 +122,7 @@ export function serviceBindings(
       )
         throw Error("Invalid service binding.");
       seen.add(b.id);
-      return b.transport === "sdk" ? { ...b, destination: destination(b) } : b;
+      return b.transport === "sdk" ? assigned(b) : b;
     });
 }
 

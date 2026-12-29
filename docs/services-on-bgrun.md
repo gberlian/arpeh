@@ -34,7 +34,7 @@ An operator can move a linked service without editing board runtime data. In the
 [{"installation":"/srv/board-data","workspace":"shop","project":"stock","binding":"live","user":"apps","group":"shop","name":"web","ssh":"admin@second"}]
 ```
 
-The board reads the inventory on each request. Check status and History after a move. Refresh an open Services window before using its controls: confirmation from the previous host is refused. An unlisted service stays on the default server. The board never chooses a server by reading a project command or following a forwarded port.
+If the move also changed the bgrun group from a shared group to the workspace’s own name, keep `group` as it was and set `destinationGroup` to that workspace name. The board reads the inventory on each request. Check status and History after a move. Refresh an open Services window before using its controls: confirmation from the previous host is refused. An unlisted service stays on the default server. The board never chooses a server by reading a project command or following a forwarded port.
 
 ![[../board/src/service-routes.ts#serviceRoutes]]
 
