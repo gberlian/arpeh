@@ -3,7 +3,7 @@ import { correctGuessedChecks } from "./board-validator.ts";
 import { addRequirement, saveTaskCheck } from "./card-actions.ts";
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -335,6 +335,27 @@ test("a check is a bash command: exit 0 passes, any other exit fails, and its ou
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test.skipIf(process.platform === "win32")(
+  "a check runs on the board's own Bun, also when an older one stands first in PATH",
+  async () => {
+    const dir = realpathSync(
+        mkdtempSync(path.join(tmpdir(), "apetown-check-bun-")),
+      ),
+      before = process.env.PATH;
+    try {
+      writeFileSync(path.join(dir, "bun"), "#!/bin/sh\necho older\n", {
+        mode: 0o755,
+      });
+      process.env.PATH = dir + path.delimiter + before;
+      const run = await runBoardValidation("bun --version", dir);
+      expect([run.exit, run.output]).toEqual([0, Bun.version]);
+    } finally {
+      process.env.PATH = before;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
 
 test("every check run is kept with its exit code and duration", async () => {
   const root = realpathSync(

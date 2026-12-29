@@ -428,6 +428,11 @@ export async function runBoardValidation(
       ([key]) => !/^(JSX_AI_|.*(?:_API_KEY|_TOKEN|_SECRET)$)/i.test(key),
     ),
   );
+  // A check runs on the Bun that runs the board, not on an older one that stands first in PATH.
+  const PATH = Object.keys(env).find((key) => /^path$/i.test(key)) ?? "PATH";
+  env[PATH] = [path.dirname(process.execPath), env[PATH]]
+    .filter(Boolean)
+    .join(path.delimiter);
   const started = Date.now();
   // The whole output is read (a test run prints its summary last) and its last 8,000 characters are kept.
   const watch = await watchCommand({ title: "A requirement check" });
