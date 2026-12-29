@@ -237,7 +237,7 @@ const numberIn = (file: string, pattern?: RegExp) => {
   }
 };
 /** Programs of this service the kernel ended because memory ran out. */
-const systemKills = () => {
+export const systemKills = () => {
   const own = controlGroups()[0];
   return own
     ? (numberIn(path.join(own, "memory.events"), /oom_kill ([0-9]+)/) ?? 0)

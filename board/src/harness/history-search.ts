@@ -90,22 +90,22 @@ function listChats(workspace: string): ChatInfo[] {
     });
 }
 
-/** A chat's turns in time order, numbered from 1. */
-function chatTurns(dir: string): { id: string; n: number; turn: any }[] {
+/** A chat's turns in time order, numbered from 1. Only where each one is kept: owner 29 Dec, a search that held every
+ * turn of a long chat at once took half of the server's memory, so callers read one turn, use it and let it go. */
+function chatTurns(dir: string): { id: string; n: number; file: string }[] {
   const turns = path.join(dir, "turns");
   if (!existsSync(turns)) return [];
   const rows = readdirSync(turns)
     .filter((f) => /^[^.]+\.json$/.test(f))
     .flatMap((f) => {
-      const turn = readJson(path.join(turns, f));
-      return turn?.id ? [turn] : [];
+      const file = path.join(turns, f),
+        turn = readJson(file);
+      return turn?.id
+        ? [{ id: String(turn.id), at: String(turn.at ?? ""), file }]
+        : [];
     });
-  rows.sort(
-    (a, b) =>
-      String(a.at ?? "").localeCompare(String(b.at ?? "")) ||
-      String(a.id).localeCompare(String(b.id)),
-  );
-  return rows.map((turn, i) => ({ id: String(turn.id), n: i + 1, turn }));
+  rows.sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+  return rows.map(({ id, file }, i) => ({ id, n: i + 1, file }));
 }
 
 /** Every event of one turn, read from its raw files (full text, as the logs hold it). */
@@ -113,6 +113,8 @@ export function turnEvents(
   chat: ChatInfo,
   n: number,
   turn: any,
+  /** False when the caller wants messages only: the tool log, by far the largest part, is not read. */
+  tools = true,
 ): HistoryEvent[] {
   const base = {
     chat: chat.id,
@@ -143,7 +145,7 @@ export function turnEvents(
     );
   const events: any[] = [];
   const jsonl = path.join(chat.dir, "turns", turn.id + ".jsonl");
-  if (existsSync(jsonl))
+  if (tools && existsSync(jsonl))
     for (const line of readFileSync(jsonl, "utf8").split(/\r?\n/)) {
       if (!line.trim()) continue;
       try {
@@ -312,7 +314,7 @@ export function updateHistoryIndex(workspace: string): {
       reindexed = 0;
     for (const chat of listChats(workspace)) {
       const checks = mtime(path.join(chat.dir, "turn-checks.json"));
-      for (const { id, n, turn } of chatTurns(chat.dir)) {
+      for (const { id, n, file: saved } of chatTurns(chat.dir)) {
         turns++;
         const key = chat.id + "/" + id;
         seen.add(key);
@@ -325,6 +327,8 @@ export function updateHistoryIndex(workspace: string): {
         ].join("|");
         const old = known.get(key);
         if (old && old.sig === sig && old.turn === n) continue;
+        const turn = readJson(saved);
+        if (!turn?.id) continue;
         reindexed++;
         db.transaction(() => {
           del.run(chat.id, id);
@@ -672,6 +676,11 @@ function scopeChats(scope: HistoryScope, all: boolean): ChatInfo[] {
   return chats.filter((c) => c.id === scope.chatId);
 }
 
+/** A copy that stands alone: a piece cut from a long text otherwise keeps the whole text in memory. */
+const apart = (s: string) => Buffer.from(s, "utf16le").toString("utf16le");
+const newest = <T extends { at: string }>(list: T[], max: number) =>
+  list.sort((x, y) => x.at.localeCompare(y.at)).slice(-max);
+
 /** Text mode: a regex over the raw logs, with the turn, time and speaker of every match and a little context. */
 export function historyText(scope: HistoryScope, a: HistorySearchArgs): string {
   const source = String(a.pattern ?? "");
@@ -699,22 +708,17 @@ export function historyText(scope: HistoryScope, a: HistorySearchArgs): string {
   const max = Math.min(Math.max(Number(a.max_results ?? 20) || 20, 1), 100);
   const around = Math.min(Math.max(Number(a.context ?? 160) || 160, 20), 1000);
   const chats = scopeChats(scope, truthy(a.all_chats));
-  const hits: { at: string; text: string }[] = [];
+  let hits: { at: string; text: string }[] = [];
   let total = 0;
-  const sources: [string, HistoryEvent][] = [];
-  for (const chat of chats)
-    for (const { n, turn } of chatTurns(chat.dir))
-      for (const e of turnEvents(chat, n, turn)) sources.push([chat.title, e]);
-  for (const e of olderEvents(scope.workspace))
-    sources.push([olderTitle(e.chat), e]);
   const seen = truthy(a.include_context) ? null : inContextTest(a.seen);
   let hidden = 0;
-  for (const [title, e] of sources) {
+  // Each event is looked at once and dropped; only the newest matches, as short pieces of their own, are kept.
+  const look = (title: string, e: HistoryEvent) => {
     const n = e.turn;
-    if (kinds.size && !kinds.has(e.kind)) continue;
+    if (kinds.size && !kinds.has(e.kind)) return;
     const known = seen ? seen(e) : false;
     if (e.kind === "tool_start" && (!kinds.size || !kinds.has("tool_start")))
-      continue; // its input is repeated on tool_end
+      return; // its input is repeated on tool_end
     const fields = [
       ["input", e.input],
       ["output", e.output],
@@ -742,9 +746,20 @@ export function historyText(scope: HistoryScope, a: HistorySearchArgs): string {
         value.slice(from, to) +
         (to < value.length ? "…" : "");
       const head = `[${title} · turn ${n} · ${when(e.at)} · ${WHO[e.kind]}${e.tool ? " " + e.tool : ""}${e.kind === "tool_end" || e.kind === "merge" ? " " + field : ""}${count > 1 ? ` · ${count} matches` : ""}]\nTurn ID: ${e.turn_id}`;
-      hits.push({ at: e.at, text: head + "\n" + snippet.trim() });
+      hits.push({ at: e.at, text: apart(head + "\n" + snippet.trim()) });
+      if (hits.length >= max * 2) hits = newest(hits, max);
     }
-  }
+  };
+  const tools =
+    !kinds.size ||
+    ["tool_start", "tool_end", "merge"].some((kind) => kinds.has(kind));
+  for (const chat of chats)
+    for (const { n, file } of chatTurns(chat.dir)) {
+      const turn = readJson(file);
+      if (!turn?.id) continue;
+      for (const e of turnEvents(chat, n, turn, tools)) look(chat.title, e);
+    }
+  eachOlder(scope.workspace, (e) => look(olderTitle(e.chat), e));
   const scopeLine =
     (truthy(a.all_chats)
       ? `all ${chats.length} chats of the workspace`
@@ -756,8 +771,7 @@ export function historyText(scope: HistoryScope, a: HistorySearchArgs): string {
     : "";
   if (!hits.length)
     return `No match for /${source}/${sensitive ? "" : "i"} in ${scopeLine}.${left}`;
-  hits.sort((x, y) => x.at.localeCompare(y.at));
-  const shown = hits.slice(-max).map((h) => h.text);
+  const shown = newest(hits, max).map((h) => h.text);
   return cap(
     `${total} match(es) for /${source}/${sensitive ? "" : "i"} in ${scopeLine}${total > shown.length ? `; the newest ${shown.length} shown` : ""}, oldest first:\n\n` +
       shown.join("\n\n") +
@@ -767,32 +781,63 @@ export function historyText(scope: HistoryScope, a: HistorySearchArgs): string {
 
 const READ_ONLY = /^\s*(select|with)\b/i;
 /** SQL mode: one read-only SELECT over the events index, scoped through a temporary view named events. */
-/** The indexed events from before per-project chats (they belong to every chat of the workspace). */
-function olderEvents(workspace: string): HistoryEvent[] {
+/** Rows of the index in time order, one in memory at a time; one read transaction keeps them consistent. */
+function* rowsInOrder(
+  db: any,
+  where: string,
+  values: string[] = [],
+  columns = "*",
+): Generator<any> {
+  db.exec("BEGIN");
+  try {
+    const ids = db
+      .query(`SELECT rowid FROM events WHERE ${where} ORDER BY at, rowid`)
+      .values(...values) as [number][];
+    const row = db.query(`SELECT ${columns} FROM events WHERE rowid=?`);
+    for (const [id] of ids) yield row.get(id);
+  } finally {
+    db.exec("COMMIT");
+  }
+}
+/** Goes through the indexed events from before per-project chats (they belong to every chat of the workspace). */
+function eachOlder(
+  workspace: string,
+  use: (e: HistoryEvent) => void,
+  where = "",
+  values: string[] = [],
+) {
   updateHistoryIndex(workspace);
   const file = historyIndexPath(workspace);
-  if (!existsSync(file)) return [];
+  if (!existsSync(file)) return;
   const db = open(file, true);
   try {
-    return db
-      .query("SELECT * FROM events WHERE source<>'chat' ORDER BY at")
-      .all() as HistoryEvent[];
+    for (const e of rowsInOrder(
+      db,
+      "source IN ('workspace','session')" + where,
+      values,
+    ))
+      use(e);
   } finally {
     db.close();
   }
 }
 /** The owner's messages from before per-project chats, for the personal agent's search. */
-export const olderOwnerWords = (workspace: string) =>
-  olderEvents(workspace)
-    .filter(
-      (e) =>
-        e.kind === "owner" && !!e.input && !messageSender({ text: e.input }),
-    )
-    .map((e) => ({
-      at: e.at,
-      where: path.basename(workspace) + ", before chats",
-      text: e.input!,
-    }));
+export function olderOwnerWords(workspace: string) {
+  const words: { at: string; where: string; text: string }[] = [];
+  eachOlder(
+    workspace,
+    (e) => {
+      if (e.input && !messageSender({ text: e.input }))
+        words.push({
+          at: e.at,
+          where: path.basename(workspace) + ", before chats",
+          text: e.input,
+        });
+    },
+    " AND kind='owner'",
+  );
+  return words;
+}
 const olderTitle = (chat: string) =>
   chat === WORKSPACE_CHAT
     ? "workspace conversation before chats"
@@ -821,11 +866,11 @@ export function historySql(scope: HistoryScope, a: HistorySearchArgs): string {
     if (test)
       for (const r of db
         .query(
-          "SELECT rowid AS rid, * FROM main.events WHERE chat=? OR turn_id=?",
+          "SELECT rowid AS rid, chat, turn_id, kind, CASE WHEN kind IN ('owner','board') THEN input END AS input, CASE WHEN kind='reply' THEN output END AS output FROM main.events WHERE turn_id=? OR (chat=? AND kind IN ('owner','board','reply'))",
         )
-        .all(a.seen?.chatId ?? "", a.seen?.turnId ?? "") as (HistoryEvent & {
-        rid: number;
-      })[])
+        .iterate(a.seen?.turnId ?? "", a.seen?.chatId ?? "") as Iterable<
+        HistoryEvent & { rid: number }
+      >)
         if (test(r)) held.push(r.rid);
     const flag =
       "CASE WHEN rowid IN (" +
@@ -877,15 +922,14 @@ export function historySearch(
       ...listChats(scope.workspace),
     ]) {
       const match = chatTurns(chat.dir).find((turn) => turn.id === id);
-      if (match) {
-        events = turnEvents(chat, match.n, match.turn);
+      const turn = match && readJson(match.file);
+      if (match && turn?.id) {
+        events = turnEvents(chat, match.n, turn);
         break;
       }
     }
     if (!events.length)
-      events = olderEvents(scope.workspace).filter(
-        (event) => event.turn_id === id,
-      );
+      eachOlder(scope.workspace, (e) => events.push(e), " AND turn_id=?", [id]);
     if (!events.length) return "No recorded turn with that ID in scope.";
     const log = events
       .filter(
@@ -961,6 +1005,12 @@ const sameCall = (s: string | null) => {
   }
   return String(j);
 };
+type Reviewed = Omit<HistoryEvent, "input" | "output" | "project" | "step"> & {
+  asked: string;
+  title: string;
+  same: string;
+  error: string;
+};
 export function historyReview(
   scope: HistoryScope,
   a: HistorySearchArgs,
@@ -977,22 +1027,39 @@ export function historyReview(
       ? null
       : new Set(scopeChats(scope, false).map((c) => c.id));
   const db = open(file, true);
-  let rows: HistoryEvent[];
+  // What the review shows of each event; the texts themselves are read one at a time and dropped.
+  const rows: Reviewed[] = [];
   try {
-    rows = db
-      .query("SELECT * FROM events WHERE source='chat' ORDER BY at")
-      .all() as HistoryEvent[];
+    const chats = inScope ? [...inScope] : [];
+    for (const r of rowsInOrder(
+      db,
+      "source='chat'" +
+        (turnId
+          ? " AND turn_id=?"
+          : inScope
+            ? ` AND chat IN (${chats.map(() => "?").join(",")})`
+            : ""),
+      turnId ? [turnId] : chats,
+      "chat, turn, turn_id, at, kind, tool, exit, ms, CASE WHEN kind IN ('owner','board','tool_end') THEN input END AS input, CASE WHEN kind='tool_end' AND exit=1 THEN output END AS output",
+    ) as Generator<HistoryEvent>) {
+      const { input, output, ...facts } = r,
+        call = r.kind === "tool_end";
+      rows.push({
+        ...facts,
+        asked: call ? "" : apart(oneLine(input ?? "", 140)),
+        title: call ? apart(callTitle(parsed(input))) : "",
+        same: call ? Bun.hash(sameCall(input)).toString(36) : "",
+        error: call && r.exit === 1 ? apart(firstErrorLine(output ?? "")) : "",
+      });
+    }
   } finally {
     db.close();
   }
-  rows = rows.filter((r) =>
-    turnId ? r.turn_id === turnId : !inScope || inScope.has(r.chat),
-  );
   if (!rows.length)
     return turnId
       ? "No recorded turn with that ID."
       : "No recorded turns in scope.";
-  const turns = new Map<string, HistoryEvent[]>();
+  const turns = new Map<string, Reviewed[]>();
   for (const r of rows) {
     const k = r.chat + "/" + r.turn_id;
     if (!turns.has(k)) turns.set(k, []);
@@ -1000,13 +1067,12 @@ export function historyReview(
   }
   const ends = rows.filter((r) => r.kind === "tool_end"),
     failed = ends.filter((r) => r.exit === 1);
-  const span = (list: HistoryEvent[]) => {
+  const span = (list: Reviewed[]) => {
     const t = list.map((r) => Date.parse(r.at)).filter(Number.isFinite);
     return t.length ? Math.max(...t) - Math.min(...t) : 0;
   };
-  const toolMs = (list: HistoryEvent[]) =>
+  const toolMs = (list: Reviewed[]) =>
     list.reduce((sum, r) => sum + (r.kind === "tool_end" ? (r.ms ?? 0) : 0), 0);
-  const title = (r: HistoryEvent) => callTitle(parsed(r.input));
   let wall = 0;
   const perTurn = [...turns.values()].map((list) => {
     const first = list[0]!,
@@ -1015,13 +1081,12 @@ export function historyReview(
       ms = span(list);
     wall += ms;
     const asked =
-      list.find((r) => r.kind === "owner" || r.kind === "board")?.input ?? "";
+      list.find((r) => r.kind === "owner" || r.kind === "board")?.asked ?? "";
     return [
       `${titles.get(first.chat) ?? first.chat} · turn ${first.turn} (${first.turn_id}) · ${when(first.at)} · ${dur(ms)}, tools ${dur(toolMs(list))} in ${calls.length} calls, ${bad.length} failed${list.some((r) => r.kind === "stop") ? " · stopped" : ""}`,
-      "  asked: " + oneLine(asked, 140),
+      "  asked: " + asked,
       ...bad.map(
-        (r) =>
-          `  ✗ ${r.tool} "${title(r)}" (${dur(r.ms ?? 0)}): ${firstErrorLine(r.output ?? "")}`,
+        (r) => `  ✗ ${r.tool} "${r.title}" (${dur(r.ms ?? 0)}): ${r.error}`,
       ),
     ].join("\n");
   });
@@ -1033,7 +1098,7 @@ export function historyReview(
     { n: number; turns: Set<number>; line: string }
   >();
   for (const r of failed) {
-    const error = firstErrorLine(r.output ?? ""),
+    const error = r.error,
       k = r.tool + " " + error.replace(/\d+(?:\.\d+)?/g, "#").toLowerCase();
     const g = groups.get(k) ?? {
       n: 0,
@@ -1053,11 +1118,11 @@ export function historyReview(
     .slice(0, 5)
     .map(
       (r) =>
-        `- ${dur(r.ms ?? 0)} · turn ${r.turn} · ${r.tool} "${title(r)}"${r.exit === 1 ? " (failed)" : ""}`,
+        `- ${dur(r.ms ?? 0)} · turn ${r.turn} · ${r.tool} "${r.title}"${r.exit === 1 ? " (failed)" : ""}`,
     );
-  const same = new Map<string, { n: number; r: HistoryEvent }>();
+  const same = new Map<string, { n: number; r: Reviewed }>();
   for (const r of ends) {
-    const k = r.tool + " " + sameCall(r.input);
+    const k = r.tool + " " + r.same;
     const g = same.get(k) ?? { n: 0, r };
     g.n++;
     same.set(k, g);
@@ -1066,7 +1131,7 @@ export function historyReview(
     .filter((g) => g.n > 1)
     .sort((x, y) => y.n - x.n)
     .slice(0, 8)
-    .map((g) => `- ${g.n}× ${g.r.tool} "${title(g.r)}"`);
+    .map((g) => `- ${g.n}× ${g.r.tool} "${g.r.title}"`);
   const n = turns.size,
     where = turnId
       ? "turn " + turnId

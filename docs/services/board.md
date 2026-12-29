@@ -980,6 +980,11 @@ The chat follows its newest line until the reader scrolls up, and a redraw keeps
 
 ![[../../board/src/harness/project-chats.ts#resumeInterruptedTurns]]
 
+On Linux the system counts the programs it ended for memory. When Claude was killed and that count grew during the request, the reply names memory as the cause, not the sign-in, and continues like any other reply that broke off.
+
+![[../../board/src/harness/claude-code.ts#MemoryOut]]
+![[../../board/src/harness/project-chats.ts#killedLately]]
+
 The same function continues a reply whose program ended while the board kept running. Nothing is started while the disk is full:
 
 ![[../../board/src/harness/project-chats.ts#diskFull]]
@@ -1312,6 +1317,10 @@ The project page shows each address beside Objective and Purpose, a "site is beh
 
 An agent has four history tools, one job each. message_search finds words in earlier messages, replies and tool results and leaves out what the turn's context already holds: the current turn, and every message and reply quoted whole under Previous turns. It says how many it left out; include_context shows them. Tool outputs of earlier turns (the context keeps only their sizes) and turns summarized under Earlier stay searchable. history_sql never drops rows: its events table has an in_context column instead. turn_read opens one turn, turn_review reviews turns.
 
+A search reads one turn at a time and keeps only the newest matches it will show, so its memory does not grow with the length of the history. turn_review keeps one short line per event, and older history is read row by row.
+
+![[../../board/src/harness/history-search.ts#historyText]]
+![[../../board/src/harness/history-search.ts#rowsInOrder]]
 ![[../../board/src/harness/history-search.ts#inContextTest]]
 ![[../../board/src/harness/history-search.ts#historyTool]]
 ![[../../board/src/harness/project-chat-prompt.ts#historyTools]]

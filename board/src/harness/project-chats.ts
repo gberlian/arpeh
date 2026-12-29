@@ -83,6 +83,7 @@ import { restartHold } from "./restart-hold.ts";
 import type { RouteState } from "./turn-routing.ts";
 import { killProcessTree, spawnAsync } from "./tasks.ts";
 import { openCommandsNote, sweepCommands } from "./command-guard.ts";
+import { memoryKills, memoryOut } from "./claude-code.ts";
 import {
   capturedUsage,
   modelUsage,
@@ -227,6 +228,7 @@ type Turn = RouteState & {
   endedAt?: string;
   source?: "restart" | "event";
   resumedBy?: string;
+  /** Set when its AI program was ended because memory ran out; the board continues it. */ memoryOut?: true;
   continuedFrom?: string;
   originTurn?: string;
   stopped?: TurnStop;
@@ -3930,6 +3932,12 @@ export async function runProjectChatTurn(
         read<StopRequest>(stopFile(dir, turnId)),
       );
     else {
+      // Left without an answer, so the board continues it like any reply whose program ended, three times at most.
+      if (memoryOut(error)) {
+        saveProgress(dir, turnId, {});
+        save(file, { ...turn!, memoryOut: true });
+        return;
+      }
       const said =
         (error as Error).message || "The chat ended before it replied.";
       const parked =
@@ -4387,6 +4395,14 @@ export function runningTurns(root: string, ray: string) {
  * Owner 27 Dec: a reply that died while the board kept running was never noticed and its chat stood still. With `died`
  * the board asks every 20 s: the reply goes on with the reason named, and after three deaths what waits starts instead. */
 const BROKE_OFF = "This reply broke off";
+/** Owner 29 Dec: a program the system ended for memory is told apart. The board looks every 20 s, so a reply that is gone
+ * now and a kill counted since the last looks belong together. */
+const killed = { count: undefined as number | undefined, at: 0 };
+function killedLately(count: number, now: number) {
+  if (killed.count !== undefined && count > killed.count) killed.at = now;
+  killed.count = count;
+  return now - killed.at < 45_000;
+}
 export function resumeInterruptedTurns(
   root: string,
   ray: string,
@@ -4396,8 +4412,10 @@ export function resumeInterruptedTurns(
     queue = queueProjectChat,
     died = false,
     full = diskFull(path.join(root, ray)),
+    kills = memoryKills.count(),
   } = {},
 ) {
+  const memory = killedLately(kills, now);
   const resumed: string[] = [];
   for (const id of entries(chatRoot(root, ray)).filter((id) =>
     CHAT_ID.test(id),
@@ -4423,7 +4441,9 @@ export function resumeInterruptedTurns(
     const why =
       disk.seen >= Date.parse(raw.at)
         ? "this computer's disk was full"
-        : "its program ended unexpectedly";
+        : raw.memoryOut || (died && memory)
+          ? "memory ran out on the board's computer"
+          : "its program ended unexpectedly";
     if (died) {
       // It may have replied a moment ago, be stopped by the owner, or have no room to go on yet.
       const last = storedTurn(turnFile(dir, raw.id));

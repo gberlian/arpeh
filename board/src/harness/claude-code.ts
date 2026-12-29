@@ -1,4 +1,5 @@
 import { silence } from "./awake.ts";
+import { systemKills } from "./command-guard.ts";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { noteQuota, parseQuota } from "./subscription-usage.ts";
@@ -107,6 +108,22 @@ async function readOutput(
   return output;
 }
 
+/** Owner 29 Dec: the kernel ended Claude because memory ran out, and the reply blamed the sign-in. */
+export class MemoryOut extends Error {
+  constructor() {
+    super(
+      "Memory ran out on the board's machine, so the system ended Claude before it replied.",
+    );
+  }
+}
+export function memoryOut(error: unknown): boolean {
+  for (let e = error, i = 0; e && i < 5; e = (e as Error).cause, i++)
+    if (e instanceof MemoryOut) return true;
+  return false;
+}
+/** How many programs of the board's service the system ended for memory; a stand-in replaces it in tests. */
+export const memoryKills = { count: systemKills };
+
 async function runClaudeCode(
   input: string,
   args: string[],
@@ -129,6 +146,7 @@ async function runClaudeCode(
       ? process.env
       : applySubscriptionEnv({ ...process.env }, workspace);
   const program = await claudeProgramReady();
+  const kills = memoryKills.count();
   const child = Bun.spawn(
     [
       program,
@@ -160,7 +178,11 @@ async function runClaudeCode(
     child.exited,
   ]);
   if (signal.aborted) throw signal.reason;
-  return { output, status };
+  return {
+    output,
+    status,
+    outOfMemory: child.signalCode === "SIGKILL" && memoryKills.count() > kills,
+  };
 }
 
 export function parseClaudeCodeModels(output: string) {
@@ -367,7 +389,7 @@ export async function callClaudeCode(
   const signal = options.signal
     ? AbortSignal.any([idle.signal, options.signal])
     : idle.signal;
-  const { output, status } = await runClaudeCode(
+  const { output, status, outOfMemory } = await runClaudeCode(
     input,
     args,
     signal,
@@ -397,6 +419,7 @@ export async function callClaudeCode(
     .split("\n")
     .reverse()
     .find((line) => line.includes('"type":"result"'));
+  if (!result && outOfMemory) throw new MemoryOut();
   if (!result)
     throw Error(
       "Claude stopped before returning a reply. Check its sign-in in Settings, Subscriptions.",

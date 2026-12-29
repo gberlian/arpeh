@@ -182,3 +182,90 @@ test("a reply whose program died goes on by itself, and after a third death what
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a reply ended because memory ran out says so and goes on", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "memory-out-"));
+  try {
+    const workspace = path.join(root, "museum");
+    mkdirSync(path.join(workspace, ".board"), { recursive: true });
+    writeFileSync(
+      path.join(workspace, ".board", "harness.json"),
+      JSON.stringify({ provider: "codex", auth: "oauth" }),
+    );
+    writeFileSync(path.join(workspace, "GOALS.md"), "# Museum");
+    for (const args of [
+      ["init", "-q"],
+      ["config", "user.name", "T"],
+      ["config", "user.email", "t@localhost"],
+      ["add", "."],
+      ["commit", "-qm", "Start"],
+    ])
+      execFileSync("git", args, { cwd: workspace, stdio: "pipe" });
+    const gone = Bun.spawnSync(["true"]).pid,
+      now = Date.now();
+    const cut = async (extra: object) => {
+      const chat = await createProjectChat(root, "museum", { title: "Cut" });
+      const turns = path.join(
+          root,
+          "museum",
+          ".board",
+          "harness",
+          "chats",
+          chat.id,
+          "turns",
+        ),
+        id = randomUUID();
+      mkdirSync(turns, { recursive: true });
+      writeFileSync(
+        path.join(turns, id + ".json"),
+        JSON.stringify({
+          id,
+          text: "Fix the sign",
+          pid: gone,
+          at: new Date(now - 60_000).toISOString(),
+          ...extra,
+        }),
+      );
+      return () =>
+        String(
+          JSON.parse(readFileSync(path.join(turns, id + ".json"), "utf8"))
+            .error,
+        );
+    };
+    const started: string[] = [];
+    const look = (kills: number, at: number) =>
+      resumeInterruptedTurns(root, "museum", {
+        died: true,
+        full: false,
+        kills,
+        now: at,
+        queue: (
+          _r: string,
+          _w: string,
+          _c: string,
+          input: { id?: unknown; text?: unknown },
+        ) => {
+          started.push(String(input.text));
+          return { id: String(input.id) };
+        },
+      });
+    const why = "because memory ran out on the board's computer";
+    const marked = await cut({ memoryOut: true });
+    look(5, now);
+    expect(marked()).toContain(why);
+    expect(started.at(-1)).toContain(why);
+    // No kill since the last look: the cause stays unknown.
+    const unknown = await cut({});
+    look(5, now + 100_000);
+    expect(unknown()).toContain("its program ended unexpectedly");
+    // The reply's own program was ended, so nothing could mark it: the count grew since the last look.
+    const ended = await cut({});
+    look(6, now + 120_000);
+    expect(ended()).toContain(why);
+    const later = await cut({});
+    look(6, now + 300_000);
+    expect(later()).toContain("its program ended unexpectedly");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
