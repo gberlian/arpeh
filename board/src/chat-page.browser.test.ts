@@ -7,6 +7,7 @@ import path from "node:path";
 import { projectPage, projectsPage } from "./projects-page.ts";
 
 import { buildBoardClients } from "./client-entry.ts";
+import { agentFrame } from "./personal-agent-fixture.ts";
 import { readingHtml } from "./doc-book.ts";
 const clientBundles = buildBoardClients();
 
@@ -329,14 +330,47 @@ async function withPage(
   }
 }
 
+/** The only message box: the personal agent's, in the pane at the right. */
+async function messageBox(page: any) {
+  await page.waitForSelector("#personal-pane iframe", {
+    visible: true,
+    timeout: 20000,
+  });
+  for (let i = 0; i < 100 && !agentFrame(page); i++) await sleep(100);
+  const agent = agentFrame(page)!;
+  await agent.waitForSelector("#chat-text", { visible: true, timeout: 20000 });
+  // Until its own conversation is open, the pane may still swap the draft.
+  await agent.waitForFunction(
+    async () => {
+      const chat =
+        document.querySelector<HTMLElement>("#parallel-model")?.dataset.chat;
+      if (!chat) return false;
+      const answer = await fetch("/api/personal/chats/" + chat);
+      return answer.ok && Array.isArray((await answer.json()).turns);
+    },
+    { timeout: 20000, polling: 500 },
+  );
+  return agent;
+}
+
+/** A project's earlier messages stand behind its Messages link. */
+async function openMessages(page: any) {
+  await page.locator("[data-open-list=messages]").click();
+  await page.waitForSelector("#parallel-log .ex", {
+    visible: true,
+    timeout: 15000,
+  });
+}
+
 test("an unsent message is still in the message box after leaving the page and coming back, and gone once emptied", async () => {
   await withPage(false, async (page, _browser, reopen) => {
-    await page.focus("#chat-text");
-    await page.keyboard.type("unsent probe message");
+    let agent = await messageBox(page);
+    await agent.type("#chat-text", "unsent probe message");
     await sleep(300);
     await reopen();
+    agent = await messageBox(page);
     expect(
-      await page.evaluate('document.getElementById("chat-text").value'),
+      await agent.evaluate('document.getElementById("chat-text").value'),
     ).toBe("unsent probe message");
     // Owner 10 Dec: a message of several lines is shown whole after switching to another project and back.
     const long = [
@@ -349,13 +383,13 @@ test("an unsent message is still in the message box after leaving the page and c
       "line seven",
     ].join(String.fromCharCode(10));
     const type = (text: string) =>
-      page.evaluate(
+      agent.evaluate(
         '(text => { const t = document.getElementById("chat-text"); t.value = text; t.dispatchEvent(new Event("input", { bubbles:true })); })(' +
           JSON.stringify(text) +
           ")",
       );
     const box = () =>
-      page.evaluate(
+      agent.evaluate(
         '(() => { const t = document.getElementById("chat-text"); return { value:t.value, shown:t.clientHeight, needed:t.scrollHeight }; })()',
       ) as Promise<any>;
     const go = (id: string) =>
@@ -400,8 +434,9 @@ test("an unsent message is still in the message box after leaving the page and c
       );
     await type("");
     await reopen();
+    agent = await messageBox(page);
     expect(
-      await page.evaluate('document.getElementById("chat-text").value'),
+      await agent.evaluate('document.getElementById("chat-text").value'),
     ).toBe("");
   });
 }, 90000);
@@ -1202,8 +1237,8 @@ test("switches subscription in place and keeps the draft and explicit thinking c
       await page.waitForFunction(
         'document.querySelector("#parallel-effort").value === "low"',
       );
-      await page.focus("#chat-text");
-      await page.keyboard.type("keep this draft");
+      const agent = await messageBox(page);
+      await agent.type("#chat-text", "keep this draft");
       await page.evaluate("window.switchProbe = true");
       await openWorkspaceSettings(page);
       await page.click('[data-settings-tab="subscriptions"]');
@@ -1215,8 +1250,8 @@ test("switches subscription in place and keeps the draft and explicit thinking c
         'document.querySelector("#parallel-model").value === "claude-test"',
       );
       expect(
-        await page.evaluate(
-          'window.switchProbe && document.getElementById("chat-text").value',
+        await agent.evaluate(
+          'parent.switchProbe && document.getElementById("chat-text").value',
         ),
       ).toBe("keep this draft");
       expect(
@@ -1245,7 +1280,7 @@ test("switches subscription in place and keeps the draft and explicit thinking c
       expect(effort).toBe("high");
       expect(await page.evaluate("window.savingBlink")).toBeUndefined();
       expect(
-        await page.evaluate(
+        await agent.evaluate(
           'Array.from(document.querySelector(".compose-bar").children).filter(e => !e.hidden).slice(-3).map(e => e.id)',
         ),
       ).toEqual(["chat-attach-image", "chat-dictate", "chat-send"]);
@@ -1442,6 +1477,7 @@ test("the personal sidebar is hidden until its arrow is clicked and holds the na
 
 test("a finished message keeps Delete in a three-dot menu on its row, hidden until the row is hovered", async () => {
   await withPage(false, async (page) => {
+    await openMessages(page);
     await page.waitForFunction(
       '!!document.querySelector("#parallel-log .agent-turn-activity")',
       { timeout: 15000 },
@@ -2203,6 +2239,7 @@ test("a picture in a reply shows when its file exists and as its words when it d
   };
   try {
     await withPage(false, async (page) => {
+      await openMessages(page);
       await page.waitForFunction(
         '(() => { const log = document.getElementById("parallel-log"), img = log.querySelector("img.md-image"); return !!(img && img.complete && img.naturalWidth > 0 && log.querySelector(".md-image-alt")); })()',
         { timeout: 15000 },
@@ -2461,6 +2498,7 @@ test("hovering a Sent to link under a reply shows the request that was sent", as
   };
   try {
     await withPage(false, async (page) => {
+      await openMessages(page);
       const link =
         "#parallel-log .ex:last-child .turn-produced a[data-produced-text]";
       await page.waitForSelector(link, { timeout: 15000 });
@@ -2533,6 +2571,7 @@ test("a long tooltip under a reply scrolls to its end, leaves the chat still and
   };
   try {
     await withPage(false, async (page) => {
+      await openMessages(page);
       const link =
         "#parallel-log .ex:last-child .turn-produced a[data-produced-text]";
       await page.waitForSelector(link, { timeout: 15000 });
