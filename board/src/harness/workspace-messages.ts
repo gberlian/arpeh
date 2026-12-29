@@ -9,6 +9,7 @@ import {
 import { mimeOf, sentImages, type ChatImageUpload } from "./chat-images.ts";
 import { withQuotes } from "../chat-quote-text.ts";
 import { randomUUID } from "node:crypto";
+import type { Placed } from "./orders.ts";
 import {
   cardName,
   localCardChat,
@@ -93,6 +94,8 @@ type Deps = {
   /** The teammate who sends; without it the message is the owner's. */
   from?: { by?: string; author?: string; ownerAccess?: boolean };
   makeCard?: MakeCard;
+  /** Told where the request landed, so that its sender can follow it or take it back. */
+  sent?: (placed: Placed) => void;
   remotes?: RemoteBoard[];
   start?: typeof queueProjectChat;
 };
@@ -339,6 +342,14 @@ export async function sendToWorkspace(
       deps.from,
       deps.files,
     );
+    deps.sent?.({
+      turn: turnId,
+      ray: workspace,
+      chat: chatId,
+      target,
+      href,
+      made: !!made,
+    });
     return (
       "Sent to " +
       workspace +
@@ -372,7 +383,7 @@ export async function sendToWorkspace(
             : {}),
         }
       : {};
-  let target: string, href: string, sent: any;
+  let target: string, href: string, sent: any, chat: string;
   if (named) {
     const projects = ((
       await remoteJson(board.url, "/api/rays/" + ws + "/projects")
@@ -383,6 +394,7 @@ export async function sendToWorkspace(
       ? await remoteCardChat(board, workspace, project, args)
       : undefined;
     if (found?.made) made = newCard(cardName(found.card));
+    chat = found?.chat ?? project.id;
     sent = await remoteWrite(
       board,
       workspace,
@@ -403,6 +415,7 @@ export async function sendToWorkspace(
       turnId;
   } else {
     const agent = await remoteJson(board.url, "/api/rays/" + ws + "/agent");
+    chat = agent.id;
     sent = await remoteWrite(
       board,
       workspace,
@@ -412,6 +425,15 @@ export async function sendToWorkspace(
     target = "workspace agent";
     href = board.url + "/board/p/" + ws + "#turn-" + turnId;
   }
+  deps.sent?.({
+    turn: turnId,
+    ray: workspace,
+    chat,
+    target,
+    href,
+    made: !!made,
+    board: board.name,
+  });
   return (
     "Sent to " +
     workspace +

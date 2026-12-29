@@ -25,6 +25,7 @@ import {
   saveChatContext,
   stopAllTurns,
   stopProjectChatTurn,
+  withdrawRequest,
   updateProjectChatModel,
 } from "./harness/project-chats.ts";
 import {
@@ -122,6 +123,11 @@ export async function handleProjectChats(
             new URL(req.url).origin,
           ),
         );
+      if (asked?.withdraw === true) {
+        if (!privateOwner || memberName(req))
+          throw new ChatError("Only the owner takes a request back.", 403);
+        return Response.json(await withdrawRequest(root, ray, id, turnId));
+      }
       if (asked?.terminal) {
         if (
           !privateOwner ||

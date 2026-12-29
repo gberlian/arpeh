@@ -339,6 +339,16 @@ if (process.env.APETOWN_AGENTS !== "off") {
   }, 20_000).unref?.();
   // Owner 6 Dec: every project's checks run after each agent turn; a failure starts the next turn.
   startTurnChecks(s.root, checks);
+  // Owner 29 Dec: the personal agent reports how the orders it passed on ended.
+  let following = false;
+  setInterval(() => {
+    if (following) return;
+    following = true;
+    void import("./harness/orders.ts")
+      .then((orders) => orders.followAllOrders())
+      .catch((error) => console.error("Following orders:", error))
+      .finally(() => (following = false));
+  }, 15_000).unref?.();
   // Owner 21 Dec: a chat that waits for its subscription's quota starts again once the quota resets or the subscription changes.
   const quotaScan = setInterval(() => {
     for (const [root, ray] of chatPlaces()) {

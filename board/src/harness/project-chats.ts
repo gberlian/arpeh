@@ -4444,6 +4444,96 @@ export async function linkedState(root: string, ray: string, turn: string) {
   return (await linkedStatus(root, ray, turn)).state;
 }
 
+export type RequestState = {
+  state: "waiting" | "working" | "replied" | "failed" | "stopped" | "gone";
+  turn?: string;
+  text?: string;
+};
+const joinedTurns = (dir: string) =>
+  read<Record<string, string>>(path.join(dir, "joined.json")) ?? {};
+/** Where one request stands, followed through messages joined into one reply and replies that went on after a break. */
+export function requestState(
+  root: string,
+  ray: string,
+  id: string,
+  turnId: string,
+): RequestState {
+  if (!CHAT_ID.test(id) || !CHAT_ID.test(turnId)) return { state: "gone" };
+  const dir = directory(root, ray, id),
+    queued = entries(queuedDir(dir)).flatMap((file) =>
+      file.endsWith(".json")
+        ? (read<Waiting>(path.join(queuedDir(dir), file)) ?? [])
+        : [],
+    );
+  if (queued.some((item) => item.id === turnId)) return { state: "waiting" };
+  const asked = readTurn(dir, turnId) ? turnId : joinedTurns(dir)[turnId],
+    first = asked ? readTurn(dir, asked) : undefined;
+  if (!first) return { state: "gone" };
+  const last = first.error
+    ? (getTurns(dir)
+        .filter(
+          (t) =>
+            t.id === asked ||
+            t.continuedFrom === asked ||
+            t.originTurn === asked,
+        )
+        .at(-1) ?? first)
+    : first;
+  if (last.answer !== undefined)
+    return { state: "replied", turn: last.id, text: last.answer };
+  if (
+    queued.some(
+      (item) => item.continuedFrom === asked || item.originTurn === asked,
+    )
+  )
+    return { state: "waiting", turn: last.id };
+  if (!last.error) return { state: "working", turn: last.id };
+  if (last.stopped)
+    return { state: "stopped", turn: last.id, text: last.error };
+  // A reply that broke off goes on by itself within a few minutes.
+  if (Date.now() - Date.parse(last.endedAt ?? last.at) < 180_000)
+    return { state: "working", turn: last.id };
+  return { state: "failed", turn: last.id, text: last.error };
+}
+/** Takes one request back: out of the queue, or by stopping its reply when that answers nothing else. */
+export async function withdrawRequest(
+  root: string,
+  ray: string,
+  id: string,
+  turnId: string,
+): Promise<{
+  withdrawn: "unstarted" | "stopped" | "ended" | "running" | "gone";
+}> {
+  getProjectChat(root, ray, id);
+  const dir = directory(root, ray, id);
+  const taken = withQueueLock(dir, () => {
+    const file = entries(queuedDir(dir)).find(
+      (name) =>
+        name.endsWith(".json") &&
+        read<Waiting>(path.join(queuedDir(dir), name))?.id === turnId,
+    );
+    if (!file) return false;
+    const out = path.join(dir, "withdrawn-" + turnId + ".json");
+    renameSync(path.join(queuedDir(dir), file), out);
+    dropFiles(root, ray, dir, out);
+    rmSync(out, { force: true });
+    return true;
+  });
+  if (taken) return { withdrawn: "unstarted" };
+  const now = requestState(root, ray, id, turnId);
+  if (now.state === "gone") return { withdrawn: "gone" };
+  if (now.state !== "working" && now.state !== "waiting")
+    return { withdrawn: "ended" };
+  const joined = joinedTurns(dir),
+    asked = joined[turnId] ?? turnId,
+    shared = asked !== turnId || Object.values(joined).includes(asked),
+    running = getTurns(dir).at(-1);
+  if (shared || !running || running.id !== now.turn || !busy(running))
+    return { withdrawn: "running" };
+  const ended = await stopProjectChatTurn(root, ray, id);
+  return { withdrawn: ended.stopped ? "stopped" : "running" };
+}
+
 /** Owner 19 Dec: the workspace page's own agent has one fixed chat per workspace. */
 export function workspaceAgentId(ray: string) {
   const h = createHash("sha256")
