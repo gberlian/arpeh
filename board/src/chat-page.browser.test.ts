@@ -2464,6 +2464,22 @@ test("hovering a Sent to link under a reply shows the request that was sent", as
       const link =
         "#parallel-log .ex:last-child .turn-produced a[data-produced-text]";
       await page.waitForSelector(link, { timeout: 15000 });
+      // A link that moves under a resting cursor opens nothing; the first real movement does.
+      await page.mouse.move(700, 300);
+      await page.$eval(link, (e: HTMLElement) => {
+        e.style.cssText =
+          "position:fixed;left:680px;top:280px;width:60px;height:40px;z-index:9999";
+      });
+      await new Promise((r) => setTimeout(r, 900));
+      expect(await page.$("[data-sent-preview]")).toBeNull();
+      await page.mouse.move(704, 302);
+      await page.waitForSelector("[data-sent-preview]", { timeout: 5000 });
+      await page.$eval(link, (e: HTMLElement) => e.removeAttribute("style"));
+      await page.mouse.move(5, 5, { steps: 4 });
+      await page.waitForFunction(
+        '!document.querySelector("[data-sent-preview]")',
+        { timeout: 5000 },
+      );
       await page.hover(link);
       await page.waitForSelector("[data-sent-preview]", { timeout: 5000 });
       const shown = (await page.evaluate(
