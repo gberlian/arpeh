@@ -6,13 +6,12 @@ export function serviceHost(dir: string): string {
   const { host } = JSON.parse(
     readFileSync(path.join(dir, "service-host.json"), "utf8"),
   );
-  if (
-    typeof host !== "string" ||
-    !/^(?:[a-z_][a-z0-9_-]*@)?[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$/.test(host)
-  )
-    throw Error("Invalid server.");
+  if (!validServiceHost(host)) throw Error("Invalid server.");
   return host;
 }
+export const validServiceHost = (host: unknown): host is string =>
+  typeof host === "string" &&
+  /^(?:[a-z_][a-z0-9_-]*@)?[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$/.test(host);
 export const validAccount = (user: unknown): user is string =>
   typeof user === "string" && /^[a-z_][a-z0-9_-]{0,31}$/.test(user);
 export type RegisteredProcess = BgrunProc & { group: string | null };
@@ -29,6 +28,7 @@ export type RemoteBgrun = Pick<BgrunLike, "logs"> & {
 export type ConnectBgrun = (
   dir: string,
   user: string,
+  destination?: string,
 ) => RemoteBgrun | Promise<RemoteBgrun>;
 
 /** One question to bgrun on a server. The SDK waits without a limit, so a server that stopped answering collected one
@@ -62,9 +62,11 @@ export async function askRemote(
 export async function connectBgrun(
   dir: string,
   user: string,
+  destination?: string,
 ): Promise<RemoteBgrun> {
   if (!validAccount(user)) throw Error("Invalid service account.");
-  const host = serviceHost(dir);
+  const host = destination === undefined ? serviceHost(dir) : destination;
+  if (!validServiceHost(host)) throw Error("Invalid server.");
   const source = new URL(
     "./src/sdk.ts",
     import.meta.resolve("bgrun/package.json"),

@@ -26,6 +26,7 @@ import {
   usesClaudeCode,
 } from "./harness/provider.ts";
 import { modelCall } from "./harness/model-call.ts";
+import { reviewCall, reviewFailure } from "./harness/check-review.ts";
 import { spawnAsync } from "./harness/tasks.ts";
 
 /** A draft that takes longer than this fails with a plain error instead of holding its task (and its workspace) forever. */
@@ -313,16 +314,19 @@ export async function easierCheck(
   script: string,
 ): Promise<string | undefined> {
   const cfg = readConfig(root, ray);
-  if (!cfg) return;
-  const { jsx } = await import("jsx-ai/jsx-runtime");
-  const options = callOptions(cfg);
-  const unread = () =>
-    new DeliveryError(
-      "The check could not be compared with the requirement now, so it was not saved. Try again.",
+  if (!cfg)
+    throw new DeliveryError(
+      "The check was not saved. Connect a reviewer in workspace Settings.",
       502,
     );
+  const { jsx } = await import("jsx-ai/jsx-runtime");
+  const signal = AbortSignal.timeout(75_000);
   const response = await withTimeout(
-    modelCall(cfg, ray)(
+    reviewCall(
+      root,
+      ray,
+      cfg,
+      checkWriterModel(cfg, String(callOptions(cfg).model)),
       jsx("prompt", {
         children: [
           jsx("system", {
@@ -339,20 +343,15 @@ export async function easierCheck(
           }),
         ],
       }),
-      {
-        ...options,
-        model: checkWriterModel(cfg, String(options.model)),
-        timeoutMs: 60_000,
-        codex: {
-          workingDirectory: path.join(root, ray),
-          sandboxMode: "read-only",
-        },
-      },
+      signal,
     ),
     75_000,
-    "The model did not answer within 75 s.",
-  ).catch(() => {
-    throw unread();
+    "Reviewer timeout",
+  ).catch((error) => {
+    throw new DeliveryError(
+      "The check was not saved. " + reviewFailure(error, signal),
+      502,
+    );
   });
   const text = response.text ?? "";
   let answer: { enough?: unknown; why?: unknown } = {};
@@ -361,8 +360,12 @@ export async function easierCheck(
       text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1),
     );
   } catch {}
-  if (answer.enough === true) return;
-  if (answer.enough !== false) throw unread();
+  if (answer?.enough === true) return;
+  if (answer?.enough !== false)
+    throw new DeliveryError(
+      "The check was not saved. The reviewer returned no usable verdict. Try again.",
+      502,
+    );
   return provesLine(answer.why) ?? "It shows less than the requirement says.";
 }
 

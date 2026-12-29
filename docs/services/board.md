@@ -836,7 +836,13 @@ Append `?theme=light` to open without overrides, then choose Restore Light. Prev
 
 ## Check writer
 
-It always returns a check; something not built yet is looked for where the project will produce it. An unclear meaning becomes a decision.
+A requirement that is not built yet gets a test plan. When an agent submits a new command, the board compares it with the requirement and the original plan independently. No review, no save. A negative verdict is final for that submission. A quota refusal can move the review to another authorized sign-in. A custom endpoint stays pinned.
+
+![[../../board/src/card-actions.ts#saveTaskCheck]]
+
+![[../../board/src/board-validator.ts#easierCheck]]
+
+![[../../board/src/harness/check-review.ts#reviewCall]]
 
 ![[../../board/src/board-validator.ts#checkFromAnswer]]
 
@@ -855,7 +861,7 @@ The key stays in `subscriptions/custom-urls.json` (0600) in the private installa
 ![[../../board/src/harness/custom-urls.ts#saveCustomUrls]]
 ![[../../board/src/harness/custom-url-call.ts#stay]]
 
-Chat turns choose it like any other subscription (see Waiting for quota). Its limit is kept per model. Every other model call goes through one function:
+Chat turns choose it like any other subscription (see Waiting for quota). Its limit is kept per model. The check writer and connection test use the selected connection:
 
 ![[../../board/src/harness/model-call.ts#modelCall]]
 ![[../../board/src/harness/custom-url-call.ts#callCustomUrl]]
@@ -1491,7 +1497,9 @@ A port forward runs no app on the Mac. It becomes **Private link** in the server
 |---|---|
 | `manager: legacy` | Temporary status only, through the installation's `service-host.json` (`host`: SSH destination). No app commands. |
 | `manager: arpeh` or `bgrun` without transport | Old read-only bridge into the server workspace named by `scope`. |
-| `manager: bgrun`, `transport: sdk` | Set `user` to the Linux account and `scope` to the bgrun group. The SDK connects over private SSH using `service-host.json`. No fallback to another account, CLI or board. |
+| `manager: bgrun`, `transport: sdk` | Set `user` to the Linux account and `scope` to the bgrun group. The SDK uses private SSH to the deployment destination, otherwise the default in `service-host.json`. No fallback to another server, account, CLI or board on failure. |
+
+![[../../board/src/service-routes.ts#serviceRoutes]]
 
 ![[../../board/src/remote-services.ts#ServiceBinding]]
 

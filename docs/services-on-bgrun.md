@@ -4,7 +4,7 @@
 |---|---|
 | Mac project preview | The board transfers one running preview at a time. A transferred preview uses the bgrun SDK in a separate board-owned home. |
 | Existing server app without bgrun | Temporary read-only status on private SSH. Old server-board previews keep their read-only bridge until retired. |
-| Migrated server app | Arpeh → bgrun SDK → private SSH → server bgrun. Each Linux account has a separate service list. No server Arpeh required. |
+| Migrated server app | Arpeh → bgrun SDK → private SSH → server bgrun. Each server and Linux account has its own service list. No server Arpeh required. |
 
 ## Mac
 
@@ -27,6 +27,16 @@ The private board accepts a transfer for one declared preview, not a shell comma
 ## Server
 
 Infra moves one app at a time. Match the exact Linux account, bgrun group and name, verify health and logs, then switch only its installation link. Revert that link if Infra rolls the app back. Remove temporary reads after Infra confirms the final migration.
+
+An operator can move a linked service without editing board runtime data. In the private deployment inventory `~/.config/arpeh/service-routes.json` (owner only), give the exact existing link and its new SSH destination. For example:
+
+```json
+[{"installation":"/srv/board-data","workspace":"shop","project":"stock","binding":"live","user":"apps","group":"shop","name":"web","ssh":"admin@second"}]
+```
+
+The board reads the inventory on each request. Check status and History after a move. Refresh an open Services window before using its controls: confirmation from the previous host is refused. An unlisted service stays on the default server. The board never chooses a server by reading a project command or following a forwarded port.
+
+![[../board/src/service-routes.ts#serviceRoutes]]
 
 **Start** resumes the stopped registration with the server’s saved settings. It never uploads a command or environment. **History** shows lifecycle events, not the command or its arguments. If the group changes or the name disappears, refresh the link before attempting another action.
 
