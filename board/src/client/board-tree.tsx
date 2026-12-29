@@ -4,6 +4,7 @@ import type {
   TreeCard,
   TreeChat,
   TreeItem,
+  TreeMessage,
   TreeProject,
   TreeWorkspace,
 } from "../board-tree-types.ts";
@@ -17,6 +18,8 @@ export type Place = {
   topic?: string;
   /** An artifact or document, by its kind and path. */
   item?: string;
+  /** The message that is open as a page of its own. */
+  turn?: string;
 };
 type Row = {
   key: string;
@@ -66,22 +69,33 @@ export function placeUrl(place: Place, extra: Record<string, string> = {}) {
   for (const [key, value] of Object.entries(extra))
     if (value) query.set(key, value);
   const text = query.toString();
-  return "/board/p/" + encodeURIComponent(place.ray) + (text ? "?" + text : "");
+  return (
+    "/board/p/" +
+    encodeURIComponent(place.ray) +
+    (text ? "?" + text : "") +
+    (place.turn ? "#turn-" + place.turn : "")
+  );
 }
 export function placeOf(url: URL): Place | null {
   const ray = /^\/board\/[pw]\/([^/]+)\/?$/.exec(url.pathname)?.[1];
   if (!ray) return null;
-  const project = url.searchParams.get("project") || "";
+  const project = url.searchParams.get("project") || "",
+    turn = /^#turn-([a-f0-9-]{36})$/.exec(url.hash)?.[1];
   return {
     ray: decodeURIComponent(ray),
     project,
     card: project ? url.searchParams.get("card") || "" : "",
     topic: project ? url.searchParams.get("topic") || "" : "",
     item: project ? url.searchParams.get("item") || "" : "",
+    ...(turn ? { turn } : {}),
   };
 }
 const keyOf = (place: Place) =>
-  [place.ray, place.project, place.topic || place.item || place.card]
+  [
+    place.ray,
+    place.project,
+    place.turn || place.topic || place.item || place.card,
+  ]
     .filter(Boolean)
     .join("/");
 
@@ -105,7 +119,7 @@ export function treeRows(
   for (const { ray, name, working, unread, projects } of list) {
     const within = (
         project: string,
-        items: (TreeCard | TreeItem | TreeChat)[],
+        items: (TreeCard | TreeItem | TreeChat | TreeMessage)[],
       ) =>
         sum(
           items.map((item) => fresh([ray, project, item.id].join("/"), item)),
@@ -133,13 +147,17 @@ export function treeRows(
               (item) => hit(item.name) || hit(item.id),
             )
           : (project.items ?? []),
+        messages: (project.messages ?? []).filter(
+          (message) => !words || hit(message.name),
+        ),
       }))
       .filter(
-        ({ project, cards, chats, items }) =>
+        ({ project, cards, chats, items, messages }) =>
           !words ||
           cards.length ||
           chats.length ||
           items.length ||
+          messages.length ||
           hit(project.title) ||
           hit(name),
       );
@@ -158,10 +176,10 @@ export function treeRows(
         (wide ? sum(inside.map(({ project }) => whole(project))) : 0),
     });
     if (!wide) continue;
-    for (const { project, cards, chats, items } of inside) {
+    for (const { project, cards, chats, items, messages } of inside) {
       const key = ray + "/" + project.id,
         shown = words
-          ? cards.length + chats.length + items.length > 0
+          ? cards.length + chats.length + items.length + messages.length > 0
           : open.has(key);
       rows.push({
         key,
@@ -171,6 +189,7 @@ export function treeRows(
         open:
           project.cards.length +
           (project.items ?? []).length +
+          (project.messages ?? []).length +
           (project.chats?.length ?? 0)
             ? shown
             : undefined,
@@ -195,7 +214,7 @@ export function treeRows(
       const group = (
         name: string,
         label: string,
-        all: (TreeCard | TreeItem)[],
+        all: (TreeCard | TreeItem | TreeMessage)[],
         failing = 0,
       ) => {
         if (!all.length) return false;
@@ -204,7 +223,8 @@ export function treeRows(
         rows.push({
           key: at,
           level: 3,
-          label: label + " " + all.length,
+          // Only the newest conversations stand here, so their number would say nothing.
+          label: name === "messages" ? label : label + " " + all.length,
           open: wide,
           failing,
           working: all.some((item) => item.working),
@@ -230,6 +250,16 @@ export function treeRows(
             })),
           );
       }
+      if (group("messages", "Messages", messages))
+        rows.push(
+          ...messages.map(({ id, name, card = "", item, topic, working }) => ({
+            key: key + "/" + id,
+            level: 4,
+            label: name,
+            place: { ray, project: project.id, card, item, topic, turn: id },
+            working,
+          })),
+        );
       const row = (card: TreeCard): Row => ({
         key: key + "/" + card.id,
         level: 4,
@@ -408,9 +438,13 @@ export function mountTree(options: {
     );
   }
   function paint() {
-    const at = keyOf(place()),
-      reading = options.reading() ? at : "",
+    const here = place(),
+      home = keyOf({ ...here, turn: "" }),
+      reading = options.reading() ? home : "",
       rows = treeRows(list, open, find, reading),
+      // An older message has no row; then the place it is in stays marked.
+      message = keyOf(here),
+      at = rows.some((row) => row.key === message) ? message : home,
       total = sum(
         treeRows(list, new Set(), "", reading).map((row) => row.unread ?? 0),
       ),
@@ -514,6 +548,7 @@ export function mountTree(options: {
         at.ray + "/" + at.project + "/" + (kind ? kind + "s" : "commands");
     if (count && !groupOpen(open, group, count) && !open.delete(group))
       open.add(group);
+    if (at.turn) open.delete(at.ray + "/" + at.project + "/messages");
     save(OPEN, [...open].join(" "));
     paint();
     host.querySelector(".tree-row.on")?.scrollIntoView({ block: "nearest" });

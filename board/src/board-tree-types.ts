@@ -25,6 +25,17 @@ export type TreeChat = {
   working?: true;
   unread?: number;
 };
+/** A conversation of the project, by its first message. */
+export type TreeMessage = {
+  id: string;
+  name: string;
+  /** The requirement or item whose chat it is in, or that chat when it has a row of its own. */
+  card?: string;
+  item?: string;
+  topic?: string;
+  working?: true;
+  unread?: never;
+};
 export type TreeProject = {
   id: string;
   title: string;
@@ -34,6 +45,8 @@ export type TreeProject = {
   cards: TreeCard[];
   /** Absent in a tree from a board of an earlier version. */
   items?: TreeItem[];
+  /** The conversations written in last; left out when there are none. */
+  messages?: TreeMessage[];
   /** Left out when there are none. */
   chats?: TreeChat[];
 };

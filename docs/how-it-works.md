@@ -8,6 +8,10 @@
 | Connected apps | A teammate approves an outside app with their own login. The app then reads, through MCP, the projects that login opens, and changes nothing |
 | Commands | A requirement in plain words with one command that shows whether it is true, run by a person or by agents. An independent reviewer must accept a changed command from an agent before it runs |
 
+With a project message open in the middle, the same personal agent box on the right names the conversation. A typed follow-up goes to that conversation, and its answer appears under the message.
+
+![[../board/src/harness/personal-agent.ts#passFollowUp]]
+
 A request: the owner writes to their personal agent, which answers or passes the work on, or presses the button on an artifact, document or command → that agent runs a turn (a workspace agent sends the work to the projects concerned) → the board commits, merges and runs the checks → each command says Works, Does not work, Not built yet or Not known.
 
 Claude tries the destination workspace’s preferred sign-in first. When it runs out of quota, other authorized Claude accounts get the same model and thinking level before the board tries a different model. GPT requests go directly through the destination workspace’s selected ChatGPT subscription or custom URL. A request the provider refuses before any work was done is asked once on another model; refused content is not. Chat shows which model answered and why it changed.

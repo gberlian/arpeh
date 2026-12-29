@@ -13,6 +13,7 @@ import { messageSender } from "./message-sender.ts";
 
 export type SeenPage = {
   ray: string;
+  /** The project message selected for a typed reply in the personal pane. */ turn?: string;
   project?: string;
   card?: string;
   /** An artifact or document, by its kind and path (document:docs/plan.md). */ item?: string;
@@ -42,6 +43,7 @@ export function seenPage(value: unknown): SeenPage | undefined {
   return {
     ray,
     ...(project ? { project } : {}),
+    ...(project && id(sent.turn) ? { turn: id(sent.turn) } : {}),
     ...(card ? { card } : {}),
     ...(item ? { item } : {}),
     ...(open ? { open } : {}),

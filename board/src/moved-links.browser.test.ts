@@ -145,6 +145,7 @@ test(
         await tab.goto(owner + "/board/p/team?project=" + project, {
           waitUntil: "domcontentloaded",
         });
+        await tab.locator("[data-open-list=messages]").click();
         const link = "#turn-" + source + " a[data-produced-message]";
         await tab.waitForSelector(link, { visible: true });
         await tab.$eval(link, (e) => e.scrollIntoView({ block: "center" }));

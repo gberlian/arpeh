@@ -964,6 +964,28 @@ A login limited to one project has no personal agent. It keeps the chat and the 
 
 ![[../../board/src/client/workspace-legacy.tsx#chatAudience]]
 
+### Messages under a project
+
+**Messages** in the tree lists the five most recently active conversations across the project and its items. **Open** beside a message in a log and a `#turn-` link both open its conversation, oldest first. A link to a follow-up opens the same conversation and highlights that exchange.
+
+![[../../board/src/harness/project-chats.ts#newestMessages]]
+
+![[../../board/src/message-thread.ts#threadOf]]
+
+On a wide screen **Reply in** above the personal agent’s text box names the destination. **Ask separately** uses the ordinary personal agent instead. An existing draft stays separate when a message opens. The voice conversation is unchanged.
+
+![[../../board/src/client/workspace-legacy.tsx#showDestination]]
+
+![[../../board/src/client/workspace-legacy.tsx#chatMessageFor]]
+
+The personal agent passes the typed message to the original chat without asking a model to guess where it belongs. The board checks workspace access and the stored project again. A teammate keeps their own identity. The queue keeps follow-ups separate. The original agent gets the selected exchange and recent replies before the new question.
+
+![[../../board/src/harness/personal-agent.ts#passFollowUp]]
+
+![[../../board/src/harness/project-chats.ts#threadNote]]
+
+![[../../board/src/message-thread.ts#threadText]]
+
 ### The place in the chat
 
 The chat follows its newest line until the reader scrolls up, and a redraw keeps the place they scrolled to.

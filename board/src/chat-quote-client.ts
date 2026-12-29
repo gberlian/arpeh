@@ -2,6 +2,10 @@
 export const CHAT_QUOTES_HTML =
   '<div id="chat-quotes" role="group" aria-label="Quotes in your message" hidden></div>';
 export const CHAT_QUOTE_CSS = `
+[data-following]:not([hidden]) { display:flex; gap:8px; align-items:center; padding:6px 10px; border-bottom:1px solid var(--rule); font-size:13px; }
+[data-following] span { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:600; }
+[data-following] button { flex:none; font:inherit; }
+.agent-turn-activity .open-message { color:var(--soft); font-size:13px; text-decoration:underline; }
 #chat-quotes { padding:8px 8px 0; max-height:32vh; overflow:auto; overscroll-behavior:contain; }
 .reply-embed > summary b { color:var(--text); }
 .reply-embed .reply-unread { padding:0 6px; border-radius:9px; background:var(--busy); color:var(--ink); font-size:calc(11px * var(--font-scale)); }

@@ -10,7 +10,11 @@ import {
   LIST_MAX_AGE_MS,
   projectListSignature,
 } from "./delivery-project-routes.ts";
-import { listProjectChats, workspaceAgentId } from "./harness/project-chats.ts";
+import {
+  listProjectChats,
+  TREE_MESSAGES,
+  workspaceAgentId,
+} from "./harness/project-chats.ts";
 import { listProjects } from "./projects.ts";
 import { type ReadMarks, unseen } from "./read-marks.ts";
 
@@ -129,12 +133,31 @@ function buildBranch(root: string, ray: string): Branch {
             id,
             own.find((chat) => chat.id === id),
           );
+        const messages = own
+          .flatMap(({ id: chat, topic, messages = [] }) =>
+            messages.map((message) => ({ ...message, chat, topic })),
+          )
+          .sort((a, b) => b.at.localeCompare(a.at))
+          .slice(0, TREE_MESSAGES)
+          .map(({ id, name, working, chat, topic }) => ({
+            id,
+            name,
+            ...(topic?.item
+              ? { item: itemId(topic.item) }
+              : topic?.card
+                ? { card: topic.card }
+                : topic
+                  ? { topic: chat }
+                  : {}),
+            ...light(working),
+          }));
         return {
           id: project.id,
           title: project.title,
           ...light(running.some((chat) => chat.projectId === project.id)),
           cards,
           items,
+          ...(messages.length ? { messages } : {}),
           ...(other.length ? { chats: other } : {}),
         };
       })

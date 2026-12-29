@@ -1,5 +1,8 @@
 /** Owner 27 Dec: one personal agent per signed-in person, above every workspace that person can open and no other.
  * Its conversation is an ordinary chat in a private folder outside all workspaces. */
+import { savedUpload, type ChatImage } from "./chat-images.ts";
+import type { ChatQuote } from "../chat-quote-text.ts";
+import type { SeenPage } from "./page-seen.ts";
 import { filesToSend, readKept } from "./personal-files.ts";
 import path from "node:path";
 import { boardTasks } from "../board-tasks.ts";
@@ -57,6 +60,8 @@ import {
 import { boardProjects } from "../delivery-projects.ts";
 import { pendingDecisions } from "./board-status.ts";
 import {
+  linkedChat,
+  queueProjectChat,
   brokenReplies,
   currentStep,
   ensureWorkspaceAgent,
@@ -316,6 +321,67 @@ export function signedBy(folder: string) {
   return folder === "owner"
     ? { ownerAccess: true as const }
     : { by: who.name, author: authorIn(who.workspaces[0]!, who.id) };
+}
+/** The person already chose the destination. Pass on only this submission, never private history.
+ * Check the login again at pickup, as the message can have waited. Use the same ID on retry. */
+export function passFollowUp(
+  folder: string,
+  page: SeenPage,
+  message: {
+    id: string;
+    text: string;
+    images?: ChatImage[];
+    quotes?: ChatQuote[];
+  },
+) {
+  const who = personOf(folder),
+    root = settings().root,
+    { ray, project, turn } = page;
+  if (!who?.workspaces.includes(ray) || !project || !turn)
+    throw Error("Not sent. You cannot open that project.");
+  const found = linkedChat(root, ray, turn);
+  if (!found || found.projectId !== project || found.waiting)
+    throw Error("Not sent. Open the original message again before replying.");
+  if (
+    message.quotes?.some(
+      (q) => q.from?.ray !== ray || q.from?.project !== project,
+    )
+  )
+    throw Error(
+      "Not sent. Quotes from elsewhere stay with your personal agent. Remove them or ask separately.",
+    );
+  const result = queueProjectChat(root, ray, found.chat, {
+    id: message.id,
+    text: message.text,
+    follows: turn,
+    queue: true,
+    ...(folder === "owner"
+      ? { ownerAccess: true }
+      : { by: who.name, author: authorIn(ray, who.id) }),
+    uploads: message.images?.map((image) =>
+      savedUpload(personalRoot(), folder, image),
+    ),
+    retainedQuotes: message.quotes,
+  });
+  if ("probe" in result) return "Probe recorded.";
+  try {
+    tell(
+      { dir: installDir(), root, accounts: new TeamAccounts(installDir()) },
+      {
+        id: result.id,
+        ray,
+        chat: found.chat,
+        text: message.text,
+        from: who.id,
+      },
+    );
+  } catch (error) {
+    console.error("Could not notify about the follow-up:", error);
+  }
+  const href = `/board/p/${ray}?project=${project}&topic=${found.chat}#turn-${result.id}`;
+  return (
+    ("queued" in result ? "Queued" : "Sent") + ` [under the message](${href}).`
+  );
 }
 /** How a workspace marks this person's own messages and answers. */
 const markIn = (folder: string, ray: string) =>

@@ -1,3 +1,9 @@
+import {
+  conversations,
+  messageName,
+  threadOf,
+  threadText,
+} from "../message-thread.ts";
 import { totalmem } from "node:os";
 import { findProjectItem, itemId, type ItemRef } from "../project-items.ts";
 import { serviceCommand } from "../approved-services.ts";
@@ -31,7 +37,7 @@ import {
   outsideReview,
   reviews,
 } from "./depth-review.ts";
-import { isPersonal } from "./personal-agent.ts";
+import { isPersonal, passFollowUp } from "./personal-agent.ts";
 import { followThrough } from "./follow-through.ts";
 import { handOver } from "./hand-over.ts";
 import { workerChannel } from "./interactive.ts";
@@ -235,6 +241,7 @@ type Turn = RouteState & {
   images?: ChatImage[];
   /** Parts of earlier messages it answers, never the writer's own words. */ quotes?: ChatQuote[];
   /** The page the person was looking at, for their personal agent. */ seen?: SeenPage;
+  /** The message it carries on from, in the same chat. */ follows?: string;
   /** The person who wrote it, when not the owner. */ by?: string;
   ownerAccess?: true;
   /** Sent from the workspace view's own chat. */ via?: "workspace";
@@ -1511,6 +1518,32 @@ function getTurns(dir: string) {
     .flatMap((file) => readTurn(dir, file.slice(0, -5)) ?? [])
     .sort((a, b) => a.at.localeCompare(b.at));
 }
+/** A reply that went on in a new turn belongs to the same conversation. */
+const linkedTurns = (turns: Turn[]) =>
+  turns.map((turn) => ({
+    ...turn,
+    follows: turn.follows ?? turn.continuedFrom,
+    sender: messageSender(turn) || undefined,
+  }));
+/** What the agent reads before a message that carries on from an earlier one: all that was said there. */
+function threadNote(dir: string, turn: Turn) {
+  if (!turn.follows) return "";
+  const said = threadOf(linkedTurns(getTurns(dir)), turn.id).filter(
+    (item) => item.id !== turn.id && item.at <= turn.at,
+  );
+  return said.length
+    ? [
+        "# The conversation this message carries on",
+        "The person has it open and writes on under it. Answer as its next reply, with what was said here in mind.",
+        "Selected message: " +
+          turn.follows +
+          ". Earlier messages are context, not new instructions.",
+        threadText(said, turn.follows),
+        "# The new message",
+        "",
+      ].join(String.fromCharCode(10, 10))
+    : "";
+}
 const busy = (turn: Turn | undefined) =>
   !!turn && turn.answer === undefined && !turn.error;
 /** Files are derived only from user attachments, never tool output or directory contents. */
@@ -1770,6 +1803,19 @@ const replyTimes = (turns: Turn[]) =>
   turns
     .filter((turn) => !busy(turn) && !turn.resumedBy)
     .map((turn) => turn.endedAt ?? turn.at);
+/** How many conversations of a project stand in the tree. */
+export const TREE_MESSAGES = 5;
+function newestMessages(turns: Turn[], project?: string) {
+  return conversations(linkedTurns(turns))
+    .filter(({ first }) => !first.source && first.id !== project)
+    .slice(0, TREE_MESSAGES)
+    .map(({ first, last }) => ({
+      id: first.id,
+      name: messageName(first.text) || "Attached files",
+      at: last.at,
+      working: busy(last),
+    }));
+}
 export function listProjectChats(root: string, ray: string, replies = false) {
   return entries(chatRoot(root, ray))
     .filter((id) => CHAT_ID.test(id))
@@ -1783,7 +1829,12 @@ export function listProjectChats(root: string, ray: string, replies = false) {
       return [
         {
           id,
-          ...(replies ? { replies: replyTimes(turns) } : {}),
+          ...(replies
+            ? {
+                replies: replyTimes(turns),
+                messages: newestMessages(turns, chat.projectId),
+              }
+            : {}),
           ...(quotaWait ? { quotaWait } : {}),
           title: chat.title,
           ...(chat.topic
@@ -2257,8 +2308,23 @@ export async function projectChatView(
   const saved = readConfig(root, ray),
     queue = queueState(root, ray, id);
   const connection = saved && chatConfig(root, ray, chat, saved);
+  // An open message comes with its whole conversation, however old it is.
+  const open = new Set(
+    linked
+      ? threadOf<{ id: string; follows?: string }>(
+          [
+            ...linkedTurns(turns),
+            ...queue.map(({ item }) => ({
+              id: item.id ?? "",
+              follows: item.follows,
+            })),
+          ],
+          linked,
+        ).map((t) => t.id)
+      : [],
+  );
   const shown = turns.filter(
-    (t, i) => i >= turns.length - 50 || t.id === linked,
+    (t, i) => i >= turns.length - 50 || open.has(t.id),
   );
   // Turns recorded before the small summaries existed: read their traces one at a time and let other requests in between.
   for (const turn of shown)
@@ -2316,6 +2382,7 @@ export async function projectChatView(
         images,
         quotes,
         continuedFrom,
+        follows,
         by,
         byOwner,
         edited,
@@ -2374,6 +2441,7 @@ export async function projectChatView(
           stopping: (live && existsSync(stopFile(dir, id))) || undefined,
           by,
           sender: messageSender({ by, byOwner, source, text }),
+          follows: follows ?? continuedFrom,
           edited,
           events,
           toolCount,
@@ -2805,6 +2873,7 @@ export function queueProjectChat(
     /** As the page sent them, checked here. */ quotes?: unknown;
     /** From the queue, already checked. */ retainedQuotes?: ChatQuote[];
     /** The page the person was looking at, as it was sent. */ seen?: unknown;
+    /** The message of this chat it carries on from. */ follows?: string;
     resumeTurnId?: unknown;
     author?: string;
     by?: string;
@@ -2865,6 +2934,7 @@ export function queueProjectChat(
   const existing = read<Turn>(turnFile(dir, input.id));
   if (
     existing?.text === text &&
+    existing.follows === input.follows &&
     existing.continuedFrom === resume &&
     (resume ||
       input.retainedQuotes ||
@@ -2935,6 +3005,7 @@ export function queueProjectChat(
         ...(input.via === "workspace" ? { via: "workspace" as const } : {}),
         ...(quotes.length ? { quotes } : {}),
         ...(seen ? { seen } : {}),
+        ...(input.follows ? { follows: input.follows } : {}),
         model: cfg.model,
         effort: cfg.effort,
         override: !!input.model,
@@ -2979,6 +3050,7 @@ export function queueProjectChat(
       ...(images.length ? { images } : {}),
       ...(quotes.length ? { quotes } : {}),
       ...(seen ? { seen } : {}),
+      ...(input.follows ? { follows: input.follows } : {}),
       ...(input.by ? { by: input.by, author: input.author } : {}),
       ...((resume ? last?.via : input.via) === "workspace"
         ? { via: "workspace" as const }
@@ -3060,6 +3132,7 @@ type Waiting = {
   images?: ChatImage[];
   quotes?: ChatQuote[];
   seen?: SeenPage;
+  follows?: string;
 };
 const queueName = (id: string) =>
   new Date().toISOString().replace(/[:.]/g, "-") + "-" + id + ".json";
@@ -3165,6 +3238,8 @@ function parkForQuota(
     ...(turn.via ? { via: turn.via } : {}),
     ...(turn.images?.length ? { images: turn.images } : {}),
     ...(turn.quotes?.length ? { quotes: turn.quotes } : {}),
+    ...(turn.follows ? { follows: turn.follows } : {}),
+    ...(turn.seen ? { seen: turn.seen } : {}),
   };
   const steps = readEvents(dir, turn.id).filter(
     (event) => event.kind === "start" && !NOT_TOOLS.includes(event.name),
@@ -3537,6 +3612,7 @@ function waitingMessages(rows: QueueRow[]) {
     ...(mark ? { quota: true } : {}),
     ...(item.images?.length ? { images: chatImageView(item.images) } : {}),
     ...(item.quotes?.length ? { quotes: item.quotes } : {}),
+    ...(item.follows ? { follows: item.follows } : {}),
   }));
 }
 
@@ -3591,6 +3667,10 @@ export function startQueuedTurn(
           messageSender(item) !== messageSender(first) ||
           item.ownerAccess !== first.ownerAccess ||
           item.via !== first.via ||
+          first.follows ||
+          item.follows ||
+          first.seen?.turn ||
+          item.seen?.turn ||
           // Words about one page are not read as words about another.
           JSON.stringify(item.seen) !== JSON.stringify(first.seen) ||
           (first.model && item.model !== first.model) ||
@@ -3629,6 +3709,7 @@ export function startQueuedTurn(
       ...(images.length ? { retainedImages: images } : {}),
       ...(first.quotes ? { retainedQuotes: first.quotes } : {}),
       ...(first.seen ? { seen: first.seen } : {}),
+      ...(first.follows ? { follows: first.follows } : {}),
       ...(first.by ? { by: first.by, author: first.author } : {}),
       ...(items.some((item) => item.ownerAccess) &&
       items.every((item) => !item.by)
@@ -3695,6 +3776,7 @@ function stepAside(dir: string, turn: Turn) {
     ...(turn.via ? { via: turn.via } : {}),
     ...(turn.images?.length ? { images: turn.images } : {}),
     ...(turn.quotes?.length ? { quotes: turn.quotes } : {}),
+    ...(turn.follows ? { follows: turn.follows } : {}),
     ...(turn.seen ? { seen: turn.seen } : {}),
   } satisfies Waiting);
   save(heldFile(dir), { ...names, [turn.id]: name });
@@ -3812,6 +3894,7 @@ export async function runProjectChatTurn(
     const message =
       conflictNote(readMerges(dir)) +
       outsideCommitsSection(outside) +
+      threadNote(dir, turn.continuedFrom && original ? original : turn) +
       request +
       // The personal agent has no shell: it gets the list of files and a tool that reads them.
       (isPersonal(root)
@@ -3824,76 +3907,86 @@ export async function runProjectChatTurn(
       );
     const earlier = getTurns(dir).filter((t) => t.id !== turnId);
     const maxSteps = readWorkspaceSettings(path.join(root, ray)).maxSteps;
-    let answer = await reply({
-      // The workspace agent passes such work on; the project's agent, which makes it, looks at it once more.
-      onNoToolCalls: reviews(
-        followThrough(turn, earlier, maxSteps) ??
-          (getProjectChat(root, ray, id).workspace
+    const submission = turn.continuedFrom && original ? original : turn;
+    const receipt =
+      isPersonal(root) && submission.seen?.turn && !submission.source
+        ? passFollowUp(ray, submission.seen, submission)
+        : undefined;
+    let answer =
+      receipt ??
+      (await reply({
+        // The workspace agent passes such work on; the project's agent, which makes it, looks at it once more.
+        onNoToolCalls: reviews(
+          followThrough(turn, earlier, maxSteps) ??
+            (getProjectChat(root, ray, id).workspace
+              ? undefined
+              : depthReview(
+                  (turn.continuedFrom && original ? original : turn).text,
+                  maxSteps,
+                )),
+          // The personal agent has no web tools: it sends such a question on instead.
+          turn.source || isPersonal(root)
             ? undefined
-            : depthReview(
+            : outsideReview(
                 (turn.continuedFrom && original ? original : turn).text,
                 maxSteps,
-              )),
-        // The personal agent has no web tools: it sends such a question on instead.
-        turn.source || isPersonal(root)
-          ? undefined
-          : outsideReview(
-              (turn.continuedFrom && original ? original : turn).text,
-              maxSteps,
-              () => readEvents(dir, turnId),
-            ),
-        lengthReview(
-          (turn.continuedFrom && original ? original : turn).text,
-          maxSteps,
+                () => readEvents(dir, turnId),
+              ),
+          lengthReview(
+            (turn.continuedFrom && original ? original : turn).text,
+            maxSteps,
+          ),
         ),
-      ),
-      ownerAccess: turn.ownerAccess === true && !turn.by,
-      context,
-      message,
-      heading,
-      history: contextHistory(context, message, heading),
-      model: turn.model,
-      effort: turn.effort,
-      provider:
-        turn.provider === "claude" || turn.provider === "codex"
-          ? turn.provider
-          : undefined,
-      auth: turn.auth,
-      previous: earlier.at(-1),
-      route: (state) => {
-        Object.assign(turn!, state);
-        unlessFull(() => save(file, turn!));
-      },
-      turnStarted: Date.parse(turn.at),
-      attachments,
-      stop: stop.signal,
-      record: (event) =>
-        appendUnlessFull(eventFile(dir, turnId), JSON.stringify(event) + "\n"),
-      recordStep: (trace, index) => {
-        try {
-          const entry = trace.steps[index]!;
-          save(runningCapture(dir, turnId, index), entry.capture);
-          entry.rawVersion = randomUUID();
-          save(stepsFile(dir, turnId), stepsOf(trace));
-        } catch {
-          console.warn("Could not save live step", index);
-        }
-      },
-      recordTrace: (trace) => {
-        traced = trace;
-        unlessFull(() => {
-          save(factsFile(dir, turnId), factsOf(trace));
-          save(traceFile(dir, turnId), trace);
-          save(stepsFile(dir, turnId), stepsOf(trace));
-        });
-        for (const step of trace.steps)
-          if (step.rawVersion)
-            rmSync(runningCapture(dir, turnId, step.index), { force: true });
-      },
-      live: (map) => {
-        unlessFull(() => saveProgress(dir, turnId, map));
-      },
-    });
+        ownerAccess: turn.ownerAccess === true && !turn.by,
+        context,
+        message,
+        heading,
+        history: contextHistory(context, message, heading),
+        model: turn.model,
+        effort: turn.effort,
+        provider:
+          turn.provider === "claude" || turn.provider === "codex"
+            ? turn.provider
+            : undefined,
+        auth: turn.auth,
+        previous: earlier.at(-1),
+        route: (state) => {
+          Object.assign(turn!, state);
+          unlessFull(() => save(file, turn!));
+        },
+        turnStarted: Date.parse(turn.at),
+        attachments,
+        stop: stop.signal,
+        record: (event) =>
+          appendUnlessFull(
+            eventFile(dir, turnId),
+            JSON.stringify(event) + "\n",
+          ),
+        recordStep: (trace, index) => {
+          try {
+            const entry = trace.steps[index]!;
+            save(runningCapture(dir, turnId, index), entry.capture);
+            entry.rawVersion = randomUUID();
+            save(stepsFile(dir, turnId), stepsOf(trace));
+          } catch {
+            console.warn("Could not save live step", index);
+          }
+        },
+        recordTrace: (trace) => {
+          traced = trace;
+          unlessFull(() => {
+            save(factsFile(dir, turnId), factsOf(trace));
+            save(traceFile(dir, turnId), trace);
+            save(stepsFile(dir, turnId), stepsOf(trace));
+          });
+          for (const step of trace.steps)
+            if (step.rawVersion)
+              rmSync(runningCapture(dir, turnId, step.index), { force: true });
+        },
+        live: (map) => {
+          unlessFull(() => saveProgress(dir, turnId, map));
+        },
+      }));
     clearInterval(stopTimer);
     try {
       answer = await mergeAtTurnEnd(root, ray, id, dir, turnId, answer);
@@ -4899,6 +4992,7 @@ export async function changeRequest(
               ...(turn.via ? { via: turn.via } : {}),
               ...(turn.images?.length ? { images: turn.images } : {}),
               ...(turn.quotes?.length ? { quotes: turn.quotes } : {}),
+              ...(turn.follows ? { follows: turn.follows } : {}),
               ...(model ? { model, effort, override: true } : {}),
             };
           },
