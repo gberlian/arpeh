@@ -58,11 +58,16 @@ export function mountPersonalScreen(o: {
   let open = false,
     opening = false,
     failed = "",
-    view: View = "voice";
-  try {
-    if ((sessionStorage.getItem(VIEW) ?? (o.beside ? "text" : "")) === "text")
-      view = "text";
-  } catch {}
+    view: View = o.beside ? "text" : "voice";
+  // The pane and the full view of a narrower window are two pages; the choice made in one holds in the other.
+  function recall() {
+    try {
+      const kept = sessionStorage.getItem(VIEW);
+      if (kept === "text" || kept === "voice") view = kept;
+      else if (o.beside) sessionStorage.setItem(VIEW, view);
+    } catch {}
+  }
+  recall();
 
   // A status line is read aloud when it changes, so it is only written when it does.
   const write = (element: HTMLElement, text: string) => {
@@ -178,6 +183,7 @@ export function mountPersonalScreen(o: {
   return {
     /** `wait`: the screen is there already, its conversation is still being opened. */
     show(on: boolean, wait = false) {
+      if (on && !open) recall();
       if (on === open && wait === opening) return;
       open = on;
       opening = wait;

@@ -184,7 +184,9 @@ test("the personal agent fills both panes, follows the sound and keeps the conve
         await page.type("#chat-text", "half a thought");
         await view(page, "voice");
         await page.goBack();
-        await page.waitForSelector(".main-pane", { visible: true });
+        await page.waitForFunction(
+          () => !document.querySelector(".personal-view"),
+        );
         expect(page.url()).not.toContain("personal=");
         expect((await layout(page)).shape).toBe(0);
         await page.goForward();

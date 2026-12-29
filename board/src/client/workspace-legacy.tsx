@@ -19129,12 +19129,17 @@ export async function mountWorkspaceLegacy({
         }
       },
     });
+    document.getElementById("personal-open").onclick = () =>
+      void openPersonal();
     const listen = dictation.toggle;
     dictation.toggle = (...args) => {
       agentPane.quiet();
       return listen.apply(dictation, args);
     };
-  } else document.getElementById("personal-pane")?.remove();
+  } else {
+    document.getElementById("personal-pane")?.remove();
+    document.getElementById("personal-open")?.remove();
+  }
   if (FRAMED) {
     followPageLook();
     window.__arpehPersonal = {
