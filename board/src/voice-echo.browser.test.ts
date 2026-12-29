@@ -1,4 +1,5 @@
 // The agent's own voice comes back into the test microphone, as from a loudspeaker. Every answer must be heard to its end.
+import { personalAgent } from "./personal-agent-fixture.ts";
 import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -116,7 +117,7 @@ for (const browserVoice of [true, false])
       try {
         await withTeam(
           async ({ owner, origin, project, browser, ann, loginAs }) => {
-            const page = await browser.newPage(),
+            let page = await browser.newPage(),
               errors: string[] = [];
             page.setDefaultTimeout(20_000);
             page.on("pageerror", (e) => errors.push(String(e)));
@@ -130,7 +131,7 @@ for (const browserVoice of [true, false])
             await page.waitForSelector(
               "#parallel-model[data-chat]:not(:disabled)",
             );
-            await page.click("[data-tree-personal]");
+            page = await personalAgent(page, "text");
             await page.locator("[data-personal-view=text]").click();
             await page.waitForSelector("#chat-talk", { visible: true });
             await page.waitForSelector("#parallel-model:not(:disabled)");

@@ -31,6 +31,8 @@ export function mountPersonalScreen(o: {
   /** The dictation line and the message box of the chat. */
   status: HTMLElement;
   field: HTMLTextAreaElement;
+  /** In its own pane at the right the conversation starts as text, with Talk beside the message box. */
+  beside?: boolean;
   /** The text has just come into sight. */
   textShown(): void;
 }) {
@@ -58,7 +60,8 @@ export function mountPersonalScreen(o: {
     failed = "",
     view: View = "voice";
   try {
-    if (sessionStorage.getItem(VIEW) === "text") view = "text";
+    if ((sessionStorage.getItem(VIEW) ?? (o.beside ? "text" : "")) === "text")
+      view = "text";
   } catch {}
 
   // A status line is read aloud when it changes, so it is only written when it does.

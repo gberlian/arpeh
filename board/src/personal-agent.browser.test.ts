@@ -1,4 +1,5 @@
 // Owner 27 Dec: one private conversation above all workspaces, opened from the top of the tree. The AI account is a fixture.
+import { agentFrame } from "./personal-agent-fixture.ts";
 import { expect, test } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -24,7 +25,7 @@ test("the personal agent opens over the page, keeps its own words and is another
       });
       const page = await browser.newPage();
       page.setDefaultTimeout(15000);
-      await page.setViewport({ width: 1440, height: 900 });
+      await page.setViewport({ width: 1199, height: 900 });
       await page.goto(owner + "/board/p/team?project=" + project);
       // Typed only once the project's own chat is open; before that the box takes no words.
       await page.waitForSelector("[data-tree-personal]", { visible: true });
@@ -148,7 +149,10 @@ test("the personal agent opens over the page, keeps its own words and is another
           home.waitForNavigation(),
           home.click("[data-nav-personal]"),
         ]);
-        await home.waitForFunction(
+        if (width >= 1200) await home.waitForSelector("#personal-pane iframe");
+        for (let i = 0; width >= 1200 && i < 100 && !agentFrame(home); i++)
+          await Bun.sleep(100);
+        await (agentFrame(home) ?? home).waitForFunction(
           () =>
             document.querySelector(".chat-title")?.textContent ===
               "Personal agent" &&
@@ -167,7 +171,7 @@ test("the personal agent opens over the page, keeps its own words and is another
       loginAs(ann);
       const hers = await browser.newPage();
       hers.setDefaultTimeout(15000);
-      await hers.setViewport({ width: 1440, height: 900 });
+      await hers.setViewport({ width: 1199, height: 900 });
       await hers.goto(origin + "/board/p/team");
       await hers.waitForSelector("[data-tree-personal]", { visible: true });
       await hers.waitForSelector("#parallel-model[data-chat]:not(:disabled)");

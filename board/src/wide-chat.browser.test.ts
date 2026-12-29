@@ -19,7 +19,8 @@ test(
     withTeam(async ({ owner, browser, project }) => {
       const page = await browser.newPage();
       page.setDefaultTimeout(9000);
-      await page.setViewport({ width: 1440, height: 900 });
+      // The tree takes 290 px and the personal agent 480; the page and its chat share the rest, up to 1440.
+      await page.setViewport({ width: 1920, height: 900 });
       await page.goto(owner + "/board/p/team?project=" + project);
       await page.waitForSelector("#parallel-model:not(:disabled)");
       // The message box appears once the chat list has arrived.

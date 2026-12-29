@@ -29,7 +29,7 @@ test("the chat keeps the place a reader scrolled to, and Working now clears with
       write(29);
       const page = await browser.newPage();
       page.setDefaultTimeout(12500);
-      await page.setViewport({ width: 1440, height: 900 });
+      await page.setViewport({ width: 1920, height: 900 });
       // Without the 5 s refresh of the list of chats, only the chat itself can tell the Overview that the reply ended.
       await page.evaluateOnNewDocument(() => {
         const real = window.setInterval as any;
