@@ -31,6 +31,33 @@ export type ConnectBgrun = (
   user: string,
 ) => RemoteBgrun | Promise<RemoteBgrun>;
 
+/** One question to bgrun on a server. The SDK waits without a limit, so a server that stopped answering collected one
+ * open connection per look (29 Dec). After the limit the connection is ended and the state is unknown. */
+export async function askRemote(
+  argv: string[],
+  method: string,
+  args: unknown[],
+  limit = 20_000,
+) {
+  const child = Bun.spawn(argv, {
+    stdin: Buffer.from(JSON.stringify({ method, args })),
+    stdout: "pipe",
+    stderr: "ignore",
+    timeout: limit,
+    killSignal: "SIGKILL",
+  });
+  const [output] = await Promise.all([
+      new Response(child.stdout).text(),
+      child.exited,
+    ]),
+    mark = "@bgrun-rpc ",
+    line = output.split("\n").findLast((item) => item.startsWith(mark));
+  if (!line) throw Error("bgrun on the server did not answer.");
+  const answer = JSON.parse(line.slice(mark.length));
+  if (!answer.ok) throw Error(answer.error);
+  return answer.value;
+}
+
 /** Bun runs the source of the SDK, which the npm package of bgrun includes. */
 export async function connectBgrun(
   dir: string,
@@ -43,7 +70,22 @@ export async function connectBgrun(
     import.meta.resolve("bgrun/package.json"),
   );
   const { createBgrun } = await import(source.href);
-  return createBgrun({ host, user });
+  const { sshArgv } = await import(
+    new URL("./src/forward.ts", import.meta.resolve("bgrun/package.json")).href
+  );
+  const argv = sshArgv(host, ["bgrun", "--user", user, "--_rpc"]),
+    read =
+      (method: string) =>
+      (...args: unknown[]) =>
+        askRemote(argv, method, args);
+  // Only questions are limited. A stop or restart is never cut off halfway.
+  return {
+    ...createBgrun({ host, user }),
+    list: read("list"),
+    get: read("get"),
+    logs: read("logs"),
+    history: read("history"),
+  };
 }
 
 export function matchesProcess(
