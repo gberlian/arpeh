@@ -233,6 +233,26 @@ An order is sent only with sentences the person really wrote:
 
 ![[../../board/src/harness/own-words.ts#notTheirs]]
 
+Each topic of a message goes into the chat of the requirement it belongs to. The personal agent finds that requirement by its words, in every workspace the person can open:
+
+![[../../board/src/harness/card-messages.ts#findCards]]
+
+When none fits, the order makes a new requirement. One that repeats an existing requirement is refused, and the similar ones are named:
+
+![[../../board/src/harness/card-messages.ts#cardFor]]
+
+Every order it passed on is remembered in the person's private folder. Every 15 seconds the board looks which of them ended and gives those to the personal agent, which reports them in the conversation. While it is answering, they wait and share one report:
+
+![[../../board/src/harness/orders.ts#followOrders]]
+
+![[../../board/src/harness/project-chats.ts#requestState]]
+
+An order in the wrong place is sent to the right one first and then taken back from the wrong one:
+
+![[../../board/src/harness/orders.ts#moveOrder]]
+
+![[../../board/src/harness/project-chats.ts#withdrawRequest]]
+
 Files attached in this conversation open only for the person it belongs to. The personal agent has no shell, so it reads them with a tool of its own: text, PDF, Word, Excel, PowerPoint and the files of a zip archive. Pictures are shown to the model:
 
 ![[../../board/src/harness/personal-files.ts#readKept]]
@@ -1020,7 +1040,7 @@ A quota reading never shows more than 100%: Claude counts the request that cross
 
 ## Requests between projects
 
-In a turn the owner started, a project's agent sends another project of the workspace a request with project_message, labelled "[<project> project's agent]". A sender label already in the text is not repeated.
+In a turn the owner started, a project's agent sends another project of the workspace a request with project_message, labelled "[<project> project's agent]". A sender label already in the text is not repeated. With card, the request starts in the chat of that requirement, also in the same project.
 
 ![[../../board/src/harness/workspace-messages.ts#withoutSenderLabels]]
 ![[../../board/src/harness/project-chat-prompt.ts#PASS_ON_LINE]]
