@@ -1,5 +1,6 @@
 /** Owner 29 Dec: the personal agent follows the orders it passed on, reports how they ended, and moves one that landed
  * in the wrong place. Each order is one small file in the person's own folder. */
+import { randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -146,7 +147,7 @@ export async function followOrders(
   o: {
     root?: string;
     may?: string[];
-    tell?: (text: string) => void | Promise<void>;
+    tell?: (message: { id: string; text: string }) => void | Promise<void>;
   } = {},
 ) {
   const root = o.root ?? settings().root;
@@ -173,13 +174,14 @@ export async function followOrders(
   if (!ended.length) return 0;
   const text = report(folder, ended);
   try {
-    if (o.tell) await o.tell(text);
+    const message = { id: randomUUID(), text, source: "event" as const };
+    if (o.tell) await o.tell(message);
     else
       queueProjectChat(
         personalRoot(),
         folder,
         (await ensurePersonalAgent(folder)).id,
-        { text, source: "event", ...signedBy(folder) },
+        { ...message, ...signedBy(folder) },
       );
   } catch (error) {
     for (const { order } of ended) askedAt.delete(order.turn);

@@ -83,7 +83,11 @@ test("an order is followed to its end, reported once, and moved when it landed i
         followOrders("owner", {
           root,
           may: ["velenia"],
-          tell: (text) => void told.push(text),
+          tell: ({ id, text }) => {
+            // The chat refuses a message without a valid ID.
+            expect(id).toMatch(/^[a-f0-9-]{36}$/);
+            told.push(text);
+          },
         }),
       only = (words: string) =>
         orders("owner").find(
