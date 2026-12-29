@@ -139,6 +139,35 @@ test("artifacts, documents and commands open with their own agent's log and no m
     await page.goBack();
     await page.waitForSelector(".artifact-page iframe", { visible: true });
     await shot("artifact-1440");
+    // On a phone an item's address opens its page; its log is one press away.
+    await page.setViewport({ width: 390, height: 844 });
+    await page.goto(
+      owner +
+        "/board/p/team?project=" +
+        project +
+        "&item=" +
+        encodeURIComponent("document:docs/plan.md"),
+    );
+    await page.waitForFunction(() => {
+      const item = document.querySelector<HTMLElement>(".item-page");
+      return (
+        !!item?.offsetHeight &&
+        item.textContent!.includes("Bread first.") &&
+        item.querySelector("h2")!.textContent === "plan"
+      );
+    });
+    await shot("phone-document");
+    await page.click("#project-detail-tabs [data-project-detail=chat]");
+    await page.waitForFunction(() => {
+      const log = document.querySelector<HTMLElement>("#parallel-log")!;
+      return (
+        !!log.offsetHeight &&
+        log.textContent!.includes("Improve this document.")
+      );
+    });
+    await page.waitForSelector("#item-agent [data-improve]", { visible: true });
+    expect(await box()).toBe(false);
+    await shot("phone-log");
     expect(errors).toEqual([]);
   });
 }, 150000);

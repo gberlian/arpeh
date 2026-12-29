@@ -22,11 +22,19 @@ const topicState = (chat: TopicChat) =>
         ? "Conflict"
         : "";
 
-/** On a requirement card: start its chat, or open the one it has and say what it is doing. */
+/** On a command: opens its agent's log and says what the agent is doing. A login limited to one project has no personal
+ * agent, so it writes there itself. */
 export const cardTopicLabel = (chat?: TopicChat) =>
-  chat
-    ? ["Open chat", topicState(chat)].filter(Boolean).join(" · ")
-    : "Discuss";
+  [
+    !(globalThis as any).__arpehMe?.projectId
+      ? "Agent log"
+      : chat
+        ? "Open chat"
+        : "Discuss",
+    chat ? topicState(chat) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 export function topicHref(
   ray: string,
   project: string,

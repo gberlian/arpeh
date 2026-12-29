@@ -12,7 +12,7 @@ A clean installation opens the Welcome to Arpeh project on Home. The example fil
 
 ## The tree and the pane
 
-On the left, one tree lists the workspaces the signed-in person can open, their projects and each project's requirement cards with their status. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its page and its own chat in the middle, while the person's own agent stays on the right. From 1700 pixels the page and its chat stand side by side; below that a switch shows one of them. The edges can be dragged, and the browser remembers the widths. Below 1200 pixels the personal agent opens in place of the page. On a phone, **Agent** in the top bar opens it, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
+On the left, one tree lists the workspaces the signed-in person can open, their projects and, in each project, its artifacts, documents and commands, the commands with their status. A group of many items starts folded. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its page and its own chat in the middle, while the person's own agent stays on the right. From 1700 pixels the page and its chat stand side by side; below that a switch shows one of them. The edges can be dragged, and the browser remembers the widths. Below 1200 pixels the personal agent opens in place of the page. On a phone, **Agent** in the top bar opens it, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
 
 A requirement has a short name of two to four words, which the tree shows. Its page has the name first and the full words under it. The agent that adds a requirement names it, or the check writer does; a person can change the name on the page. The board names the ones without:
 
@@ -29,10 +29,10 @@ Each item has one page without tabs. Sections and links appear only when there i
 | Needs you | Questions of every project | Its questions |
 | Working now | The newest line of every running reply | The newest line of its running replies |
 | What changed | What replies in every project did | What its replies did, with their commits |
-| Below | Projects | Result, requirements |
+| Below | Projects | Result, artifacts, documents, commands |
 | Opens in a window | Documents, decisions, repository, services and files of every project | Its own |
 
-A requirement is one page too: its name, status and text, the latest output, what the check proves, the command, its own decisions, changes and documents, and its runs. **Skills** and **New decision** are in the project's ⋯ menu.
+A command, which is a requirement with its check, is one page too: its name, status and text, the latest output, what the check proves, the command, its own decisions, changes and documents, and its runs. **Skills** and **New decision** are in the project's ⋯ menu.
 
 A full list opens over the page; closing it returns to the same place:
 
@@ -128,7 +128,7 @@ Resting the cursor on a row reads what it opens.
 
 ![[../../board/src/client/workspace-legacy.tsx#prefetch]]
 
-Looking at a card creates nothing. The first message about it makes its chat.
+Looking at an item creates nothing; its agent's log begins with its first turn. A login limited to one project has no personal agent, so it keeps the message box on a command, and its first message makes the chat:
 
 ![[../../board/src/client/workspace-legacy.tsx#sendFirstCardMessage]]
 
@@ -233,7 +233,7 @@ An order is sent only with sentences the person really wrote:
 
 ![[../../board/src/harness/own-words.ts#notTheirs]]
 
-Each topic of a message goes into the chat of the requirement it belongs to. The personal agent finds that requirement by its words, in every workspace the person can open:
+Each topic of a message goes to the agent of the command, document or artifact it belongs to. The personal agent finds that item by its words, in every workspace the person can open:
 
 ![[../../board/src/harness/card-messages.ts#findCards]]
 
@@ -357,9 +357,31 @@ The workspace agent also makes the owner's board edits itself: it creates a proj
 
 ![[../../board/src/workspace-chat.ts#scoreProjects]]
 
+## Artifacts, documents and commands
+
+An artifact is an index.tsx page in the project's Result folder, a document is a text file in its repository, and a command is a requirement with its check:
+
+![[../../board/src/project-items.ts#projectItems]]
+
+Each has an agent of its own, with its own log, queue and checkout. The log stands beside the item's page, or one press away on a narrow screen, and has no message box:
+
+![[../../board/src/client/workspace-legacy.tsx#logOnly]]
+
+A turn starts with the button on the item (**Improve**, **Fix** for a command that fails, **Build** for one not built yet) or with a request from the personal agent or another agent:
+
+![[../../board/src/client/workspace-legacy.tsx#improveOpenItem]]
+
+![[../../board/src/harness/project-chats.ts#openItemTopic]]
+
+![[../../board/src/harness/project-chat-prompt.ts#topicItem]]
+
+The page of an artifact or document is drawn again when its file changed, but not while someone edits it:
+
+![[../../board/src/client/workspace-legacy.tsx#drawItemPage]]
+
 ## Chats of a project and its cards
 
-The tree opens every chat: a project's row opens the project's own chat, a card's row opens the card's chat. A chat that neither opens, one about no card or an older one of a card, has its own row under the project.
+The tree opens every chat: a project's row opens the project's own chat, an item's row opens its page with its agent's log. A chat that neither opens, one about no item or an older one of an item, has its own row under the project.
 
 ![[../../board/src/board-tree.ts#otherChats]]
 

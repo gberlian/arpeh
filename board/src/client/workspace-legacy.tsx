@@ -8311,7 +8311,7 @@ export async function mountWorkspaceLegacy({
   // The tabs below are not set up yet here; they are painted with the first draw of the project.
   if (!TASK_BOARD) {
     let last = history.state?.pane || "";
-    // A link to a card, a topic or a message opens its chat, whatever tab was open last.
+    // A link to a topic or a message opens its chat and a link to an item its page, whatever tab was open last.
     const linked =
       /[?&](card|item|topic)=/.test(location.search) ||
       location.hash.startsWith("#turn-");
@@ -8319,7 +8319,19 @@ export async function mountWorkspaceLegacy({
       if (!last && !linked && localStorage.getItem(MOBILE_PANE_KEY) === "board")
         last = "overview";
     } catch {}
+    if (!last && linked) last = linkedPane(new URL(location.href));
     workspaceLayout.classList.toggle("agents-view", last !== "overview");
+  }
+  /** What an address without a remembered pane shows: an artifact, document or command its page, anything else its chat. */
+  function linkedPane(url) {
+    const asked = url.searchParams;
+    return !access &&
+      !window.__arpehMe?.projectId &&
+      (asked.get("card") || asked.get("item")) &&
+      !asked.get("topic") &&
+      !url.hash.startsWith("#turn-")
+      ? "overview"
+      : "chat";
   }
   function projectChatOptionsForBoard() {
     return parallelChats.filter(
@@ -14596,7 +14608,7 @@ export async function mountWorkspaceLegacy({
       open = parallelChats.find((chat) => chat.id === activeChat),
       same = samePlace(now, next) && topic === (open?.topic ? activeChat : ""),
       // An address opened directly names no pane: closing a window over it leaves the page where it is.
-      pane = history.state?.pane || (same ? paneName() : "chat");
+      pane = history.state?.pane || (same ? paneName() : linkedPane(url));
     const personal = url.searchParams.get("personal") === "1",
       item = samePlace(now, next);
     // Closing a window over the personal agent leaves its conversation running.
@@ -17161,6 +17173,16 @@ export async function mountWorkspaceLegacy({
         ? itemTitle(selectedItem)
         : "";
     cardTitle.title = task ? String(task.text) : "";
+    // An item opened by its address is drawn before the tree brings its name.
+    const itemHead = projectDetails?.querySelector(".item-head h2");
+    if (
+      itemHead &&
+      selectedItem &&
+      projectDetails.itemSession?.key ===
+        [RAY, selectedProject, selectedItem].join("|") &&
+      itemHead.textContent !== itemTitle(selectedItem)
+    )
+      itemHead.textContent = itemTitle(selectedItem);
     const tabs = [...detailTabs.querySelectorAll("button")];
     for (const button of tabs) {
       const tab = button.dataset.projectDetail || "overview";
@@ -19206,7 +19228,11 @@ export async function mountWorkspaceLegacy({
     : watchAssignments(RAY, (id) => openDecision(RAY, id, false, false, true));
   /** Opens an address as a step of its own, on the page beside the personal agent. */
   const goTo = (href) => {
-    history.pushState({ pane: "chat" }, "", href);
+    history.pushState(
+      { pane: linkedPane(new URL(href, location.href)) },
+      "",
+      href,
+    );
     dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
   };
   const notices =
