@@ -403,7 +403,7 @@ Every request in a card's chat carries the card's words, check and last result a
 
 ![[../../board/src/harness/project-chat-prompt.ts#topicCard]]
 
-Turns inside a chat run in order. Chats of one project run side by side up to the limit; a message over it waits and starts when one finishes.
+Turns inside a chat run in order. Chats of one project run side by side up to a limit set by the computer's memory; a message over it waits and starts when one finishes.
 
 ![[../../board/src/harness/project-chats.ts#TOPICS_AT_ONCE]]
 

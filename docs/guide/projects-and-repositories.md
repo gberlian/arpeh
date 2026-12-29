@@ -4,7 +4,7 @@ A workspace holds projects. Each project has one agent and one repository.
 
 ## One agent per project
 
-A project gets its agent when the workspace has a signed-in provider. The agent works in its own checkout of the project's repository, so its work never mixes with another project's. Its chat, its context file and its skills belong to that project. Each requirement card has a chat of its own too, with its own history, context file and checkout; up to three chats work at the same time.
+A project gets its agent when the workspace has a signed-in provider. The agent works in its own checkout of the project's repository, so its work never mixes with another project's. Its chat, its context file and its skills belong to that project. Each requirement card has a chat of its own too, with its own history, context file and checkout; up to six chats of a project work at the same time on a computer with 8 GB of memory, three with 4 GB and twelve with 16 GB or more.
 
 ![[context-file.md]]
 

@@ -1,3 +1,4 @@
+import { totalmem } from "node:os";
 import { findProjectItem, itemId, type ItemRef } from "../project-items.ts";
 import { serviceCommand } from "../approved-services.ts";
 import { processBirth, replyRuns } from "../process-identity.ts";
@@ -1367,8 +1368,13 @@ export function attachTopic(
   return next;
 }
 
-/** How many topics of one project work at the same time, General included; a message over it waits in its topic. */
-export const TOPICS_AT_ONCE = 3;
+/** How many chats of one project work at the same time, its own included; a message over it waits in its chat. Owner 29 Dec:
+ * three was too few. A reply itself takes about 150 MB, and the builds and tests it starts wait for memory in
+ * command-guard.ts, so the computer's memory decides: 3 with 4 GB, 6 with 8 GB, 12 with 16 GB or more. */
+export const TOPICS_AT_ONCE = Math.min(
+  12,
+  Math.max(3, Math.floor((totalmem() / 2 ** 30) * 0.75)),
+);
 const siblingChats = (root: string, ray: string, chat: ProjectChat) =>
   !chat.projectId
     ? []

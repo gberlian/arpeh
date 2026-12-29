@@ -4,7 +4,7 @@
 |---|---|
 | Board | One server on this computer. Its page has a tree of workspaces, projects and each project's artifacts, documents and commands on the left, the page and chat or log of the selected one in the middle and the person's own agent on the right |
 | Services | The owner checks local previews and linked apps on different servers. The board can transfer a running Mac preview to bgrun. Only confirmed bgrun links offer remote controls |
-| Project agent | Works in the project's own chat. Each artifact, document and command also has an agent of its own: a button or a request from the personal agent starts it, and people follow its log, which has no message box. Each chat or log has its own history, queue and checkout; up to three work at once and merge one at a time into the project's main branch |
+| Project agent | Works in the project's own chat. Each artifact, document and command also has an agent of its own: a button or a request from the personal agent starts it, and people follow its log, which has no message box. Each chat or log has its own history, queue and checkout; up to six work at once on a computer with 8 GB of memory (three with 4 GB, twelve with 16 GB or more) and merge one at a time into the project's main branch |
 | Connected apps | A teammate approves an outside app with their own login. The app then reads, through MCP, the projects that login opens, and changes nothing |
 | Commands | A requirement in plain words with one command that shows whether it is true, run by a person or by agents. An independent reviewer must accept a changed command from an agent before it runs |
 
