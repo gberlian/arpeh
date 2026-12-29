@@ -43,8 +43,18 @@ export const CHAT_TOOLS = new Set([
   ...CHAT_BOARD_TOOLS,
 ]);
 
+/** Owner 29 Dec: what an agent does with a request it has already sent. */
+export const SENT_TOOLS = [
+  "requests_sent",
+  "request_edit",
+  "request_take_back",
+];
+export const SENT_LINE =
+  "A request you sent can be changed as long as it waits. When the plan changes, never send a correction after it: change the waiting request with request_edit, or take it back with request_take_back. Whether a request has started you say only from what requests_sent or one of these two answered at that moment, never from memory. When it has already started, nothing was changed: say so. With stop yes its reply is stopped, when it answers nothing else, and your corrected words start next; what it had already changed stays, and you say that too.";
+
 /** A project's agent (one per project, owner 7 Dec): its own project's board, checks, merge and the workspace documents. */
 export const DELIVERY_TOOLS = new Set([
+  ...SENT_TOOLS,
   "project_message",
   "workspace_message",
   "workspace_read",
@@ -657,6 +667,7 @@ export function projectChatPrompt(
     children.push(
       projectMessageTool(),
       workspaceMessageTool(),
+      ...sentTools(),
       workspaceReadTool(),
     );
   children.push(boardCardTool(), checkpointTool(), ...historyTools());
@@ -682,6 +693,7 @@ export function projectChatPrompt(
       HOW_IT_WORKS_LINE,
       ownerAccess ? OWNER_WORK_LINE : OTHER_PROJECTS_LINE,
       ownerAccess ? PASS_ON_LINE : "",
+      ownerAccess ? SENT_LINE : "",
       OBSERVE_LINE,
       "The live project requirements below are authoritative. Use run with cat to read the task JSON by its ID in the task folder listed below. Its script field is the saved check. Use task_check to run it on your checkout when you need a recorded verdict before integration. The board runs saved checks after the turn.",
       "Change requirements and checks yourself with board_requirement_add, check_save and board_card; give a new requirement a short name of 2 to 4 words and call requirements by their names in replies; a check shows the action and the expected result in the command itself, runs the real code or URL and prints what it found; it never calls a test file, a test runner (also with a name filter) or a script file, except the whole suite for a requirement about the tests passing, and it never greps the source. A check of a public site resolves it through public DNS (curl --doh-url https://dns.google/dns-query) and, when it fails, also prints the address the local DNS gives, so a stale local cache is named instead of a down site. A requirement is an outcome the project delivers to users or the owner, as its result says (published version matches, the site shows X, a user can do Y), never one commit or function, never a check that is a subset of another (the all-tests card covers unit behaviour). When the owner asks for a new capability a user would see, add its requirement before you build it, without a script: the board then says Not built yet and shows in plain words how it will be tested. Once it is built, save the check that shows at least what those words say and work until it passes; the board refuses an easier one. Unsure whether it is such an outcome? Don't add it; say so in your reply.",
@@ -775,6 +787,7 @@ export function projectChatOptions(
 /** Owner 19 Dec: the workspace agent answers on the workspace page and forwards work to the projects' agents. */
 // Owner 20 Dec: "wtf why workspace agent cant create new projects or edit existing ones".
 export const WORKSPACE_TOOLS = new Set([
+  ...SENT_TOOLS,
   "workspace_message",
   "workspace_read",
   "run",
@@ -934,6 +947,54 @@ export const workspaceMessageTool = () =>
       }),
     ],
   }) as ToolNode;
+const SENT_TURN = () =>
+  jsx("param", {
+    name: "turn",
+    type: "string",
+    required: true,
+    children:
+      "The request's ID: the turn named when you sent it, or by requests_sent.",
+  });
+const SENT_STOP = (then: string) =>
+  jsx("param", {
+    name: "stop",
+    type: "string",
+    children:
+      "yes: only after the answer that it has already started. Stops its reply, when that answers nothing else" +
+      then +
+      " What the reply had already changed stays.",
+  });
+export const sentTools = () =>
+  [
+    jsx("tool", {
+      name: "requests_sent",
+      description:
+        "The requests you sent to other projects, requirements and workspaces in the last 30 days, also on the server board, newest first, each with its ID and its state read now: waiting, started, answered, stopped.",
+      children: [],
+    }),
+    jsx("tool", {
+      name: "request_edit",
+      description:
+        "Replace the words of a request you sent while it still waits. It keeps its place, sender, model and files, and the chat there shows that it was edited. When it has already started, nothing is changed and the answer says so.",
+      children: [
+        SENT_TURN(),
+        jsx("param", {
+          name: "text",
+          type: "string",
+          required: true,
+          children:
+            "The whole request with its new words; it replaces the old text.",
+        }),
+        SENT_STOP(", and starts your new words next."),
+      ],
+    }),
+    jsx("tool", {
+      name: "request_take_back",
+      description:
+        "Take back a request you sent while it still waits; it then never starts. When it has already started, nothing is changed and the answer says so.",
+      children: [SENT_TURN(), SENT_STOP(".")],
+    }),
+  ] as ToolNode[];
 export const workspaceReadTool = () =>
   jsx("tool", {
     name: "workspace_read",
@@ -978,6 +1039,7 @@ function workspaceAgentPrompt(
     boardStatusTool(),
     projectMessageTool(),
     workspaceMessageTool(),
+    ...sentTools(),
     workspaceReadTool(),
     projectCreateTool(),
     projectEditTool(),
@@ -999,11 +1061,12 @@ function workspaceAgentPrompt(
         "board_status",
         "project_message",
         "project_create",
+        ...SENT_TOOLS,
         ...HISTORY_TOOLS,
       ].includes(tool.props.name),
     );
     return {
-      system: `You are the workspace assistant for ${ray}. Answer the signed-in teammate using this workspace's boards and history. Send implementation requests to the relevant project only. Do not perform account or workspace administration. ${FOLLOW_THROUGH}`,
+      system: `You are the workspace assistant for ${ray}. Answer the signed-in teammate using this workspace's boards and history. Send implementation requests to the relevant project only. Do not perform account or workspace administration. ${SENT_LINE} ${FOLLOW_THROUGH}`,
       tools: { ...all, children: safe },
       toolList: safe.map(({ props }) => ({
         name: props.name,
@@ -1031,6 +1094,7 @@ function workspaceAgentPrompt(
     "The owner's board edits you make yourself, never saying you cannot: create a project with project_create (its name, a one-line purpose, and the starting requirements the owner gives); rename it or change its purpose with project_edit; add a requirement with board_requirement_add, reword one with requirement_edit, and delete one or regenerate its check with board_card. Before deleting a requirement, name it in your reply and ask the owner to confirm; delete it only after they do. Rename this workspace with workspace_rename when the owner asks. Delete a project with project_delete only after naming it in your reply and the owner confirming it. Move a project to another workspace of this board with project_move. When the owner asks here to bring in projects of another workspace, call project_move yourself with from (project all for every one) and this workspace as the target, never through that workspace's agent; then check both boards, and use workspace_archive only if the owner also asked to remove the emptied workspace. Moving one to another board, such as the server board, is not built yet: say so.",
     "When the owner asks for a feature or a fix they will be able to observe, first put it on that project's board: read its cards with board_status, reword the card that already covers it with requirement_edit (regenerate its check with board_card when the meaning changed), or add one with board_requirement_add when none does. Name the card's ID in the request, so the project's agent builds against that card and adds no second one. Questions, chores and one-off operations get no card.",
     "When the owner asks for work, send each project concerned one project_message, rewritten so it stands alone for that agent. Then reply in a few lines: what you answered, or which project got which request. Each project's agent replies in its own chat.",
+    SENT_LINE,
     FOLLOW_THROUGH,
     BRIEF_LINE,
     RESEARCH_LINE,

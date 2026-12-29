@@ -117,8 +117,11 @@ export async function remoteJson(
   });
   const data = (await r.json().catch(() => ({}))) as any;
   if (!r.ok)
-    throw new Error(
-      String(data?.error || "HTTP " + r.status) + " (" + url + route + ")",
+    throw Object.assign(
+      new Error(
+        String(data?.error || "HTTP " + r.status) + " (" + url + route + ")",
+      ),
+      { status: r.status },
     );
   return data;
 }

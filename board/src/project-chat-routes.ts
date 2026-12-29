@@ -14,7 +14,10 @@ import {
   projectChatContext,
   projectChatRevision,
   deleteChatTurn,
+  changeRequest,
   editQueuedMessage,
+  removeQueuedMessage,
+  requestState,
   projectChatTool,
   projectChatTurnDetails,
   projectChatView,
@@ -79,6 +82,13 @@ export async function handleProjectChats(
           () => projectChatView(root, ray, id, linked),
         );
       }
+      // Where one request stands, for the agent that sent it from another board.
+      if (
+        section === "turns" &&
+        turnId &&
+        new URL(req.url).searchParams.get("request") === "state"
+      )
+        return Response.json({ request: requestState(root, ray, id, turnId) });
       const tool = new URL(req.url).searchParams.get("tool");
       if (section === "turns" && turnId && tool)
         return Response.json(projectChatTool(root, ray, id, turnId, tool));
@@ -123,6 +133,35 @@ export async function handleProjectChats(
             new URL(req.url).origin,
           ),
         );
+      if (asked?.removeQueued === true)
+        return Response.json(
+          removeQueuedMessage(
+            root,
+            ray,
+            id,
+            turnId,
+            privateOwner && !memberName(req),
+            memberAuthor(req),
+          ),
+        );
+      // An agent on another board changes or takes back a request it sent here.
+      if (
+        asked?.changeRequest === "edit" ||
+        asked?.changeRequest === "take_back"
+      ) {
+        if (!privateOwner || memberName(req))
+          throw new ChatError("Only the owner's agents change a request.", 403);
+        return Response.json({
+          request: await changeRequest(root, ray, id, turnId, {
+            ...(asked.changeRequest === "edit"
+              ? { text: String(asked.text ?? "") }
+              : {}),
+            stop: asked.stop === true,
+            // The other board gives up after 15 seconds; the stop goes on here.
+            wait: 8_000,
+          }),
+        });
+      }
       if (asked?.withdraw === true) {
         if (!privateOwner || memberName(req))
           throw new ChatError("Only the owner takes a request back.", 403);

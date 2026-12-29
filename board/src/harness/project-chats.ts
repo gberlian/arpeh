@@ -22,7 +22,7 @@ import { isPersonal } from "./personal-agent.ts";
 import { followThrough } from "./follow-through.ts";
 import { handOver } from "./hand-over.ts";
 import { workerChannel } from "./interactive.ts";
-import { messageSender } from "./message-sender.ts";
+import { messageSender, agentLabel, forwardedFrom } from "./message-sender.ts";
 import { createHash } from "node:crypto";
 import { randomUUID } from "node:crypto";
 import {
@@ -193,6 +193,7 @@ type Turn = RouteState & {
   /** Its process goes on when the board restarts (hand-over.ts). */
   outlives?: true;
   /** A decision answer the owner gave. */ byOwner?: true;
+  /** Its words were changed while it waited. */ edited?: Edited;
   /** Its file name in the queue, so a turn that goes back there keeps its place. */ place?: string;
   author?: string;
   id: string;
@@ -2201,6 +2202,7 @@ export async function projectChatView(
         continuedFrom,
         by,
         byOwner,
+        edited,
         author,
         model,
         effort,
@@ -2256,6 +2258,7 @@ export async function projectChatView(
           stopping: (live && existsSync(stopFile(dir, id))) || undefined,
           by,
           sender: messageSender({ by, byOwner, source, text }),
+          edited,
           events,
           toolCount,
           produced,
@@ -2689,6 +2692,7 @@ export function queueProjectChat(
     author?: string;
     by?: string;
     byOwner?: boolean;
+    /** From the queue. */ edited?: Edited;
     ownerAccess?: boolean;
     via?: unknown;
     /** The address of the page a person wrote it on. */ page?: string;
@@ -2864,6 +2868,7 @@ export function queueProjectChat(
             }
           : {}),
       ...(input.byOwner && !input.by ? { byOwner: true as const } : {}),
+      ...(input.edited ? { edited: input.edited } : {}),
       ...(input.place ? { place: input.place } : {}),
     };
   const file = turnFile(dir, turn.id);
@@ -2909,7 +2914,10 @@ export function queueProjectChat(
 
 /** Waiting messages drain in order. Explicit requests and teammate turns retain their individual identity. */
 const queuedDir = (dir: string) => path.join(dir, "queued");
+/** by only when someone other than the sender changed it. */
+type Edited = { at: string; by?: string };
 type Waiting = {
+  edited?: Edited;
   byOwner?: true;
   /** Out of quota: it waits here, and every message on the same model with it. */ quota?: QuotaMark;
   continuedFrom?: string;
@@ -3020,6 +3028,7 @@ function parkForQuota(
   const kept = {
     at: turn.at,
     quota,
+    ...(turn.edited ? { edited: turn.edited } : {}),
     ...(turn.byOwner ? { byOwner: true as const } : {}),
     ...(turn.source ? { source: turn.source } : {}),
     ...(model ? { model, effort, override: true } : {}),
@@ -3120,16 +3129,20 @@ export function switchWaitingModel(
 ) {
   getProjectChat(root, ray, id);
   const dir = directory(root, ray, id),
-    held = queueState(root, ray, id).filter((row) => row.mark);
-  for (const { file, item } of held) {
-    const { quota, ...rest } = item;
-    save(path.join(queuedDir(dir), file), {
-      ...rest,
-      model,
-      effort,
-      override: true,
-    } satisfies Waiting);
-  }
+    // An agent may be editing one of them in its own process.
+    held = withQueueLock(dir, () => {
+      const rows = queueState(root, ray, id).filter((row) => row.mark);
+      for (const { file, item } of rows) {
+        const { quota, ...rest } = item;
+        save(path.join(queuedDir(dir), file), {
+          ...rest,
+          model,
+          effort,
+          override: true,
+        } satisfies Waiting);
+      }
+      return rows;
+    });
   return {
     switched: held.length,
     started: startQueuedTurn(root, ray, id, start),
@@ -3144,31 +3157,34 @@ export function stopWaitingForQuota(
 ) {
   getProjectChat(root, ray, id);
   const dir = directory(root, ray, id),
-    held = queueState(root, ray, id).filter((row) => row.mark),
-    at = new Date().toISOString();
-  for (const { file, item } of held) {
-    const { quota, override, text, ...rest } = item,
-      turnId = item.id && CHAT_ID.test(item.id) ? item.id : randomUUID();
-    const turn: Turn = {
-      ...rest,
-      id: turnId,
-      text,
-      at: item.at ?? at,
-      endedAt: at,
-      error: "Stopped by the " + by + " while it waited for quota.",
-      stopped: { by, at, ran: [] },
-    };
-    save(turnFile(dir, turnId), turn);
-    rmSync(path.join(queuedDir(dir), file), { force: true });
-    try {
-      foldChatTurn(dir, turn, []);
-    } catch (error) {
-      console.error(
-        "Could not fold the stopped message into the context file:",
-        error,
-      );
-    }
-  }
+    at = new Date().toISOString(),
+    held = withQueueLock(dir, () => {
+      const rows = queueState(root, ray, id).filter((row) => row.mark);
+      for (const { file, item } of rows) {
+        const { quota, override, text, ...rest } = item,
+          turnId = item.id && CHAT_ID.test(item.id) ? item.id : randomUUID();
+        const turn: Turn = {
+          ...rest,
+          id: turnId,
+          text,
+          at: item.at ?? at,
+          endedAt: at,
+          error: "Stopped by the " + by + " while it waited for quota.",
+          stopped: { by, at, ran: [] },
+        };
+        save(turnFile(dir, turnId), turn);
+        rmSync(path.join(queuedDir(dir), file), { force: true });
+        try {
+          foldChatTurn(dir, turn, []);
+        } catch (error) {
+          console.error(
+            "Could not fold the stopped message into the context file:",
+            error,
+          );
+        }
+      }
+      return rows;
+    });
   return {
     chat: id,
     stopped: held.length > 0,
@@ -3294,10 +3310,12 @@ function editableQueueItem(m: Waiting) {
     !m.byOwner &&
     !m.continuedFrom &&
     !m.originTurn &&
-    !m.quota &&
-    !!(m.ownerAccess || m.author || messageSender(m)?.endsWith("agent"))
+    !!(m.ownerAccess || m.author || m.by || messageSender(m)?.endsWith("agent"))
   );
 }
+/** The owner changes any waiting request; a teammate only their own. */
+const mayChange = (m: Waiting, owner: boolean, author?: string) =>
+  owner || (!!m.author && author === m.author);
 export function editQueuedMessage(
   root: string,
   ray: string,
@@ -3317,10 +3335,7 @@ export function editQueuedMessage(
     );
     if (!row) throw new ChatError("This message is no longer queued.", 409);
     const m = row.item;
-    if (
-      !editableQueueItem(m) ||
-      !(m.author ? author === m.author : owner && !m.by)
-    )
+    if (!editableQueueItem(m) || !mayChange(m, owner, author))
       throw new ChatError("You cannot edit this message.", 403);
     if (previous !== m.text)
       throw new ChatError(
@@ -3333,14 +3348,60 @@ export function editQueuedMessage(
     if (messageSender({ ...m, text }) !== messageSender(m))
       throw new ChatError("Keep the original sender prefix.");
     const kept = settledText(root, ray, text, m, page);
-    save(path.join(queuedDir(dir), row.file), { ...m, text: kept });
+    if (kept !== m.text)
+      save(path.join(queuedDir(dir), row.file), {
+        ...m,
+        text: kept,
+        edited: {
+          at: new Date().toISOString(),
+          ...(owner && messageSender(m) ? { by: "the owner" } : {}),
+        },
+      } satisfies Waiting);
     return { text: kept };
+  });
+}
+/** Inside the queue lock: the message leaves the queue for good, with the files nothing else uses. */
+function dropQueued(
+  root: string,
+  ray: string,
+  dir: string,
+  file: string,
+  turnId: string,
+) {
+  const out = path.join(dir, "withdrawn-" + turnId + ".json");
+  renameSync(path.join(queuedDir(dir), file), out);
+  dropFiles(root, ray, dir, out);
+  rmSync(out, { force: true });
+}
+/** A person removes a waiting message in the chat. It never touches a reply that has started. */
+export function removeQueuedMessage(
+  root: string,
+  ray: string,
+  id: string,
+  turn: string,
+  owner: boolean,
+  author?: string,
+) {
+  getProjectChat(root, ray, id);
+  const dir = directory(root, ray, id);
+  return withQueueLock(dir, () => {
+    const row = queueState(root, ray, id).find((r) => r.item.id === turn);
+    if (!row)
+      throw new ChatError(
+        "This message is no longer waiting. It may have started.",
+        409,
+      );
+    if (!editableQueueItem(row.item) || !mayChange(row.item, owner, author))
+      throw new ChatError("You cannot remove this message.", 403);
+    dropQueued(root, ray, dir, row.file, turn);
+    return { removed: true as const };
   });
 }
 function waitingMessages(rows: QueueRow[]) {
   return rows.map(({ file, item, mark }) => ({
     id: item.id ?? file.slice(0, -5),
     editable: editableQueueItem(item),
+    edited: item.edited,
     at: item.at,
     text: String(item.text ?? ""),
     by: item.by,
@@ -3427,12 +3488,14 @@ export function startQueuedTurn(
       .filter(Boolean)
       .join("\n\n");
     const images = items.flatMap((item) => item.images ?? []);
+    const edited = items.find((item) => item.edited)?.edited;
     const input = {
       id: first.id && CHAT_ID.test(first.id) ? first.id : randomUUID(),
       text,
       merged: items.length > 1 || text.length > 16_000,
       place: files[0],
       ...(first.byOwner ? { byOwner: true } : {}),
+      ...(edited ? { edited } : {}),
       ...(first.continuedFrom && first.originTurn
         ? { continues: { from: first.continuedFrom, origin: first.originTurn } }
         : {}),
@@ -3487,6 +3550,7 @@ function stepAside(dir: string, turn: Turn) {
     id: turn.id,
     text: turn.text,
     at: turn.at,
+    ...(turn.edited ? { edited: turn.edited } : {}),
     ...(turn.byOwner ? { byOwner: true as const } : {}),
     ...(turn.continuedFrom
       ? { continuedFrom: turn.continuedFrom, originTurn: turn.originTurn }
@@ -3948,11 +4012,25 @@ export async function stopProjectChatTurn(
     graceMs = 15_000,
     finishMs = 5 * 60_000,
     poll = 250,
-  }: { by?: string; graceMs?: number; finishMs?: number; poll?: number } = {},
+    only,
+  }: {
+    by?: string;
+    graceMs?: number;
+    finishMs?: number;
+    poll?: number;
+    /** Only this reply: when it has ended meanwhile, nothing else is stopped. */ only?: string;
+  } = {},
 ) {
   getProjectChat(root, ray, id);
   const dir = directory(root, ray, id),
     turn = getTurns(dir).at(-1);
+  if (only && (turn?.id !== only || !busy(turn)))
+    return {
+      chat: id,
+      stopped: false,
+      killed: false,
+      line: "It ended before it was stopped.",
+    };
   if (!turn || !busy(turn)) return stopWaitingForQuota(root, ray, id, by);
   const file = stopFile(dir, turn.id);
   if (!read<StopRequest>(file))
@@ -4445,7 +4523,15 @@ export async function linkedState(root: string, ray: string, turn: string) {
 }
 
 export type RequestState = {
-  state: "waiting" | "working" | "replied" | "failed" | "stopped" | "gone";
+  state:
+    | "waiting"
+    | "working"
+    | "replied"
+    | "failed"
+    | "stopped"
+    | "gone"
+    /** On a board that could not be read. */
+    | "unknown";
   turn?: string;
   text?: string;
 };
@@ -4495,6 +4581,62 @@ export function requestState(
     return { state: "working", turn: last.id };
   return { state: "failed", turn: last.id, text: last.error };
 }
+/** Stops the reply to one request, only when it answers nothing else. A correction goes to the head of the queue first,
+ * under the same lock, so that nothing else starts in between. */
+async function stopRequest(
+  root: string,
+  ray: string,
+  id: string,
+  turnId: string,
+  {
+    by,
+    wait,
+    correction,
+  }: {
+    by?: string;
+    /** How long to wait for its end; without it, until it ended. */ wait?: number;
+    correction?: (asked: Turn) => Waiting & { id: string };
+  } = {},
+): Promise<{
+  how: "stopped" | "stopping" | "ended" | "running" | "gone";
+  next?: string;
+}> {
+  const dir = directory(root, ray, id);
+  const begun = withQueueLock(dir, () => {
+    const now = requestState(root, ray, id, turnId);
+    if (now.state === "gone") return { how: "gone" as const };
+    if (now.state !== "working" && now.state !== "waiting")
+      return { how: "ended" as const };
+    const joined = joinedTurns(dir),
+      asked = joined[turnId] ?? turnId,
+      shared = asked !== turnId || Object.values(joined).includes(asked),
+      running = getTurns(dir).at(-1);
+    if (shared || !running || running.id !== now.turn || !busy(running))
+      return { how: "running" as const };
+    const item = correction?.(readTurn(dir, asked) ?? running);
+    if (item) {
+      mkdirSync(queuedDir(dir), { recursive: true });
+      save(path.join(queuedDir(dir), "0-" + queueName(item.id)), item);
+    }
+    return {
+      running: running.id,
+      next: item?.id,
+      end: stopProjectChatTurn(root, ray, id, { by, only: running.id }),
+    };
+  });
+  if (!begun.end) return { how: begun.how };
+  const { end, running } = begun,
+    next = begun.next ? { next: begun.next } : {};
+  end.catch((error) => console.error("Stopping a request:", error));
+  const ended = await (wait === undefined
+    ? end
+    : Promise.race([end, Bun.sleep(wait).then(() => undefined)]));
+  if (!ended) return { how: "stopping", ...next };
+  return {
+    how: readTurn(dir, running)?.stopped ? "stopped" : "ended",
+    ...next,
+  };
+}
 /** Takes one request back: out of the queue, or by stopping its reply when that answers nothing else. */
 export async function withdrawRequest(
   root: string,
@@ -4507,31 +4649,106 @@ export async function withdrawRequest(
   getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
   const taken = withQueueLock(dir, () => {
-    const file = entries(queuedDir(dir)).find(
-      (name) =>
-        name.endsWith(".json") &&
-        read<Waiting>(path.join(queuedDir(dir), name))?.id === turnId,
-    );
-    if (!file) return false;
-    const out = path.join(dir, "withdrawn-" + turnId + ".json");
-    renameSync(path.join(queuedDir(dir), file), out);
-    dropFiles(root, ray, dir, out);
-    rmSync(out, { force: true });
-    return true;
+    const row = queueState(root, ray, id).find((r) => r.item.id === turnId);
+    if (row) dropQueued(root, ray, dir, row.file, turnId);
+    return !!row;
   });
   if (taken) return { withdrawn: "unstarted" };
+  const { how } = await stopRequest(root, ray, id, turnId);
+  return { withdrawn: how === "stopping" ? "running" : how };
+}
+
+export type RequestChange = {
+  /** started, ended, running and gone: nothing was changed. */
+  change:
+    | "edited"
+    | "unstarted"
+    | "started"
+    | "stopped"
+    | "stopping"
+    | "ended"
+    | "running"
+    | "gone";
+  /** The message that carries the corrected words after a stop. */ next?: string;
+};
+/** An agent changes the words of a request it sent, or takes it back without words. While the request waits this happens
+ * under the lock its start takes too, so it either starts with the new words or the agent hears that it has started.
+ * A started reply is touched only with stop. */
+export async function changeRequest(
+  root: string,
+  ray: string,
+  id: string,
+  turnId: string,
+  want: { text?: string; stop?: boolean; wait?: number },
+): Promise<RequestChange> {
+  getProjectChat(root, ray, id);
+  const dir = directory(root, ray, id),
+    text = want.text?.trim();
+  if (
+    text !== undefined &&
+    (!text ||
+      text.length > MAX_JOINED_TEXT ||
+      text.includes(String.fromCharCode(0)))
+  )
+    throw new ChatError("Enter 1 to 64,000 characters.");
+  const labelOf = (m: { text: string }) => {
+    const label = agentLabel(m.text);
+    if (!label)
+      throw new ChatError(
+        "Only a request an agent sent is changed this way.",
+        403,
+      );
+    return label;
+  };
+  const waited = withQueueLock(dir, (): RequestChange | undefined => {
+    const row = queueState(root, ray, id).find((r) => r.item.id === turnId);
+    if (!row) return undefined;
+    const label = labelOf(row.item);
+    if (text === undefined) {
+      dropQueued(root, ray, dir, row.file, turnId);
+      return { change: "unstarted" };
+    }
+    save(path.join(queuedDir(dir), row.file), {
+      ...row.item,
+      text: label + " " + text,
+      edited: { at: new Date().toISOString() },
+    } satisfies Waiting);
+    return { change: "edited" };
+  });
+  if (waited) return waited;
   const now = requestState(root, ray, id, turnId);
-  if (now.state === "gone") return { withdrawn: "gone" };
+  if (now.state === "gone") return { change: "gone" };
   if (now.state !== "working" && now.state !== "waiting")
-    return { withdrawn: "ended" };
-  const joined = joinedTurns(dir),
-    asked = joined[turnId] ?? turnId,
-    shared = asked !== turnId || Object.values(joined).includes(asked),
-    running = getTurns(dir).at(-1);
-  if (shared || !running || running.id !== now.turn || !busy(running))
-    return { withdrawn: "running" };
-  const ended = await stopProjectChatTurn(root, ray, id);
-  return { withdrawn: ended.stopped ? "stopped" : "running" };
+    return { change: "ended" };
+  if (!want.stop) return { change: "started" };
+  const asked = readTurn(dir, turnId);
+  if (asked) labelOf(asked);
+  const { how, next } = await stopRequest(root, ray, id, turnId, {
+    by: forwardedFrom(asked?.text),
+    wait: want.wait,
+    ...(text === undefined
+      ? {}
+      : {
+          correction: (turn) => {
+            const { model, effort } = turn.switched?.from ?? turn;
+            return {
+              id: randomUUID(),
+              text: labelOf(turn) + " " + text,
+              at: new Date().toISOString(),
+              ...(turn.by
+                ? { by: turn.by, author: turn.author }
+                : turn.ownerAccess
+                  ? { ownerAccess: true as const }
+                  : {}),
+              ...(turn.via ? { via: turn.via } : {}),
+              ...(turn.images?.length ? { images: turn.images } : {}),
+              ...(turn.quotes?.length ? { quotes: turn.quotes } : {}),
+              ...(model ? { model, effort, override: true } : {}),
+            };
+          },
+        }),
+  });
+  return { change: how, ...(next ? { next } : {}) };
 }
 
 /** Owner 19 Dec: the workspace page's own agent has one fixed chat per workspace. */

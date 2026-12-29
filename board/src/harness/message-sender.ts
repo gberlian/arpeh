@@ -6,6 +6,9 @@ export function forwardedFrom(text: unknown): string | undefined {
   const found = LABEL.exec(String(text ?? ""));
   return found ? found.slice(1).filter(Boolean).join(" · ") : undefined;
 }
+/** The label itself, so that a changed request keeps its sender. */
+export const agentLabel = (text: unknown) =>
+  LABEL.exec(String(text ?? ""))?.[0].trim();
 /** Until 25 Dec a decision answer was saved without who gave it. Such an answer is never passed off as the owner's. */
 export const DECISION_ANSWER =
   /^The owner (?:answered your decision|changed the answer to your decision) /;

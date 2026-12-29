@@ -1,5 +1,6 @@
 // @jsxImportSource jsx-ai
 import { cardName } from "./card-messages.ts";
+import { rememberSent, sentTool, type Placed } from "./sent-requests.ts";
 import { fileList } from "./personal-files.ts";
 import { askBoard, isolated } from "../approved-services.ts";
 import {
@@ -68,6 +69,7 @@ import {
   CHAT_BOARD_TOOLS,
   CHAT_TOOLS,
   DELIVERY_TOOLS,
+  SENT_TOOLS,
   WORKSPACE_TOOLS,
   projectChatOptions,
   projectChatPrompt,
@@ -166,6 +168,7 @@ const READ_TOOLS = new Set([
   "skill_read",
   "decision_answer_read",
   "board_status",
+  "requests_sent",
   ...HISTORY_TOOLS,
 ]);
 
@@ -332,6 +335,22 @@ export function projectChatTools(
       return { content: (error as Error).message, isError: true };
     }
   };
+  /** The request is out already, so a full disk here must not report it as failed. */
+  const remember = (placed: Placed, text: unknown) => {
+    if (!chat) return;
+    try {
+      rememberSent(
+        root,
+        ray,
+        chat.id,
+        placed,
+        withoutSenderLabels(String(text ?? "")),
+        deps.ownerAccess === true,
+      );
+    } catch (error) {
+      console.error("Could not remember a sent request:", error);
+    }
+  };
   return async (
     call: CanonicalToolCall,
     onOutput?: (chunk: string) => void,
@@ -343,6 +362,7 @@ export function projectChatTools(
         "board_status",
         "project_message",
         "project_create",
+        ...SENT_TOOLS,
         ...HISTORY_TOOLS,
       ].includes(call.name)
     )
@@ -822,6 +842,26 @@ export function projectChatTools(
         return { content: (error as Error).message, isError: true };
       }
     }
+    // Owner 29 Dec: an agent changes or takes back a request it sent, as long as that waits.
+    if (SENT_TOOLS.includes(call.name)) {
+      if (!chat || (!chat.workspace && deps.ownerAccess !== true))
+        return {
+          content:
+            "Sent requests are changed only by the workspace agent or in a turn the owner started.",
+          isError: true,
+        };
+      try {
+        return await sentTool(
+          root,
+          ray,
+          chat.id,
+          call,
+          deps.ownerAccess === true,
+        );
+      } catch (error) {
+        return { content: (error as Error).message, isError: true };
+      }
+    }
     // Owner 21 Dec: the workspace agent (or an owner turn) reaches other workspaces, here and on the server board.
     if (call.name === "workspace_message" || call.name === "workspace_read") {
       if (!chat?.workspace && deps.ownerAccess !== true)
@@ -837,7 +877,10 @@ export function projectChatTools(
         return {
           content:
             call.name === "workspace_message"
-              ? await sendToWorkspace(root, ray, call.args, sender)
+              ? await sendToWorkspace(root, ray, call.args, sender, {
+                  start: deps.start,
+                  sent: (placed) => remember(placed, call.args.text),
+                })
               : await readWorkspace(root, ray, call.args),
         };
       } catch (error) {
@@ -904,6 +947,24 @@ export function projectChatTools(
           turnId = randomUUID();
         if (target.id === chat?.id)
           return { content: "That is this chat.", isError: true };
+        const sent = () =>
+          remember(
+            {
+              turn: turnId,
+              ray,
+              chat: target.id,
+              target: place,
+              href:
+                "/board/p/" +
+                ray +
+                "?project=" +
+                project.id +
+                (card ? "&card=" + card.id : "") +
+                "#turn-" +
+                turnId,
+            },
+            text,
+          );
         const choice = await chosenModel(root, ray, call.args);
         if (card) {
           // A card's chat counts among the project's simultaneous replies, so it may have to wait for a place.
@@ -917,6 +978,7 @@ export function projectChatTools(
             choice,
             { ownerAccess: deps.ownerAccess === true },
           );
+          sent();
           return {
             content:
               "Sent to " +
@@ -938,6 +1000,7 @@ export function projectChatTools(
             ownerAccess: deps.ownerAccess === true,
             ...choice,
           });
+          sent();
           return {
             content:
               "Sent to " +
@@ -954,6 +1017,7 @@ export function projectChatTools(
         sendToChat(root, ray, target.id, message, deps.start, turnId, choice, {
           ownerAccess: deps.ownerAccess === true,
         });
+        sent();
         return {
           content:
             place +

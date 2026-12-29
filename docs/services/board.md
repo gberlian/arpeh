@@ -253,6 +253,10 @@ An order in the wrong place is sent to the right one first and then taken back f
 
 ![[../../board/src/harness/project-chats.ts#withdrawRequest]]
 
+When the person changes their mind about an order, its words are changed or it is taken back in the place it went to:
+
+![[../../board/src/harness/orders.ts#changeOrder]]
+
 Files attached in this conversation open only for the person it belongs to. The personal agent has no shell, so it reads them with a tool of its own: text, PDF, Word, Excel, PowerPoint and the files of a zip archive. Pictures are shown to the model:
 
 ![[../../board/src/harness/personal-files.ts#readKept]]
@@ -323,9 +327,11 @@ The owner reads the last 100 on the Stats page; a teammate login cannot open the
 
 ![[../../board/src/harness/project-chat-prompt.ts#projectMessageTool]]
 
-Sending is instant: the message box empties and the message shows in the chat before the board answers; a failed send puts the text back. While the agent is replying the owner can still send: the sender line shows **queued**. Edit → Save replaces only the text before pickup, preserving order and attachments without interrupting the reply. Compatible messages can join one turn.
+Sending is instant: the message box empties and the message shows in the chat before the board answers; a failed send puts the text back. While the agent is replying the owner can still send: the sender line shows **queued**. Edit → Save replaces only the text before pickup, preserving order and attachments without interrupting the reply, and the sender line then says **edited**. Remove asks first and then takes the request out for good. The owner can edit or remove every waiting request, also one an agent sent; a teammate only their own. Compatible messages can join one turn.
 
 ![[../../board/src/harness/project-chats.ts#editQueuedMessage]]
+
+![[../../board/src/harness/project-chats.ts#removeQueuedMessage]]
 
 ![[../../board/src/harness/project-chats.ts#startQueuedTurn]]
 
@@ -1044,6 +1050,30 @@ In a turn the owner started, a project's agent sends another project of the work
 
 ![[../../board/src/harness/workspace-messages.ts#withoutSenderLabels]]
 ![[../../board/src/harness/project-chat-prompt.ts#PASS_ON_LINE]]
+
+Every agent keeps a record of the requests it sent, in its own chat folder, and can change only those. A request sent in a turn with the owner's rights is changed only in a turn with the same rights:
+
+![[../../board/src/harness/sent-requests.ts#sentTool]]
+
+The agents are told to change the waiting request instead of sending a correction after it:
+
+![[../../board/src/harness/project-chat-prompt.ts#SENT_LINE]]
+
+The state of a request is read where it landed. What cannot be read is reported as not known, never as waiting:
+
+![[../../board/src/harness/sent-requests.ts#sentState]]
+
+An edit and the start of a request take the same lock, so a request either starts with the new words or its sender hears that it has started:
+
+![[../../board/src/harness/project-chats.ts#changeRequest]]
+
+A started reply is stopped only when the sender asks for it and the reply answers nothing else. The corrected words stand first in the queue before the stop:
+
+![[../../board/src/harness/project-chats.ts#stopRequest]]
+
+A connected board must confirm the change by name. An older board, which cannot, never counts as changed:
+
+![[../../board/src/harness/sent-requests.ts#askChange]]
 ![[../../board/src/harness/project-chat-prompt.ts#DECIDED_LINE]]
 
 ## The state of a requirement

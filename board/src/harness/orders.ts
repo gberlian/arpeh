@@ -1,15 +1,7 @@
 /** Owner 29 Dec: the personal agent follows the orders it passed on, reports how they ended, and moves one that landed
  * in the wrong place. Each order is one small file in the person's own folder. */
 import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { archiveBoardTask } from "../board-tasks.ts";
 import { settings } from "../config.ts";
@@ -18,65 +10,42 @@ import {
   ensurePersonalAgent,
   languageLine,
   opens,
+  orderText,
   personalFolders,
   personalRoot,
   signedBy,
 } from "./personal-agent.ts";
 import {
   queueProjectChat,
-  requestState,
   withdrawRequest,
   type RequestState,
 } from "./project-chats.ts";
 import { restartHold } from "./restart-hold.ts";
-import { remoteJson, remoteWrite } from "./workspace-messages.ts";
+import {
+  changeSent,
+  keepRecord,
+  recordsIn,
+  sentState,
+  stateLine,
+  type Kept,
+  type Placed,
+} from "./sent-requests.ts";
+import { remoteWrite } from "./workspace-messages.ts";
+export type { Placed } from "./sent-requests.ts";
 
 const NL = String.fromCharCode(10);
-/** Where a request landed. board names a connected board; without it the request is on this one. */
-export type Placed = {
-  turn: string;
-  ray: string;
-  chat: string;
-  target: string;
-  href: string;
-  made?: boolean;
-  board?: string;
-};
-export type Order = Placed & {
-  at: string;
+export type Order = Kept & {
   words: string[];
-  text: string;
   files?: unknown;
   /** When its end was reported, or why it is not followed any more. */ told?: string;
   moved?: true;
 };
 const folderOf = (folder: string) =>
   path.join(personalRoot(), folder, "orders");
-function keep(folder: string, order: Order) {
-  const dir = folderOf(folder),
-    file = path.join(dir, order.turn + ".json");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(file + ".new", JSON.stringify(order), { mode: 0o600 });
-  renameSync(file + ".new", file);
-}
+const keep = (folder: string, order: Order) =>
+  keepRecord(folderOf(folder), order);
 /** Newest first. Those older than 30 days are dropped. */
-export function orders(folder: string): Order[] {
-  const dir = folderOf(folder);
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((name) => name.endsWith(".json"))
-    .flatMap((name) => {
-      try {
-        const order = JSON.parse(
-          readFileSync(path.join(dir, name), "utf8"),
-        ) as Order;
-        if (Date.now() - Date.parse(order.at) < 30 * 86_400_000) return [order];
-        rmSync(path.join(dir, name), { force: true });
-      } catch {}
-      return [];
-    })
-    .sort((a, b) => b.at.localeCompare(a.at));
-}
+export const orders = (folder: string) => recordsIn<Order>(folderOf(folder));
 export function rememberOrder(
   folder: string,
   order: Placed & Pick<Order, "words" | "text" | "files">,
@@ -86,24 +55,6 @@ export function rememberOrder(
 const inLink = (order: Placed, name: string) =>
   new URL(order.href, "http://board").searchParams.get(name) ?? "";
 export const projectOf = (order: Placed) => inLink(order, "project");
-
-async function stateOf(root: string, order: Order): Promise<RequestState> {
-  if (!order.board)
-    return requestState(root, order.ray, order.chat, order.turn);
-  const board = remoteBoards().find((item) => item.name === order.board);
-  if (!board) return { state: "gone" };
-  const view = await remoteJson(
-      board.url,
-      "/api/rays/" + encodeURIComponent(order.ray) + "/chats/" + order.chat,
-    ),
-    turn = view?.turns?.find((item: { id: string }) => item.id === order.turn);
-  if (!turn) return { state: "waiting" };
-  if (turn.answer)
-    return { state: "replied", turn: order.turn, text: turn.answer };
-  return turn.error
-    ? { state: "failed", turn: order.turn, text: turn.error }
-    : { state: "working", turn: order.turn };
-}
 
 /** What the personal agent is told once orders ended. Its first line is what the person sees in the conversation. */
 function report(folder: string, ended: { order: Order; now: RequestState }[]) {
@@ -152,7 +103,9 @@ export async function followOrders(
 ) {
   const root = o.root ?? settings().root;
   if (restartHold(root)) return 0;
-  const open = orders(folder).filter((order) => !order.told && !order.moved);
+  const open = orders(folder).filter(
+    (order) => !order.told && !order.moved && !order.back,
+  );
   if (!open.length) return 0;
   const may = o.may ?? opens(folder),
     ended: { order: Order; now: RequestState }[] = [];
@@ -165,8 +118,8 @@ export async function followOrders(
       if (Date.now() - (askedAt.get(order.turn) ?? 0) < 60_000) continue;
       askedAt.set(order.turn, Date.now());
     }
-    const now = await stateOf(root, order).catch(() => null);
-    if (!now || now.state === "waiting" || now.state === "working") continue;
+    const now = await sentState(root, order).catch(() => null);
+    if (!now || ["waiting", "working", "unknown"].includes(now.state)) continue;
     if (now.state === "gone") keep(folder, { ...order, told: "deleted" });
     else ended.push({ order, now });
     if (ended.length === 4) break;
@@ -212,11 +165,13 @@ export async function ordersText(folder: string, root = settings().root) {
       recent.map(async (order) => {
         const now = order.moved
           ? "moved elsewhere"
-          : (
-              await stateOf(root, order).catch(() => ({
-                state: "state unknown now",
-              }))
-            ).state;
+          : order.back
+            ? "taken back or replaced"
+            : stateLine(
+                await sentState(root, order).catch(() => ({
+                  state: "unknown" as const,
+                })),
+              ) + (order.edited ? ", edited" : "");
         return (
           "- " +
           order.turn +
@@ -236,6 +191,29 @@ export async function ordersText(folder: string, root = settings().root) {
   ).join(NL);
 }
 
+/** The person changes their mind about an order: new words, or none to take it back. */
+export function changeOrder(
+  folder: string,
+  order: Order,
+  want: { text?: string; words?: string[]; stop?: boolean },
+  root = settings().root,
+) {
+  if (order.moved || order.back)
+    throw new Error(
+      "NOT CHANGED: this order was already moved, taken back or replaced. orders_list names the others.",
+    );
+  const words = want.words ?? order.words;
+  return changeSent(
+    root,
+    order,
+    {
+      stop: want.stop,
+      ...(want.text === undefined ? {} : { text: orderText(want.text, words) }),
+    },
+    (next) => keep(folder, next),
+    want.text === undefined ? {} : { text: want.text, words },
+  );
+}
 async function takeBack(root: string, order: Order) {
   if (!order.board)
     return (await withdrawRequest(root, order.ray, order.chat, order.turn))
@@ -266,6 +244,7 @@ export async function moveOrder(
 ) {
   const old = inLink(order, "card");
   if (order.moved) throw new Error("This order was already moved.");
+  if (order.back) throw new Error("This order was already taken back.");
   if (card && card === old) throw new Error("The order is already there.");
   const sent = await send();
   keep(folder, { ...order, moved: true });

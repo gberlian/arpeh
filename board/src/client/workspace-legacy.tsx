@@ -9797,7 +9797,7 @@ export async function mountWorkspaceLegacy({
           >
             <div key="head" class="turn-head">
               <small key="by" class="turn-by" data-no-translate="">
-                {sender}
+                {sender + editedNote(turn.edited)}
               </small>
               {data.feed ? null : (
                 <button
@@ -9995,13 +9995,16 @@ export async function mountWorkspaceLegacy({
   }
   // Owner 20 Dec: a message sent while the agent works shows below the running reply as waiting; it joins the next turn.
   const queuedEdits = new Map();
+  function editedNote(edited) {
+    return edited ? " · edited" + (edited.by ? " by " + edited.by : "") : "";
+  }
   function waitingTurnNode(item, data) {
     const me = window.__arpehMe,
       edit = queuedEdits.get(item.id);
     const canEdit =
       item.editable &&
       !access &&
-      (item.author ? item.author === me?.author : !me?.guest && !item.by);
+      (!me?.guest || (!!item.author && item.author === me.author));
     function close() {
       queuedEdits.delete(item.id);
       drawParallelChat(data);
@@ -10026,6 +10029,22 @@ export async function mountWorkspaceLegacy({
         alert(e.message);
       }
     }
+    async function remove() {
+      if (!confirm("Remove this waiting request? It will not start.")) return;
+      const chat = activeChat;
+      try {
+        const r = await withPageToken(
+          thisChatUrl(chat) + "/turns/" + encodeURIComponent(item.id),
+          JSON.stringify({ removeQueued: true }),
+          AbortSignal.timeout(15000),
+        );
+        const result = await r.json();
+        if (!r.ok) throw Error(result.error || "Could not remove it.");
+      } catch (e) {
+        alert(e.message);
+      }
+      if (chat === activeChat) await loadParallelChat();
+    }
     const html = cachedChatHtml(
       "waiting:" + item.id,
       (item.text || "") + "|" + (item.images?.length || 0),
@@ -10043,7 +10062,7 @@ export async function mountWorkspaceLegacy({
         <div key="asked" class="turn owner">
           <small key="by" class="turn-by" data-no-translate="">
             {item.sender || item.by || "Owner"}
-            {" · queued "}
+            {" · queued" + editedNote(item.edited) + " "}
             {canEdit && !edit ? (
               <button
                 type="button"
@@ -10063,6 +10082,16 @@ export async function mountWorkspaceLegacy({
                 }}
               >
                 Edit
+              </button>
+            ) : null}
+            {canEdit && !edit ? (
+              <button
+                type="button"
+                style="margin-left:8px;font:inherit;color:inherit;padding:0;border:none;background:none;text-decoration:underline"
+                data-remove-queued=""
+                onClick={remove}
+              >
+                Remove
               </button>
             ) : null}
           </small>
