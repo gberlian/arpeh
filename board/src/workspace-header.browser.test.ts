@@ -10,7 +10,7 @@ test("empty Vision and Purpose stay out of the workspace header and are filled i
       errors: string[] = [],
       shots = process.env.SHOT_DIR;
     tab.on("pageerror", (e) => errors.push(String(e)));
-    await tab.setViewport({ width: 1280, height: 800 });
+    await tab.setViewport({ width: 1920, height: 800 });
     await tab.goto(owner + "/board/p/team", { waitUntil: "domcontentloaded" });
     await tab.waitForFunction(() => document.body.innerText.includes("Demo"), {
       timeout: 20_000,

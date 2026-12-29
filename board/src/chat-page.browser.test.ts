@@ -154,7 +154,7 @@ async function withPage(
         error instanceof Error ? error.message : error,
       ),
     );
-    await page.setViewport({ width: 1400, height: 1000 });
+    await page.setViewport({ width: 1920, height: 1000 });
     // The page opens the first project listed; the tests need the one with cards and turns (10 Dec: a new empty project came first).
     const listed = await fetch(new URL("/api/rays/" + RAY + "/projects", url), {
       signal: AbortSignal.timeout(8000),

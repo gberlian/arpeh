@@ -30,7 +30,7 @@ test("a public address says it publishes automatically, with no checkbox, and wh
     const tab = await browser.newPage(),
       errors: string[] = [];
     tab.on("pageerror", (e) => errors.push(String(e)));
-    await tab.setViewport({ width: 1280, height: 800 });
+    await tab.setViewport({ width: 1920, height: 800 });
     await tab.goto(owner + "/board/p/team?project=" + project, {
       waitUntil: "domcontentloaded",
     });

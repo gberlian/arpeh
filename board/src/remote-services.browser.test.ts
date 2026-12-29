@@ -197,7 +197,7 @@ async function check(
       { guest: false, name: "Tester", workspace: null },
     );
     page.setDefaultTimeout(fixture ? 8500 : 20000);
-    await page.setViewport({ width: 1380, height: 880 });
+    await page.setViewport({ width: 1920, height: 880 });
     const errors: string[] = [];
     page.on("dialog", (d) => void d.accept());
     // A project's own Result page runs in a frame; its errors are not the board's.

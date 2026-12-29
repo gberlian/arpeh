@@ -121,7 +121,7 @@ test(
               path: path.join(shots, name + ".png") as `${string}.png`,
             });
         };
-        await page.setViewport({ width: 1280, height: 800 });
+        await page.setViewport({ width: 1920, height: 800 });
 
         // ChatGPT runs out after one finished step, with a Claude message behind it.
         const first = await send("Do the one step, then report"),
@@ -211,7 +211,7 @@ test(
           ),
         ).toBe(true);
         await shot("waiting-phone");
-        await page.setViewport({ width: 1280, height: 800 });
+        await page.setViewport({ width: 1920, height: 800 });
         await page.goto(owner + "/board/p/team", {
           waitUntil: "domcontentloaded",
         });

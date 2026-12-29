@@ -19,7 +19,7 @@ test("a page links Files and Services only where there is something in them", as
     let services: "none" | "one" | "lost" = "none";
     const page = await browser.newPage();
     page.setDefaultTimeout(20000);
-    await page.setViewport({ width: 1440, height: 900 });
+    await page.setViewport({ width: 1920, height: 900 });
     await page.setRequestInterception(true);
     page.on("request", (request) => {
       if (!request.url().includes("/api/board/shared/services"))

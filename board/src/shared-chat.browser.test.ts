@@ -381,7 +381,7 @@ test(
         });
         await tab.waitForSelector("#parallel-log .turn-by");
         // On a wide screen the chat is a pane of its own beside the page, so there is no switch.
-        await tab.setViewport({ width: 1280, height: 720 });
+        await tab.setViewport({ width: 1920, height: 720 });
         await tab.waitForSelector("[data-project-detail=chat]", {
           hidden: true,
         });

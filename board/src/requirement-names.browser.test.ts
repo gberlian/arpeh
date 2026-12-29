@@ -49,7 +49,7 @@ test("the tree and the page show a requirement by its short name, and a person c
     page.setDefaultTimeout(12_000);
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(String(error)));
-    await page.setViewport({ width: 1440, height: 900 });
+    await page.setViewport({ width: 1920, height: 900 });
     await page.goto(
       owner + "/board/p/team?project=" + project + "&card=" + oven,
       { waitUntil: "domcontentloaded" },

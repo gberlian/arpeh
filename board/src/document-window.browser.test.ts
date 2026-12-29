@@ -116,7 +116,7 @@ test("a document clicked in the list of documents opens in the window, and closi
       ]);
     const page = await browser.newPage();
     page.setDefaultTimeout(9000);
-    await page.setViewport({ width: 1440, height: 900 });
+    await page.setViewport({ width: 1920, height: 900 });
     await page.goto(owner + "/board/p/team?project=" + project, {
       waitUntil: "domcontentloaded",
     });

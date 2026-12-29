@@ -6,7 +6,7 @@ test("a Repo tab the board does not answer says so in plain words and loads on R
   await withTeam(async ({ owner, browser, project }) => {
     const page = await browser.newPage();
     page.setDefaultTimeout(20000);
-    await page.setViewport({ width: 1440, height: 900 });
+    await page.setViewport({ width: 1920, height: 900 });
     let held = true;
     await page.setRequestInterception(true);
     page.on("request", (request) => {

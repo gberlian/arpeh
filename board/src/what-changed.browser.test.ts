@@ -81,7 +81,7 @@ test("What changed folds a long reply and offers Show all only where something i
     };
     const page = await browser.newPage();
     page.setDefaultTimeout(20000);
-    await page.setViewport({ width: 1440, height: 900 });
+    await page.setViewport({ width: 1920, height: 900 });
     const open = async () => {
       await page.goto(owner + "/board/p/team?project=" + project);
       await page.waitForSelector("[data-overview=changed] .change-row", {

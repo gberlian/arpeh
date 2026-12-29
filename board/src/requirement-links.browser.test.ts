@@ -273,7 +273,7 @@ test(
         });
         // On a wide screen the chat is beside the page and there is no switch.
         const target =
-          view.width >= 1200 && pane === "[data-project-detail=chat]"
+          view.width >= 1700 && pane === "[data-project-detail=chat]"
             ? "#chat-text"
             : pane;
         await page.waitForSelector(target, { visible: true });
