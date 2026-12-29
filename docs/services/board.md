@@ -1178,6 +1178,12 @@ Test files, test runners, package test scripts and script files are refused befo
 
 ![[../../board/src/board-tasks.ts#saveBoardTask]]
 
+## How a check runs
+
+A check runs on the Bun that runs the board, also when another version stands first in PATH. After 40 seconds it is stopped and counts as could not run.
+
+![[../../board/src/board-tasks.ts#runBoardValidation]]
+
 ## A check always says what it found
 
 The check writer ends every check with a readable line, on a pass and on a failure; a run that printed nothing is recorded with a line saying so and its exit code.
