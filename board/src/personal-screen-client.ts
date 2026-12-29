@@ -3,6 +3,10 @@ export const PERSONAL_SCREEN = `<div class="personal-head" id="personal-head" hi
 
 export const PERSONAL_SCREEN_CSS = `
 .personal-pane { display:none; }
+.delivery-layout .project-top .personal-open { display:none; flex:none; order:9; margin-left:auto; min-height:38px; padding:5px 12px; border:1px solid var(--rule); border-radius:8px; background:none; color:var(--text); font:inherit; cursor:pointer; }
+@media (max-width:900.98px) { .delivery-layout .project-top .personal-open { display:block; } }
+@media (max-width:1199.98px) { .board-shell.tree-closed .delivery-layout .project-top .personal-open { display:block; } }
+.delivery-layout.personal-view .project-top .personal-open { display:none !important; }
 body[data-beside] .project-top > :not(.personal-head) { display:none !important; }
 body[data-beside] .delivery-layout nav.top.project-top { box-sizing:border-box; min-height:50px; }
 body[data-beside] .delivery-layout .chat-compose { width:auto; }

@@ -12,7 +12,7 @@ A clean installation opens the Welcome to Arpeh project on Home. The example fil
 
 ## The tree and the pane
 
-On the left, one tree lists the workspaces the signed-in person can open, their projects and each project's requirement cards with their status. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its page in the middle and its own chat on the right. The edge between them can be dragged, and the browser remembers the chat's width. Below 1200 pixels a switch shows either Chat or the page. On a phone, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
+On the left, one tree lists the workspaces the signed-in person can open, their projects and each project's requirement cards with their status. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its page and its own chat in the middle, while the person's own agent stays on the right. From 1700 pixels the page and its chat stand side by side; below that a switch shows one of them. The edges can be dragged, and the browser remembers the widths. Below 1200 pixels the personal agent opens in place of the page. On a phone, **Agent** in the top bar opens it, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
 
 A requirement has a short name of two to four words, which the tree shows. Its page has the name first and the full words under it. The agent that adds a requirement names it, or the check writer does; a person can change the name on the page. The board names the ones without:
 
@@ -279,7 +279,11 @@ The owner also sees the notifications of a connected board, and what is marked a
 
 ![[../../board/src/remote-notices.ts#withRemote]]
 
-It fills both panes; the tree stays. The address carries `personal=1`, so Back, Forward and a reload return to it. **Voice** and **Text** only change what is shown, so a running conversation, the draft and the history stay:
+On a screen of 1200 pixels or more it stands at the right of every page. It is a page of its own in a frame, so its conversation, draft and voice go on while the page beside it changes, and a link in it opens on that page:
+
+![[../../board/src/client/personal-pane.ts#mountPersonalPane]]
+
+The button above **Find** enlarges it over the page; the tree stays. On a narrower screen it takes the place of the page. The address then carries `personal=1`, so Back, Forward and a reload return to it. **Voice** and **Text** only change what is shown, so a running conversation, the draft and the history stay:
 
 ![[../../board/src/client/personal-screen.ts#mountPersonalScreen]]
 
@@ -888,7 +892,9 @@ Every open page of a workspace reads its shared theme every 4 s, and when it com
 
 ## Shared chats and models
 
-Below 1200 px a switch under the header shows **Chat** or **Page**. On a wider screen both stand side by side.
+Below 1700 px a switch under the header shows **Chat** or **Page**. On a wider screen both stand side by side. A login limited to one project has no personal agent, so there both fit from 1200 px:
+
+![[../../board/src/client/personal-pane.ts#chatBeside]]
 
 ![[../../board/src/client/workspace-legacy.tsx#paintProjectTabs]]
 

@@ -2,7 +2,7 @@
 
 | Part | Does |
 |---|---|
-| Board | One server on this computer. Its page has a tree of workspaces, projects and requirement cards on the left, the page of the selected one in the middle and its chat on the right |
+| Board | One server on this computer. Its page has a tree of workspaces, projects and requirement cards on the left, the page and chat of the selected one in the middle and the person's own agent on the right |
 | Services | The owner checks local previews and linked server apps. The board can transfer a running Mac preview to bgrun. Only confirmed bgrun links offer remote controls |
 | Project agent | Works in the project's own chat and in a chat for each requirement card, all opened from the tree. Each chat has its own history, queue and checkout; up to three work at once and merge one at a time into the project's main branch |
 | Connected apps | A teammate approves an outside app with their own login. The app then reads, through MCP, the projects that login opens, and changes nothing |

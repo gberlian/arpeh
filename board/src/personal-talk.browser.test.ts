@@ -1,5 +1,5 @@
 // One press starts a spoken conversation with the personal agent. The models, the speech service and the microphone are stand-ins.
-import { personalAgent } from "./personal-agent-fixture.ts";
+import { agentFrame, personalAgent } from "./personal-agent-fixture.ts";
 import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -401,11 +401,16 @@ test("with the speech account low on credit the conversation goes on with the br
             (e) => e.textContent!.split("a slow question").length - 1,
           ),
         ).toBe(1);
+        // Below 1200 px the agent has no pane of its own, so another chat takes its place.
+        await page.setViewport({ width: 1199, height: 900 });
+        while (agentFrame(page)) await Bun.sleep(50);
+        await page.waitForSelector(".personal-view");
+        await page.waitForSelector("#chat-talk", { visible: true });
         // Leaving the chat in the middle: what was typed before stays in this chat's box.
         await page.type("#chat-text", "typed before");
         await page.locator("#chat-talk").click();
         await shows("Listening");
-        page = await personalAgent(page, "text");
+        await page.click("[data-tree-personal]");
         await page.waitForFunction(
           () => (document.querySelector("#chat-talk") as HTMLElement).hidden,
         );
@@ -415,7 +420,7 @@ test("with the speech account low on credit the conversation goes on with the br
             (e) => (e as HTMLTextAreaElement).value,
           ),
         ).toBe("");
-        page = await personalAgent(page, "text");
+        await page.click("[data-tree-personal]");
         await page.waitForFunction(
           () =>
             (document.querySelector("#chat-text") as HTMLTextAreaElement)

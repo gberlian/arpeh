@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { withTeam } from "./shared-chat-fixture.ts";
 
 test("the personal agent stays at the right while the page beside it changes", async () => {
-  await withTeam(async ({ owner, browser, project, claude }) => {
+  await withTeam(async ({ owner, browser, project, claude, post }) => {
     const page = await browser.newPage(),
       errors: string[] = [],
       asked: Record<string, number> = {};
@@ -100,6 +100,36 @@ test("the personal agent stays at the right while the page beside it changes", a
     await page.waitForFunction(() => location.search.includes("project="));
     expect(await look()).toMatchObject(steady);
 
+    // A requirement has its own chat within its page; the agent stays.
+    const card = crypto.randomUUID();
+    await post("/projects/" + project + "/tasks", {
+      id: card,
+      text: "The door opens",
+      name: "Door opens",
+    });
+    const row = 'a[data-tree="team/' + project + "/" + card + '"]';
+    await page.waitForSelector(row, { visible: true, timeout: 30000 });
+    await page.click(row);
+    await page.waitForFunction((id) => location.search.includes(id), {}, card);
+    await page.waitForSelector("#chat-text", { visible: true });
+    await page.type("#chat-text", "only about the door");
+    const onCard = await look();
+    console.log("requirement", JSON.stringify(onCard));
+    await shot("requirement-1440");
+    expect(onCard).toMatchObject(steady);
+    await page.setViewport({ width: 1920, height: 900 });
+    await page.waitForSelector(".task-detail", { visible: true });
+    await page.waitForSelector("#chat-text", { visible: true });
+    await shot("requirement-1920");
+    expect(await look()).toMatchObject({ ...steady, right: 1920 });
+    expect(
+      await page.$eval("#chat-text", (e) => (e as HTMLTextAreaElement).value),
+    ).toBe("only about the door");
+    await page.setViewport({ width: 1440, height: 900 });
+    await page.click('a[data-tree="team/' + project + '"]');
+    await page.waitForFunction((id) => !location.search.includes(id), {}, card);
+    await Bun.sleep(700);
+
     // The button gives the same conversation the page's room too, and Back returns.
     await page.click("[data-tree-personal]");
     await page.waitForFunction(() => location.search.includes("personal=1"));
@@ -134,6 +164,52 @@ test("the personal agent stays at the right while the page beside it changes", a
         document.querySelector<HTMLTextAreaElement>("#chat-text")!.value ===
         "half a thought",
     );
+    // It was open as text in the pane, so it is text here too.
+    expect(await page.$(".voice-view")).toBeNull();
+    // On a phone it is one press away from every page.
+    const phone = await browser.newPage();
+    phone.setDefaultTimeout(15000);
+    phone.on("pageerror", (e) => errors.push(String(e)));
+    await phone.setViewport({ width: 390, height: 844 });
+    for (const [name, at] of [
+      ["workspace", ""],
+      ["project", "?project=" + project],
+      ["requirement", "?project=" + project + "&card=" + card],
+    ]) {
+      await phone.goto(owner + "/board/p/team" + at);
+      await phone.waitForFunction(() => !!(window as any).__arpehPage);
+      await phone.waitForSelector("#personal-open", { visible: true });
+      await Bun.sleep(700);
+      if (process.env.SHOT_DIR)
+        await phone.screenshot({
+          path: (process.env.SHOT_DIR +
+            "/phone-" +
+            name +
+            ".png") as `${string}.png`,
+        });
+      expect(
+        await phone.evaluate(() => {
+          const box = document
+            .querySelector("#personal-open")!
+            .getBoundingClientRect();
+          return [
+            box.left >= 0 && box.right <= innerWidth,
+            document.documentElement.scrollWidth - innerWidth,
+          ];
+        }),
+      ).toEqual([true, 0]);
+      await phone.click("#personal-open");
+      await phone.waitForSelector("#voice-press:not(:disabled)", {
+        visible: true,
+      });
+      expect(await phone.$eval(".chat-title", (e) => e.textContent)).toBe(
+        "Personal agent",
+      );
+    }
+    if (process.env.SHOT_DIR)
+      await phone.screenshot({
+        path: (process.env.SHOT_DIR + "/phone-agent.png") as `${string}.png`,
+      });
     expect(errors).toEqual([]);
   });
 }, 120000);
