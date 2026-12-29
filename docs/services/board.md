@@ -12,7 +12,7 @@ A clean installation opens the Welcome to Arpeh project on Home. The example fil
 
 ## The tree and the pane
 
-On the left, one tree lists the workspaces the signed-in person can open, their projects and, in each project, its artifacts, documents and commands, the commands with their status. A group of many items starts folded. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its page and its own chat in the middle, while the person's own agent stays on the right. From 1700 pixels the page and its chat stand side by side; below that a switch shows one of them. The edges can be dragged, and the browser remembers the widths. Below 1200 pixels the personal agent opens in place of the page. On a phone, **Agent** in the top bar opens it, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
+On the left, one tree lists the workspaces the signed-in person can open, their projects and, in each project, its artifacts, documents and commands, the commands with their status. A group of many items starts folded. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its page stands in the middle and the person's own agent stays on the right. People write only there; the pages are for reading, quoting and pressing buttons. The edges can be dragged, and the browser remembers the widths. Below 1200 pixels the personal agent opens in place of the page. On a phone, **Agent** in the top bar opens it, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
 
 A requirement has a short name of two to four words, which the tree shows. Its page has the name first and the full words under it. The agent that adds a requirement names it, or the check writer does; a person can change the name on the page. The board names the ones without:
 
@@ -267,7 +267,7 @@ A task takes along the files it names. The receiving chat, also one on a connect
 
 A file added on the voice screen waits there and goes with the next spoken words. The window to choose a file does not end the conversation, although it covers the page on a phone. Spoken words that come with a file go to the regular agent, because the quick one cannot open files.
 
-The personal agent also shows notifications: a decision assigned to the person, a document or decision forwarded to them, their name after an @ in a message, and messages in chats and of teammates they follow. Whoever writes in a chat follows it until they stop. The message is sent first and the others are told afterwards, without a model:
+The personal agent also shows notifications: a decision assigned to the person, a document or decision forwarded to them, their name after an @ in a message, and messages in chats and of teammates they follow. Whoever writes in a chat follows it until they stop. A name in a message to the personal agent calls that teammate once the message is passed on. The message is sent first and the others are told afterwards, without a model:
 
 ![[../../board/src/notices.ts#tell]]
 
@@ -298,6 +298,10 @@ The owner can also forward what is on a connected board to people with a login t
 On a screen of 1200 pixels or more it stands at the right of every page. It is a page of its own in a frame, so its conversation, draft and voice go on while the page beside it changes, and a link in it opens on that page:
 
 ![[../../board/src/client/personal-pane.ts#mountPersonalPane]]
+
+Each message carries the page the person was looking at. What stands there is looked up on the board, only in workspaces this person can open, and added to the request:
+
+![[../../board/src/harness/page-seen.ts#pageNote]]
 
 The button above **Find** enlarges it over the page; the tree stays. On a narrower screen it takes the place of the page. The address then carries `personal=1`, so Back, Forward and a reload return to it. **Voice** and **Text** only change what is shown, so a running conversation, the draft and the history stay:
 
@@ -379,7 +383,7 @@ An artifact is an index.tsx page in the project's Result folder, a document is a
 
 ![[../../board/src/project-items.ts#projectItems]]
 
-Each has an agent of its own, with its own log, queue and checkout. The log stands beside the item's page, or one press away on a narrow screen, and has no message box:
+Each has an agent of its own, with its own log, queue and checkout. The log stands under the item's page and has no message box:
 
 ![[../../board/src/client/workspace-legacy.tsx#logOnly]]
 
@@ -944,9 +948,9 @@ Every open page of a workspace reads its shared theme every 4 s, and when it com
 
 ## Shared chats and models
 
-Below 1700 px a switch under the header shows **Chat** or **Page**. On a wider screen both stand side by side. A login limited to one project has no personal agent, so there both fit from 1200 px:
+A person writes only to their personal agent, so the pages have no message box and no tabs. A project's page shows its purpose, its links and, under them, its artifact; its earlier chat opens from **Messages** among the links. An artifact, document or command is one page with its agent's log under it, the newest turn first.
 
-![[../../board/src/client/personal-pane.ts#chatBeside]]
+A login limited to one project has no personal agent. It keeps the chat and the tabs, and both panes stand side by side from 1200 px:
 
 ![[../../board/src/client/workspace-legacy.tsx#paintProjectTabs]]
 
@@ -1029,7 +1033,7 @@ A report and the one it replaces embed each other. The Read tab opens each of th
 
 ## Quoting a message
 
-Select words in any message of a chat and press **Quote** (or Q), or press **Quote** beside a whole message. The quote stands above the message box until it is sent or removed and is kept with the draft in this browser.
+Select words on a page, in a document or in a message and press **Quote** (or Q), or press **Quote** beside a whole message. The quote goes to the personal agent and stands above its message box until it is sent or removed and is kept with the draft in this browser.
 
 ![[../../board/src/client/chat-quotes.tsx#wordsIn]]
 
@@ -1039,6 +1043,10 @@ The page names the turn and the words. The board reads the writer and the time f
 
 ![[../../board/src/harness/chat-quotes.ts#settleQuotes]]
 
+A quote for the personal agent names the page it was taken from. A message is read again from its own chat, only when this person can open it; words selected on a page are kept as selected:
+
+![[../../board/src/harness/page-seen.ts#quoteSources]]
+
 Quotes are stored beside the text, so they never count as the person’s own words. The agent reads them as marked material before the request.
 
 ![[../../board/src/chat-quote-text.ts#withQuotes]]
@@ -1046,6 +1054,8 @@ Quotes are stored beside the text, so they never count as the person’s own wor
 A quote in a sent message leads back to the original, which is loaded when it is not among the newest messages.
 
 ![[../../board/src/client/workspace-legacy.tsx#openQuoted]]
+
+![[../../board/src/client/workspace-legacy.tsx#showOriginal]]
 
 ![[../../board/src/client/chat-quotes.tsx#showQuoted]]
 

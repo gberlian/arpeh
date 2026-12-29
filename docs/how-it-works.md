@@ -2,13 +2,13 @@
 
 | Part | Does |
 |---|---|
-| Board | One server on this computer. Its page has a tree of workspaces, projects and each project's artifacts, documents and commands on the left, the page and chat or log of the selected one in the middle and the person's own agent on the right |
+| Board | One server on this computer. Its page has a tree of workspaces, projects and each project's artifacts, documents and commands on the left, the page of the selected one with its agent's log in the middle, and the person's own agent, the one place to write, on the right |
 | Services | The owner checks local previews and linked apps on different servers. The board can transfer a running Mac preview to bgrun. Only confirmed bgrun links offer remote controls |
 | Project agent | Works in the project's own chat. Each artifact, document and command also has an agent of its own: a button or a request from the personal agent starts it, and people follow its log, which has no message box. Each chat or log has its own history, queue and checkout; up to six work at once on a computer with 8 GB of memory (three with 4 GB, twelve with 16 GB or more) and merge one at a time into the project's main branch |
 | Connected apps | A teammate approves an outside app with their own login. The app then reads, through MCP, the projects that login opens, and changes nothing |
 | Commands | A requirement in plain words with one command that shows whether it is true, run by a person or by agents. An independent reviewer must accept a changed command from an agent before it runs |
 
-A request: the owner writes to their personal agent, a workspace or a project, or presses the button on an artifact, document or command → that agent runs a turn (a workspace agent sends the work to the projects concerned) → the board commits, merges and runs the checks → each command says Works, Does not work, Not built yet or Not known.
+A request: the owner writes to their personal agent, which answers or passes the work on, or presses the button on an artifact, document or command → that agent runs a turn (a workspace agent sends the work to the projects concerned) → the board commits, merges and runs the checks → each command says Works, Does not work, Not built yet or Not known.
 
 Claude tries the destination workspace’s preferred sign-in first. When it runs out of quota, other authorized Claude accounts get the same model and thinking level before the board tries a different model. GPT requests go directly through the destination workspace’s selected ChatGPT subscription or custom URL. A request the provider refuses before any work was done is asked once on another model; refused content is not. Chat shows which model answered and why it changed.
 
