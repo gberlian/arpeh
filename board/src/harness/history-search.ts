@@ -6,7 +6,16 @@
  * SQL mode queries a SQLite index derived from them (<workspace>/.board/harness/history.sqlite): a cache, rebuilt
  * incrementally per turn and safe to delete. */
 import { withQuotes } from "../chat-quote-text.ts";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  statSync,
+} from "node:fs";
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { messageSender } from "./message-sender.ts";
@@ -90,30 +99,48 @@ function listChats(workspace: string): ChatInfo[] {
     });
 }
 
-/** A chat's turns in time order, numbered from 1. Only where each one is kept: owner 29 Dec, a search that held every
- * turn of a long chat at once took half of the server's memory, so callers read one turn, use it and let it go. */
-function chatTurns(dir: string): { id: string; n: number; file: string }[] {
-  const turns = path.join(dir, "turns");
-  if (!existsSync(turns)) return [];
-  const rows = readdirSync(turns)
-    .filter((f) => /^[^.]+\.json$/.test(f))
-    .flatMap((f) => {
-      const file = path.join(turns, f),
-        turn = readJson(file);
-      return turn?.id
-        ? [{ id: String(turn.id), at: String(turn.at ?? ""), file }]
-        : [];
-    });
-  rows.sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
-  return rows.map(({ id, file }, i) => ({ id, n: i + 1, file }));
+/** A copy that stands alone: a slice of a long text otherwise keeps that whole text in memory. */
+const own = (s: string) => Buffer.from(s, "utf16le").toString("utf16le");
+
+/** A file's lines one at a time, so a long log is never held whole. */
+function* linesOf(file: string): Generator<string> {
+  const fd = openSync(file, "r");
+  try {
+    const chunk = Buffer.allocUnsafe(1 << 18);
+    let rest: Buffer[] = [];
+    for (;;) {
+      const got = readSync(fd, chunk, 0, chunk.length, null);
+      if (got <= 0) break;
+      const data = chunk.subarray(0, got);
+      let from = 0;
+      for (;;) {
+        const end = data.indexOf(0x0a, from);
+        if (end < 0) break;
+        const line = data.subarray(from, end);
+        yield (rest.length ? Buffer.concat([...rest, line]) : line).toString(
+          "utf8",
+        );
+        rest = [];
+        from = end + 1;
+      }
+      if (from < got) rest.push(Buffer.from(data.subarray(from)));
+    }
+    if (rest.length) yield Buffer.concat(rest).toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
 }
+
+const readChecks = (chat: ChatInfo) =>
+  readJson(path.join(chat.dir, "turn-checks.json"));
 
 /** Every event of one turn, read from its raw files (full text, as the logs hold it). */
 export function turnEvents(
   chat: ChatInfo,
   n: number,
   turn: any,
-  /** False when the caller wants messages only: the tool log, by far the largest part, is not read. */
+  checks: any = readChecks(chat),
+  /** False when only messages are wanted: the tool log, by far the largest part, is not read. */
   tools = true,
 ): HistoryEvent[] {
   const base = {
@@ -146,7 +173,7 @@ export function turnEvents(
   const events: any[] = [];
   const jsonl = path.join(chat.dir, "turns", turn.id + ".jsonl");
   if (tools && existsSync(jsonl))
-    for (const line of readFileSync(jsonl, "utf8").split(/\r?\n/)) {
+    for (const line of linesOf(jsonl)) {
       if (!line.trim()) continue;
       try {
         events.push(JSON.parse(line));
@@ -198,7 +225,6 @@ export function turnEvents(
         }),
       );
   }
-  const checks = readJson(path.join(chat.dir, "turn-checks.json"));
   if (checks?.checked === turn.id)
     for (const r of checks.results ?? [])
       out.push(
@@ -240,6 +266,7 @@ function open(file: string, readonly = false): any {
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS indexed (chat TEXT NOT NULL, turn_id TEXT NOT NULL, turn INTEGER NOT NULL, sig TEXT NOT NULL, PRIMARY KEY (chat, turn_id));
+  CREATE TABLE IF NOT EXISTS turn_times (chat TEXT NOT NULL, file TEXT NOT NULL, sig TEXT NOT NULL, id TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (chat, file));
   CREATE TABLE IF NOT EXISTS sources (file TEXT PRIMARY KEY, sig TEXT NOT NULL, offset INTEGER NOT NULL, turns INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS events (
     chat TEXT NOT NULL, project TEXT, turn INTEGER NOT NULL, turn_id TEXT NOT NULL, step INTEGER, at TEXT NOT NULL,
@@ -256,6 +283,50 @@ const clip = (kind: string, v: string | null, tool = INDEX_OUTPUT) => {
     kind === "owner" || kind === "board" || kind === "reply" ? 20_000 : tool;
   return v.length > max ? v.slice(0, max) + "…(truncated)" : v;
 };
+
+/** A chat's turns in time order. Numbering them needs each turn's time, kept in the index, so only a turn whose file
+ * changed is read again. */
+function turnsInOrder(db: any, chat: ChatInfo): string[] {
+  const dir = path.join(chat.dir, "turns");
+  if (!existsSync(dir)) return [];
+  type Time = { file: string; sig: string; id: string; at: string };
+  const known = new Map<string, Time>();
+  for (const t of db
+    .query("SELECT file, sig, id, at FROM turn_times WHERE chat=?")
+    .all(chat.id) as Time[])
+    known.set(t.file, t);
+  const turns: Time[] = [],
+    changed: Time[] = [];
+  for (const file of readdirSync(dir)) {
+    if (!/^[^.]+\.json$/.test(file)) continue;
+    const sig = mtime(path.join(dir, file));
+    let time = known.get(file);
+    known.delete(file);
+    if (time?.sig !== sig) {
+      const turn = readJson(path.join(dir, file));
+      time = {
+        file,
+        sig,
+        id: own(String(turn?.id || "")),
+        at: own(String(turn?.at ?? "")),
+      };
+      changed.push(time);
+    }
+    if (time!.id) turns.push(time!);
+  }
+  if (changed.length || known.size)
+    db.transaction(() => {
+      const put = db.query(
+        "INSERT OR REPLACE INTO turn_times VALUES (?,?,?,?,?)",
+      );
+      for (const t of changed) put.run(chat.id, t.file, t.sig, t.id, t.at);
+      const drop = db.query("DELETE FROM turn_times WHERE chat=? AND file=?");
+      for (const file of known.keys()) drop.run(chat.id, file);
+    })();
+  return turns
+    .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id))
+    .map((t) => t.id);
+}
 
 /** Brings the index up to date with the raw logs: only turns (and older logs) whose files changed are read again. */
 export function updateHistoryIndex(workspace: string): {
@@ -313,26 +384,30 @@ export function updateHistoryIndex(workspace: string): {
     let turns = 0,
       reindexed = 0;
     for (const chat of listChats(workspace)) {
-      const checks = mtime(path.join(chat.dir, "turn-checks.json"));
-      for (const { id, n, file: saved } of chatTurns(chat.dir)) {
+      const checked = mtime(path.join(chat.dir, "turn-checks.json")),
+        checks = readChecks(chat);
+      let n = 0;
+      for (const id of turnsInOrder(db, chat)) {
         turns++;
+        n++;
         const key = chat.id + "/" + id;
         seen.add(key);
         const t = path.join(chat.dir, "turns", id);
         const sig = [
           mtime(t + ".json"),
           mtime(t + ".jsonl"),
-          checks,
+          // Only the turn these checks ran after shows them, so new checks leave the chat's other turns alone.
+          checks?.checked === id ? checked : "-",
           chat.project ?? "",
         ].join("|");
         const old = known.get(key);
         if (old && old.sig === sig && old.turn === n) continue;
-        const turn = readJson(saved);
+        const turn = readJson(t + ".json");
         if (!turn?.id) continue;
         reindexed++;
         db.transaction(() => {
           del.run(chat.id, id);
-          for (const e of turnEvents(chat, n, turn)) put(e, "chat");
+          for (const e of turnEvents(chat, n, turn, checks)) put(e, "chat");
           mark.run(chat.id, id, n, sig);
         })();
       }
@@ -350,6 +425,41 @@ export function updateHistoryIndex(workspace: string): {
     return { turns, reindexed, older };
   } finally {
     db.close();
+  }
+}
+
+/** Reads the index after bringing it up to date; `none` when the workspace has no history yet. */
+function withIndex<T>(workspace: string, none: T, use: (db: any) => T): T {
+  updateHistoryIndex(workspace);
+  const file = historyIndexPath(workspace);
+  if (!existsSync(file)) return none;
+  const db = open(file, true);
+  try {
+    return use(db);
+  } finally {
+    db.close();
+  }
+}
+
+/** Indexed events in time order, one at a time: only their row numbers are held, never the rows. One read transaction
+ * keeps them consistent while another reply updates the index. */
+function* eventsInOrder(
+  db: any,
+  where: string,
+  ...values: string[]
+): Generator<HistoryEvent> {
+  db.exec("BEGIN");
+  try {
+    const rows = db
+      .query("SELECT rowid FROM events WHERE " + where + " ORDER BY at, rowid")
+      .values(...values) as [number][];
+    const read = db.query("SELECT * FROM events WHERE rowid=?");
+    for (const [row] of rows) {
+      const e = read.get(row) as HistoryEvent | null;
+      if (e) yield e;
+    }
+  } finally {
+    db.exec("COMMIT");
   }
 }
 
@@ -425,7 +535,7 @@ function indexOlderHistory(db: any, workspace: string, put: Put): number {
       db.transaction(() => {
         drop.run(WORKSPACE_CHAT);
         let n = 0;
-        for (const line of readFileSync(old, "utf8").split(/\r?\n/)) {
+        for (const line of linesOf(old)) {
           let t: any;
           try {
             t = JSON.parse(line);
@@ -676,12 +786,9 @@ function scopeChats(scope: HistoryScope, all: boolean): ChatInfo[] {
   return chats.filter((c) => c.id === scope.chatId);
 }
 
-/** A copy that stands alone: a piece cut from a long text otherwise keeps the whole text in memory. */
-const apart = (s: string) => Buffer.from(s, "utf16le").toString("utf16le");
-const newest = <T extends { at: string }>(list: T[], max: number) =>
-  list.sort((x, y) => x.at.localeCompare(y.at)).slice(-max);
-
-/** Text mode: a regex over the raw logs, with the turn, time and speaker of every match and a little context. */
+/** Text mode: a regex over the raw logs, with the turn, time and speaker of every match and a little context.
+ * Owner 29 Dec: it held every event of every chat at once, about 450 MB on the 4 GB server. It reads one turn at a time and
+ * keeps only the counts and the newest matches it will show, so its memory does not follow the length of the history. */
 export function historyText(scope: HistoryScope, a: HistorySearchArgs): string {
   const source = String(a.pattern ?? "");
   if (!source.trim())
@@ -709,16 +816,15 @@ export function historyText(scope: HistoryScope, a: HistorySearchArgs): string {
   const around = Math.min(Math.max(Number(a.context ?? 160) || 160, 20), 1000);
   const chats = scopeChats(scope, truthy(a.all_chats));
   let hits: { at: string; text: string }[] = [];
-  let total = 0;
+  let total = 0,
+    hidden = 0,
+    oldest = "";
+  const newest = () =>
+    (hits = hits.sort((x, y) => x.at.localeCompare(y.at)).slice(-max));
   const seen = truthy(a.include_context) ? null : inContextTest(a.seen);
-  let hidden = 0;
-  // Each event is looked at once and dropped; only the newest matches, as short pieces of their own, are kept.
   const look = (title: string, e: HistoryEvent) => {
-    const n = e.turn;
     if (kinds.size && !kinds.has(e.kind)) return;
-    const known = seen ? seen(e) : false;
-    if (e.kind === "tool_start" && (!kinds.size || !kinds.has("tool_start")))
-      return; // its input is repeated on tool_end
+    if (e.kind === "tool_start" && !kinds.has("tool_start")) return; // its input is repeated on tool_end
     const fields = [
       ["input", e.input],
       ["output", e.output],
@@ -728,38 +834,48 @@ export function historyText(scope: HistoryScope, a: HistorySearchArgs): string {
       re.lastIndex = 0;
       const m = re.exec(value);
       if (!m) continue;
-      if (known) {
+      if (seen?.(e)) {
         hidden++;
         continue;
       }
+      total++;
+      // Older than every match kept so far, which already fill the answer.
+      if (oldest && e.at.localeCompare(oldest) < 0) continue;
       let count = 1;
       while (re.exec(value)) {
         count++;
         if (re.lastIndex === m.index) re.lastIndex++;
         if (count > 999) break;
       }
-      total++;
       const from = Math.max(0, m.index - around),
         to = Math.min(value.length, m.index + m[0].length + around);
       const snippet =
         (from ? "…" : "") +
         value.slice(from, to) +
         (to < value.length ? "…" : "");
-      const head = `[${title} · turn ${n} · ${when(e.at)} · ${WHO[e.kind]}${e.tool ? " " + e.tool : ""}${e.kind === "tool_end" || e.kind === "merge" ? " " + field : ""}${count > 1 ? ` · ${count} matches` : ""}]\nTurn ID: ${e.turn_id}`;
-      hits.push({ at: e.at, text: apart(head + "\n" + snippet.trim()) });
-      if (hits.length >= max * 2) hits = newest(hits, max);
+      const head = `[${title} · turn ${e.turn} · ${when(e.at)} · ${WHO[e.kind]}${e.tool ? " " + e.tool : ""}${e.kind === "tool_end" || e.kind === "merge" ? " " + field : ""}${count > 1 ? ` · ${count} matches` : ""}]\nTurn ID: ${e.turn_id}`;
+      hits.push({ at: own(e.at), text: own(head + "\n" + snippet.trim()) });
+      if (hits.length >= max * 2) oldest = newest()[0]!.at;
     }
   };
   const tools =
     !kinds.size ||
     ["tool_start", "tool_end", "merge"].some((kind) => kinds.has(kind));
-  for (const chat of chats)
-    for (const { n, file } of chatTurns(chat.dir)) {
-      const turn = readJson(file);
-      if (!turn?.id) continue;
-      for (const e of turnEvents(chat, n, turn, tools)) look(chat.title, e);
+  withIndex(scope.workspace, undefined, (db) => {
+    const places = db.query(
+      "SELECT turn_id, turn FROM indexed WHERE chat=? ORDER BY turn",
+    );
+    for (const chat of chats) {
+      const checks = readChecks(chat);
+      for (const [id, n] of places.values(chat.id) as [string, number][]) {
+        const turn = readJson(path.join(chat.dir, "turns", id + ".json"));
+        if (turn?.id)
+          for (const e of turnEvents(chat, n, turn, checks, tools))
+            look(chat.title, e);
+      }
     }
-  eachOlder(scope.workspace, (e) => look(olderTitle(e.chat), e));
+    for (const e of eventsInOrder(db, OLDER)) look(olderTitle(e.chat), e);
+  });
   const scopeLine =
     (truthy(a.all_chats)
       ? `all ${chats.length} chats of the workspace`
@@ -771,7 +887,7 @@ export function historyText(scope: HistoryScope, a: HistorySearchArgs): string {
     : "";
   if (!hits.length)
     return `No match for /${source}/${sensitive ? "" : "i"} in ${scopeLine}.${left}`;
-  const shown = newest(hits, max).map((h) => h.text);
+  const shown = newest().map((h) => h.text);
   return cap(
     `${total} match(es) for /${source}/${sensitive ? "" : "i"} in ${scopeLine}${total > shown.length ? `; the newest ${shown.length} shown` : ""}, oldest first:\n\n` +
       shown.join("\n\n") +
@@ -780,64 +896,21 @@ export function historyText(scope: HistoryScope, a: HistorySearchArgs): string {
 }
 
 const READ_ONLY = /^\s*(select|with)\b/i;
-/** SQL mode: one read-only SELECT over the events index, scoped through a temporary view named events. */
-/** Rows of the index in time order, one in memory at a time; one read transaction keeps them consistent. */
-function* rowsInOrder(
-  db: any,
-  where: string,
-  values: string[] = [],
-  columns = "*",
-): Generator<any> {
-  db.exec("BEGIN");
-  try {
-    const ids = db
-      .query(`SELECT rowid FROM events WHERE ${where} ORDER BY at, rowid`)
-      .values(...values) as [number][];
-    const row = db.query(`SELECT ${columns} FROM events WHERE rowid=?`);
-    for (const [id] of ids) yield row.get(id);
-  } finally {
-    db.exec("COMMIT");
-  }
-}
-/** Goes through the indexed events from before per-project chats (they belong to every chat of the workspace). */
-function eachOlder(
-  workspace: string,
-  use: (e: HistoryEvent) => void,
-  where = "",
-  values: string[] = [],
-) {
-  updateHistoryIndex(workspace);
-  const file = historyIndexPath(workspace);
-  if (!existsSync(file)) return;
-  const db = open(file, true);
-  try {
-    for (const e of rowsInOrder(
-      db,
-      "source IN ('workspace','session')" + where,
-      values,
-    ))
-      use(e);
-  } finally {
-    db.close();
-  }
-}
+/** The indexed events from before per-project chats (they belong to every chat of the workspace). */
+const OLDER = "source IN ('session','workspace')";
 /** The owner's messages from before per-project chats, for the personal agent's search. */
-export function olderOwnerWords(workspace: string) {
-  const words: { at: string; where: string; text: string }[] = [];
-  eachOlder(
-    workspace,
-    (e) => {
+export const olderOwnerWords = (workspace: string) =>
+  withIndex(workspace, [], (db) => {
+    const words: { at: string; where: string; text: string }[] = [];
+    for (const e of eventsInOrder(db, OLDER + " AND kind='owner'"))
       if (e.input && !messageSender({ text: e.input }))
         words.push({
           at: e.at,
           where: path.basename(workspace) + ", before chats",
           text: e.input,
         });
-    },
-    " AND kind='owner'",
-  );
-  return words;
-}
+    return words;
+  });
 const olderTitle = (chat: string) =>
   chat === WORKSPACE_CHAT
     ? "workspace conversation before chats"
@@ -846,6 +919,7 @@ const olderTitle = (chat: string) =>
         chat.slice(SESSION_PREFIX.length, SESSION_PREFIX.length + 8)
       : chat;
 
+/** SQL mode: one read-only SELECT over the events index, scoped through a temporary view named events. */
 export function historySql(scope: HistoryScope, a: HistorySearchArgs): string {
   const sql = String(a.sql ?? "")
     .trim()
@@ -866,11 +940,14 @@ export function historySql(scope: HistoryScope, a: HistorySearchArgs): string {
     if (test)
       for (const r of db
         .query(
-          "SELECT rowid AS rid, chat, turn_id, kind, CASE WHEN kind IN ('owner','board') THEN input END AS input, CASE WHEN kind='reply' THEN output END AS output FROM main.events WHERE turn_id=? OR (chat=? AND kind IN ('owner','board','reply'))",
+          "SELECT rowid AS rid, * FROM main.events WHERE chat=? AND kind IN ('owner','board','reply') " +
+            "UNION ALL SELECT rowid AS rid, * FROM main.events WHERE turn_id=? AND chat IN (SELECT chat FROM indexed WHERE turn_id=?)",
         )
-        .iterate(a.seen?.turnId ?? "", a.seen?.chatId ?? "") as Iterable<
-        HistoryEvent & { rid: number }
-      >)
+        .iterate(
+          a.seen?.chatId ?? "",
+          a.seen?.turnId ?? "",
+          a.seen?.turnId ?? "",
+        ) as Iterable<HistoryEvent & { rid: number }>)
         if (test(r)) held.push(r.rid);
     const flag =
       "CASE WHEN rowid IN (" +
@@ -915,21 +992,22 @@ export function historySearch(
   if (truthy(a.review)) return historyReview(scope, a);
   if (typeof a.turn_id === "string" && a.turn_id.trim()) {
     const id = a.turn_id.trim();
-    let events: HistoryEvent[] = [];
     // Owner 21 Dec: a turn ID or pasted link opens from any chat of its workspace, this project first.
-    for (const chat of [
-      ...scopeChats(scope, truthy(a.all_chats)),
-      ...listChats(scope.workspace),
-    ]) {
-      const match = chatTurns(chat.dir).find((turn) => turn.id === id);
-      const turn = match && readJson(match.file);
-      if (match && turn?.id) {
-        events = turnEvents(chat, match.n, turn);
-        break;
-      }
-    }
-    if (!events.length)
-      eachOlder(scope.workspace, (e) => events.push(e), " AND turn_id=?", [id]);
+    const events = withIndex(scope.workspace, [] as HistoryEvent[], (db) => {
+      const places = new Map(
+        db
+          .query("SELECT chat, turn FROM indexed WHERE turn_id=?")
+          .values(id) as [string, number][],
+      );
+      const chat = [
+        ...scopeChats(scope, truthy(a.all_chats)),
+        ...listChats(scope.workspace),
+      ].find((c) => places.has(c.id));
+      const turn = chat && readJson(path.join(chat.dir, "turns", id + ".json"));
+      return turn?.id
+        ? turnEvents(chat!, places.get(chat!.id)!, turn)
+        : [...eventsInOrder(db, OLDER + " AND turn_id=?", id)];
+    });
     if (!events.length) return "No recorded turn with that ID in scope.";
     const log = events
       .filter(
@@ -1005,19 +1083,10 @@ const sameCall = (s: string | null) => {
   }
   return String(j);
 };
-type Reviewed = Omit<HistoryEvent, "input" | "output" | "project" | "step"> & {
-  asked: string;
-  title: string;
-  same: string;
-  error: string;
-};
 export function historyReview(
   scope: HistoryScope,
   a: HistorySearchArgs,
 ): string {
-  updateHistoryIndex(scope.workspace);
-  const file = historyIndexPath(scope.workspace);
-  if (!existsSync(file)) return "No chat history yet.";
   const turnId = typeof a.turn_id === "string" ? a.turn_id.trim() : "";
   const titles = new Map(
     listChats(scope.workspace).map((c) => [c.id, c.title]),
@@ -1025,81 +1094,81 @@ export function historyReview(
   const inScope =
     turnId || truthy(a.all_chats)
       ? null
-      : new Set(scopeChats(scope, false).map((c) => c.id));
-  const db = open(file, true);
-  // What the review shows of each event; the texts themselves are read one at a time and dropped.
-  const rows: Reviewed[] = [];
-  try {
-    const chats = inScope ? [...inScope] : [];
-    for (const r of rowsInOrder(
-      db,
-      "source='chat'" +
-        (turnId
-          ? " AND turn_id=?"
-          : inScope
-            ? ` AND chat IN (${chats.map(() => "?").join(",")})`
-            : ""),
-      turnId ? [turnId] : chats,
-      "chat, turn, turn_id, at, kind, tool, exit, ms, CASE WHEN kind IN ('owner','board','tool_end') THEN input END AS input, CASE WHEN kind='tool_end' AND exit=1 THEN output END AS output",
-    ) as Generator<HistoryEvent>) {
-      const { input, output, ...facts } = r,
-        call = r.kind === "tool_end";
-      rows.push({
-        ...facts,
-        asked: call ? "" : apart(oneLine(input ?? "", 140)),
-        title: call ? apart(callTitle(parsed(input))) : "",
-        same: call ? Bun.hash(sameCall(input)).toString(36) : "",
-        error: call && r.exit === 1 ? apart(firstErrorLine(output ?? "")) : "",
-      });
-    }
-  } finally {
-    db.close();
-  }
-  if (!rows.length)
-    return turnId
-      ? "No recorded turn with that ID."
-      : "No recorded turns in scope.";
-  const turns = new Map<string, Reviewed[]>();
-  for (const r of rows) {
-    const k = r.chat + "/" + r.turn_id;
-    if (!turns.has(k)) turns.set(k, []);
-    turns.get(k)!.push(r);
-  }
-  const ends = rows.filter((r) => r.kind === "tool_end"),
-    failed = ends.filter((r) => r.exit === 1);
-  const span = (list: Reviewed[]) => {
-    const t = list.map((r) => Date.parse(r.at)).filter(Number.isFinite);
-    return t.length ? Math.max(...t) - Math.min(...t) : 0;
+      : scopeChats(scope, false).map((c) => c.id);
+  type Reviewed = {
+    first: Pick<HistoryEvent, "chat" | "turn" | "turn_id" | "at">;
+    from: number;
+    to: number;
+    toolMs: number;
+    calls: number;
+    bad: string[];
+    asked?: string;
+    stopped: boolean;
   };
-  const toolMs = (list: Reviewed[]) =>
-    list.reduce((sum, r) => sum + (r.kind === "tool_end" ? (r.ms ?? 0) : 0), 0);
-  let wall = 0;
-  const perTurn = [...turns.values()].map((list) => {
-    const first = list[0]!,
-      calls = list.filter((r) => r.kind === "tool_end"),
-      bad = calls.filter((r) => r.exit === 1),
-      ms = span(list);
-    wall += ms;
-    const asked =
-      list.find((r) => r.kind === "owner" || r.kind === "board")?.asked ?? "";
-    return [
-      `${titles.get(first.chat) ?? first.chat} · turn ${first.turn} (${first.turn_id}) · ${when(first.at)} · ${dur(ms)}, tools ${dur(toolMs(list))} in ${calls.length} calls, ${bad.length} failed${list.some((r) => r.kind === "stop") ? " · stopped" : ""}`,
-      "  asked: " + asked,
-      ...bad.map(
-        (r) => `  ✗ ${r.tool} "${r.title}" (${dur(r.ms ?? 0)}): ${r.error}`,
-      ),
-    ].join("\n");
-  });
-  const byTool = new Map<string, number>();
-  for (const r of failed)
+  const turns = new Map<string, Reviewed>(),
+    byTool = new Map<string, number>(),
+    groups = new Map<string, { n: number; turns: Set<number>; line: string }>(),
+    same = new Map<string, { n: number; line: string }>();
+  let slow: { ms: number; line: string }[] = [],
+    ends = 0,
+    failed = 0,
+    tools = 0;
+  // One event at a time: only the counts and the short lines this review can print are kept.
+  const take = (r: HistoryEvent) => {
+    const place = r.chat + "/" + r.turn_id;
+    let t = turns.get(place);
+    if (!t)
+      turns.set(
+        place,
+        (t = {
+          first: { chat: r.chat, turn: r.turn, turn_id: r.turn_id, at: r.at },
+          from: Infinity,
+          to: -Infinity,
+          toolMs: 0,
+          calls: 0,
+          bad: [],
+          stopped: false,
+        }),
+      );
+    const at = Date.parse(r.at);
+    if (Number.isFinite(at)) {
+      t.from = Math.min(t.from, at);
+      t.to = Math.max(t.to, at);
+    }
+    if (r.kind === "owner" || r.kind === "board")
+      t.asked ??= own(oneLine(r.input ?? "", 140));
+    if (r.kind === "stop") t.stopped = true;
+    if (r.kind !== "tool_end") return;
+    const ms = r.ms ?? 0,
+      call = `${r.tool} "${callTitle(parsed(r.input))}"`;
+    ends++;
+    tools += ms;
+    t.toolMs += ms;
+    t.calls++;
+    if (slow.length < 5 || ms > slow.at(-1)!.ms)
+      slow = [
+        ...slow,
+        {
+          ms,
+          line: own(
+            `- ${dur(ms)} · turn ${r.turn} · ${call}${r.exit === 1 ? " (failed)" : ""}`,
+          ),
+        },
+      ]
+        .sort((x, y) => y.ms - x.ms)
+        .slice(0, 5);
+    const key = createHash("sha256")
+      .update(r.tool + " " + sameCall(r.input))
+      .digest("base64");
+    const again = same.get(key);
+    if (again) again.n++;
+    else same.set(key, { n: 1, line: own(call) });
+    if (r.exit !== 1) return;
+    failed++;
     byTool.set(r.tool ?? "?", (byTool.get(r.tool ?? "?") ?? 0) + 1);
-  const groups = new Map<
-    string,
-    { n: number; turns: Set<number>; line: string }
-  >();
-  for (const r of failed) {
-    const error = r.error,
-      k = r.tool + " " + error.replace(/\d+(?:\.\d+)?/g, "#").toLowerCase();
+    const error = own(firstErrorLine(r.output ?? ""));
+    t.bad.push(own(`  ✗ ${call} (${dur(ms)}): ${error}`));
+    const k = r.tool + " " + error.replace(/\d+(?:\.\d+)?/g, "#").toLowerCase();
     const g = groups.get(k) ?? {
       n: 0,
       turns: new Set<number>(),
@@ -1108,30 +1177,42 @@ export function historyReview(
     g.n++;
     g.turns.add(r.turn);
     groups.set(k, g);
-  }
+  };
+  const read = withIndex(scope.workspace, false, (db) => {
+    const [where, values] = turnId
+      ? [" AND turn_id=?", [turnId]]
+      : inScope
+        ? [` AND chat IN (${inScope.map(() => "?").join(",")})`, inScope]
+        : ["", []];
+    for (const e of eventsInOrder(db, "source='chat'" + where, ...values))
+      take(e);
+    return true;
+  });
+  if (!read) return "No chat history yet.";
+  if (!turns.size)
+    return turnId
+      ? "No recorded turn with that ID."
+      : "No recorded turns in scope.";
+  let wall = 0;
+  const perTurn = [...turns.values()].map((t) => {
+    const { first } = t,
+      ms = t.to >= t.from ? t.to - t.from : 0;
+    wall += ms;
+    return [
+      `${titles.get(first.chat) ?? first.chat} · turn ${first.turn} (${first.turn_id}) · ${when(first.at)} · ${dur(ms)}, tools ${dur(t.toolMs)} in ${t.calls} calls, ${t.bad.length} failed${t.stopped ? " · stopped" : ""}`,
+      "  asked: " + (t.asked ?? ""),
+      ...t.bad,
+    ].join("\n");
+  });
   const repeated = [...groups.values()]
     .filter((g) => g.n > 1)
     .sort((x, y) => y.n - x.n)
     .map((g) => `- ${g.n}× (turns ${[...g.turns].join(", ")}) ${g.line}`);
-  const slowest = [...ends]
-    .sort((x, y) => (y.ms ?? 0) - (x.ms ?? 0))
-    .slice(0, 5)
-    .map(
-      (r) =>
-        `- ${dur(r.ms ?? 0)} · turn ${r.turn} · ${r.tool} "${r.title}"${r.exit === 1 ? " (failed)" : ""}`,
-    );
-  const same = new Map<string, { n: number; r: Reviewed }>();
-  for (const r of ends) {
-    const k = r.tool + " " + r.same;
-    const g = same.get(k) ?? { n: 0, r };
-    g.n++;
-    same.set(k, g);
-  }
   const identical = [...same.values()]
     .filter((g) => g.n > 1)
     .sort((x, y) => y.n - x.n)
     .slice(0, 8)
-    .map((g) => `- ${g.n}× ${g.r.tool} "${g.r.title}"`);
+    .map((g) => `- ${g.n}× ${g.line}`);
   const n = turns.size,
     where = turnId
       ? "turn " + turnId
@@ -1139,14 +1220,14 @@ export function historyReview(
         ? "this project's chats"
         : "the workspace";
   const text = [
-    `Review of ${where}: ${n} turn${n === 1 ? "" : "s"}, ${dur(wall)} of turns, tools ${dur(toolMs(rows))}, ${ends.length} calls, ${failed.length} failed` +
+    `Review of ${where}: ${n} turn${n === 1 ? "" : "s"}, ${dur(wall)} of turns, tools ${dur(tools)}, ${ends} calls, ${failed} failed` +
       (byTool.size
         ? " (" + [...byTool].map(([t, c]) => t + " " + c).join(", ") + ")"
         : ""),
     repeated.length
       ? "Repeated failures:\n" + repeated.join("\n")
       : "Repeated failures: none",
-    "Slowest calls:\n" + slowest.join("\n"),
+    "Slowest calls:\n" + slow.map((s) => s.line).join("\n"),
     identical.length
       ? "Repeated identical calls:\n" + identical.join("\n")
       : "Repeated identical calls: none",

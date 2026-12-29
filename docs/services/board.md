@@ -1317,10 +1317,11 @@ The project page shows each address beside Objective and Purpose, a "site is beh
 
 An agent has four history tools, one job each. message_search finds words in earlier messages, replies and tool results and leaves out what the turn's context already holds: the current turn, and every message and reply quoted whole under Previous turns. It says how many it left out; include_context shows them. Tool outputs of earlier turns (the context keeps only their sizes) and turns summarized under Earlier stay searchable. history_sql never drops rows: its events table has an in_context column instead. turn_read opens one turn, turn_review reviews turns.
 
-A search reads one turn at a time and keeps only the newest matches it will show, so its memory does not grow with the length of the history. turn_review keeps one short line per event, and older history is read row by row.
+A search reads one turn at a time and keeps only the newest matches it will show, so its memory does not grow with the length of the history. turn_review keeps only its counts and the short lines it can print, and older history is read row by row. The time of each turn is kept in the index, so numbering the turns reads only the files that changed.
 
 ![[../../board/src/harness/history-search.ts#historyText]]
-![[../../board/src/harness/history-search.ts#rowsInOrder]]
+![[../../board/src/harness/history-search.ts#eventsInOrder]]
+![[../../board/src/harness/history-search.ts#turnsInOrder]]
 ![[../../board/src/harness/history-search.ts#inContextTest]]
 ![[../../board/src/harness/history-search.ts#historyTool]]
 ![[../../board/src/harness/project-chat-prompt.ts#historyTools]]
