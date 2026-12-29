@@ -446,17 +446,34 @@ async function mergeBranch(input: {
 }
 
 /** Topics of one project can finish at the same moment, each in its own process. Their merges run one at a time, so each
- * rebases onto the main branch the previous one left. The lock file names its process; a dead process's lock is taken over. */
-export async function withMergeLock<T>(
+ * rebases onto the main branch the previous one left. */
+export const withMergeLock = <T>(
   repo: string,
   action: () => Promise<T>,
   waitMs = 5 * 60_000,
+): Promise<T> =>
+  withRepositoryLock(
+    repo,
+    "merge",
+    Error("another chat of this project is still merging"),
+    action,
+    waitMs,
+  );
+
+/** One action of this name at a time in a repository, across processes. The lock file names its process; a dead process's
+ * lock is taken over. */
+export async function withRepositoryLock<T>(
+  repo: string,
+  name: string,
+  busy: Error,
+  action: () => Promise<T>,
+  waitMs: number,
 ): Promise<T> {
   const common = path.resolve(
     repo,
     await out(repo, ["rev-parse", "--git-common-dir"]),
   );
-  const lock = path.join(common, "arpeh-merge.lock"),
+  const lock = path.join(common, "arpeh-" + name + ".lock"),
     mine = lock + "." + randomUUID();
   const deadline = Date.now() + waitMs;
   writeFileSync(mine, processMark());
@@ -478,8 +495,7 @@ export async function withMergeLock<T>(
         rmSync(lock, { force: true });
         continue;
       }
-      if (Date.now() > deadline)
-        throw Error("another chat of this project is still merging");
+      if (Date.now() > deadline) throw busy;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     try {

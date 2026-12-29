@@ -429,6 +429,12 @@ Turns inside a chat run in order. Chats of one project run side by side up to a 
 
 ![[../../board/src/harness/project-chats.ts#startWaitingTopics]]
 
+Working copies of one repository are made one at a time, because git can refuse one while another is half made.
+
+![[../../board/src/harness/project-chats.ts#addWorktree]]
+
+![[../../board/src/harness/agent-merge.ts#withRepositoryLock]]
+
 Merges into one repository run one at a time, each rebased onto the latest main branch. A conflict merges nothing: the chat shows the files, and its next turn starts by resolving them.
 
 ![[../../board/src/harness/agent-merge.ts#withMergeLock]]

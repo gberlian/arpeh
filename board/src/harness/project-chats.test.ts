@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { handleProjectChats } from "../project-chat-routes.ts";
+import { withRepositoryLock } from "./agent-merge.ts";
 import {
   checkoutOfRepository,
   checkoutPath,
@@ -185,6 +186,62 @@ test("parallel chats branch from the same commit, retain their own edits, and st
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("working copies of one repository are made one at a time, so chats opened together all start", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "apetown-chats-together-"));
+  const workspace = path.join(root, "museum");
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: workspace, stdio: "pipe" }).toString();
+  const copies = () =>
+    git("worktree", "list", "--porcelain").match(/^worktree /gm)!.length;
+  try {
+    mkdirSync(path.join(workspace, ".board"), { recursive: true });
+    writeFileSync(
+      path.join(workspace, ".board", "harness.json"),
+      JSON.stringify({ provider: "codex", auth: "oauth" }),
+    );
+    writeFileSync(path.join(workspace, "sign.txt"), "Original sign");
+    git("init", "-q");
+    git("config", "user.name", "Chat Test");
+    git("config", "user.email", "test@localhost");
+    git("add", ".");
+    git("commit", "-qm", "Start workspace");
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let taken = () => {};
+    const holding = new Promise<void>((resolve) => (taken = resolve));
+    const other = withRepositoryLock(
+      workspace,
+      "worktree",
+      Error("busy"),
+      async () => {
+        taken();
+        await held;
+      },
+      5000,
+    );
+    await holding;
+    const chats = Promise.all(
+      Array.from({ length: 7 }, (_, i) =>
+        createProjectChat(root, "museum", { title: "Room " + i }),
+      ),
+    );
+    // Settled below; a failure while the lock is held must not go unhandled.
+    chats.catch(() => {});
+    await Bun.sleep(1000);
+    const whileHeld = copies();
+    release();
+    await other;
+    expect(whileHeld).toBe(1);
+    expect((await chats).length).toBe(7);
+    expect(copies()).toBe(8);
+    expect(
+      existsSync(path.join(workspace, ".git", "arpeh-worktree.lock")),
+    ).toBe(false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30_000);
 
 test("a numbered project's agent works in the project's own repository and follows it when it changes (7 Dec)", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "apetown-project-repo-"));

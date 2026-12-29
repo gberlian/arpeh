@@ -107,6 +107,7 @@ import {
   readMerges,
   saveMerge,
   type MergeResult,
+  withRepositoryLock,
 } from "./agent-merge.ts";
 import { configuredCodeRoot } from "../doc-build.ts";
 import {
@@ -651,7 +652,8 @@ export function preparingProjects(
   return out;
 }
 /** git worktree add, reporting its progress ("Updating files: 70%") in .board/harness/preparing/<key>.json, which the
- * page shows as "Preparing working copy · 70%". A large repository may take minutes. */
+ * page shows as "Preparing working copy · 70%". A large repository may take minutes. One at a time in a repository: git
+ * refuses to add one while it reads another that is only half made. */
 async function addWorktree(
   root: string,
   ray: string,
@@ -666,36 +668,47 @@ async function addWorktree(
   let percent = 0,
     stderr = "";
   try {
-    const status = await new Promise<number | null>((resolve) => {
-      const child = spawn("git", ["worktree", "add", ...args], {
-        cwd: repo,
-        windowsHide: true,
-        stdio: ["ignore", "ignore", "pipe"],
+    const add = () =>
+      new Promise<number | null>((resolve) => {
+        const child = spawn("git", ["worktree", "add", ...args], {
+          cwd: repo,
+          windowsHide: true,
+          stdio: ["ignore", "ignore", "pipe"],
+        });
+        const timer = setTimeout(() => {
+          child.kill("SIGKILL");
+          resolve(null);
+        }, 15 * 60_000);
+        child.stderr.on("data", (chunk: Buffer) => {
+          stderr = (stderr + chunk.toString("utf8")).slice(-4000);
+          const all = [...stderr.matchAll(/(\d{1,3})%/g)],
+            next = all.length ? Math.min(100, Number(all.at(-1)![1])) : percent;
+          if (next !== percent) {
+            percent = next;
+            try {
+              save(file, { percent, at });
+            } catch {}
+          }
+        });
+        child.once("error", () => {
+          clearTimeout(timer);
+          resolve(null);
+        });
+        child.once("close", (code) => {
+          clearTimeout(timer);
+          resolve(code);
+        });
       });
-      const timer = setTimeout(() => {
-        child.kill("SIGKILL");
-        resolve(null);
-      }, 15 * 60_000);
-      child.stderr.on("data", (chunk: Buffer) => {
-        stderr = (stderr + chunk.toString("utf8")).slice(-4000);
-        const all = [...stderr.matchAll(/(\d{1,3})%/g)],
-          next = all.length ? Math.min(100, Number(all.at(-1)![1])) : percent;
-        if (next !== percent) {
-          percent = next;
-          try {
-            save(file, { percent, at });
-          } catch {}
-        }
-      });
-      child.once("error", () => {
-        clearTimeout(timer);
-        resolve(null);
-      });
-      child.once("close", (code) => {
-        clearTimeout(timer);
-        resolve(code);
-      });
-    });
+    const status = await withRepositoryLock(
+      repo,
+      "worktree",
+      new ChatError(
+        "Other working copies of this project are still being prepared. Try again in a moment.",
+        409,
+      ),
+      add,
+      15 * 60_000,
+    );
     if (status !== 0)
       throw new ChatError(
         plainGitError(stderr, "Could not prepare the working copy"),
