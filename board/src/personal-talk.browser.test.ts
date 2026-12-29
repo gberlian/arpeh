@@ -1,4 +1,5 @@
 // One press starts a spoken conversation with the personal agent. The models, the speech service and the microphone are stand-ins.
+import { personalAgent } from "./personal-agent-fixture.ts";
 import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -45,7 +46,7 @@ test("a spoken conversation answers aloud, can be interrupted without losing a w
           "../../.board/scratch/shots/talk",
         );
         mkdirSync(shots, { recursive: true });
-        const page = await browser.newPage(),
+        let page = await browser.newPage(),
           errors: string[] = [];
         page.setDefaultTimeout(15_000);
         page.on("pageerror", (e) => errors.push(String(e)));
@@ -85,7 +86,7 @@ test("a spoken conversation answers aloud, can be interrupted without losing a w
         expect(
           await page.$eval("#chat-talk", (e) => (e as HTMLElement).hidden),
         ).toBe(true);
-        await page.click("[data-tree-personal]");
+        page = await personalAgent(page, "text");
         await page.locator("[data-personal-view=text]").click();
         await page.waitForSelector("#chat-talk", { visible: true });
         await page.waitForSelector("#parallel-model:not(:disabled)");
@@ -252,7 +253,7 @@ test("with the speech account low on credit the conversation goes on with the br
   try {
     await withTeam(
       async ({ owner, project, browser }) => {
-        const page = await browser.newPage(),
+        let page = await browser.newPage(),
           errors: string[] = [];
         page.setDefaultTimeout(15_000);
         page.on("pageerror", (e) => errors.push(String(e)));
@@ -317,7 +318,7 @@ test("with the speech account low on credit the conversation goes on with the br
         await page.goto(owner + "/board/p/team?project=" + project);
         await known;
         await page.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
-        await page.click("[data-tree-personal]");
+        page = await personalAgent(page, "text");
         await page.locator("[data-personal-view=text]").click();
         await page.waitForSelector("#chat-talk", { visible: true });
         await page.waitForSelector("#parallel-model:not(:disabled)");
@@ -404,7 +405,7 @@ test("with the speech account low on credit the conversation goes on with the br
         await page.type("#chat-text", "typed before");
         await page.locator("#chat-talk").click();
         await shows("Listening");
-        await page.click("[data-tree-personal]");
+        page = await personalAgent(page, "text");
         await page.waitForFunction(
           () => (document.querySelector("#chat-talk") as HTMLElement).hidden,
         );
@@ -414,7 +415,7 @@ test("with the speech account low on credit the conversation goes on with the br
             (e) => (e as HTMLTextAreaElement).value,
           ),
         ).toBe("");
-        await page.click("[data-tree-personal]");
+        page = await personalAgent(page, "text");
         await page.waitForFunction(
           () =>
             (document.querySelector("#chat-text") as HTMLTextAreaElement)

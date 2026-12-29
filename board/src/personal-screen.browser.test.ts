@@ -1,4 +1,5 @@
 // The personal agent fills both panes with one voice screen. The models, the speech service and the microphone are stand-ins.
+import { agentFrame } from "./personal-agent-fixture.ts";
 import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -114,11 +115,11 @@ test("the personal agent fills both panes, follows the sound and keeps the conve
         const view = (page: Page, name: string) =>
           page.click("[data-personal-view=" + name + "]");
 
-        const page = await open(owner, 1440, 900),
+        const page = await open(owner, 1199, 900),
           wide = await layout(page);
         expect(wide).toMatchObject({
           left: wide.tree,
-          right: 1440,
+          right: 1199,
           bottom: 900,
           page: 0,
           log: 0,
@@ -213,7 +214,7 @@ test("the personal agent fills both panes, follows the sound and keeps the conve
         });
         await phone.close();
 
-        const mute = await open(owner, 1440, 900, false);
+        const mute = await open(owner, 1199, 900, false);
         await mute.waitForFunction(() =>
           document
             .querySelector(".voice-note")!
@@ -226,7 +227,7 @@ test("the personal agent fills both panes, follows the sound and keeps the conve
         await mute.close();
 
         loginAs(ann);
-        const hers = await open(origin, 1440, 900);
+        const hers = await open(origin, 1199, 900);
         await hers.click("#voice-press");
         await mode(hers, "listening");
         await hers.click("#voice-press");
@@ -264,7 +265,7 @@ test("a voice that fails in the middle of an answer stays named on the screen un
           errors: string[] = [];
         page.setDefaultTimeout(20_000);
         page.on("pageerror", (e) => errors.push(String(e)));
-        await page.setViewport({ width: 1440, height: 900 });
+        await page.setViewport({ width: 1199, height: 900 });
         await page.evaluateOnNewDocument(simulate, true);
         // The browser's own voice is a silent stand-in that reads each sentence to its end.
         await page.evaluateOnNewDocument(() => {
@@ -345,7 +346,7 @@ test("a voice that fails in the middle of an answer stays named on the screen un
         await page.setViewport({ width: 390, height: 844 });
         await Bun.sleep(400);
         await page.screenshot({ path: path.join(shots, "failed-phone.png") });
-        await page.setViewport({ width: 1440, height: 900 });
+        await page.setViewport({ width: 1199, height: 900 });
         await page.click("[data-personal-view=text]");
         expect(
           await page.$eval("#chat-dictation-status", (e) => e.textContent),
@@ -363,6 +364,104 @@ test("a voice that fails in the middle of an answer stays named on the screen un
         ).not.toContain("last answer");
         expect(await page.evaluate(() => (window as any).read.length)).toBe(1);
         await page.click("#voice-press");
+        expect(errors).toEqual([]);
+      },
+      {
+        prepare: (dir) => {
+          const file = path.join(dir, "fake-gpt.ts");
+          writeFileSync(file, FAKE_GPT);
+          writeFileSync(
+            path.join(dir, "data", "speech.json"),
+            JSON.stringify({ key: KEY, url: fish.url }),
+            { mode: 0o600 },
+          );
+          return {
+            BUN_OPTIONS: "--preload=" + file,
+            APETOWN_QUOTA_FILE: path.join(dir, "usage.json"),
+          };
+        },
+      },
+    );
+  } finally {
+    fish.stop();
+  }
+}, 120_000);
+
+test("a spoken conversation in the pane goes on while the page beside it changes", async () => {
+  const fish = speechService();
+  try {
+    await withTeam(
+      async ({ owner, project, browser }) => {
+        const page = await browser.newPage(),
+          errors: string[] = [];
+        page.setDefaultTimeout(20_000);
+        page.on("pageerror", (e) => errors.push(String(e)));
+        await page.setViewport({ width: 1440, height: 900 });
+        await page.evaluateOnNewDocument(simulate, true);
+        const known = page.waitForResponse(
+          (r) =>
+            r.url().endsWith("/api/board/dictation") &&
+            !!r.frame()?.url().includes("beside=1"),
+        );
+        await page.goto(owner + "/board/p/team?project=" + project);
+        await known;
+        const agent = agentFrame(page)!;
+        await agent.waitForSelector(
+          "#parallel-model[data-chat]:not(:disabled)",
+        );
+        await agent.waitForSelector("#chat-talk", { visible: true });
+        const state = (text: string) =>
+            agent.waitForFunction(
+              (t) => document.querySelector(".voice-state")!.textContent === t,
+              {},
+              text,
+            ),
+          open = async (row: string, inProject: boolean) => {
+            await page.click('a[data-tree="' + row + '"]');
+            await page.waitForFunction(
+              (p) => location.search.includes("project=") === p,
+              {},
+              inProject,
+            );
+          },
+          live = () =>
+            agent.evaluate(
+              () =>
+                (window as any).tracks.filter(
+                  (t: any) => t.readyState === "live",
+                ).length as number,
+            );
+        await agent.click("#chat-talk");
+        await state("Listening");
+        await open("team", false);
+        await Bun.sleep(700);
+        expect(await live()).toBeGreaterThan(0);
+        await state("Listening");
+        // Asked on the workspace page, answered aloud while the project opens.
+        await agent.evaluate(() => (window as any).speak([10, 11, 12]));
+        await state("Thinking");
+        await open("team/" + project, true);
+        await state("Speaking");
+        await agent.click("[data-personal-view=voice]");
+        if (process.env.SHOT_DIR)
+          await page.screenshot({
+            path: (process.env.SHOT_DIR + "/voice-1440.png") as `${string}.png`,
+          });
+        await state("Listening");
+        expect(fish.control.spoken.join(" ")).toContain(
+          "The bakery waits for your answer.",
+        );
+        await agent.click("#voice-press");
+        await state("Press to talk");
+        expect(await live()).toBe(0);
+        await agent.click("[data-personal-view=text]");
+        await agent.waitForFunction(() => {
+          const text = document.querySelector("#parallel-log")!.textContent!;
+          return (
+            text.includes("w10 w11 w12") &&
+            text.includes("The bakery waits for your answer.")
+          );
+        });
         expect(errors).toEqual([]);
       },
       {

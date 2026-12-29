@@ -1,5 +1,6 @@
 // Files in the private conversation: attached in Text, dropped and chosen while talking, passed on with a task. The models,
 // the speech service and the microphone are stand-ins; the project's stand-in opens the file it was given.
+import { personalAgent } from "./personal-agent-fixture.ts";
 import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -103,11 +104,11 @@ test("files attached to the personal agent are read, stay private and go with a 
           );
           if (width < 901) await page.click("#pick-btn");
           await page.waitForSelector("[data-tree-personal]", { visible: true });
-          await page.locator("[data-tree-personal]").click();
-          await page.waitForSelector("#voice-press:not(:disabled)", {
+          const agent = await personalAgent(page);
+          await agent.waitForSelector("#voice-press:not(:disabled)", {
             visible: true,
           });
-          return page;
+          return agent;
         };
         const says = async (page: Page, text: string) => {
           try {

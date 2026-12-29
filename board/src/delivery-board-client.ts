@@ -462,7 +462,8 @@ details.earlier > summary:hover { color:var(--text); }
 }
 @media (max-width:900px) and (prefers-reduced-motion:reduce) { .board-shell.tree-open > .board-tree { transition:none; } }
 /* Owner 26 Dec: on a wide screen the chat is a third pane beside the tabs, and its edge can be dragged. */
-@media (min-width:1200px) {
+/* Owner 29 Dec: the personal agent stands at the right, so an item has its chat beside its page only where both fit. */
+@media (min-width:1700px) {
   .delivery-layout.proj { display:grid !important; grid-template-columns:minmax(0,1fr) clamp(340px,var(--chatw,42%),calc(100% - 400px)) !important; grid-template-rows:minmax(0,1fr); }
   .delivery-layout.proj > .chat { display:flex; min-height:0; border-left:1px solid var(--rule); }
   .delivery-layout.agents-view:not(.details-view) .main-pane { display:block; }
@@ -471,6 +472,15 @@ details.earlier > summary:hover { color:var(--text); }
   .delivery-layout .chat-resize::after { content:""; position:absolute; top:calc(50% - 20px); left:3px; height:40px; width:3px; border-radius:2px; background:var(--mute); opacity:.6; }
   .delivery-layout .chat-resize:is(:hover,:focus-visible,.on)::after { background:var(--text); opacity:1; }
 }
+@media (min-width:1200px) and (max-width:1699.98px) { body[data-project-account] {
+  .delivery-layout.proj { display:grid !important; grid-template-columns:minmax(0,1fr) clamp(340px,var(--chatw,42%),calc(100% - 400px)) !important; grid-template-rows:minmax(0,1fr); }
+  .delivery-layout.proj > .chat { display:flex; min-height:0; border-left:1px solid var(--rule); }
+  .delivery-layout.agents-view:not(.details-view) .main-pane { display:block; }
+  body.workspace-view .delivery-layout.agents-view:not(.details-view) .workspace-intro { display:block; }
+  .delivery-layout .chat-resize { display:block; touch-action:none; }
+  .delivery-layout .chat-resize::after { content:""; position:absolute; top:calc(50% - 20px); left:3px; height:40px; width:3px; border-radius:2px; background:var(--mute); opacity:.6; }
+  .delivery-layout .chat-resize:is(:hover,:focus-visible,.on)::after { background:var(--text); opacity:1; }
+} }
 `;
 
 export const DELIVERY_DIALOG = `<dialog id="delivery-dialog" aria-labelledby="delivery-title"><form>

@@ -1,5 +1,6 @@
 // Two people and a third who is not concerned: a name in a message, the count on the button, the notice in the personal agent
 // at both sizes, the way to the message, and a teammate's answer in a followed chat. The model is a stand-in.
+import { personalAgent } from "./personal-agent-fixture.ts";
 import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -154,20 +155,20 @@ test("a teammate's name and answer reach the person in their personal agent and 
           visible: true,
         }),
       );
-      await page.locator("[data-tree-personal]").click();
-      await page.waitForSelector("#voice-screen #notice-strip .notice-row", {
+      const agent = await personalAgent(page);
+      await agent.waitForSelector("#voice-screen #notice-strip .notice-row", {
         visible: true,
       });
       await shot(page, "voice-1440");
-      await page.click("[data-personal-view=text]");
-      await says(page, "#notice-strip", " wrote");
+      await agent.click("[data-personal-view=text]");
+      await says(agent, "#notice-strip", " wrote");
       await shot(page, "text-1440");
-      await page.click(".notice-all");
-      await page.waitForSelector("dialog.notice-list[open] .notice-row", {
+      await agent.click(".notice-all");
+      await agent.waitForSelector("dialog.notice-list[open] .notice-row", {
         visible: true,
       });
       await shot(page, "all-1440");
-      await page.click("dialog.notice-list .notice-row");
+      await agent.click("dialog.notice-list .notice-row");
       await reached(page, "I am on it");
       expect(await unseen(page)).toBe(0);
       console.log("an answer in a followed chat: ok");

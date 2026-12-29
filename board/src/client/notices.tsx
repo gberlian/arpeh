@@ -30,6 +30,8 @@ const when = (at: string) =>
 
 export function watchNotices(o: {
   openLink(href: string): void;
+  /** Shown here, but another part of the window already makes the sounds. */
+  silent?: boolean;
   openDecision(ray: string, id: string): void;
   post(url: string, body: object): Promise<any>;
   /** A spoken conversation is going on: nothing may sound into it. */
@@ -61,7 +63,7 @@ export function watchNotices(o: {
       void Promise.race([
         n.seen ? null : change({ seen: n.ids }).catch(() => {}),
         new Promise((done) => setTimeout(done, 2000)),
-      ]).then(() => location.assign(n.href));
+      ]).then(() => window.top!.location.assign(n.href));
       return;
     }
     if (!n.seen) see(n.ids);
@@ -190,6 +192,7 @@ export function watchNotices(o: {
 
   /** A sound or a system notice, only where the person allowed it, and without the words of the message. */
   function announce() {
+    if (o.silent) held = [];
     if (!held.length || o.talking()) return;
     for (const n of held) {
       if (soundOn()) chime(SOUND, n.ids[0]!);

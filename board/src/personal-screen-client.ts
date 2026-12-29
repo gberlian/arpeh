@@ -2,6 +2,24 @@
 export const PERSONAL_SCREEN = `<div class="personal-head" id="personal-head" hidden><strong>Personal agent</strong><div class="personal-switch" role="group" aria-label="Conversation view"><button type="button" data-personal-view="voice" aria-pressed="true">Voice</button><button type="button" data-personal-view="text" aria-pressed="false">Text</button></div></div><div class="voice-screen" id="voice-screen" data-mode="off" hidden><div class="voice-shape"><canvas aria-hidden="true"></canvas><button type="button" id="voice-press" aria-label="Start talking" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><g class="voice-mic"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></g><rect class="voice-end" x="7" y="7" width="10" height="10" rx="1.5"/><path class="voice-pause" d="M9 7v10M15 7v10"/></svg></button></div><p class="voice-state" role="status"></p><p class="voice-caption" data-no-translate></p><p class="voice-note"></p><div class="voice-files"><p id="voice-files-note" role="status"></p></div></div>`;
 
 export const PERSONAL_SCREEN_CSS = `
+.personal-pane { display:none; }
+body[data-beside] .project-top > :not(.personal-head) { display:none !important; }
+body[data-beside] .delivery-layout nav.top.project-top { box-sizing:border-box; min-height:50px; }
+body[data-beside] .delivery-layout .chat-compose { width:auto; }
+@media (min-width:1200px) {
+  div.board-shell:has(> .personal-pane) { --agent:clamp(340px,var(--agentw,clamp(360px,30vw,480px)),calc(100vw - 770px)); grid-template-columns:290px minmax(0,1fr) var(--agent); }
+  div.board-shell.tree-closed:has(> .personal-pane) { grid-template-columns:minmax(0,1fr) var(--agent); }
+  div.board-shell.agent-wide:has(> .personal-pane) { grid-template-columns:290px minmax(0,1fr); }
+  div.board-shell.agent-wide.tree-closed:has(> .personal-pane) { grid-template-columns:minmax(0,1fr); }
+  .board-shell.agent-wide > .project-shell.proj { display:none !important; }
+  .personal-pane { position:relative; display:flex; min-width:0; min-height:0; border-left:1px solid var(--rule); background:var(--ink); }
+  .agent-wide > .personal-pane { border-left:0; }
+  .personal-pane iframe { flex:1; min-width:0; width:100%; height:100%; border:0; }
+  .personal-grip { position:absolute; inset:0 auto 0 -5px; z-index:5; width:10px; cursor:col-resize; touch-action:none; }
+  .personal-grip::after { content:""; position:absolute; top:calc(50% - 20px); left:3px; width:3px; height:40px; border-radius:2px; background:var(--mute); opacity:.6; }
+  .personal-grip:is(:hover,:focus-visible,.on)::after { background:var(--text); opacity:1; }
+  .agent-wide .personal-grip { display:none; }
+}
 :is(.personal-head,.voice-screen)[hidden] { display:none !important; }
 .personal-head { flex:1; display:flex; align-items:center; gap:12px; min-width:0; }
 .personal-head strong { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); }

@@ -1,4 +1,5 @@
 /** @jsxImportSource tradjs/client */
+import { chatBeside } from "./personal-pane";
 /** Parts that the tabs of a workspace and of a project share (owner 26 Dec). */
 export type Commit = {
   hash: string;
@@ -59,9 +60,7 @@ export function CommitList({
                     <>
                       <a
                         data-open-pane={
-                          matchMedia("(min-width:1200px)").matches
-                            ? "code"
-                            : "chat"
+                          matchMedia(chatBeside()).matches ? "code" : "chat"
                         }
                         href={
                           "/board/p/" +

@@ -82,6 +82,7 @@ import { openNewWorkspace } from "./new-workspace";
 import { createDictation, showDictation } from "./dictation";
 import { createConversation } from "./conversation";
 import { mountPersonalScreen } from "./personal-screen";
+import { chatBeside, followPageLook, mountPersonalPane } from "./personal-pane";
 import { mountReplyFrames } from "./reply-frames";
 import { pickPlace } from "./reply-pick";
 import { endsOf, replyEmbedLine, replyRefs } from "../reply-embed-ref";
@@ -94,6 +95,8 @@ export async function mountWorkspaceLegacy({
   view,
   taskBoard,
   access,
+  // True inside the personal agent's own pane.
+  framed: FRAMED = false,
 }) {
   const TASK_BOARD =
     !access && (taskBoard || location.hash.startsWith("#card"));
@@ -7676,6 +7679,7 @@ export async function mountWorkspaceLegacy({
     ? null
     : mountPersonalScreen({
         conversation,
+        beside: FRAMED,
         attach: chatAttachButton,
         drafts: chatImageDrafts,
         canTalk: dictation.available,
@@ -8121,6 +8125,41 @@ export async function mountWorkspaceLegacy({
   let personalChat = "",
     personalOpen = false,
     personalOpening = false;
+  // Owner 29 Dec: on a wide screen it stands at the right of every page; enlarged it also takes the room of the page.
+  let agentPane = null,
+    agentWide = false;
+  function setAgentWide(on) {
+    if (agentWide === on) return;
+    agentWide = on;
+    agentPane?.widen(on);
+    tree?.paint();
+  }
+  function enlargePersonal(push) {
+    if (agentWide) {
+      if (!push) return;
+      if (history.state?.personal) return history.back();
+      const url = new URL(location.href);
+      url.searchParams.delete("personal");
+      history.replaceState(history.state, "", url);
+      return setAgentWide(false);
+    }
+    closeList();
+    const modal = !panel.hidden && history.state?.boardModal;
+    if (!panel.hidden) hidePanel();
+    if (push) {
+      const here = new URL(location.href);
+      here.searchParams.delete("doc");
+      here.searchParams.set("personal", "1");
+      here.hash = "";
+      history[modal ? "replaceState" : "pushState"](
+        { ...history.state, boardModal: false, personal: true },
+        "",
+        here,
+      );
+    }
+    setAgentWide(true);
+    agentPane.focus();
+  }
   let parallelChats = [],
     activeChat = "",
     activeChatData = null,
@@ -8161,6 +8200,7 @@ export async function mountWorkspaceLegacy({
     encodeURIComponent(id);
   /** `push`: a step of its own for Back. Pressed while it is open, the button returns to the page under it. */
   async function openPersonal({ push = true } = {}) {
+    if (agentPane?.on()) return enlargePersonal(push);
     if (personalOpen) {
       if (!push) return;
       if (history.state?.personal) history.back();
@@ -8196,7 +8236,9 @@ export async function mountWorkspaceLegacy({
       syncProjectChat();
       tree?.paint();
       if (!wideLayout.matches) showProjectDetails("chat");
-      personalScreen.focus();
+      // The pane opens with the page and leaves the keyboard where it is.
+      if (FRAMED) requestAnimationFrame(followLatest);
+      else personalScreen.focus();
     } catch (error) {
       personalScreen.fail(error.message);
     }
@@ -8235,7 +8277,7 @@ export async function mountWorkspaceLegacy({
         ? projectDetail
         : "overview";
   // Owner 26 Dec: on a wide screen the chat is a pane of its own beside the tabs, so no tab hides it.
-  const wideLayout = matchMedia("(min-width:1200px)");
+  const wideLayout = matchMedia(chatBeside());
   /** What the tabs show. Beside an open chat that is the item's first tab: a card's check, otherwise the overview. */
   function shownPane() {
     const pane = TASK_BOARD ? paneName() : fitPane(paneName());
@@ -8247,6 +8289,7 @@ export async function mountWorkspaceLegacy({
   /** The open tab comes back after a reload, with Back, and on the next visit. */
   function keepPane() {
     history.replaceState({ ...history.state, pane: paneName() }, "");
+    if (FRAMED) return;
     try {
       localStorage.setItem(
         MOBILE_PANE_KEY,
@@ -14273,7 +14316,9 @@ export async function mountWorkspaceLegacy({
     const personal = url.searchParams.get("personal") === "1",
       item = ["ray", "project", "card"].every((key) => now[key] === next[key]);
     // Closing a window over the personal agent leaves its conversation running.
-    if (personal && item && personalOpen) return;
+    if (personal && item && (personalOpen || agentWide)) return;
+    // Back in its own pane; the page beside it was only hidden.
+    if (!personal && item && agentWide) setAgentWide(false);
     // Forward opens the Result window again.
     const result =
       history.state?.boardModal && url.searchParams.get("pane") === "result"
@@ -14282,7 +14327,7 @@ export async function mountWorkspaceLegacy({
     if (
       same &&
       pane === paneName() &&
-      personal === (personalOpen || personalOpening)
+      personal === (personalOpen || personalOpening || agentWide)
     ) {
       if (result) askResult(result);
       return;
@@ -14302,6 +14347,7 @@ export async function mountWorkspaceLegacy({
     composerState().text = chatText.value;
     composerKept = true;
     personalOpen = personalOpening = false;
+    setAgentWide(false);
     const now = place(),
       same = ["ray", "project", "card"].every((key) => now[key] === next[key]),
       modal = !panel.hidden;
@@ -18855,22 +18901,27 @@ export async function mountWorkspaceLegacy({
     }
   };
 
-  const assignments = watchAssignments(RAY, (id) =>
-    openDecision(RAY, id, false, false, true),
-  );
+  const assignments = FRAMED
+    ? { follow() {} }
+    : watchAssignments(RAY, (id) => openDecision(RAY, id, false, false, true));
+  /** Opens an address as a step of its own, on the page beside the personal agent. */
+  const goTo = (href) => {
+    history.pushState({ pane: "chat" }, "", href);
+    dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+  };
   const notices =
     access || TASK_BOARD || window.__arpehMe?.projectId
       ? null
       : watchNotices({
-          openLink(href) {
-            history.pushState({ pane: "chat" }, "", href);
-            dispatchEvent(
-              new PopStateEvent("popstate", { state: history.state }),
-            );
-          },
-          openDecision: (ray, id) => openDecision(ray, id, false, false, true),
+          openLink: (href) =>
+            FRAMED ? window.parent.__arpehPage?.go(href) : goTo(href),
+          openDecision: (ray, id) =>
+            FRAMED
+              ? window.parent.__arpehPage?.decision(ray, id)
+              : openDecision(ray, id, false, false, true),
+          silent: FRAMED,
           post: projectAction,
-          talking: () => conversation.on(),
+          talking: () => conversation.on() || !!agentPane?.talking(),
           chat: () =>
             personalOpen || !activeChat ? "" : RAY + "/" + activeChat,
           changed: () => tree?.paint(),
@@ -19037,7 +19088,7 @@ export async function mountWorkspaceLegacy({
       }
     }, 250);
   })();
-  if (notifyBell) startTurnNotices();
+  if (notifyBell && !FRAMED) startTurnNotices();
 
   const oldLibrary = {
     "#project-documents": "docs",
@@ -19057,18 +19108,103 @@ export async function mountWorkspaceLegacy({
       needs: () =>
         allQuestions.reduce((sum, group) => sum + group.questions.length, 0),
       openNeeds: () => openList("needs"),
-      go: (next) => openPlace(next),
+      go: (next) => openPlace(next, { pane: firstPane(next) }),
       near: (next) => void prefetch(next),
       personal: () =>
-        access || window.__arpehMe?.projectId ? null : personalOpen,
+        access || window.__arpehMe?.projectId
+          ? null
+          : personalOpen || agentWide,
       openPersonal: () => void openPersonal(),
       notices: () => notices?.unseen() ?? 0,
       reading: () => !personalOpen && chatOnScreen(activeChat),
     });
+  /** Beside the personal agent a workspace or project opens as its page, unless its chat has something new. */
+  function firstPane(next) {
+    if (!agentPane?.on() || next.card || next.topic) return "chat";
+    const home = treeList.find((item) => item.ray === next.ray),
+      row = next.project
+        ? home?.projects.find((item) => item.id === next.project)
+        : home;
+    return row?.unread ? "chat" : "overview";
+  }
+  if (treeHost && !TASK_BOARD && !window.__arpehMe?.projectId) {
+    // A link pressed in the pane is pressed again here, so it opens as it would from a chat of this page.
+    const relay = document.createElement("span");
+    relay.hidden = true;
+    document.body.append(relay);
+    relay.addEventListener("click", openReplyLink);
+    window.__arpehPage = {
+      open(link) {
+        const copy = document.importNode(link, true);
+        copy.removeAttribute("id");
+        relay.replaceChildren(copy);
+        copy.click();
+      },
+      go: goTo,
+      decision: (ray, id) => openDecision(ray, id, false, false, true),
+    };
+    agentPane = mountPersonalPane({
+      address: () =>
+        "/board/p/" + encodeURIComponent(RAY) + "?personal=1&beside=1",
+      changed(on) {
+        if (on && (personalOpen || personalOpening)) {
+          const url = new URL(location.href);
+          url.searchParams.delete("personal");
+          history.replaceState({ ...history.state, personal: false }, "", url);
+          openPlace(place(), { push: false, pane: paneName() });
+        } else if (!on && agentWide) {
+          setAgentWide(false);
+          void openPersonal({ push: false });
+        }
+      },
+    });
+    const listen = dictation.toggle;
+    dictation.toggle = (...args) => {
+      agentPane.quiet();
+      return listen.apply(dictation, args);
+    };
+  } else document.getElementById("personal-pane")?.remove();
+  if (FRAMED) {
+    followPageLook();
+    window.__arpehPersonal = {
+      focus: () => personalScreen.focus(),
+      talking: () => conversation.on(),
+      stop: () => {
+        if (conversation.on()) conversation.stop("", "press");
+      },
+    };
+    document.addEventListener(
+      "click",
+      (e) => {
+        const link = e.target.closest?.("a[href]");
+        if (
+          !link ||
+          e.ctrlKey ||
+          e.metaKey ||
+          e.shiftKey ||
+          e.altKey ||
+          e.button ||
+          link.hasAttribute("download") ||
+          link.getAttribute("href").startsWith("#") ||
+          link.closest(".notice-row")
+        )
+          return;
+        const url = new URL(link.href);
+        if (link.target === "_blank" && url.origin !== location.origin) return;
+        if (url.pathname.includes("/chat-images/")) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        window.parent.__arpehPage?.open(link);
+      },
+      true,
+    );
+  }
   load(true);
-  tabs();
-  restoreWorkspaceChat();
-  loadDeliveryBoard();
+  if (!FRAMED) {
+    tabs();
+    restoreWorkspaceChat();
+    loadDeliveryBoard();
+  }
   setInterval(() => {
     if (VIEW === "docs" && !document.hidden) loadDocs();
   }, 15000);
@@ -19096,6 +19232,15 @@ export async function mountWorkspaceLegacy({
     loadChat();
     loadShared("workers");
     setInterval(whenShown(loadChat), 2000);
+  }
+  // The pane follows its own conversation only; the page around it asks for everything else.
+  if (FRAMED) {
+    const follow = whenShown(() => {
+      if (!parallelLoading) void loadParallelChat();
+    });
+    setInterval(follow, 2000);
+    document.addEventListener("visibilitychange", follow);
+    return;
   }
   loadTabFacts();
   setInterval(whenShown(loadTabFacts), 15000);
