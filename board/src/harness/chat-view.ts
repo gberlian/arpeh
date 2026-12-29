@@ -378,6 +378,10 @@ function derivedTitle(name: string, a: any): string {
         (a.project ? " · " + String(a.project) : "") +
         (a.text ? ": " + cut(a.text) : "")
       );
+    case "forward_find":
+      return "Look for a document or decision: " + cut(a.words);
+    case "forward":
+      return "Forward to " + cut(a.to);
     case "requests_sent":
       return "Look at the requests it sent";
     case "request_edit":

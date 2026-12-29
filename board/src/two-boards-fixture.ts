@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { withTeam } from "./shared-chat-fixture.ts";
 
-const plansOf = (dir: string) => path.join(dir, "home", "plans");
+export const plansOf = (dir: string) => path.join(dir, "home", "plans");
 function prepare(dir: string, away: boolean) {
   const root = path.join(dir, "workspaces"),
     team = path.join(root, "team", ".board"),

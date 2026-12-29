@@ -4,7 +4,8 @@ import {
   remoteWorkspaces,
   remoteWrite,
 } from "./harness/workspace-messages.ts";
-import type { Notices } from "./notice-types.ts";
+import type { Forward } from "./forwards.ts";
+import type { Forwardable, Notices } from "./notice-types.ts";
 import type { RemoteBoard } from "./remote-boards.ts";
 
 // "local" keeps two boards that know each other from asking in a circle.
@@ -96,4 +97,54 @@ export async function changeRemote(
     rest = rest.filter((id) => !ids.includes(id));
   }
   return rest.length ? { seen: rest } : undefined;
+}
+
+/** What the owner can pass on to people of the connected boards. A board that did not answer is named. */
+export async function forwardableAway(
+  boards: RemoteBoard[],
+  words: string,
+  workspace: string,
+) {
+  const away: string[] = [],
+    found = await Promise.all(
+      boards.map(async (board): Promise<Forwardable[]> => {
+        try {
+          const { found } = await remoteJson(
+            board.url,
+            ROUTE + "&" + new URLSearchParams({ find: words, workspace }),
+          );
+          if (!Array.isArray(found))
+            throw Error("it runs a version that cannot forward yet");
+          return found.map((row) => ({ ...row, board: board.name }));
+        } catch (error) {
+          away.push(
+            "The " +
+              board.name +
+              " board was not searched: " +
+              (error as Error).message +
+              ".",
+          );
+          return [];
+        }
+      }),
+    );
+  return { found: found.flat(), away };
+}
+
+/** Passes something on at the board that has its workspace, where the other person has their login. */
+export async function forwardAway(boards: RemoteBoard[], sent: Forward) {
+  for (const board of boards) {
+    if (!(await remoteWorkspaces(board)).includes(sent.ray)) continue;
+    const { forwarded } = await remoteWrite(board, sent.ray, ROUTE, {
+      forward: sent,
+    });
+    if (!forwarded)
+      throw Error("NOT FORWARDED: the " + board.name + " board refused it.");
+    return forwarded as { to: string; title: string };
+  }
+  throw Error(
+    "NOT FORWARDED: no board that can be reached now has the workspace " +
+      sent.ray +
+      ".",
+  );
 }

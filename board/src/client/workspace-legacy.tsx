@@ -19235,6 +19235,19 @@ export async function mountWorkspaceLegacy({
     );
     dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
   };
+  /** A forwarded document, in its own workspace when that is another one. */
+  const openForwarded = (ray, ref) => {
+    if (ray !== RAY)
+      openPlace(
+        {
+          ray,
+          project: /^(?:repo|artifact):([^/]+)/.exec(ref)?.[1] ?? "",
+          card: "",
+        },
+        { pane: "overview" },
+      );
+    void openSourceInPanel(ref);
+  };
   const notices =
     access || TASK_BOARD || window.__arpehMe?.projectId
       ? null
@@ -19245,6 +19258,10 @@ export async function mountWorkspaceLegacy({
             FRAMED
               ? window.parent.__arpehPage?.decision(ray, id)
               : openDecision(ray, id, false, false, true),
+          openDocument: (ray, ref) =>
+            FRAMED
+              ? window.parent.__arpehPage?.document(ray, ref)
+              : openForwarded(ray, ref),
           silent: FRAMED,
           post: projectAction,
           talking: () => conversation.on() || !!agentPane?.talking(),
@@ -19469,6 +19486,7 @@ export async function mountWorkspaceLegacy({
         copy.click();
       },
       go: goTo,
+      document: openForwarded,
       decision: (ray, id) => openDecision(ray, id, false, false, true),
     };
     agentPane = mountPersonalPane({

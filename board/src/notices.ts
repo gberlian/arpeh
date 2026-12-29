@@ -16,6 +16,7 @@ import { installDir, settings } from "./config.ts";
 import type { Notice } from "./notice-types.ts";
 import type { DecisionService } from "./decisions.ts";
 import { getBoardProject } from "./delivery-projects.ts";
+import { forward, forwardable, forwardsFor } from "./forwards.ts";
 import { authorIn, memberAuthor, memberName } from "./people.ts";
 import { projectNames } from "./projects.ts";
 import { remoteBoards } from "./remote-boards.ts";
@@ -26,7 +27,7 @@ export const NOTICES_ROUTE = "/api/personal/notices";
 const MOST = 200,
   ID = /^[a-z0-9][a-z0-9-]{0,80}$/i;
 
-type Place = { dir: string; root: string; accounts: TeamAccounts };
+export type Place = { dir: string; root: string; accounts: TeamAccounts };
 type Kept = {
   id: string;
   kind: "mention" | "message";
@@ -86,7 +87,7 @@ export function peopleOf(accounts: TeamAccounts, ray: string) {
       all.filter((other) => same(other.name, name)).length > 1 ? login : name,
   }));
 }
-function opens({ root, accounts }: Place, person: string) {
+export function opens({ root, accounts }: Place, person: string) {
   const all = projectNames(root);
   if (person === "owner") return all;
   const login = accounts.all().find((account) => account.id === person);
@@ -238,7 +239,7 @@ function messageAt(root: string, item: Kept) {
     saved && { id, project: chat.projectId, topic: !!chat.topic, ...saved }
   );
 }
-function titleOf(root: string, ray: string, project?: string) {
+export function titleOf(root: string, ray: string, project?: string) {
   try {
     if (project) return getBoardProject(root, ray, project).title;
   } catch {}
@@ -327,6 +328,7 @@ export function noticesFor(
       });
     }
   }
+  out.push(...forwardsFor(o, person, seen));
   out.sort((a, b) => b.at.localeCompare(a.at));
   const others = new Map<string, string>();
   for (const ray of mine)
@@ -409,10 +411,13 @@ export async function handleNotices(
     if (!trusted)
       return Response.json({ error: "Forbidden" }, { status: 403, headers });
     try {
-      const rest = await changeRemote(
-        await req.json().catch(() => null),
-        boards,
-      );
+      const body = await req.json().catch(() => null);
+      if (body?.forward)
+        return Response.json(
+          { forwarded: forward(o, person, body.forward) },
+          { headers },
+        );
+      const rest = await changeRemote(body, boards);
       if (rest !== undefined) changeNotices(o, person, rest);
     } catch (error) {
       return Response.json(
@@ -422,6 +427,14 @@ export async function handleNotices(
     }
   } else if (req.method !== "GET")
     return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
+  const find = asked.get("find");
+  if (find !== null)
+    return Response.json(
+      {
+        found: forwardable(o, person, find, asked.get("workspace") ?? ""),
+      },
+      { headers },
+    );
   const ray = asked.get("ray") ?? "",
     here = opens(o, person).includes(ray)
       ? peopleOf(accounts, ray)

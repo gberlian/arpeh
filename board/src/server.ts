@@ -1822,6 +1822,17 @@ async function serveBoard(
               decisions,
               checks,
             )) ?? new Response("not found", { status: 404 }));
+      // A teammate may answer in every workspace their login opens, so the page offers it there too.
+      if (
+        member &&
+        r.ok &&
+        u.searchParams.get("format") === "json" &&
+        mine.some(
+          (ray) =>
+            p === "/api/board/project/" + encodeURIComponent(ray) + "/decision",
+        )
+      )
+        r.headers.set("x-decision-token", decisions.issueToken());
     } else if (p === "/board/stats" && req.method === "GET") {
       const page = (await stats.get()).html;
       r = html(page.replace("<section>", () => voiceSection() + "<section>"));

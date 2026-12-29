@@ -2,7 +2,7 @@
 export type Notice = {
   /** The messages or the assignment it stands for; several messages of one chat are one notice. */
   ids: string[];
-  kind: "assigned" | "mention" | "message";
+  kind: "assigned" | "mention" | "message" | "forward";
   who: string;
   ray: string;
   project: string;
@@ -12,7 +12,22 @@ export type Notice = {
   href: string;
   chat?: string;
   decision?: string;
+  /** A forwarded document, as document links name it. */
+  doc?: string;
+  /** What the person who forwarded it said with it. */
+  note?: string;
   /** The connected board it comes from; its href is then a full address. */
+  board?: string;
+};
+/** A document or decision that can be passed on, and the people who can get it. */
+export type Forwardable = {
+  kind: "document" | "decision";
+  title: string;
+  ref: string;
+  ray: string;
+  project: string;
+  at: string;
+  to: string[];
   board?: string;
 };
 export type Notices = {

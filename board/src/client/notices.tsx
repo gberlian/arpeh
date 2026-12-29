@@ -11,11 +11,15 @@ const ADDRESS = "/api/personal/notices",
 const title = (n: Notice) =>
   n.kind === "assigned"
     ? (n.who || "Someone") + " assigned you a decision"
-    : n.kind === "mention"
-      ? n.who + " mentioned you"
-      : n.ids.length > 1
-        ? n.who + ": " + n.ids.length + " messages"
-        : n.who + " wrote";
+    : n.kind === "forward"
+      ? (n.who || "Someone") +
+        " forwarded you a " +
+        (n.decision ? "decision" : "document")
+      : n.kind === "mention"
+        ? n.who + " mentioned you"
+        : n.ids.length > 1
+          ? n.who + ": " + n.ids.length + " messages"
+          : n.who + " wrote";
 const where = (n: Notice) =>
   [n.board, n.ray, n.project].filter(Boolean).join(" / ");
 const when = (at: string) =>
@@ -33,6 +37,7 @@ export function watchNotices(o: {
   /** Shown here, but another part of the window already makes the sounds. */
   silent?: boolean;
   openDecision(ray: string, id: string): void;
+  openDocument(ray: string, ref: string): void;
   post(url: string, body: object): Promise<any>;
   /** A spoken conversation is going on: nothing may sound into it. */
   talking(): boolean;
@@ -69,6 +74,7 @@ export function watchNotices(o: {
     if (!n.seen) see(n.ids);
     dialog?.close();
     if (n.decision) o.openDecision(n.ray, n.decision);
+    else if (n.doc) o.openDocument(n.ray, n.doc);
     else o.openLink(n.href);
   }
   const row = (n: Notice) => (
@@ -83,6 +89,7 @@ export function watchNotices(o: {
         {[where(n), when(n.at)].filter(Boolean).join(" · ")}
       </small>
       <span data-no-translate="">{n.text}</span>
+      {n.note ? <span data-no-translate="">{"“" + n.note + "”"}</span> : null}
     </a>
   );
   function paint() {

@@ -267,7 +267,7 @@ A task takes along the files it names. The receiving chat, also one on a connect
 
 A file added on the voice screen waits there and goes with the next spoken words. The window to choose a file does not end the conversation, although it covers the page on a phone. Spoken words that come with a file go to the regular agent, because the quick one cannot open files.
 
-The personal agent also shows notifications: a decision assigned to the person, their name after an @ in a message, and messages in chats and of teammates they follow. Whoever writes in a chat follows it until they stop. The message is sent first and the others are told afterwards, without a model:
+The personal agent also shows notifications: a decision assigned to the person, a document or decision forwarded to them, their name after an @ in a message, and messages in chats and of teammates they follow. Whoever writes in a chat follows it until they stop. The message is sent first and the others are told afterwards, without a model:
 
 ![[../../board/src/notices.ts#tell]]
 
@@ -278,6 +278,22 @@ Only the place of a message is kept. Its words, and whether the person may still
 The owner also sees the notifications of a connected board, and what is marked as seen here is marked there:
 
 ![[../../board/src/remote-notices.ts#withRemote]]
+
+Asked to forward a document or a decision to a teammate, the personal agent looks for it by the words of its title and passes on a reference. Only sentences the person wrote can start it or go along as a note:
+
+![[../../board/src/forwards.ts#forwardable]]
+
+![[../../board/src/forwards.ts#forward]]
+
+It gives nobody new access. What the reference names, and whether the teammate may open it, are looked up each time their notifications are shown, so the notification goes when the document is deleted or their access ends:
+
+![[../../board/src/forwards.ts#lookUp]]
+
+![[../../board/src/forwards.ts#forwardsFor]]
+
+The owner can also forward what is on a connected board to people with a login there:
+
+![[../../board/src/remote-notices.ts#forwardAway]]
 
 On a screen of 1200 pixels or more it stands at the right of every page. It is a page of its own in a frame, so its conversation, draft and voice go on while the page beside it changes, and a link in it opens on that page:
 
