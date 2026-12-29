@@ -7,7 +7,7 @@ import path from "node:path";
 import { projectPage, projectsPage } from "./projects-page.ts";
 
 import { buildBoardClients } from "./client-entry.ts";
-import { agentFrame } from "./personal-agent-fixture.ts";
+import { messageBox } from "./personal-agent-fixture.ts";
 import { readingHtml } from "./doc-book.ts";
 const clientBundles = buildBoardClients();
 
@@ -245,7 +245,9 @@ async function withPage(
           r.method() !== "HEAD" &&
           !/\/(source|doc|turns)\b/.test(u) &&
           !(/\/context$/.test(u) && (r.postData() || "{}") === "{}") &&
-          !u.includes("token")
+          !u.includes("token") &&
+          // Opens the personal conversation; no message goes with it.
+          new URL(u).pathname !== "/api/personal"
         )
           return r.respond({
             status: 400,
@@ -328,29 +330,6 @@ async function withPage(
   } finally {
     await browser.close();
   }
-}
-
-/** The only message box: the personal agent's, in the pane at the right. */
-async function messageBox(page: any) {
-  await page.waitForSelector("#personal-pane iframe", {
-    visible: true,
-    timeout: 20000,
-  });
-  for (let i = 0; i < 100 && !agentFrame(page); i++) await sleep(100);
-  const agent = agentFrame(page)!;
-  await agent.waitForSelector("#chat-text", { visible: true, timeout: 20000 });
-  // Until its own conversation is open, the pane may still swap the draft.
-  await agent.waitForFunction(
-    async () => {
-      const chat =
-        document.querySelector<HTMLElement>("#parallel-model")?.dataset.chat;
-      if (!chat) return false;
-      const answer = await fetch("/api/personal/chats/" + chat);
-      return answer.ok && Array.isArray((await answer.json()).turns);
-    },
-    { timeout: 20000, polling: 500 },
-  );
-  return agent;
 }
 
 /** A project's earlier messages stand behind its Messages link. */
@@ -1281,9 +1260,14 @@ test("switches subscription in place and keeps the draft and explicit thinking c
       expect(await page.evaluate("window.savingBlink")).toBeUndefined();
       expect(
         await agent.evaluate(
-          'Array.from(document.querySelector(".compose-bar").children).filter(e => !e.hidden).slice(-3).map(e => e.id)',
+          'Array.from(document.querySelector(".compose-bar").children).filter(e => !e.hidden).slice(-4).map(e => e.id)',
         ),
-      ).toEqual(["chat-attach-image", "chat-dictate", "chat-send"]);
+      ).toEqual([
+        "chat-attach-image",
+        "chat-dictate",
+        "chat-talk",
+        "chat-send",
+      ]);
     });
   } finally {
     intercept = null;

@@ -39,3 +39,25 @@ export async function personalAgent(
   await agent.locator("[data-personal-view=" + view + "]").click();
   return agent;
 }
+
+/** The only message box of a wide page: the personal agent's, in the pane at the right, once its conversation is open. */
+export async function messageBox(page: Page): Promise<Frame> {
+  await page.waitForSelector("#personal-pane iframe", {
+    visible: true,
+    timeout: 20000,
+  });
+  for (let i = 0; i < 100 && !agentFrame(page); i++) await Bun.sleep(100);
+  const agent = agentFrame(page)!;
+  await agent.waitForFunction(
+    async () => {
+      const chat =
+        document.querySelector<HTMLElement>("#parallel-model")?.dataset.chat;
+      return !!chat && (await fetch("/api/personal/chats/" + chat)).ok;
+    },
+    { timeout: 20000, polling: 300 },
+  );
+  // With a voice service the pane opens on Voice, which has no message box.
+  await agent.locator("[data-personal-view=text]").click();
+  await agent.waitForSelector("#chat-text", { visible: true, timeout: 20000 });
+  return agent;
+}

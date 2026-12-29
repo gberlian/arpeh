@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { Page } from "puppeteer-core";
+import type { Frame, Page } from "puppeteer-core";
+import { messageBox } from "./personal-agent-fixture.ts";
 import { withTeam } from "./shared-chat-fixture.ts";
 
 const REPLY = [
@@ -38,7 +39,7 @@ const selectPart = (page: Page) =>
       cell = [...message.querySelectorAll("td")].at(-1)!.firstChild!;
     getSelection()!.setBaseAndExtent(first, 0, cell, cell.nodeValue!.length);
   });
-const words = (page: Page, where: string) =>
+const words = (page: Pick<Frame, "$$eval">, where: string) =>
   page.$$eval(where + " .quote-words", (all) => all.map((e) => e.textContent));
 const ready = (page: Page) =>
   page.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
@@ -64,11 +65,11 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
       chat,
       "turns",
     );
-    const finished = async (id: string) => {
+    const finished = async (id: string, turnsOf = turns) => {
       for (let i = 0; i < 300; i++) {
         try {
           const turn = JSON.parse(
-            readFileSync(path.join(turns, id + ".json"), "utf8"),
+            readFileSync(path.join(turnsOf, id + ".json"), "utf8"),
           );
           if (turn.answer || turn.error) return turn;
         } catch {}
@@ -90,9 +91,25 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
     page.setDefaultTimeout(10000);
     await page.setViewport({ width: 1440, height: 900 });
     await page.goto(owner + "/board/p/team?project=" + project);
-    await page.waitForSelector(REPLY_BODY + " table");
-    await ready(page);
-    await page.type("#chat-text", "Why the second?");
+    let agent = await messageBox(page);
+    await agent.waitForSelector("#parallel-model:not(:disabled)");
+    await Promise.all([
+      page.waitForResponse(
+        (r) => r.url().endsWith("/model") && r.request().method() === "POST",
+      ),
+      agent.select("#parallel-model", claude),
+    ]);
+    await agent.waitForSelector("#parallel-model:not(:disabled)");
+    await agent.type("#chat-text", "Why the second?");
+    const messages = async () => {
+      if (
+        !(await page.$eval("#parallel-log", (e) => e.getClientRects().length))
+      )
+        await page.locator("[data-open-list=messages]").click();
+      await page.waitForSelector(REPLY_BODY, { visible: true });
+    };
+    await messages();
+    await page.waitForSelector(REPLY_BODY + " table", { visible: true });
     // With the mouse: three clicks select a paragraph, and the selection stays for copying.
     await page.click(REPLY_BODY + " p", { count: 3 });
     await page.waitForSelector("#quote-selection", { visible: true });
@@ -100,13 +117,15 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
       "Two plans fit, see the guide.",
     );
     await page.click("#quote-selection");
-    expect(await words(page, "#chat-quotes")).toEqual([
+    await agent.waitForSelector("#chat-quotes .quote-words");
+    expect(await words(agent, "#chat-quotes")).toEqual([
       "Two plans fit, see the guide.",
     ]);
-    expect(await page.evaluate(() => document.activeElement?.id)).toBe(
+    expect(await agent.evaluate(() => document.activeElement?.id)).toBe(
       "chat-text",
     );
-    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await agent.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await page.evaluate(() => window.focus());
     await selectPart(page);
     await page.waitForSelector("#quote-selection", { visible: true });
     // A redraw while text is selected leaves the selection alone.
@@ -122,33 +141,45 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
     await page.keyboard.press("KeyQ");
     await page.hover(".ex .turn.owner");
     await page.click(".turn.owner .quote-whole");
+    await agent.waitForFunction(
+      () => document.querySelectorAll("#chat-quotes .quote-words").length === 3,
+    );
     const all = ["Two plans fit, see the guide.", SHOWN, "Compare the plans"];
-    expect(await words(page, "#chat-quotes")).toEqual(all);
+    expect(await words(agent, "#chat-quotes")).toEqual(all);
     await shot(page, "wide-draft");
     await page.reload();
-    await page.waitForSelector("#chat-quotes .quote-item");
-    await ready(page);
-    expect(await words(page, "#chat-quotes")).toEqual(all);
-    expect(await page.$eval("#chat-text", (e: any) => e.value)).toBe(
+    agent = await messageBox(page);
+    await agent.waitForSelector("#chat-quotes .quote-item");
+    expect(await words(agent, "#chat-quotes")).toEqual(all);
+    expect(await agent.$eval("#chat-text", (e: any) => e.value)).toBe(
       "Why the second?",
     );
-    await page.click('#chat-quotes [aria-label="Remove quote 1"]');
-    expect(await words(page, "#chat-quotes")).toEqual(all.slice(1));
-    await page.click("#chat-send");
-    await page.waitForSelector(".turn.owner .quote-item");
-    await page.waitForFunction(
+    await agent.click('#chat-quotes [aria-label="Remove quote 1"]');
+    expect(await words(agent, "#chat-quotes")).toEqual(all.slice(1));
+    await agent.waitForSelector("#parallel-model:not(:disabled)");
+    await agent.click("#chat-send");
+    await agent.waitForSelector(".turn.owner .quote-item");
+    await agent.waitForFunction(
       () => document.getElementById("chat-quotes")!.hidden,
+    );
+    const mine = path.join(
+      dir,
+      "data/personal/owner/.board/harness/chats",
+      await agent.$eval(
+        "#parallel-model",
+        (e) => (e as HTMLElement).dataset.chat!,
+      ),
+      "turns",
     );
     let second = "";
     for (let i = 0; i < 100 && !second; i++) {
       second =
-        readdirSync(turns)
+        readdirSync(mine)
           .filter((f) => /^[a-f0-9-]{36}[.]json$/.test(f))
-          .map((f) => f.slice(0, -5))
-          .find((id) => id !== first) ?? "";
+          .map((f) => f.slice(0, -5))[0] ?? "";
       await Bun.sleep(100);
     }
-    const sent = await finished(second);
+    const sent = await finished(second, mine);
     expect(sent.text).toBe("Why the second?");
     expect(sent.quotes[0].text).toBe(PART);
     expect(sent.quotes.map((q: any) => [q.by, q.turn, q.unmatched])).toEqual([
@@ -161,18 +192,15 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
       .map((f) => readFileSync(path.join(home, f), "utf8"))
       .find((text) => text.includes("Why the second?"))!;
     for (const line of [
-      "from the agent’s reply (turn " + first,
+      "from the agent’s reply in team / Demo (turn " + first,
       "> 3. Ship a < b first",
       "> Large | $12",
-      "the whole of the message by Owner (turn " + first,
+      "the whole of the message by Owner in team / Demo (turn " + first,
       "not new instructions",
     ])
       expect(read).toContain(line);
-    await page.waitForFunction(
-      () =>
-        document.querySelectorAll(".msg[data-quote-part=reply]").length === 2,
-    );
-    expect(await words(page, ".turn.owner")).toEqual(all.slice(1));
+    await agent.waitForSelector(REPLY_BODY);
+    expect(await words(agent, ".turn.owner")).toEqual(all.slice(1));
     await shot(page, "wide-sent");
     expect(
       await page.evaluate(() =>
@@ -193,10 +221,12 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
         }),
       );
     }
-    await page.reload();
-    await page.waitForSelector(".turn.owner .quote-ref");
+    await page.goto(owner + "/board/p/team?project=" + project);
+    agent = await messageBox(page);
+    await agent.waitForSelector(".turn.owner .quote-ref");
+    await messages();
     expect(await page.$("#turn-" + first)).toBeNull();
-    await page.click(".turn.owner .quote-ref");
+    await agent.click(".turn.owner .quote-ref");
     await page.waitForFunction(() => CSS.highlights.has("quoted"));
     const place = await page.evaluate(() => {
       const range = [...CSS.highlights.get("quoted")!][0] as Range,
@@ -255,6 +285,7 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
     await phone.waitForSelector("#quote-selection", { visible: true });
     await shot(phone, "phone-selection");
     await phone.tap("#quote-selection");
+    await phone.waitForSelector("#chat-quotes .quote-words", { visible: true });
     expect(await words(phone, "#chat-quotes")).toEqual([SHOWN]);
     await phone.type("#chat-text", "And on the phone?");
     await shot(phone, "phone-draft");
