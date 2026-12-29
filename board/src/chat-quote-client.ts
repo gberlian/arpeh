@@ -33,7 +33,7 @@ export const CHAT_QUOTE_CSS = `
 .turn .quote-whole { margin:0 0 0 8px; padding:0; border:0; background:none; color:var(--mute); font:inherit; font-weight:400; text-decoration:underline; cursor:pointer; opacity:0; }
 .agent-turn-activity .quote-whole { margin:0; font-size:13px; }
 .ex:hover .quote-whole, .quote-whole:focus-visible { opacity:1; }
-.chat:has(#chat-compose[hidden]) .quote-whole { display:none; }
+body:not(.one-chat) .chat:has(#chat-compose[hidden]) .quote-whole { display:none; }
 #quote-actions { position:fixed; z-index:40; display:flex; gap:6px; }
 #quote-actions > button { min-height:32px; white-space:nowrap; padding:4px 14px; border:0; border-radius:16px; background:var(--text); color:var(--ink); font-size:13px; font-weight:600; cursor:pointer; box-shadow:0 2px 10px rgb(0 0 0 / .3); }
 #quote-actions[hidden], #quote-actions > [hidden] { display:none; }

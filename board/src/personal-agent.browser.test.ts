@@ -30,10 +30,10 @@ test("the personal agent opens over the page, keeps its own words and is another
       // Typed only once the project's own chat is open; before that the box takes no words.
       await page.waitForSelector("[data-tree-personal]", { visible: true });
       await page.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
-      await page.type("#chat-text", "for the project");
+      // The project's page has no message box of its own.
       expect(
-        await page.$eval("#chat-text", (e) => (e as HTMLTextAreaElement).value),
-      ).toBe("for the project");
+        await page.$eval("#chat-compose", (e) => e.getClientRects().length),
+      ).toBe(0);
       const address = page.url(),
         words = () =>
           page.$eval("#chat-text", (e) => (e as HTMLTextAreaElement).value),
@@ -76,7 +76,8 @@ test("the personal agent opens over the page, keeps its own words and is another
       await page.type("#chat-text", "for the personal agent");
       await page.click("[data-tree-personal]");
       await titled("Personal agent", false);
-      expect(await words()).toBe("for the project");
+      // Words for the personal agent stay with it.
+      expect(await words()).toBe("");
       await page.click('a[data-tree="team"]');
       await Bun.sleep(600);
       await page.click("[data-tree-personal]");

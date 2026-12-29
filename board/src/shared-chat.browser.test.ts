@@ -218,8 +218,10 @@ test(
           { waitUntil: "domcontentloaded" },
         );
         await tab.waitForSelector("#parallel-log .turn-by");
-        await tab.click("[data-project-detail=chat]");
-        await tab.waitForSelector("#parallel-model:not(:disabled)");
+        await tab.locator("[data-open-list=messages]").click();
+        await tab.waitForSelector("#parallel-model:not(:disabled)", {
+          visible: true,
+        });
         await tab.evaluate(() => {
           document.getElementById("pick-name")!.textContent =
             "Velenie International Development Workspace";
@@ -232,14 +234,7 @@ test(
           await tab.setViewport({ width, height: width === 320 ? 668 : 812 });
           await tab.waitForSelector(summary, { visible: true });
           const layout = await tab.evaluate(() => {
-            const row = document.getElementById("project-detail-tabs")!,
-              top = document
-                .querySelector(".project-top")!
-                .getBoundingClientRect();
-            const shown = [...row.querySelectorAll("button")].filter(
-                (b) => b.getClientRects().length,
-              ),
-              // The link around the name cuts a long one with an ellipsis, so the link is what has to fit.
+            const // The link around the name cuts a long one with an ellipsis, so the link is what has to fit.
               name = document
                 .getElementById("pick-name")!
                 .closest(".workspace-home-link")!
@@ -247,11 +242,6 @@ test(
             return {
               fits:
                 name.width > 12 && name.left >= 0 && name.right <= innerWidth,
-              under: Math.abs(row.getBoundingClientRect().top - top.bottom) < 2,
-              first: shown.slice(0, 3).map((b) => b.firstChild!.textContent),
-              selected: shown
-                .filter((b) => b.getAttribute("aria-pressed") === "true")
-                .map((b) => b.firstChild!.textContent),
               switches: document.querySelectorAll(".project-top [aria-pressed]")
                 .length,
               overflow: document.documentElement.scrollWidth > innerWidth,
@@ -269,9 +259,6 @@ test(
           await capture(tab, kind + "-" + width);
           expect(layout).toEqual({
             fits: true,
-            under: true,
-            first: ["Chat", "Page"],
-            selected: ["Chat"],
             switches: 0,
             overflow: false,
             filters: 0,
@@ -294,121 +281,38 @@ test(
           await showMessages(tab, "");
           expect(await labels()).toEqual(["Ann"]);
         }
-        const board = "[data-project-board]",
-          detail = (name: string) => `[data-project-detail=${name}]`;
+        // The messages are there to read; Back returns to the page, at every width.
+        const panes = () =>
+          tab.evaluate(() => ({
+            shown: [
+              ".main-pane",
+              "#parallel-log",
+              "#chat-compose",
+              "#project-detail-tabs",
+            ].filter((s) => document.querySelector(s)!.getClientRects().length),
+            overflow: document.documentElement.scrollWidth > innerWidth,
+          }));
         for (const [width, height] of [
           [390, 844],
           [320, 568],
+          [1920, 720],
         ] as const) {
           await tab.setViewport({ width, height });
-          await tab.click(detail("chat"));
-          await tab.waitForSelector("#chat-text", { visible: true });
-          await tab.$eval("#chat-text", (e) => {
-            (e as HTMLTextAreaElement).value = "";
+          await tab.waitForSelector("#parallel-log", { visible: true });
+          expect(await panes()).toEqual({
+            shown: ["#parallel-log"],
+            overflow: false,
           });
-          await tab.type("#chat-text", "Unsent draft");
-          const tops = new Set<number>();
-          for (const [tabName, content] of [
-            [board, ".main-pane"],
-            [detail("chat"), "#parallel-log"],
-            [board, ".main-pane"],
-          ] as const) {
-            await tab.click(tabName);
-            await tab.waitForSelector(content, { visible: true });
-            const now = await tab.evaluate(
-              ([name, box]) => {
-                document.querySelector(box)!.scrollTop = 400;
-                window.scrollTo(0, 400);
-                const row = document
-                    .getElementById("project-detail-tabs")!
-                    .getBoundingClientRect(),
-                  on = document.querySelector(name)!,
-                  r = on.getBoundingClientRect();
-                return {
-                  top: Math.round(row.top),
-                  only:
-                    document.querySelectorAll(
-                      "#project-detail-tabs [aria-pressed=true]",
-                    ).length === 1 &&
-                    on.getAttribute("aria-pressed") === "true",
-                  inRow: r.left >= row.left - 1 && r.right <= row.right + 1,
-                  overflow: document.documentElement.scrollWidth > innerWidth,
-                  panes: [".main-pane", ".chat"].filter(
-                    (s) =>
-                      (
-                        document.querySelector(s) as HTMLElement
-                      ).getClientRects().length,
-                  ),
-                };
-              },
-              [tabName, content] as const,
-            );
-            tops.add(now.top);
-            expect(now).toEqual({
-              top: now.top,
-              only: true,
-              inRow: true,
-              overflow: false,
-              panes: [tabName === board ? ".main-pane" : ".chat"],
-            });
-            await capture(
-              tab,
-              kind +
-                "-" +
-                width +
-                "-" +
-                (tabName === board ? "board" : tabName.slice(21, -1)),
-            );
-          }
-          expect(tops.size).toBe(1);
-          expect(
-            await tab.$eval(
-              "#chat-text",
-              (e) => (e as HTMLTextAreaElement).value,
-            ),
-          ).toBe("Unsent draft");
+          await capture(tab, kind + "-messages-" + width);
+          await tab.evaluate(() => history.back());
+          await tab.waitForSelector(".main-pane", { visible: true });
+          expect(await panes()).toEqual({
+            shown: [".main-pane"],
+            overflow: false,
+          });
+          await tab.locator("[data-open-list=messages]").click();
         }
-        // The last tab side chosen comes back after a reload.
-        await tab.reload({ waitUntil: "domcontentloaded" });
-        await tab.waitForSelector(board + "[aria-pressed=true]", {
-          visible: true,
-        });
-        await tab.click(detail("chat"));
-        await tab.waitForSelector("#parallel-log", { visible: true });
-        await tab.reload({ waitUntil: "domcontentloaded" });
-        await tab.waitForSelector(detail("chat") + "[aria-pressed=true]", {
-          visible: true,
-        });
-        await tab.waitForSelector("#parallel-log .turn-by");
-        // On a wide screen the chat is a pane of its own beside the page, so there is no switch.
-        await tab.setViewport({ width: 1920, height: 720 });
-        await tab.waitForSelector("[data-project-detail=chat]", {
-          hidden: true,
-        });
-        expect(
-          await tab.$eval(
-            "#parallel-meta",
-            (e) => (e as HTMLElement).offsetHeight,
-          ),
-        ).toBe(0);
-        expect(
-          await tab.$eval(
-            "[data-project-board]",
-            (e) => e.getClientRects().length,
-          ),
-        ).toBe(0);
-        await tab.waitForFunction(() =>
-          document
-            .getElementById("project-detail-tabs")!
-            .previousElementSibling?.classList.contains("project-top"),
-        );
-        expect(
-          await tab.evaluate(() =>
-            [".main-pane", ".chat"].filter(
-              (s) => document.querySelector(s)!.getClientRects().length,
-            ),
-          ),
-        ).toEqual([".main-pane", ".chat"]);
+        await tab.waitForSelector("#parallel-log .turn-by", { visible: true });
         await showMessages(tab, "all");
         expect(await labels()).toEqual(["Ann", "Bob"]);
         await capture(tab, kind + "-desktop");

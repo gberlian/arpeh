@@ -24,6 +24,7 @@ export const DELIVERY_BOARD_CSS = `
 :is(#workspace-brief,.delivery-project,#pick-menu,.task-detail) .inline-value:hover { background:var(--row); text-decoration:underline; text-decoration-style:dotted; text-underline-offset:3px; }
 :is(#workspace-brief,.delivery-project) .inline-value[data-empty] { color:var(--mute); font-weight:400; }
 .inline-input { display:block; width:100%; min-width:0; color:inherit; font:inherit; background:var(--ink); border:1px solid var(--rule); border-radius:4px; padding:4px 6px; }
+.inline-value { -webkit-user-select:text; user-select:text; }
 .inline-brief output { display:block; font-size:14px; }
 .inline-brief output:empty { display:none; }
 .delivery-nav-actions [data-new-delivery] { white-space:nowrap; padding-inline:10px; }
@@ -469,17 +470,26 @@ details.earlier > summary:hover { color:var(--text); }
 }
 @media (max-width:900px) and (prefers-reduced-motion:reduce) { .board-shell.tree-open > .board-tree { transition:none; } }
 /* Owner 26 Dec: on a wide screen the chat is a third pane beside the tabs, and its edge can be dragged. */
-/* Owner 29 Dec: the personal agent stands at the right, so an item has its chat beside its page only where both fit. */
-@media (min-width:1700px) {
-  .delivery-layout.proj { display:grid !important; grid-template-columns:minmax(0,1fr) clamp(340px,var(--chatw,42%),calc(100% - 400px)) !important; grid-template-rows:minmax(0,1fr); }
-  .delivery-layout.proj > .chat { display:flex; min-height:0; border-left:1px solid var(--rule); }
-  .delivery-layout.agents-view:not(.details-view) .main-pane { display:block; }
-  body.workspace-view .delivery-layout.agents-view:not(.details-view) .workspace-intro { display:block; }
-  .delivery-layout .chat-resize { display:block; touch-action:none; }
-  .delivery-layout .chat-resize::after { content:""; position:absolute; top:calc(50% - 20px); left:3px; height:40px; width:3px; border-radius:2px; background:var(--mute); opacity:.6; }
-  .delivery-layout .chat-resize:is(:hover,:focus-visible,.on)::after { background:var(--text); opacity:1; }
-}
-@media (min-width:1200px) and (max-width:1699.98px) { body[data-project-account] {
+/* Owner 29 Dec: people write only to their personal agent. A requirement is one scrolling page with its own messages under it;
+   a project's artifact fills the page under its purpose and links. */
+body.one-chat .delivery-layout .project-detail-tabs { display:none; }
+body.one-chat .delivery-layout.card-page:not(.personal-view) { display:block !important; overflow:auto; }
+.one-chat .card-page:not(.personal-view) > .left-pane { display:contents; }
+.one-chat .card-page:not(.personal-view) .project-top { position:sticky; top:0; z-index:6; background:var(--row); }
+.one-chat .card-page:not(.personal-view) .project-details { height:auto; max-height:none; overflow:visible; }
+.one-chat .delivery-layout.card-page:not(.personal-view) > .chat { display:flex; flex-direction:column; height:auto !important; border-top:1px solid var(--rule); }
+.one-chat .card-page:not(.personal-view) .agent-bar { order:-1; }
+.one-chat .delivery-layout.card-page.no-chat:not(.personal-view) > .chat { display:none; }
+.one-chat .card-page .ex { scroll-margin-top:60px; }
+.one-chat .card-page .artifact-page { height:auto; } .one-chat .card-page .artifact-page iframe { flex:none; height:max(420px,calc(100dvh - 170px)); }
+/* The newest message stands first, right under the requirement. */
+.one-chat .card-page:not(.personal-view) #parallel-log:not([hidden]) { display:flex; flex-direction:column-reverse; justify-content:flex-end; flex:none; height:auto; max-height:none; overflow:visible; }
+.one-chat .card-page:not(.personal-view) .jump-latest { display:none; }
+.one-chat .project-lead:has(> .delivery-preview:not([data-preview-key=""])) { display:flex; flex-direction:column; }
+.one-chat .project-lead > .project-brief { order:-2; } .one-chat .project-lead > .delivery-preview { order:-1; }
+.one-chat .delivery-preview :is(.delivery-site,.preview-document) { height:max(420px,calc(100dvh - 300px)); max-height:none; }
+/* An account of one project has no personal agent, so its chat stays beside the page. */
+@media (min-width:1200px) { body:is([data-project-account],.chat-beside) {
   .delivery-layout.proj { display:grid !important; grid-template-columns:minmax(0,1fr) clamp(340px,var(--chatw,42%),calc(100% - 400px)) !important; grid-template-rows:minmax(0,1fr); }
   .delivery-layout.proj > .chat { display:flex; min-height:0; border-left:1px solid var(--rule); }
   .delivery-layout.agents-view:not(.details-view) .main-pane { display:block; }

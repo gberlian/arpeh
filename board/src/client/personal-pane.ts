@@ -1,13 +1,16 @@
 /** Owner 29 Dec: on a wide screen the person's own agent always stands at the right. It is a page of its own in a frame, so
  * its conversation, draft and voice go on while the page beside it changes. */
-const WIDTH = "board-agent-width";
-type Agent = { focus(): void; talking(): boolean; stop(): void };
+import type { ChatQuote } from "../chat-quote-text.ts";
 
-/** From which width an item's chat has a pane of its own beside its page. The personal agent at the right leaves less room. */
-export const chatBeside = () =>
-  document.getElementById("personal-pane")
-    ? "(min-width:1700px)"
-    : "(min-width:1200px)";
+const WIDTH = "board-agent-width";
+/** Words and quotes the page puts into the personal agent's message box. */
+export type AgentWords = { text?: string; quotes?: ChatQuote[] };
+type Agent = {
+  focus(): void;
+  talking(): boolean;
+  stop(): void;
+  add(words: AgentWords): void;
+};
 
 export function mountPersonalPane(o: {
   address(): string;
@@ -96,6 +99,14 @@ export function mountPersonalPane(o: {
     quiet: () => agent()?.stop(),
     /** Over the page too, or back to its own pane. Nothing in the conversation starts again. */
     widen: (on: boolean) => shell.classList.toggle("agent-wide", on),
+    add(words: AgentWords) {
+      frame?.contentWindow?.focus();
+      if (agent()) agent()!.add(words);
+      else
+        frame?.addEventListener("load", () => agent()?.add(words), {
+          once: true,
+        });
+    },
     focus() {
       frame?.contentWindow?.focus();
       agent()?.focus();

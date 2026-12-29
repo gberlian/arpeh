@@ -49,6 +49,7 @@ test("replies of another chat stand in a message, from the saved words and only 
       page.setDefaultTimeout(15000);
       await page.setViewport({ width: 1440, height: 900 });
       await page.goto(owner + "/board/p/team?project=" + project);
+      await page.locator("[data-open-list=messages]").click();
       await page.waitForFunction(
         () =>
           document.querySelectorAll(".reply-embed .doc-embed-name b").length ===
@@ -83,7 +84,7 @@ test("replies of another chat stand in a message, from the saved words and only 
       await page.waitForSelector("[id='turn-" + turn + "']");
       expect(await page.evaluate(() => (window as any).samePage)).toBe(true);
 
-      // A selected part goes into the message box of the chat the person picks.
+      // A selected part goes to the personal agent, with the place it was taken from.
       await page.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
       await page.$$eval(".msg[data-quote-part=reply] p", (all) => {
         const words = [...all].find((p) =>
@@ -91,21 +92,16 @@ test("replies of another chat stand in a message, from the saved words and only 
         )!.firstChild!;
         getSelection()!.setBaseAndExtent(words, 0, words, 12);
       });
-      await page.waitForSelector("#quote-elsewhere", { visible: true });
+      await page.waitForSelector("#quote-selection", { visible: true });
       await shot(page, "selected-wide");
-      await page.click("#quote-elsewhere");
-      await page.waitForSelector(".reply-pick[open]");
-      await shot(page, "pick-wide");
-      await page.type(".reply-pick input", "demo");
-      await page.keyboard.press("Enter");
-      await page.waitForFunction(() =>
+      await page.click("#quote-selection");
+      const agent = (await (await page.waitForSelector(
+        "#personal-pane iframe",
+      ))!.contentFrame())!;
+      await agent.waitForFunction(() =>
         document
-          .querySelector("#chat-replies .doc-embed-body")
-          ?.textContent!.includes("Order a lamp today."),
-      );
-      expect(new URL(page.url()).pathname).toBe("/board/p/team");
-      expect(await page.$eval("#chat-text", (e: any) => e.value)).toContain(
-        link + '#"Order a lamp"]]',
+          .querySelector("#chat-quotes")!
+          .textContent!.includes("Order a lamp"),
       );
       await shot(page, "preview-wide");
       await page.setViewport({
@@ -143,6 +139,7 @@ test("replies of another chat stand in a message, from the saved words and only 
       hers.setDefaultTimeout(15000);
       await hers.setViewport({ width: 1440, height: 900 });
       await hers.goto(origin + "/board/p/team?project=" + project);
+      await hers.locator("[data-open-list=messages]").click();
       await hers.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
       await showMessages(hers, "all");
       await hers.waitForFunction(

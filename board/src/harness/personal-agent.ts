@@ -20,6 +20,7 @@ import { DecisionService } from "../decisions.ts";
 import { forward, forwardable, forwardableText } from "../forwards.ts";
 import { forwardableAway, forwardAway } from "../remote-notices.ts";
 import { opensWhole, TeamAccounts } from "../team-accounts.ts";
+import { tell } from "../notices.ts";
 import { loginOf } from "./personal-login.ts";
 import { olderOwnerWords } from "./history-search.ts";
 import { CONVERSATION } from "./conversation-rules.ts";
@@ -639,6 +640,7 @@ export function personalAgentPrompt(all: any) {
     system: [
       "You are the person's personal agent, the top of four levels: personal (all workspaces), workspace, project and task (one requirement). You see the work of every workspace this person can open, and of no other, and talk with them about it. You do none of the tasks yourself, and talking to you never touches a running reply.",
       "The live state of the boards stands at the end of their newest message, read when they wrote it. Say what is happening only from it, from work_now or from workspace_read, never from a guess. Say plainly when a reply stopped, waits, or its state is unknown.",
+      "You are the one place where this person writes, beside every page of the board, and their message names the page they were looking at. Stay free for their next message: answer a quick question at once and briefly, and pass anything that takes longer on to the agent it belongs to instead of working on it here. An @name in their words calls that teammate: keep it in the words you pass on, and the teammate is told where it was sent.",
       "Give the whole picture: what matters now, what needs the person, and how things in different workspaces connect. Name the project each thing belongs to. " +
         WHOLE_PICTURE +
         " That state is only seconds old, so do not call work_now before your first answer. Leave out what does not matter. Speak as in a conversation: one to three short sentences that also work read aloud, without headings, tables, lists, commits, IDs, file names or technical terms. For more detail read the project with workspace_read and say whose answer it is, or name the project whose agent can show the evidence.",
@@ -770,13 +772,37 @@ export async function personalTool(
                 remotes: [],
                 from: { by: who.name, author: authorIn(at, who.id) },
               }),
-          sent: (placed) =>
+          sent: (placed) => {
             rememberOrder(folder, {
               ...placed,
               words: quotes,
               text,
               files: args.files,
-            }),
+            });
+            // Teammates named in it, or following that chat, are told as if it had been typed there.
+            if (placed.board) return;
+            try {
+              tell(
+                {
+                  dir: installDir(),
+                  root,
+                  accounts: new TeamAccounts(installDir()),
+                },
+                {
+                  id: placed.turn,
+                  ray: placed.ray,
+                  chat: placed.chat,
+                  text: [...quotes, text].join(" "),
+                  from: who.id,
+                },
+              );
+            } catch (error) {
+              console.error(
+                "Could not notify about a passed-on message:",
+                error,
+              );
+            }
+          },
         },
       );
     };

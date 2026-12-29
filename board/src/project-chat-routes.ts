@@ -230,6 +230,7 @@ export async function handleProjectChats(
               ),
               quotes: input.quotes,
               resumeTurnId: input.resumeTurnId,
+              seen: input.seen,
               via: input.via,
               page: new URL(req.url).origin,
               by: memberName(req),

@@ -157,12 +157,7 @@ test(
         await page.goto(owner + "/board/p/team", {
           waitUntil: "domcontentloaded",
         });
-        if (name === "phone") {
-          await page.waitForSelector("[data-project-detail=chat]", {
-            visible: true,
-          });
-          await page.click("[data-project-detail=chat]");
-        }
+        await page.locator("[data-open-list=messages]").click();
         await page.waitForSelector(link(failing.id), { visible: true });
         await state(passing.id, "Works");
         await state(plain.id, "Not known");
@@ -245,14 +240,10 @@ test(
   "Enter adds a line on a touch screen and only the button sends, while a computer sends on Enter at any width",
   async () =>
     withTeam(async ({ owner, browser, board, project, claude, post }) => {
-      const first = await post("/projects/" + project + "/chat", {
-        id: randomUUID(),
-        text: "Prepare",
-        model: claude,
-        effort: "high",
-      }).then((r) => r.json());
+      // People write to their personal agent; its chat is known once it has opened.
+      let talk = "";
       const chat = () =>
-        fetch(owner + "/api/rays/team/chats/" + first.id).then((r) => r.json());
+        fetch(owner + "/api/personal/chats/" + talk).then((r) => r.json());
       const settled = async (count: number) => {
         for (let i = 0; i < 200; i++) {
           const d = await chat();
@@ -262,22 +253,37 @@ test(
         }
         throw Error("Expected " + count + " turns");
       };
-      await settled(1);
       const page = await browser.newPage();
       page.setDefaultTimeout(9000);
-      const open = async (view: typeof phone, pane: string) => {
+      const open = async (view: typeof phone, pane: "agent" | "page") => {
         await page.setViewport(view);
         await page.goto("about:blank");
-        await page.goto(owner + "/board/p/team?project=" + project, {
-          waitUntil: "domcontentloaded",
-        });
-        // On a wide screen the chat is beside the page and there is no switch.
-        const target =
-          view.width >= 1700 && pane === "[data-project-detail=chat]"
-            ? "#chat-text"
-            : pane;
-        await page.waitForSelector(target, { visible: true });
-        await page.click(target);
+        await page.goto(
+          owner +
+            "/board/p/team?project=" +
+            project +
+            (pane === "agent" ? "&personal=1" : ""),
+          { waitUntil: "domcontentloaded" },
+        );
+        if (pane === "page") {
+          await page.waitForSelector(".delivery-project", { visible: true });
+          return;
+        }
+        await page.locator("[data-personal-view=text]").click();
+        await page.waitForSelector("#chat-text", { visible: true });
+        await page.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
+        if (talk) return;
+        talk = await page.$eval(
+          "#parallel-model",
+          (e) => (e as HTMLElement).dataset.chat!,
+        );
+        await Promise.all([
+          page.waitForResponse(
+            (r) =>
+              r.url().endsWith("/model") && r.request().method() === "POST",
+          ),
+          page.select("#parallel-model", claude),
+        ]);
       };
       const box = () =>
         page.$eval("#chat-text", (e) => ({
@@ -286,12 +292,12 @@ test(
           key: e.getAttribute("enterkeyhint"),
           coarse: matchMedia("(pointer: coarse)").matches,
         }));
-      let count = 1;
+      let count = 0;
       for (const view of [
         phone,
         { width: 820, height: 1180, isMobile: true, hasTouch: true },
       ]) {
-        await open(view, "[data-project-detail=chat]");
+        await open(view, "agent");
         await page.waitForSelector("#parallel-model:not(:disabled)", {
           visible: true,
         });
@@ -322,7 +328,7 @@ test(
         await page.tap("#chat-compose button[type=submit]");
         expect(await settled(++count)).toBe("First line\nSecond line");
       }
-      await open(phone, "[data-project-board]");
+      await open(phone, "page");
       // The lists are drawn again while the page loads; the locator waits until the box stands still.
       await page.locator(".task-add textarea").click();
       await page.keyboard.type("Guests see");
@@ -346,8 +352,11 @@ test(
       await page.tap(".task-add-send");
       await page.waitForSelector(".board-task-card");
       expect(cards()).toBe(1);
-      for (const view of [desktop, { ...desktop, width: 390 }]) {
-        await open(view, "[data-project-detail=chat]");
+      for (const view of [
+        { ...desktop, width: 1000 },
+        { ...desktop, width: 390 },
+      ]) {
+        await open(view, "agent");
         await page.waitForSelector("#parallel-model:not(:disabled)", {
           visible: true,
         });

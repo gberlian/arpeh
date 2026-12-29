@@ -4,6 +4,12 @@ import { serviceCommand } from "../approved-services.ts";
 import { processBirth, replyRuns } from "../process-identity.ts";
 import { withQuotes, type ChatQuote } from "../chat-quote-text.ts";
 import { QuoteError, settleQuotes } from "./chat-quotes.ts";
+import {
+  pageNote,
+  quoteSources,
+  seenPage,
+  type SeenPage,
+} from "./page-seen.ts";
 import { replyReader, settledText } from "./reply-access.ts";
 import { repliesForAgent } from "../reply-embeds.ts";
 import {
@@ -225,6 +231,7 @@ type Turn = RouteState & {
   stopped?: TurnStop;
   images?: ChatImage[];
   /** Parts of earlier messages it answers, never the writer's own words. */ quotes?: ChatQuote[];
+  /** The page the person was looking at, for their personal agent. */ seen?: SeenPage;
   /** The person who wrote it, when not the owner. */ by?: string;
   ownerAccess?: true;
   /** Sent from the workspace view's own chat. */ via?: "workspace";
@@ -2782,6 +2789,7 @@ export function queueProjectChat(
     retainedImages?: ChatImage[];
     /** As the page sent them, checked here. */ quotes?: unknown;
     /** From the queue, already checked. */ retainedQuotes?: ChatQuote[];
+    /** The page the person was looking at, as it was sent. */ seen?: unknown;
     resumeTurnId?: unknown;
     author?: string;
     by?: string;
@@ -2837,6 +2845,7 @@ export function queueProjectChat(
       "Enter a message of up to 16,000 characters or attach a file.",
     );
   text = settledText(root, ray, text, input, input.page);
+  const seen = isPersonal(root) ? seenPage(input.seen) : undefined;
   const dir = directory(root, ray, id);
   const existing = read<Turn>(turnFile(dir, input.id));
   if (
@@ -2864,10 +2873,14 @@ export function queueProjectChat(
     if (!resume)
       quotes =
         input.retainedQuotes ??
-        settleQuotes(input.quotes, (id) => {
-          const turn = turns.find((t) => t.id === id);
-          return turn && { ...turn, by: messageSender(turn) || undefined };
-        });
+        settleQuotes(
+          input.quotes,
+          (id) => {
+            const turn = turns.find((t) => t.id === id);
+            return turn && { ...turn, by: messageSender(turn) || undefined };
+          },
+          isPersonal(root) ? quoteSources(ray) : undefined,
+        );
   } catch (error) {
     if (error instanceof QuoteError) throw new ChatError(error.message);
     throw error;
@@ -2906,6 +2919,7 @@ export function queueProjectChat(
             : {}),
         ...(input.via === "workspace" ? { via: "workspace" as const } : {}),
         ...(quotes.length ? { quotes } : {}),
+        ...(seen ? { seen } : {}),
         model: cfg.model,
         effort: cfg.effort,
         override: !!input.model,
@@ -2949,6 +2963,7 @@ export function queueProjectChat(
         : {}),
       ...(images.length ? { images } : {}),
       ...(quotes.length ? { quotes } : {}),
+      ...(seen ? { seen } : {}),
       ...(input.by ? { by: input.by, author: input.author } : {}),
       ...((resume ? last?.via : input.via) === "workspace"
         ? { via: "workspace" as const }
@@ -3029,6 +3044,7 @@ type Waiting = {
   via?: "workspace";
   images?: ChatImage[];
   quotes?: ChatQuote[];
+  seen?: SeenPage;
 };
 const queueName = (id: string) =>
   new Date().toISOString().replace(/[:.]/g, "-") + "-" + id + ".json";
@@ -3560,6 +3576,8 @@ export function startQueuedTurn(
           messageSender(item) !== messageSender(first) ||
           item.ownerAccess !== first.ownerAccess ||
           item.via !== first.via ||
+          // Words about one page are not read as words about another.
+          JSON.stringify(item.seen) !== JSON.stringify(first.seen) ||
           (first.model && item.model !== first.model) ||
           (first.effort !== item.effort && first.model)),
     );
@@ -3595,6 +3613,7 @@ export function startQueuedTurn(
         : {}),
       ...(images.length ? { retainedImages: images } : {}),
       ...(first.quotes ? { retainedQuotes: first.quotes } : {}),
+      ...(first.seen ? { seen: first.seen } : {}),
       ...(first.by ? { by: first.by, author: first.author } : {}),
       ...(items.some((item) => item.ownerAccess) &&
       items.every((item) => !item.by)
@@ -3661,6 +3680,7 @@ function stepAside(dir: string, turn: Turn) {
     ...(turn.via ? { via: turn.via } : {}),
     ...(turn.images?.length ? { images: turn.images } : {}),
     ...(turn.quotes?.length ? { quotes: turn.quotes } : {}),
+    ...(turn.seen ? { seen: turn.seen } : {}),
   } satisfies Waiting);
   save(heldFile(dir), { ...names, [turn.id]: name });
   rmSync(turnFile(dir, turn.id), { force: true });
@@ -3771,12 +3791,17 @@ export async function runProjectChatTurn(
             (turn.by ? "[" + turn.by + "] " : "") +
               (turn.text || "Look at the attached image."),
           ); // owner 11 Dec: the agent sees who wrote
+    const page = isPersonal(root)
+      ? pageNote(ray, (turn.continuedFrom && original ? original : turn).seen)
+      : "";
     const message =
       conflictNote(readMerges(dir)) +
       outsideCommitsSection(outside) +
       request +
       // The personal agent has no shell: it gets the list of files and a tool that reads them.
-      (isPersonal(root) ? "" : chatFileNote(root, ray, turn.images)) +
+      (isPersonal(root)
+        ? page && "\n\n" + page
+        : chatFileNote(root, ray, turn.images)) +
       repliesForAgent(
         reader.root,
         (turn.continuedFrom && original ? original : turn).text,

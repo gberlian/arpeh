@@ -75,6 +75,7 @@ test("owner follows interactive output, takes over and cancels inline in chat", 
         await tab.goto(owner + "/board/p/team", {
           waitUntil: "domcontentloaded",
         });
+        await tab.locator("[data-open-list=messages]").click();
         const shows = (s: string) =>
           tab.waitForFunction(
             (t) =>
@@ -104,7 +105,6 @@ test("owner follows interactive output, takes over and cancels inline in chat", 
         await shows("Private sign-in");
         for (const width of [1360, 390]) {
           await tab.setViewport({ width, height: 844 });
-          if (width === 390) await tab.click("[data-project-detail=chat]");
           await Bun.sleep(1200);
           expect(
             await tab.$$eval(

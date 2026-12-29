@@ -14,79 +14,45 @@ const counts = (page: Page) =>
   );
 
 test(
-  "on a wide screen the chat stays beside the page and keeps its dragged width",
+  "a project opens on its page, its lists and earlier messages open from it, and it has no message box of its own",
   async () =>
     withTeam(async ({ owner, browser, project }) => {
       const page = await browser.newPage();
       page.setDefaultTimeout(9000);
-      // The tree takes 290 px and the personal agent 480; the page and its chat share the rest, up to 1440.
-      await page.setViewport({ width: 1920, height: 900 });
-      await page.goto(owner + "/board/p/team?project=" + project);
-      await page.waitForSelector("#parallel-model:not(:disabled)");
-      // The message box appears once the chat list has arrived.
-      await page.waitForSelector("#chat-text", { visible: true });
       const look = () =>
-        page.evaluate(() => {
-          const box = (selector: string) =>
-            document.querySelector(selector)!.getBoundingClientRect();
-          const left = ["#project-details", ".main-pane"]
-            .map(box)
-            .find((r) => r.width > 0);
-          return {
-            tab: document.querySelector(
-              "#project-detail-tabs [aria-pressed=true]",
-            )!.firstChild!.textContent,
-            touching:
-              Math.round(left?.right ?? 0) === Math.round(box(".chat").left),
-            chat: Math.round(box(".chat").width),
-            draft:
-              document.querySelector<HTMLTextAreaElement>("#chat-text")!.value,
-          };
+        page.evaluate(() =>
+          [
+            ".main-pane",
+            "#parallel-log",
+            "#chat-compose",
+            "#project-detail-tabs",
+          ].map((s) => document.querySelector(s)!.getClientRects().length > 0),
+        );
+      for (const width of [1920, 1000]) {
+        await page.setViewport({ width, height: 900 });
+        await page.goto(owner + "/board/p/team?project=" + project);
+        await page.waitForSelector("[data-open-list=messages]", {
+          visible: true,
         });
-      await page.type("#chat-text", "draft");
-      const first = await look();
-      await page.waitForSelector("[data-open-list=code]", { visible: true });
-      const lists = await page.$$eval(".page-facts [data-open-list]", (all) =>
-        all.map((e) => (e as HTMLElement).dataset.openList!),
-      );
-      expect(lists).toContain("code");
-      for (const list of lists) {
-        await page.click(`[data-open-list=${list}]`);
-        await page.waitForSelector("#list-window", { visible: true });
-        await page.keyboard.press("Escape");
-        await page.waitForSelector("#list-window", { hidden: true });
-        expect(await look()).toEqual(first);
+        await page.waitForSelector("[data-open-list=code]", { visible: true });
+        expect(await look()).toEqual([true, false, false, false]);
+        const lists = await page.$$eval(".page-facts [data-open-list]", (all) =>
+          all.map((e) => (e as HTMLElement).dataset.openList!),
+        );
+        for (const list of lists.filter((name) => name !== "messages")) {
+          await page.click(`[data-open-list=${list}]`);
+          await page.waitForSelector("#list-window", { visible: true });
+          await page.keyboard.press("Escape");
+          await page.waitForSelector("#list-window", { hidden: true });
+          expect(await look()).toEqual([true, false, false, false]);
+        }
+        await page.click("[data-open-list=messages]");
+        await page.waitForSelector(".main-pane", { hidden: true });
+        expect(await look()).toEqual([false, true, false, false]);
+        await page.evaluate(() => history.back());
+        await page.waitForSelector(".main-pane", { visible: true });
+        expect(await look()).toEqual([true, false, false, false]);
       }
-      await page.focus("#chat-resize");
-      await page.keyboard.press("ArrowLeft");
-      expect((await look()).chat).toBe(first.chat + 24);
-      const x = await page.$eval(
-        "#chat-resize",
-        (e) => e.getBoundingClientRect().left + 4,
-      );
-      await page.mouse.move(x, 400);
-      await page.mouse.down();
-      await page.mouse.move(x - 100, 400, { steps: 4 });
-      await page.mouse.up();
-      const dragged = (await look()).chat;
-      expect(Math.abs(dragged - first.chat - 124)).toBeLessThan(3);
-      await page.reload();
-      await page.waitForSelector("#project-detail-tabs [aria-pressed=true]");
-      expect((await look()).chat).toBe(dragged);
-      // However far it is dragged, both panes stay usable.
-      await page.mouse.move(1440 - dragged, 400);
-      await page.mouse.down();
-      await page.mouse.move(20, 400, { steps: 4 });
-      await page.mouse.up();
-      expect((await look()).chat).toBe(1440 - 290 - 400);
-      await page.setViewport({ width: 1000, height: 800 });
-      await page.waitForSelector("[data-project-detail=chat]", {
-        visible: true,
-      });
-      await page.click("[data-project-detail=chat]");
-      expect(
-        await page.$eval(".main-pane", (e) => e.getClientRects().length),
-      ).toBe(0);
       await Bun.sleep(2500);
     }),
   60000,
@@ -142,6 +108,13 @@ test(
         await his.click(
           "a[data-tree=" + JSON.stringify("team/" + project) + "]",
         );
+        // Its page says so until the messages themselves are opened.
+        await his.waitForFunction(() =>
+          document
+            .querySelector("[data-open-list=messages]")
+            ?.textContent!.includes("2"),
+        );
+        await his.locator("[data-open-list=messages]").click();
         await his.waitForFunction(
           () => !document.querySelector(".tree-unread"),
         );

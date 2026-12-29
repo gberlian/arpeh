@@ -23,6 +23,7 @@ import {
   plainWords,
   QuoteList,
   showQuoted,
+  quotedAt,
 } from "./chat-quotes";
 import { quoteProblem } from "../chat-quote-text.ts";
 import { currentModels, fillModelMenu } from "./model-menu";
@@ -82,7 +83,7 @@ import { openNewWorkspace } from "./new-workspace";
 import { createDictation, showDictation } from "./dictation";
 import { createConversation } from "./conversation";
 import { mountPersonalScreen } from "./personal-screen";
-import { chatBeside, followPageLook, mountPersonalPane } from "./personal-pane";
+import { followPageLook, mountPersonalPane } from "./personal-pane";
 import { mountReplyFrames } from "./reply-frames";
 import { pickPlace } from "./reply-pick";
 import { endsOf, replyEmbedLine, replyRefs } from "../reply-embed-ref";
@@ -100,6 +101,18 @@ export async function mountWorkspaceLegacy({
 }) {
   const TASK_BOARD =
     !access && (taskBoard || location.hash.startsWith("#card"));
+  /** Owner 29 Dec: a person writes only to their personal agent; every page is there to read and to quote from. */
+  const ONE_CHAT =
+    !TASK_BOARD &&
+    !access &&
+    !FRAMED &&
+    !window.__arpehMe?.projectId &&
+    !!document.getElementById("personal-pane");
+  document.body.classList.toggle("one-chat", ONE_CHAT);
+  document.body.classList.toggle(
+    "chat-beside",
+    !ONE_CHAT && !FRAMED && !TASK_BOARD,
+  );
   let VIEW = view,
     DECISION_TOKEN = token;
   setDocumentLinkOpener(openSourceInPanel);
@@ -7492,6 +7505,7 @@ export async function mountWorkspaceLegacy({
       text,
       ...settings,
       ...(encoded.length ? { images: encoded } : {}),
+      ...(personalOpen ? { seen: seenNow() } : {}),
       ...(quotes?.length ? { quotes } : {}),
     };
     state.retry = { message, images, quotes };
@@ -7649,7 +7663,7 @@ export async function mountWorkspaceLegacy({
     post: async (body, signal) => {
       const r = await withPageToken(
           "/api/personal/talk",
-          JSON.stringify(body),
+          JSON.stringify("text" in body ? { ...body, seen: seenNow() } : body),
           signal,
           "heard" in body,
         ),
@@ -8239,6 +8253,7 @@ export async function mountWorkspaceLegacy({
       // The pane opens with the page and leaves the keyboard where it is.
       if (FRAMED) requestAnimationFrame(followLatest);
       else personalScreen.focus();
+      if (wordsWaiting) takeWords(wordsWaiting);
     } catch (error) {
       personalScreen.fail(error.message);
     }
@@ -8277,7 +8292,7 @@ export async function mountWorkspaceLegacy({
         ? projectDetail
         : "overview";
   // Owner 26 Dec: on a wide screen the chat is a pane of its own beside the tabs, so no tab hides it.
-  const wideLayout = matchMedia(chatBeside());
+  const wideLayout = matchMedia(ONE_CHAT ? "not all" : "(min-width:1200px)");
   /** What the tabs show. Beside an open chat that is the item's first tab: a card's check, otherwise the overview. */
   function shownPane() {
     const pane = TASK_BOARD ? paneName() : fitPane(paneName());
@@ -8316,18 +8331,24 @@ export async function mountWorkspaceLegacy({
       /[?&](card|item|topic)=/.test(location.search) ||
       location.hash.startsWith("#turn-");
     try {
-      if (!last && !linked && localStorage.getItem(MOBILE_PANE_KEY) === "board")
+      if (
+        ONE_CHAT
+          ? !linked && (!last || last === "chat")
+          : !last &&
+            !linked &&
+            localStorage.getItem(MOBILE_PANE_KEY) === "board"
+      )
         last = "overview";
     } catch {}
     if (!last && linked) last = linkedPane(new URL(location.href));
     workspaceLayout.classList.toggle("agents-view", last !== "overview");
   }
-  /** What an address without a remembered pane shows: an artifact, document or command its page, anything else its chat. */
+  /** What an address without a remembered pane shows: a message or topic its chat, anything else its page. Without a personal agent, a project opens its chat. */
   function linkedPane(url) {
     const asked = url.searchParams;
     return !access &&
       !window.__arpehMe?.projectId &&
-      (asked.get("card") || asked.get("item")) &&
+      (ONE_CHAT || asked.get("card") || asked.get("item")) &&
       !asked.get("topic") &&
       !url.hash.startsWith("#turn-")
       ? "overview"
@@ -8611,7 +8632,7 @@ export async function mountWorkspaceLegacy({
             ? "Build"
             : "Improve";
     // Beside the page the button stands on the page itself.
-    bar.hidden = !on || wideLayout.matches;
+    bar.hidden = !on || ONE_CHAT || wideLayout.matches;
     for (const button of document.querySelectorAll("[data-improve]")) {
       button.hidden = !on;
       button.disabled = busy;
@@ -8750,6 +8771,15 @@ export async function mountWorkspaceLegacy({
   /** Discuss on a card opens the card's own chat. */
   function discussCard(button, card, project) {
     button.closest("details")?.removeAttribute("open");
+    if (ONE_CHAT) {
+      const task = deliveryData?.projects
+        .find((item) => item.id === project)
+        ?.tasks.find((item) => item.id === card);
+      openPlace({ ray: RAY, project, card });
+      return tellPersonal({
+        text: task ? "About " + (task.name || task.text) + ": " : "",
+      });
+    }
     openPlace({ ray: RAY, project, card });
     chatText.focus();
   }
@@ -8999,7 +9029,65 @@ export async function mountWorkspaceLegacy({
     keepQuotes(state);
     paintComposer();
   }
+  /** The page in front of the person: the place, and what is open over it. */
+  function pageNow() {
+    const at = place(),
+      open = !panel.hidden
+        ? pbody.querySelector("h1,h2")?.textContent.trim()
+        : listKind
+          ? listWindow.querySelector("h2").textContent.trim()
+          : "";
+    return {
+      ray: at.ray,
+      ...(at.project ? { project: at.project } : {}),
+      ...(at.project && at.card ? { card: at.card } : {}),
+      ...(at.project && at.item ? { item: at.item } : {}),
+      ...(open ? { open: open.slice(0, 200) } : {}),
+    };
+  }
+  const seenNow = () =>
+    FRAMED ? window.parent.__arpehPage?.page() : pageNow();
+  let wordsWaiting = null;
+  /** Puts words and quotes from a page into the personal agent, above what is already typed there. */
+  function takeWords(words) {
+    if (!personalOpen) {
+      wordsWaiting = words;
+      return;
+    }
+    wordsWaiting = null;
+    document.querySelector("[data-personal-view=text]")?.click();
+    if (words.text && !chatText.value.trim()) {
+      chatText.value = words.text;
+      chatText.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    if (words.quotes?.length) addQuotes(words.quotes);
+    chatText.focus({ preventScroll: true });
+  }
+  function tellPersonal(words) {
+    if (agentPane?.on()) return agentPane.add(words);
+    if (personalOpen) return takeWords(words);
+    wordsWaiting = words;
+    void openPersonal();
+  }
   function addQuotes(added) {
+    if (ONE_CHAT && !personalOpen) {
+      const from = pageNow(),
+        task = openTask(),
+        name = [
+          RAY,
+          !workspaceView &&
+            deliveryData?.projects.find((item) => item.id === selectedProject)
+              ?.title,
+          task && String(task.name || task.text).slice(0, 60),
+          !workspaceView && selectedItem && itemTitle(selectedItem),
+          from.open,
+        ]
+          .filter(Boolean)
+          .join(" / ");
+      return tellPersonal({
+        quotes: added.map((quote) => ({ ...quote, from, place: name })),
+      });
+    }
     const state = composerState(),
       have = state.quotes || [];
     if (!activeChat || !added.length) return;
@@ -9014,7 +9102,7 @@ export async function mountWorkspaceLegacy({
   }
   /** A conversation with a personal agent stays private, so nothing of it is offered to other chats. */
   const showsElsewhere = () =>
-    !access && !TASK_BOARD && !personalOpen && !!activeChat;
+    !ONE_CHAT && !access && !TASK_BOARD && !personalOpen && !!activeChat;
   const replyHref = (turn) =>
     "/board/p/" +
     RAY +
@@ -9206,19 +9294,31 @@ export async function mountWorkspaceLegacy({
     chatStatus.classList.toggle("err", state.error);
     // Owner 7 Dec: one composer for a new chat and an existing one; the model select is always there.
     parallelModelLabel.hidden = TASK_BOARD && !activeChat;
+    if (ONE_CHAT) {
+      // An agent's model stands with its messages; the personal agent's stands in its message box.
+      const inBox = personalOpen || personalOpening || !canTalk(),
+        next = inBox ? chatStatus : contextButton;
+      if (parallelModelLabel.parentElement !== next.parentElement)
+        next.before(
+          parallelModelLabel,
+          document.getElementById("parallel-effort-label"),
+        );
+    }
     if (!TASK_BOARD) {
       const finding = workspaceView && workspaceAgentChat === null,
         ready =
           !!activeChat ||
           (!finding && !!selectedProject && !!deliveryData?.connected);
       compose.hidden =
+        (ONE_CHAT && !personalOpen && !personalOpening) ||
         !(access || !P || P.editEnabled || window.__arpehMe?.guest) ||
         !ready ||
         logOnly();
       noProjectAgent.hidden = ready || finding || !deliveryData;
       // Owner 6 Dec: the message box stays at the bottom of an empty chat, and Context is there before the first message.
       parallelLog.hidden = !activeChat && !ready && !!deliveryData && !finding;
-      contextButton.hidden = !activeChat && !ready;
+      contextButton.hidden = !activeChat && (ONE_CHAT || !ready);
+      workspaceLayout.classList.toggle("no-chat", ONE_CHAT && !activeChat);
       agentMenuTrigger.hidden = !activeChatData && !paneFits("skills");
     }
     resetProjectChat.hidden = !activeChatData?.projectId || !P?.editEnabled;
@@ -9387,7 +9487,7 @@ export async function mountWorkspaceLegacy({
     tradRender(
       activeChatData ? null : isParallel ? (
         <p class="mute">Loading chat…</p>
-      ) : openTask() ? (
+      ) : openTask() && !ONE_CHAT ? (
         <p class="card-lead">{String(openTask().text)}</p>
       ) : null,
       parallelLog,
@@ -10667,7 +10767,9 @@ export async function mountWorkspaceLegacy({
         </span>
       ) : null;
     const topicNote = topicNotes(RAY, data, () => {
-      chatText.value = "Resolve the merge conflict and keep both changes.";
+      const ask = "Resolve the merge conflict and keep both changes.";
+      if (ONE_CHAT && !personalOpen) return tellPersonal({ text: ask });
+      chatText.value = ask;
       chatText.dispatchEvent(new Event("input", { bubbles: true }));
       chatText.focus();
     });
@@ -11170,7 +11272,18 @@ export async function mountWorkspaceLegacy({
   let linkedTurnShown = "",
     quotedPlace = null;
   /** Shows where a quote was taken, also when that message is not loaded yet. */
+  /** Quoted words where they stand: on the page they were taken from, or in the message itself. */
+  function showOriginal(quote) {
+    quotedPlace = quote.turn ? quote : null;
+    linkedTurnShown = chatSignature = "";
+    goTo(quotedAt(quote));
+    void loadParallelChat();
+  }
   async function openQuoted(quote) {
+    if (quote.from)
+      return FRAMED
+        ? window.parent.__arpehPage?.quoted(quote)
+        : showOriginal(quote);
     const id = activeChat;
     quotedPlace = quote;
     linkedTurnShown = chatSignature = "";
@@ -11185,31 +11298,6 @@ export async function mountWorkspaceLegacy({
     state.error = true;
     paintComposer();
   }
-  mountQuoteButton(
-    parallelLog,
-    () => !!activeChat && !compose.hidden,
-    (quotes) =>
-      addQuotes(
-        quotes.map((quote) => ({
-          ...quote,
-          ...quotedFrom(
-            activeChatData?.turns.find((turn) => turn.id === quote.turn),
-            quote.part,
-          ),
-        })),
-      ),
-    {
-      allowed: showsElsewhere,
-      quote: (quotes) =>
-        void quoteElsewhere(
-          quotes
-            .filter((quote) => quote.part === "reply")
-            .map((quote) =>
-              replyEmbedLine(replyHref(quote.turn), ...endsOf(quote.text)),
-            ),
-        ),
-    },
-  );
   /** The original of a shown reply opens in this page, and Back returns. */
   function openShownReply(event) {
     const link = event.target.closest("a.reply-source");
@@ -14015,7 +14103,31 @@ export async function mountWorkspaceLegacy({
         label: LISTS[kind],
         note: String(notes[kind] ?? ""),
         bad: kind === "services" && down > 0,
-      }));
+      }))
+      .concat(
+        ONE_CHAT &&
+          (project
+            ? parallelChats.some(
+                (chat) => chat.projectId === project.id && !chat.topic,
+              )
+            : !!workspaceAgentChat)
+          ? [
+              {
+                kind: "messages",
+                label: "Messages",
+                note: String(
+                  (project
+                    ? treeList
+                        .find((item) => item.ray === RAY)
+                        ?.projects.find((item) => item.id === project.id)
+                    : treeList.find((item) => item.ray === RAY)
+                  )?.unread || "",
+                ),
+                bad: false,
+              },
+            ]
+          : [],
+      );
   }
   function pageFacts(project) {
     const lanes = { failing: 0, unbuilt: 0, unknown: 0, passing: 0 };
@@ -14507,7 +14619,7 @@ export async function mountWorkspaceLegacy({
   }
   /** Owner 26 Dec: a workspace, a project or a card opens here, in its chat unless another tab is asked for. The page
    * stays, so nothing on the left moves and what was typed waits in the item it was typed in. */
-  function openBoardLink(href, pane = "chat", fromReply = false) {
+  function openBoardLink(href, pane = "", fromReply = false) {
     const url = new URL(href, location.href),
       next = url.origin === location.origin ? placeOf(url) : null,
       asked = url.searchParams.get("pane") || "";
@@ -14551,7 +14663,7 @@ export async function mountWorkspaceLegacy({
         projectPreview(open)?.key === OUTCOME_KEY;
     if (next.project && (asked === "result" || older)) {
       if (!same) {
-        openPlace(next, { pane });
+        openPlace(next, { pane: pane || linkedPane(url) });
         // The project and its Result are one step, so one Back returns to the chat the link was in.
         history.replaceState(
           { ...history.state, boardModal: true },
@@ -14563,7 +14675,7 @@ export async function mountWorkspaceLegacy({
       return true;
     }
     openPlace(next, {
-      pane: asked || pane,
+      pane: asked || pane || linkedPane(url),
       topic: url.searchParams.get("topic") || "",
     });
     if (url.hash) {
@@ -14634,7 +14746,11 @@ export async function mountWorkspaceLegacy({
   });
   function openPlace(
     next,
-    { push = true, pane = "chat", topic = next?.topic || "" } = {},
+    {
+      push = true,
+      topic = next?.topic || "",
+      pane = ONE_CHAT && !topic ? "overview" : "chat",
+    } = {},
   ) {
     if (TASK_BOARD || access || !next) return;
     askedResult = "";
@@ -14928,6 +15044,14 @@ export async function mountWorkspaceLegacy({
   function editInlineBrief(event) {
     const button = event.target.closest("[data-brief-field]");
     if (!button || TASK_BOARD) return;
+    // Words selected with the mouse are for quoting or copying; a plain click edits.
+    const selection = getSelection();
+    if (
+      event.detail &&
+      !selection.isCollapsed &&
+      selection.containsNode(button, true)
+    )
+      return;
     const field = button.dataset.briefField;
     const parent = button.closest(".inline-brief");
     // A task's title in its window edits in place with this same control (owner 7 Dec: no separate Edit task button).
@@ -15921,6 +16045,14 @@ export async function mountWorkspaceLegacy({
     discussButton.id = "pdiscuss";
     discussButton.textContent = "Discuss";
     discussButton.onclick = () => {
+      if (ONE_CHAT) {
+        const title = pbody.querySelector("h2")?.textContent.trim();
+        if (agentPane?.on()) {
+          document.body.classList.add("beside");
+          placeBeside();
+        }
+        return tellPersonal({ text: title ? "About " + title + ": " : "" });
+      }
       const write = mention();
       if (wideLayout.matches) {
         document.body.classList.add("beside");
@@ -16409,10 +16541,7 @@ export async function mountWorkspaceLegacy({
     const target = boardDecision(new URL(link.href), new URL(location.href));
     if (!target) {
       // Owner 28 Dec: a workspace, project, card, topic or Result of this board opens in this page, as the tree opens it.
-      if (
-        !openChatDocument(event, link) &&
-        openBoardLink(link.href, "chat", true)
-      )
+      if (!openChatDocument(event, link) && openBoardLink(link.href, "", true))
         event.preventDefault();
       return;
     }
@@ -17063,7 +17192,8 @@ export async function mountWorkspaceLegacy({
   /** What the selected item can show. A requirement is one page, with its own decisions and documents on it. */
   function paneFits(kind) {
     const card = !workspaceView && !!(selectedCard || selectedItem);
-    if (kind === "chat") return !wideLayout.matches;
+    if (kind === "chat")
+      return ONE_CHAT ? !card || personalOpen : !wideLayout.matches;
     if (kind === "check") return card;
     return kind === "overview" && !card;
   }
@@ -17125,7 +17255,8 @@ export async function mountWorkspaceLegacy({
     if (kind === "check") return "overview";
     return !workspaceView &&
       (selectedCard || selectedItem) &&
-      ["overview", "decisions", "documents", "files"].includes(kind)
+      ((ONE_CHAT && kind === "chat") ||
+        ["overview", "decisions", "documents", "files"].includes(kind))
       ? "check"
       : "chat";
   }
@@ -17202,12 +17333,15 @@ export async function mountWorkspaceLegacy({
       kind = moved ? listKind : shownPane(),
       show = !!project && kind !== "chat" && kind !== "overview";
     projectDetails.hidden = !show;
+    // A requirement is one scrolling page, with its own messages under it.
+    const onePage = ONE_CHAT && show && !moved && kind === "check";
     workspaceLayout.classList.toggle("details-view", show && !moved);
+    workspaceLayout.classList.toggle("card-page", onePage);
     parallelLog
       .closest(".chat")
       .classList.toggle(
         "has-project-details",
-        show && !moved && !wideLayout.matches && !personalOpen,
+        show && !moved && !onePage && !wideLayout.matches && !personalOpen,
       );
     paintFolderButtons();
     if (kind !== "check") checkSession = null;
@@ -17360,6 +17494,15 @@ export async function mountWorkspaceLegacy({
     projectDetails.rendered = null;
   }
   function openList(kind) {
+    // The earlier chat of a workspace or project takes the page's place; Back returns to the page.
+    if (kind === "messages") {
+      // The page keeps its own step, so Back finds it.
+      keepPane();
+      history.pushState({ ...history.state, pane: "chat" }, "");
+      showProjectDetails("chat");
+      requestAnimationFrame(followLatest);
+      return;
+    }
     if (kind !== "needs" && !listFits(kind)) return;
     if (!listKind)
       listUnder = {
@@ -19269,8 +19412,9 @@ export async function mountWorkspaceLegacy({
             personalOpen || !activeChat ? "" : RAY + "/" + activeChat,
           changed: () => tree?.paint(),
         });
-  // The personal conversation is private, so nobody can be called into it.
-  if (notices) mountMentions(chatText, () => (personalOpen ? "" : RAY));
+  // The personal conversation is private: a name in it calls that teammate once the message is passed on to a chat.
+  if (notices)
+    mountMentions(chatText, () => (personalOpen ? seenNow()?.ray || "" : RAY));
   // Browser notifications for turn ends and failed checks (see turn-notify-client.ts).
   const notifyBell = document.getElementById("notify-bell");
   const NOTIFY_KEY = "apetown-notify";
@@ -19303,7 +19447,11 @@ export async function mountWorkspaceLegacy({
     )
       return false;
     return (
-      TASK_BOARD || personalOpen || wideLayout.matches || paneName() === "chat"
+      TASK_BOARD ||
+      personalOpen ||
+      wideLayout.matches ||
+      paneName() === "chat" ||
+      (ONE_CHAT && !workspaceView && !!(selectedCard || selectedItem))
     );
   }
   async function showTurnNotice(chat, body, turn) {
@@ -19463,6 +19611,8 @@ export async function mountWorkspaceLegacy({
     });
   /** Beside the personal agent a workspace or project opens as its page, unless its chat has something new. */
   function firstPane(next) {
+    if (ONE_CHAT)
+      return next.topic && !next.card && !next.item ? "chat" : "overview";
     // An item opens as its page; its log stands beside it or one press away.
     if (next.item || (next.card && !next.topic)) return "overview";
     if (!agentPane?.on() || next.topic) return "chat";
@@ -19487,6 +19637,8 @@ export async function mountWorkspaceLegacy({
       },
       go: goTo,
       document: openForwarded,
+      page: pageNow,
+      quoted: showOriginal,
       decision: (ray, id) => openDecision(ray, id, false, false, true),
     };
     agentPane = mountPersonalPane({
@@ -19518,6 +19670,7 @@ export async function mountWorkspaceLegacy({
   if (FRAMED) {
     followPageLook();
     window.__arpehPersonal = {
+      add: takeWords,
       focus: () => personalScreen.focus(),
       talking: () => conversation.on(),
       stop: () => {
@@ -19537,7 +19690,7 @@ export async function mountWorkspaceLegacy({
           e.button ||
           link.hasAttribute("download") ||
           link.getAttribute("href").startsWith("#") ||
-          link.closest(".notice-row")
+          link.closest(".notice-row,.quote-ref")
         )
           return;
         const url = new URL(link.href);
@@ -19550,6 +19703,34 @@ export async function mountWorkspaceLegacy({
       true,
     );
   }
+  mountQuoteButton(
+    [parallelLog, projectDetails, pbody, listBody, rpm],
+    (area) =>
+      ONE_CHAT
+        ? !personalOpen && canTalk()
+        : area === parallelLog && !!activeChat && !compose.hidden,
+    (quotes) =>
+      addQuotes(
+        quotes.map((quote) => ({
+          ...quote,
+          ...quotedFrom(
+            activeChatData?.turns.find((turn) => turn.id === quote.turn),
+            quote.part,
+          ),
+        })),
+      ),
+    {
+      allowed: showsElsewhere,
+      quote: (quotes) =>
+        void quoteElsewhere(
+          quotes
+            .filter((quote) => quote.part === "reply")
+            .map((quote) =>
+              replyEmbedLine(replyHref(quote.turn), ...endsOf(quote.text)),
+            ),
+        ),
+    },
+  );
   load(true);
   if (!FRAMED) {
     tabs();

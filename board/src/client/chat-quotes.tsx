@@ -8,7 +8,8 @@ import {
 } from "../chat-quote-text.ts";
 
 const APART = /^(?:P|H[1-6]|PRE|UL|OL|BLOCKQUOTE|TABLE)$/;
-const LEFT_OUT = ".chat-image-message,.reply-embed,button,script,style";
+const LEFT_OUT =
+  ".chat-image-message,.reply-embed,button:not(.inline-value),.inline-value[data-empty],script,style";
 
 /** The words of a range as they read: lines, list numbers, table cells and code spacing stay. */
 export function wordsIn(range: Range, root: Node) {
@@ -109,6 +110,10 @@ export function plainWords(html: string) {
 
 /** One quote for each message the selection touches. */
 function quotesIn(range: Range, log: HTMLElement): ChatQuote[] {
+  if (!log.matches(".chat-log")) {
+    const { text } = wordsIn(range, log);
+    return quoteCore(text).core ? [{ turn: "", part: "page", text }] : [];
+  }
   return [...log.querySelectorAll<HTMLElement>(".msg[data-quote-part]")]
     .filter((message) => range.intersectsNode(message))
     .flatMap((message) => {
@@ -129,8 +134,8 @@ function quotesIn(range: Range, log: HTMLElement): ChatQuote[] {
 /** The Quote button beside a selection in the chat. It never changes the selection, so copying works as before. A mouse gets
  * it at the end of the selection; a touch screen at the foot of the chat, clear of the system's own menu and handles. */
 export function mountQuoteButton(
-  log: HTMLElement,
-  allowed: () => boolean,
+  areas: HTMLElement[],
+  allowed: (area: HTMLElement) => boolean,
   quote: (quotes: ChatQuote[]) => void,
   other: { allowed: () => boolean; quote: (quotes: ChatQuote[]) => void },
 ) {
@@ -150,7 +155,8 @@ export function mountQuoteButton(
   bar.hidden = true;
   bar.append(button, elsewhere);
   document.body.append(bar);
-  let found: ChatQuote[] = [],
+  let log = areas[0]!,
+    found: ChatQuote[] = [],
     held = false,
     timer: ReturnType<typeof setTimeout> | undefined;
   // The selection's place within the messages, so scrolling moves the button without reading the selection again.
@@ -159,12 +165,11 @@ export function mountQuoteButton(
     right = 0,
     tall = 0;
   const update = () => {
-    const selection = getSelection();
+    const selection = getSelection(),
+      here = areas.find((one) => one.contains(selection?.anchorNode ?? null));
+    if (here) log = here;
     const range =
-      selection?.rangeCount &&
-      !selection.isCollapsed &&
-      log.contains(selection.anchorNode) &&
-      allowed()
+      here && selection?.rangeCount && !selection.isCollapsed && allowed(here)
         ? selection.getRangeAt(0)
         : null;
     found = range ? quotesIn(range, log) : [];
@@ -183,9 +188,17 @@ export function mountQuoteButton(
     place();
   };
   const place = () => {
-    const area = log.getBoundingClientRect(),
+    const whole = log.getBoundingClientRect(),
       { width, height } = bar.getBoundingClientRect(),
-      from = area.top - log.scrollTop;
+      from = whole.top - log.scrollTop,
+      // A log that scrolls with its page is taller than the window.
+      area = {
+        left: whole.left,
+        right: whole.right,
+        width: whole.width,
+        top: Math.max(whole.top, 0),
+        bottom: Math.min(whole.bottom, innerHeight),
+      };
     let left = area.left + right - width / 2,
       top = from + end + 6;
     if (matchMedia("(pointer: coarse)").matches) {
@@ -227,7 +240,7 @@ export function mountQuoteButton(
   document.addEventListener("selectionchange", () => {
     if (!held) soon(250);
   });
-  log.addEventListener(
+  document.addEventListener(
     "scroll",
     () => {
       if (bar.hidden) return;
@@ -235,7 +248,7 @@ export function mountQuoteButton(
       if (log.scrollHeight === tall) place();
       else update();
     },
-    { passive: true },
+    { passive: true, capture: true },
   );
   addEventListener("resize", () => {
     if (!bar.hidden) update();
@@ -268,6 +281,16 @@ const when = (at?: string) =>
         minute: "2-digit",
       })
     : "";
+/** Where the original stands: in this chat, or on the page it was taken from. */
+export function quotedAt({ from, turn }: ChatQuote) {
+  const hash = turn ? "#turn-" + turn : "";
+  if (!from) return hash;
+  const query = new URLSearchParams();
+  if (from.project) query.set("project", from.project);
+  if (from.card) query.set("card", from.card);
+  if (from.item) query.set("item", from.item);
+  return "/board/p/" + from.ray + (query.size ? "?" + query : "") + hash;
+}
 /** Quotes above the message box (with a way to remove each) and in a sent message. */
 export function QuoteList(props: {
   quotes: ChatQuote[];
@@ -283,7 +306,7 @@ export function QuoteList(props: {
           <a
             key="ref"
             class="quote-ref"
-            href={"#turn-" + quote.turn}
+            href={quotedAt(quote)}
             title="Show the original"
             data-no-translate=""
             onClick={(event: MouseEvent) => {
@@ -293,7 +316,8 @@ export function QuoteList(props: {
             }}
           >
             <small key="by">
-              {(quote.by || "Owner") +
+              {(quote.place ? quote.place + (quote.turn ? " · " : "") : "") +
+                (quote.turn ? quote.by || "Owner" : "") +
                 when(quote.at) +
                 (quote.whole ? " · whole message" : "")}
             </small>

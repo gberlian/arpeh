@@ -1,6 +1,7 @@
 /** The spoken side of the personal agent. A quick model answers from the live state and every sentence is voiced as soon as
  * it is complete. What needs a tool goes to the regular agent of the same chat, and its reply is voiced when it is there.
  * Both appear as text in that chat. */
+import { pageNote, seenPage, type SeenPage } from "./page-seen.ts";
 import { parseChatImages, type ChatImageUpload } from "./chat-images.ts";
 import { UPLOADER_HEADER } from "./file-uploads.ts";
 import { withoutReplies } from "../reply-embed-ref.ts";
@@ -274,6 +275,7 @@ async function answer(
   folder: string,
   text: string,
   uploads: ChatImageUpload[],
+  seen?: SeenPage,
 ) {
   const at = new Date().toISOString(),
     root = personalRoot(),
@@ -307,8 +309,11 @@ async function answer(
       "# The conversation so far" + NL + recent(dir),
       earlierWords(folder, text),
       "# Live state of the boards" + NL + (await liveState(folder)),
+      pageNote(folder, seen),
       languageLine(folder, text),
-    ].join(NL + NL);
+    ]
+      .filter(Boolean)
+      .join(NL + NL);
   let model = QUICK;
   if (!passed) {
     model = await ask(
@@ -330,6 +335,7 @@ async function answer(
       id,
       text,
       uploads,
+      seen,
       queue: true,
       ...signedBy(folder),
     });
@@ -412,6 +418,7 @@ export async function handleTalk(
     drop?: unknown;
     heard?: unknown;
     images?: unknown;
+    seen?: unknown;
   };
   if (typeof body.text === "string") {
     const text = body.text.trim();
@@ -447,7 +454,7 @@ export async function handleTalk(
         device: deviceOf(req.headers.get("user-agent") ?? ""),
       };
     talks.set(id, talk);
-    void answer(talk, id, folder, text, uploads)
+    void answer(talk, id, folder, text, uploads, seenPage(body.seen))
       .catch((error) => {
         if (!talk.stop.signal.aborted)
           talk.error =

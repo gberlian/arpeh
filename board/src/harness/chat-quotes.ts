@@ -7,6 +7,7 @@ import {
   quoteCore,
   quoteProblem,
   type ChatQuote,
+  type QuotePlace,
 } from "../chat-quote-text.ts";
 
 export class QuoteError extends Error {}
@@ -16,6 +17,15 @@ export type QuotedTurn = {
   answer?: string;
   by?: string;
   at?: string;
+};
+
+/** Other places a quote may come from. Each answers only for what this person can open. */
+export type QuoteSources = {
+  turn(
+    from: unknown,
+    id: string,
+  ): { turn: QuotedTurn; from: QuotePlace; name: string } | undefined;
+  page(from: unknown): { from: QuotePlace; name: string } | undefined;
 };
 
 const BLOCK_TAG =
@@ -50,18 +60,32 @@ const local = (href: string) => {
 export function settleQuotes(
   value: unknown,
   find: (turn: string) => QuotedTurn | undefined,
+  elsewhere?: QuoteSources,
 ): ChatQuote[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) throw new QuoteError("Invalid quotes.");
   if (value.length > MAX_QUOTES) throw new QuoteError(quoteProblem(value));
   const quotes = value.map((raw): ChatQuote => {
     const part = raw?.part;
+    if (part === "page") {
+      const at = elsewhere?.page(raw.from),
+        text = typeof raw.text === "string" ? raw.text : "";
+      if (!at)
+        throw new QuoteError(
+          "That page cannot be quoted here. Remove that quote and send again.",
+        );
+      if (!quoteCore(text).core)
+        throw new QuoteError("A quote is empty. Remove it.");
+      return { turn: "", part, text, from: at.from, place: at.name };
+    }
     if (
       typeof raw?.turn !== "string" ||
       (part !== "message" && part !== "reply")
     )
       throw new QuoteError("Invalid quotes.");
-    const original = find(raw.turn),
+    const outside = !!raw.from && !!elsewhere,
+      other = outside ? elsewhere!.turn(raw.from, raw.turn) : undefined,
+      original = outside ? other?.turn : find(raw.turn),
       source = part === "reply" ? original?.answer : original?.text;
     if (!original || !source)
       throw new QuoteError(
@@ -77,6 +101,7 @@ export function settleQuotes(
       text,
       by: part === "reply" ? "Agent" : original.by || "Owner",
       ...(original.at ? { at: original.at } : {}),
+      ...(other ? { from: other.from, place: other.name } : {}),
     };
     if (whole) return { ...from, whole };
     const shown = seen(source);

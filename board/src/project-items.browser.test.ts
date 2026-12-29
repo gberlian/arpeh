@@ -139,7 +139,7 @@ test("artifacts, documents and commands open with their own agent's log and no m
     await page.goBack();
     await page.waitForSelector(".artifact-page iframe", { visible: true });
     await shot("artifact-1440");
-    // On a phone an item's address opens its page; its log is one press away.
+    // On a phone an item's address opens its page, with its log under it.
     await page.setViewport({ width: 390, height: 844 });
     await page.goto(
       owner +
@@ -157,7 +157,6 @@ test("artifacts, documents and commands open with their own agent's log and no m
       );
     });
     await shot("phone-document");
-    await page.click("#project-detail-tabs [data-project-detail=chat]");
     await page.waitForFunction(() => {
       const log = document.querySelector<HTMLElement>("#parallel-log")!;
       return (
@@ -165,7 +164,7 @@ test("artifacts, documents and commands open with their own agent's log and no m
         log.textContent!.includes("Improve this document.")
       );
     });
-    await page.waitForSelector("#item-agent [data-improve]", { visible: true });
+    await page.waitForSelector(".item-page [data-improve]", { visible: true });
     expect(await box()).toBe(false);
     await shot("phone-log");
     expect(errors).toEqual([]);
