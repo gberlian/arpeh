@@ -12957,14 +12957,25 @@ export async function mountWorkspaceLegacy({
       Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + "px";
   }
   // Owner 22 Dec: the card preview behaves like the badge tooltip: it stays while the cursor is on the card or on it and scrolls.
-  document.addEventListener("mouseover", (e) => {
+  // Text that moves under a resting cursor also reports the cursor as over it. Only a cursor that moved opens a preview.
+  let pointerAt = "",
+    pointerRests = false;
+  const notePointer = (e) => {
+    const at = e.clientX + "," + e.clientY;
+    pointerRests = at === pointerAt;
+    pointerAt = at;
+  };
+  document.addEventListener("mouseover", notePointer, true);
+  document.addEventListener("mousemove", notePointer, true);
+  const overCard = (e) => {
     if (cardHover?.contains(e.target)) {
       clearTimeout(cardHoverClose);
       return;
     }
-    const card = e.target.closest?.(".card-menu")
-      ? null
-      : e.target.closest?.(".board-task-card") || null;
+    const card =
+      e.target.closest?.(".card-menu") || (pointerRests && !cardHover)
+        ? null
+        : e.target.closest?.(".board-task-card") || null;
     if (card === cardHoverCard) {
       clearTimeout(cardHoverClose);
       return;
@@ -12979,6 +12990,10 @@ export async function mountWorkspaceLegacy({
       }, 250);
     }
     if (card) cardHoverTimer = setTimeout(() => showCardHover(card), 300);
+  };
+  document.addEventListener("mouseover", overCard);
+  document.addEventListener("mousemove", (e) => {
+    if (!pointerRests && e.target.closest?.(".board-task-card")) overCard(e);
   });
   document.addEventListener(
     "wheel",
@@ -13083,7 +13098,7 @@ export async function mountWorkspaceLegacy({
     box.addEventListener("scroll", markSentMore, { passive: true });
     markSentMore();
   }
-  document.addEventListener("mouseover", (e) => {
+  const overSent = (e) => {
     const link = e.target.closest?.("a[data-produced-text]") || null;
     if (sentHover && sentHoverInside(e.target)) {
       clearTimeout(sentHoverClose);
@@ -13099,11 +13114,21 @@ export async function mountWorkspaceLegacy({
       return;
     }
     if (link === sentHoverLink) return;
+    // The same link drawn again by a live update is still the one the cursor went to.
+    const again =
+      sentHoverLink?.dataset.producedText === link.dataset.producedText;
+    const open = !!sentHover;
     hideSentHover();
+    if (pointerRests && !open && !again) return;
     sentHoverLink = link;
     sentHoverTimer = setTimeout(() => {
       if (link.isConnected) showSentHover(link);
     }, 300);
+  };
+  document.addEventListener("mouseover", overSent);
+  document.addEventListener("mousemove", (e) => {
+    if (!pointerRests && e.target.closest?.("a[data-produced-text]"))
+      overSent(e);
   });
   document.addEventListener("mouseout", (e) => {
     if (!sentHover && !sentHoverLink) return;
