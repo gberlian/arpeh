@@ -231,7 +231,7 @@ test("several questions close together, and one without an answer is asked first
   });
 });
 
-test("an urgent message starts before everything else that waits, and the others keep their order", () => {
+test("an urgent message starts before everything else that waits, and the others keep their order", async () => {
   const busy = () => {
       throw new ChatError("busy", 409);
     },
@@ -244,7 +244,9 @@ test("an urgent message starts before everything else that waits, and the others
     ["one", false],
     ["two", false],
     ["now", true],
-  ] as const)
+  ] as const) {
+    // Two messages of the same millisecond have no order of their own.
+    await Bun.sleep(3);
     expect(
       sendToChat(
         root,
@@ -257,6 +259,7 @@ test("an urgent message starts before everything else that waits, and the others
         { by: "Ann", author, urgent },
       ),
     ).toBe("queued");
+  }
   while (startQueuedTurn(root, "team", chat, start));
   expect(started).toEqual(["now", "one", "two"]);
 });
