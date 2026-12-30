@@ -313,6 +313,26 @@ The notification opens the discussion, where an answer typed beside it stands un
 
 ![[../../board/src/harness/personal-agent.ts#passFollowUp]]
 
+### Private messages and tasks between two people
+
+A person writes to a teammate through their personal agent: words, files, a document or a task. Only these two can read the thread, and only while they share a whole workspace. No decision is made of it.
+
+![[../../board/src/letters.ts#sendLetter]]
+
+The person who got a task accepts it and marks it as done; the one who gave it is told both times:
+
+![[../../board/src/letters.ts#markTask]]
+
+![[../../board/src/letters.ts#lettersFor]]
+
+The notification opens the thread over the page. **Reply** starts the answer in the one message box:
+
+![[../../board/src/client/letters.tsx#showLetters]]
+
+The owner reaches people of a connected board the same way:
+
+![[../../board/src/remote-notices.ts#letterAway]]
+
 On a screen of 1200 pixels or more it stands at the right of every page. It is a page of its own in a frame, so its conversation, draft and voice go on while the page beside it changes, and a link in it opens on that page:
 
 ![[../../board/src/client/personal-pane.ts#mountPersonalPane]]
@@ -1163,6 +1183,10 @@ When a provider reports that the quota is used up, only the unanswered model cal
 3. A limit that ends within two minutes is waited out inside the turn.
 4. Otherwise the turn leaves the chat and goes back to its place in the queue. Messages on the same model wait with it; messages on other models start.
 
+A model that does not work (a server error, no connection, a program that ended without an answer) is replaced in the same way, by the next model that answers. A program that broke off is asked once more first. When none answers, the turn ends with what the chosen model said.
+
+![[../../board/src/harness/turn-routing.ts#notAnswering]]
+
 A request to slow down, or a refusal while the provider shows quota left, never changes the model: it is asked again after 5, 20 and 60 seconds, then the message waits in the queue for 5 minutes. Only a reset time the provider named is kept for other turns.
 
 The chat and the project's card show the reset time in the viewer's time zone. **Switch model** runs the waiting messages on another model. **Stop** ends them for good. They start by themselves at the reset, or as soon as a subscription changes. A provider without a reset time is tried again after 30 minutes.
@@ -1179,6 +1203,16 @@ The chat and the project's card show the reset time in the viewer's time zone. *
 ![[../../board/src/harness/turn-routing.ts#activeDeadline]]
 
 A quota reading never shows more than 100%: Claude counts the request that crossed the limit in full.
+
+## Urgent messages
+
+A message its sender called urgent starts before everything else that waits in that chat and project. A running reply is not cut off.
+
+## The way of working of a workspace
+
+What stands in `docs/how-we-work.md` of a workspace folder is given to the personal agent of everyone who can open that workspace, to its workspace agent and to the agents of its projects. It is read again for each reply.
+
+![[../../board/src/workspace-rules.ts#workspaceRules]]
 
 ## Requests between projects
 
@@ -1502,6 +1536,8 @@ One limit covers the text of a whole answer, on the board, on a shared link and 
 The chat that asked gets one message with the new and the old answer:
 
 ![[../../board/src/chat-decisions.ts#answerMessage]]
+
+The personal agent sees every open decision of the workspaces its person can open. It puts an answer into one only with sentences that person wrote, and never into a decision that is already answered.
 
 A shared link collects answers until the decision is answered; a guest cannot change theirs.
 

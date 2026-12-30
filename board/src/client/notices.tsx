@@ -9,19 +9,27 @@ const ADDRESS = "/api/personal/notices",
   SOUND = "notice-sound",
   EVERY = 5000;
 const title = (n: Notice) =>
-  n.kind === "assigned"
-    ? (n.who || "Someone") + " assigned you a decision"
-    : n.kind === "asked"
-      ? (n.who || "An agent") + " asks you"
-      : n.kind === "forward"
-        ? (n.who || "Someone") +
-          " forwarded you a " +
-          (n.decision ? "decision" : "document")
-        : n.kind === "mention"
-          ? n.who + " mentioned you"
-          : n.ids.length > 1
-            ? n.who + ": " + n.ids.length + " messages"
-            : n.who + " wrote";
+  PRIVATE[n.kind]
+    ? n.who + PRIVATE[n.kind]
+    : n.kind === "assigned"
+      ? (n.who || "Someone") + " assigned you a decision"
+      : n.kind === "asked"
+        ? (n.who || "An agent") + " asks you"
+        : n.kind === "forward"
+          ? (n.who || "Someone") +
+            " forwarded you a " +
+            (n.decision ? "decision" : "document")
+          : n.kind === "mention"
+            ? n.who + " mentioned you"
+            : n.ids.length > 1
+              ? n.who + ": " + n.ids.length + " messages"
+              : n.who + " wrote";
+const PRIVATE: Partial<Record<Notice["kind"], string>> = {
+  letter: " wrote to you",
+  task: " gave you a task",
+  accepted: " accepted your task",
+  done: " finished your task",
+};
 const where = (n: Notice) =>
   [n.board, n.ray, n.project].filter(Boolean).join(" / ");
 const when = (at: string) =>
@@ -40,6 +48,7 @@ export function watchNotices(o: {
   silent?: boolean;
   openDecision(ray: string, id: string): void;
   openDocument(ray: string, ref: string): void;
+  openLetters(person: string): void;
   post(url: string, body: object): Promise<any>;
   /** A spoken conversation is going on: nothing may sound into it. */
   talking(): boolean;
@@ -73,10 +82,15 @@ export function watchNotices(o: {
       ]).then(() => window.top!.location.assign(n.href));
       return;
     }
-    if (!n.seen) see(n.ids);
+    // The thread shows all of its messages at once.
+    const ids = (n.letters ? state!.items : [n])
+      .filter((one) => !one.seen && !one.board && one.letters === n.letters)
+      .flatMap((one) => one.ids);
+    if (ids.length) see(ids);
     dialog?.close();
     if (n.decision) o.openDecision(n.ray, n.decision);
     else if (n.doc) o.openDocument(n.ray, n.doc);
+    else if (n.letters) o.openLetters(n.letters);
     else o.openLink(n.href);
   }
   const row = (n: Notice) => (
@@ -85,7 +99,7 @@ export function watchNotices(o: {
       class={
         "notice-row" +
         (n.seen ? "" : " new") +
-        (n.kind === "asked" ? " asked" : "")
+        (["asked", "letter", "task"].includes(n.kind) ? " asked" : "")
       }
       href={n.href}
       onClick={(e: MouseEvent) => go(e, n)}

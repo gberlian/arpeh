@@ -1,4 +1,13 @@
 {
+  "Accept": "Принять",
+  "Mark as done": "Отметить выполненной",
+  "Task done": "Задача выполнена",
+  "Task accepted": "Задача принята",
+  "Task not accepted yet": "Задача ещё не принята",
+  "Task for you": "Задача для вас",
+  "No messages yet.": "Сообщений пока нет.",
+  "The document is no longer open to you.": "Документ вам больше не доступен.",
+  "The messages could not be loaded.": "Не удалось загрузить сообщения.",
   "Workspace settings": "Настройки пространства",
   "General": "Общие",
   "Subscriptions": "Подписки",

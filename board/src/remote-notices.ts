@@ -1,10 +1,13 @@
 /** The owner's notices of connected boards, such as the server board, shown together with those of this board. */
 import {
+  filesFor,
   remoteJson,
   remoteWorkspaces,
   remoteWrite,
 } from "./harness/workspace-messages.ts";
 import type { Forward } from "./forwards.ts";
+import type { ChatImageUpload } from "./harness/chat-images.ts";
+import type { Sent } from "./letters.ts";
 import type { Forwardable, Notices } from "./notice-types.ts";
 import type { RemoteBoard } from "./remote-boards.ts";
 
@@ -147,4 +150,75 @@ export async function forwardAway(boards: RemoteBoard[], sent: Forward) {
       sent.ray +
       ".",
   );
+}
+
+/** Writes to a person who has their login on a connected board. */
+export async function letterAway(
+  boards: RemoteBoard[],
+  sent: Sent,
+  files: ChatImageUpload[],
+) {
+  let nobody: unknown;
+  for (const board of boards) {
+    const all = await remoteWorkspaces(board),
+      ray = sent.ray || all[0];
+    if (!ray || !all.includes(ray)) continue;
+    try {
+      const { letter } = await remoteWrite(board, ray, ROUTE, {
+        letter: {
+          ...sent,
+          ...(files.length ? { images: await filesFor(board, files) } : {}),
+        },
+      });
+      if (!letter)
+        throw Error("NOT SENT: the " + board.name + " board refused it.");
+      return letter as { id: string; to: string };
+    } catch (error) {
+      if (!/nobody named/.test((error as Error).message)) throw error;
+      nobody = error;
+    }
+  }
+  throw (
+    nobody ??
+    Error("NOT SENT: no board that can be reached now has this workspace.")
+  );
+}
+
+/** Accepts or finishes a task that stands on a connected board. */
+export async function taskAway(
+  boards: RemoteBoard[],
+  id: string,
+  state: string,
+) {
+  for (const board of boards) {
+    const ray = (await remoteWorkspaces(board))[0];
+    if (!ray) continue;
+    const { task } = await remoteWrite(board, ray, ROUTE, {
+      task: { id, state },
+    });
+    if (task) return task as { by: string; text: string };
+  }
+  return;
+}
+
+/** The private messages of the owner on the connected boards, as their personal agent reads them. */
+export async function lettersAway(boards: RemoteBoard[]) {
+  return (
+    await Promise.all(
+      boards.map(async (board) => {
+        try {
+          const { recent } = await remoteJson(board.url, ROUTE + "&letters=");
+          return recent ? "On the " + board.name + " board: " + recent : "";
+        } catch {
+          return (
+            "Private messages on the " +
+            board.name +
+            " board could not be read now."
+          );
+        }
+      }),
+    )
+  )
+    .filter(Boolean)
+    .join(String.fromCharCode(10, 10));
 }

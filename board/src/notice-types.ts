@@ -3,7 +3,17 @@ export type Notice = {
   /** The messages or the assignment it stands for; several messages of one chat are one notice. */
   ids: string[];
   /** asked: a question or request another person has for them. */
-  kind: "assigned" | "mention" | "message" | "forward" | "asked";
+  kind:
+    | "assigned"
+    | "mention"
+    | "message"
+    | "forward"
+    | "asked"
+    /** A private message or task of a teammate, and what became of a task given to one. */
+    | "letter"
+    | "task"
+    | "accepted"
+    | "done";
   who: string;
   ray: string;
   project: string;
@@ -17,8 +27,25 @@ export type Notice = {
   doc?: string;
   /** What the person who forwarded it said with it. */
   note?: string;
+  /** The person whose private thread it opens. */
+  letters?: string;
   /** The connected board it comes from; its href is then a full address. */
   board?: string;
+};
+/** The private messages of two people, as one of them reads them. */
+export type Thread = {
+  id: string;
+  name: string;
+  items: {
+    id: string;
+    mine: boolean;
+    at: string;
+    text: string;
+    files: { file: string; name: string }[];
+    task?: { accepted?: string; done?: string };
+    /** Without a title it is gone or closed to this person. */
+    document?: { title: string; ray: string; decision?: string; doc?: string };
+  }[];
 };
 /** A document or decision that can be passed on, and the people who can get it. */
 export type Forwardable = {

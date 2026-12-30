@@ -17,6 +17,15 @@ import type { Notice } from "./notice-types.ts";
 import type { DecisionService } from "./decisions.ts";
 import { getBoardProject } from "./delivery-projects.ts";
 import { forward, forwardable, forwardsFor } from "./forwards.ts";
+import { parseChatImages } from "./harness/chat-images.ts";
+import {
+  letterFile,
+  lettersFor,
+  lettersText,
+  markTask,
+  sendLetter,
+  threadOf,
+} from "./letters.ts";
 import { authorIn, memberAuthor, memberName } from "./people.ts";
 import { projectNames } from "./projects.ts";
 import { remoteBoards } from "./remote-boards.ts";
@@ -331,7 +340,7 @@ export function noticesFor(
       });
     }
   }
-  out.push(...forwardsFor(o, person, seen));
+  out.push(...forwardsFor(o, person, seen), ...lettersFor(o, person, seen));
   out.sort((a, b) => b.at.localeCompare(a.at));
   const others = new Map<string, string>();
   for (const ray of mine)
@@ -415,6 +424,25 @@ export async function handleNotices(
       return Response.json({ error: "Forbidden" }, { status: 403, headers });
     try {
       const body = await req.json().catch(() => null);
+      if (body?.letter)
+        return Response.json(
+          {
+            letter: sendLetter(
+              o,
+              person,
+              body.letter,
+              parseChatImages(body.letter.images, person),
+            ),
+          },
+          { headers },
+        );
+      if (body?.task)
+        return Response.json(
+          {
+            task: markTask(o, person, body.task.id, body.task.state) ?? null,
+          },
+          { headers },
+        );
       if (body?.forward)
         return Response.json(
           { forwarded: forward(o, person, body.forward) },
@@ -430,6 +458,20 @@ export async function handleNotices(
     }
   } else if (req.method !== "GET")
     return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
+  const other = asked.get("letters"),
+    file = asked.get("file");
+  if (other && file) {
+    const saved = letterFile(o, person, other, file, req.headers.get("range"));
+    saved.headers.set("cache-control", headers["cache-control"]);
+    return saved;
+  }
+  if (other !== null)
+    return Response.json(
+      other
+        ? { thread: threadOf(o, person, other) ?? null }
+        : { recent: lettersText(o, person) },
+      { headers },
+    );
   const find = asked.get("find");
   if (find !== null)
     return Response.json(

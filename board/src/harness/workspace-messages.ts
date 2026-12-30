@@ -141,7 +141,7 @@ export async function remoteWorkspaces(board: RemoteBoard): Promise<string[]> {
   }
 }
 /** Files for a message to another board: in the message itself when they are small, otherwise uploaded there in parts. */
-async function filesFor(board: RemoteBoard, files: ChatImageUpload[]) {
+export async function filesFor(board: RemoteBoard, files: ChatImageUpload[]) {
   const all = files.map((file) => {
     const body = file.bytes
       ? new Blob([file.bytes as Buffer<ArrayBuffer>])

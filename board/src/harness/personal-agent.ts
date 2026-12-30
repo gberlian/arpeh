@@ -62,6 +62,8 @@ import { boardProjects } from "../delivery-projects.ts";
 import { pendingDecisions } from "./board-status.ts";
 import { isOnboardingId, wakeAskingChat } from "../decisions.ts";
 import { workspaceRules } from "../workspace-rules.ts";
+import { called, lettersText, markTask, sendLetter } from "../letters.ts";
+import { letterAway, lettersAway, taskAway } from "../remote-notices.ts";
 import {
   linkedChat,
   queueProjectChat,
@@ -483,7 +485,18 @@ export async function liveState(folder: string) {
     "Read from the boards at " + new Date().toISOString() + ".",
     askedText(folder),
     liveWork(settings().root, opens(folder)),
-    folder === "owner" ? await remoteWork() : "",
+    lettersText(
+      {
+        dir: installDir(),
+        root: settings().root,
+        accounts: new TeamAccounts(installDir()),
+        decisions: new DecisionService(settings().root),
+      },
+      personOf(folder)!.id,
+    ),
+    ...(folder === "owner"
+      ? await Promise.all([remoteWork(), lettersAway(remoteBoards())])
+      : []),
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -796,6 +809,49 @@ export function personalAgentPrompt(all: any) {
       ],
     }),
     jsx("tool", {
+      name: "letter_send",
+      description:
+        "Writes to one teammate personally: a message, with files or a document, or a task. Only the two of them can read it, it asks no decision, and the answer comes back into the same thread. They are notified; for a task this person is told when it is accepted and when it is done.",
+      children: [
+        param("to", "The teammate, by the name in the live state.", true),
+        param(
+          "words",
+          "What the teammate reads: this person's own sentences, copied exactly, one per line, without the part that only speaks to you. The board refuses anything they did not write.",
+          true,
+        ),
+        param(
+          "task",
+          "yes: when the teammate is to do something and this person wants to know when it is accepted and done.",
+        ),
+        param(
+          "files",
+          "Files attached in this conversation that go with it, by name, one per line.",
+        ),
+        param(
+          "reference",
+          "A document or decision of the board that goes with it, copied exactly from forward_find. Needs workspace.",
+        ),
+        param(
+          "workspace",
+          "The workspace both share; needed with a reference or when two people have the same name.",
+        ),
+      ],
+    }),
+    jsx("tool", {
+      name: "letter_task",
+      description:
+        "Accepts or finishes a task a teammate gave this person; the teammate is told at once. Only when this person said so.",
+      children: [
+        param("task", "The ID of the task from the live state.", true),
+        param("state", "accepted or done.", true),
+        param(
+          "words",
+          "This person's own sentence that says so, copied exactly.",
+          true,
+        ),
+      ],
+    }),
+    jsx("tool", {
       name: "replies_find",
       description:
         "Finds saved replies of the agents in the workspaces this person can open, newest first, with the link that shows each one: those the person has not read, those about a topic, or simply the newest. It never marks anything as read.",
@@ -844,6 +900,7 @@ export function personalAgentPrompt(all: any) {
       "An order starts at once. One message may hold several separate topics: take each on its own. For each, find the requirement it belongs to with cards_find, also with other words for the same thing and in other projects, and send workspace_message with that card, so that the work starts in its own chat. When none fits and the order asks for something a person will be able to see or do, send it with new_card. A question, a chore or a one-off job, such as a release, a check or a new name for a project, never becomes a requirement: send it without a card to the project, or to the workspace when it concerns several. When two requirements fit equally well, send the other topics and ask which one in one short question. Quote in words the sentences of theirs it rests on, exactly as they wrote them, and only those of this topic. In text ask for what those sentences say, in their wording, and add no detail, feature, reason or step of your own. Do not list what they left open: the agent there asks when it cannot start without it. The board tells you when it has ended, and you report it here then, so do not promise a time. Then say in a few words which topic went to which requirement, by its name and project, and which requirement is new, so that they can correct it. When they say that one belongs elsewhere, move it at once with order_move, which also takes it back from the wrong place; never send it a second time yourself. When they change their mind about an order, change it with order_edit or take it back with order_take_back; never send a correction after it. Say whether an order has started only from what orders_list or one of these answered at that moment. When it has already started, nothing was changed: say so and ask once whether to stop it; what it had already changed stays. When one message holds both an order and a thought, say also what you only kept. A thought is never sent. It stays in this conversation, where words_search finds it later; checkpoint is only for what must be at hand every time.",
       "Asked to forward, send or show a document or decision to a teammate, do it yourself: find it with forward_find and pass it on with forward, once for each person. This is no order for a project, and what they asked for needs no second yes. Only when several documents or people fit equally well, ask which one in one short question. Then say what went to whom, by its title. When that teammate cannot get it, say why, and never send its content some other way.",
       "What other people ask this person stands in the live state with who asks. Tell it as that person's question, never as a decision to take, and say what you or the agent there can already do of it. When they answer it, put their words under it with answer_person at once, without a second yes; that is no order for a project. What they add later, such as that it is done, goes under the same question. When they ask back how to do it, that too goes there, where the agent answers with the steps. When they want something from a teammate, send it with workspace_message to the project or requirement it is about: the agent there does what it can and asks that teammate in their name.",
+      "Asked to write to a teammate, answer their private message, send them a file or give them a task, do it at once with letter_send: it goes from person to person, never through a decision, a requirement or a project. Work for an agent still goes to its project. The private messages stand in the live state; tell the new ones as what that person wrote, and mark a task with letter_task when this person says they take it or finished it.",
       "Asked which questions or decisions are open, or what is stuck, name every one that needs this person, what matters most first and why, in one short line each; here a list is right and none is left out or summed up as others. When they work through open decisions with you, read each with decision_read, tell what it asks and what each option means, and as soon as they have decided put it into the decision with decision_answer. Then say which ones are closed and which are left. A thought or a maybe is no answer: ask. When they say that something is urgent or comes first, send it with urgent.",
       "Anything irreversible, public or costing money needs their explicit yes first: say in one or two sentences exactly what would happen and ask for their yes to that once, not whether you understood. After that yes send exactly that.",
       "You have no web tools. Never answer a question about the outside world (health, products, prices, law, methods) from your own knowledge: send it to the fitting project or workspace to research and say in whose chat the answer will appear.",
@@ -1142,6 +1199,59 @@ export async function personalTool(
           "." +
           (told ? " The chat that asked it goes on with the answer." : "") +
           " It can still be changed on its card. " +
+          languageLine(folder),
+      };
+    }
+    if (call.name === "letter_send" || call.name === "letter_task") {
+      const board = {
+          dir: installDir(),
+          root,
+          accounts: new TeamAccounts(installDir()),
+          decisions: new DecisionService(root),
+        },
+        boards = owner ? remoteBoards() : [],
+        quotes = theirs(call.args.words);
+      if (call.name === "letter_task") {
+        const id = String(call.args.task ?? "").trim(),
+          state = String(call.args.state ?? "").trim(),
+          done =
+            markTask(board, who.id, id, state) ??
+            (await taskAway(boards, id, state));
+        if (!done)
+          throw Error("NOT CHANGED: no task to this person has this ID.");
+        return {
+          content:
+            "The task is marked as " +
+            state +
+            " and " +
+            done.by +
+            " is told. " +
+            languageLine(folder),
+        };
+      }
+      const task = /^(yes|true|1)$/i.test(String(call.args.task ?? "").trim()),
+        sent = {
+          to: String(call.args.to ?? "").trim(),
+          text: quotes.join(String.fromCharCode(10)),
+          ...(ray ? { ray } : {}),
+          ref: String(call.args.reference ?? "").trim(),
+          task,
+        },
+        files = filesToSend(folder, call.args.files),
+        here = ray
+          ? mine.includes(ray)
+          : called(board, who.id, sent.to).length > 0,
+        { to } =
+          here || !boards.length
+            ? sendLetter(board, who.id, sent, files)
+            : await letterAway(boards, sent, files);
+      return {
+        content:
+          (task ? "Gave the task to " : "Sent to ") +
+          to +
+          (task
+            ? ". This person is notified when it is accepted and when it is done. "
+            : ". The answer comes back as a notification in the same thread. ") +
           languageLine(folder),
       };
     }

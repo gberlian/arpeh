@@ -55,7 +55,7 @@ type Found = {
   };
 };
 /** What the reference names now, for this person. Nothing when it is gone or closed to them. */
-function lookUp(
+export function lookUp(
   o: Board,
   person: string,
   ray: string,

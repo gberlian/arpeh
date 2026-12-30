@@ -1,3 +1,13 @@
+import { DecisionService } from "../decisions.ts";
+import {
+  letterFile,
+  lettersFor,
+  lettersText,
+  markTask,
+  sendLetter,
+  threadOf,
+} from "../letters.ts";
+import { parseChatImages } from "./chat-images.ts";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
@@ -69,6 +79,11 @@ beforeAll(async () => {
     name: "Ann",
     username: "ann",
     password: "a-test-password-1",
+  });
+  await accounts.add("team", {
+    name: "Bob",
+    username: "bob",
+    password: "a-test-password-2",
   });
   const file = path.join(data, "team-accounts.json"),
     logins = JSON.parse(readFileSync(file, "utf8"));
@@ -265,4 +280,107 @@ test("the way of working a workspace agreed on reaches every agent there and no 
   writeFileSync(path.join(root, "other", RULES_FILE), "Never row alone.");
   expect(rulesFor(ann)).not.toContain("Never row alone.");
   expect(rulesFor("owner")).toContain("Never row alone.");
+});
+
+test("a private message, a document, a file and a task reach one teammate, who answers in the same thread", async () => {
+  const accounts = new TeamAccounts(data),
+    id = (name: string) => accounts.all().find((m) => m.name === name)!.id,
+    a = id("Ann"),
+    b = id("Bob"),
+    o = { dir: data, root, accounts, decisions: new DecisionService(root) },
+    told = (person: string) => lettersFor(o, person, new Set()),
+    send = async (args: Record<string, string>) => {
+      await Bun.sleep(3);
+      return personalTool(ann, { name: "letter_send", args });
+    };
+  mkdirSync(path.join(team, "docs"), { recursive: true });
+  writeFileSync(path.join(team, "docs", "dock.md"), "# Dock plan");
+  says("The dock is closed on Friday.");
+  says("Paint the boat before Sunday.");
+  const words = "The dock is closed on Friday.",
+    reference = "rays:team/docs/dock.md";
+  expect(await send({ to: "Bob", words: "The dock is open." })).toMatchObject({
+    isError: true,
+  });
+  expect(await send({ to: "Cid", words })).toMatchObject({ isError: true });
+  expect(
+    await send({
+      to: "Bob",
+      workspace: "team",
+      reference: "rays:team/docs/none.md",
+      words,
+    }),
+  ).toMatchObject({ isError: true });
+  expect(told(b)).toEqual([]);
+
+  expect(
+    (await send({ to: "Bob", workspace: "team", reference, words })).isError,
+  ).toBeFalsy();
+  expect(told(b)).toMatchObject([
+    { kind: "letter", who: "Ann", text: words, letters: a, seen: false },
+  ]);
+  expect(threadOf(o, b, a)!.items).toMatchObject([
+    {
+      mine: false,
+      text: words,
+      document: { title: "Dock plan", doc: reference },
+    },
+  ]);
+  expect(lettersText(o, b)).toContain("NOT ANSWERED");
+
+  await Bun.sleep(3);
+  sendLetter(
+    o,
+    a,
+    { to: "Bob", text: "The list." },
+    parseChatImages([
+      {
+        name: "list.txt",
+        mimeType: "text/plain",
+        data: Buffer.from("four oars").toString("base64"),
+      },
+    ]),
+  );
+  const file = threadOf(o, b, a)!.items[1]!.files[0]!;
+  expect(file.name).toBe("list.txt");
+  expect(await letterFile(o, b, a, file.file).text()).toBe("four oars");
+  // The two of them only: the owner of the board has a thread of their own with each.
+  expect(told("owner")).toEqual([]);
+  expect(threadOf(o, "owner", a)!.items).toEqual([]);
+  expect(letterFile(o, "owner", a, file.file).status).toBe(404);
+
+  expect(
+    (
+      await send({
+        to: "Bob",
+        task: "yes",
+        words: "Paint the boat before Sunday.",
+      })
+    ).isError,
+  ).toBeFalsy();
+  const task = threadOf(o, b, a)!.items[2]!;
+  expect(told(b).map(({ kind }) => kind)).toContain("task");
+  expect(() => markTask(o, a, task.id, "done")).toThrow("NOT CHANGED");
+  expect(told(a)).toEqual([]);
+  markTask(o, b, task.id, "accepted");
+  expect(told(a)).toMatchObject([
+    { kind: "accepted", who: "Bob", text: "Paint the boat before Sunday." },
+  ]);
+  await Bun.sleep(3);
+  markTask(o, b, task.id, "done");
+  expect(told(a).map(({ kind }) => kind)).toEqual(["accepted", "done"]);
+
+  sendLetter(o, b, { to: "ann", text: "It is blue now." });
+  expect(threadOf(o, a, b)!.items.map(({ mine }) => mine)).toEqual([
+    true,
+    true,
+    true,
+    false,
+  ]);
+  expect(told(a).at(-1)).toMatchObject({
+    kind: "letter",
+    who: "Bob",
+    text: "It is blue now.",
+  });
+  expect(lettersText(o, b)).not.toContain("NOT ANSWERED");
 });

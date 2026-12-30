@@ -11,6 +11,7 @@ import {
 } from "./topics.tsx";
 import { clock, silent, watchCommand, showOutput } from "./live-command";
 import { watchAssignments, assignPicker } from "./assignments";
+import { showLetters } from "./letters";
 import { mountMentions, watchNotices } from "./notices";
 import { readUploads, showUploads } from "./uploads";
 import { uploadFile } from "./file-upload";
@@ -19638,6 +19639,13 @@ export async function mountWorkspaceLegacy({
       );
     void openSourceInPanel(ref);
   };
+  const openLetters = (person) =>
+    showLetters(person, {
+      openDecision: (ray, id) => openDecision(ray, id, false, false, true),
+      openDocument: openForwarded,
+      post: projectAction,
+      reply: (name) => tellPersonal({ text: "Write to " + name + ": " }),
+    });
   const notices =
     access || TASK_BOARD || window.__arpehMe?.projectId
       ? null
@@ -19652,6 +19660,10 @@ export async function mountWorkspaceLegacy({
             FRAMED
               ? window.parent.__arpehPage?.document(ray, ref)
               : openForwarded(ray, ref),
+          openLetters: (person) =>
+            FRAMED
+              ? window.parent.__arpehPage?.letters(person)
+              : openLetters(person),
           silent: FRAMED,
           post: projectAction,
           talking: () => conversation.on() || !!agentPane?.talking(),
@@ -19893,6 +19905,7 @@ export async function mountWorkspaceLegacy({
       },
       go: goTo,
       document: openForwarded,
+      letters: openLetters,
       page: pageNow,
       target: openMessageTarget,
       quoted: showOriginal,
@@ -20007,6 +20020,13 @@ export async function mountWorkspaceLegacy({
     // From a page without the tree, such as Home.
     if (query.get("personal") === "1" && !TASK_BOARD && !access)
       void openPersonal({ push: false });
+    const lettersWith = query.get("letters");
+    if (lettersWith && !FRAMED && !TASK_BOARD && !access) {
+      const url = new URL(location.href);
+      url.searchParams.delete("letters");
+      history.replaceState(history.state, "", url);
+      openLetters(lettersWith);
+    }
     if (documentRef?.startsWith("doc:"))
       void openDocument(documentRef.slice(4), edit);
     else if (documentRef)
