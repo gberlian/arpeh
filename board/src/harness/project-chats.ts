@@ -3605,6 +3605,36 @@ function dropQueued(
   dropFiles(root, ray, dir, out);
   rmSync(out, { force: true });
 }
+/** A person puts a waiting message before everything else that waits. A running reply is not cut off. */
+export function urgentQueuedMessage(
+  root: string,
+  ray: string,
+  id: string,
+  turn: string,
+  owner: boolean,
+  author?: string,
+) {
+  getProjectChat(root, ray, id);
+  const dir = directory(root, ray, id);
+  return withQueueLock(dir, () => {
+    const row = queueState(root, ray, id).find(
+      // An answered decision waits without an ID of its own; the page names it by its file.
+      (r) => (r.item.id ?? r.file.slice(0, -5)) === turn,
+    );
+    if (!row)
+      throw new ChatError(
+        "This message is no longer waiting. It may have started.",
+        409,
+      );
+    if (!mayChange(row.item, owner, author))
+      throw new ChatError("You cannot put this message first.", 403);
+    save(path.join(queuedDir(dir), row.file), {
+      ...row.item,
+      urgent: true,
+    } satisfies Waiting);
+    return { urgent: true as const };
+  });
+}
 /** A person removes a waiting message in the chat. It never touches a reply that has started. */
 export function removeQueuedMessage(
   root: string,
@@ -3633,6 +3663,7 @@ function waitingMessages(rows: QueueRow[]) {
   return rows.map(({ file, item, mark }) => ({
     id: item.id ?? file.slice(0, -5),
     editable: editableQueueItem(item),
+    ...(item.urgent ? { urgent: true } : {}),
     edited: item.edited,
     at: item.at,
     text: String(item.text ?? ""),
@@ -4946,6 +4977,8 @@ export type RequestChange = {
   /** started, ended, running and gone: nothing was changed. */
   change:
     | "edited"
+    /** It waits before everything else now. */
+    | "first"
     | "unstarted"
     | "started"
     | "stopped"
@@ -4963,7 +4996,7 @@ export async function changeRequest(
   ray: string,
   id: string,
   turnId: string,
-  want: { text?: string; stop?: boolean; wait?: number },
+  want: { text?: string; stop?: boolean; wait?: number; urgent?: boolean },
 ): Promise<RequestChange> {
   getProjectChat(root, ray, id);
   const dir = directory(root, ray, id),
@@ -4988,6 +5021,13 @@ export async function changeRequest(
     const row = queueState(root, ray, id).find((r) => r.item.id === turnId);
     if (!row) return undefined;
     const label = labelOf(row.item);
+    if (want.urgent) {
+      save(path.join(queuedDir(dir), row.file), {
+        ...row.item,
+        urgent: true,
+      } satisfies Waiting);
+      return { change: "first" };
+    }
     if (text === undefined) {
       dropQueued(root, ray, dir, row.file, turnId);
       return { change: "unstarted" };

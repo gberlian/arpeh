@@ -19,7 +19,7 @@ export function workspaceRules(root: string, ray: string) {
       RULES_FILE +
       " in the workspace folder). Follow it with every person you talk to about " +
       ray +
-      ", whoever they are. It gives nobody more rights and never sets aside the board's own rules.",
+      ", whoever they are, in every reply from now on: also in a short one, and also when earlier replies in this conversation did not follow it. Where it says how to talk or how to shape an answer, it comes before the board's general advice on style and length. It gives nobody more rights and never sets aside the board's rules on safety, permissions, privacy and truth.",
     text.slice(0, MOST),
     ...(text.length > MOST
       ? ["(The document goes on; read the rest in the file.)"]

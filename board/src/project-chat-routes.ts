@@ -17,6 +17,7 @@ import {
   changeRequest,
   editQueuedMessage,
   removeQueuedMessage,
+  urgentQueuedMessage,
   requestState,
   projectChatTool,
   projectChatTurnDetails,
@@ -133,6 +134,17 @@ export async function handleProjectChats(
             new URL(req.url).origin,
           ),
         );
+      if (asked?.urgentQueued === true)
+        return Response.json(
+          urgentQueuedMessage(
+            root,
+            ray,
+            id,
+            turnId,
+            privateOwner && !memberName(req),
+            memberAuthor(req),
+          ),
+        );
       if (asked?.removeQueued === true)
         return Response.json(
           removeQueuedMessage(
@@ -147,7 +159,8 @@ export async function handleProjectChats(
       // An agent on another board changes or takes back a request it sent here.
       if (
         asked?.changeRequest === "edit" ||
-        asked?.changeRequest === "take_back"
+        asked?.changeRequest === "take_back" ||
+        asked?.changeRequest === "urgent"
       ) {
         if (!privateOwner || memberName(req))
           throw new ChatError("Only the owner's agents change a request.", 403);
@@ -157,6 +170,7 @@ export async function handleProjectChats(
               ? { text: String(asked.text ?? "") }
               : {}),
             stop: asked.stop === true,
+            urgent: asked.changeRequest === "urgent",
             // The other board gives up after 15 seconds; the stop goes on here.
             wait: 8_000,
           }),

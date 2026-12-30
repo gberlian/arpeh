@@ -148,7 +148,7 @@ type Completed = {
 
 // A lost transport is different from a provider-declared failure or a cancellation.
 /** Owner 23 Dec: the answer broke off, by a lost connection or by ChatGPT itself, before any of it was used. */
-class Interrupted extends Error {}
+export class Interrupted extends Error {}
 /** Pauses before the same step is asked again. Its request already holds every finished tool result, so nothing runs twice. */
 const RETRY_WAITS = [2_000, 15_000, 60_000];
 /** Reasons that would end the same request the same way again. */

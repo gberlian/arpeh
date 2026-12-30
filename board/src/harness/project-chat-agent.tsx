@@ -1,4 +1,5 @@
 // @jsxImportSource jsx-ai
+import { workspaceRules } from "../workspace-rules.ts";
 import { itemId, itemNamed } from "../project-items.ts";
 import { placeQuery } from "./card-messages.ts";
 import { openItemTopic } from "./project-chats.ts";
@@ -1279,9 +1280,10 @@ if (import.meta.main) {
         ? [
             written,
             fileList(ray),
-            rulesFor(ray),
             earlierWords(ray),
             "# Live state of the boards\n" + (await liveState(ray)),
+            // Between the state and the older messages it was followed only now and then.
+            rulesFor(ray),
             languageLine(ray),
           ]
             .filter(Boolean)
@@ -1292,7 +1294,10 @@ if (import.meta.main) {
             // Without it a dated document got an invented date (29 Dec).
             "# Today (from the board)\n" + new Date().toLocaleDateString("sv"),
             "# Your level (from the board)\n" + levelLine(chat),
-          ].join("\n\n");
+            workspaceRules(root, ray),
+          ]
+            .filter(Boolean)
+            .join("\n\n");
       // A project's agent (one per project) runs its tools after each model response, in the board's own scheduler.
       const projectAgent = !!chat.projectId;
       const checkout =
@@ -1642,7 +1647,7 @@ if (import.meta.main) {
           // including after a quota switch. Never change the shared HTTP server's environment.
           call: (built, given) =>
             routed(
-              (profile, want) =>
+              (profile, want, patient) =>
                 acrossSleep(
                   async () => {
                     const o = fitTo(
@@ -1665,7 +1670,11 @@ if (import.meta.main) {
                       );
                     if (want.provider === "codex")
                       return createChatGPTPlanCall(
-                        { account: profile.id },
+                        {
+                          account: profile.id,
+                          // Another model may answer meanwhile, so one short wait is enough.
+                          ...(patient ? {} : { waits: [2_000] }),
+                        },
                         captureRequest,
                       )(prompt, o);
                     if (profile.auth === "apikey" || profile.id === "relay")

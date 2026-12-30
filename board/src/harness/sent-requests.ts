@@ -143,6 +143,7 @@ export const stateLine = (now: RequestState) =>
 
 const CHANGES: RequestChange["change"][] = [
   "edited",
+  "first",
   "unstarted",
   "started",
   "stopped",
@@ -154,7 +155,7 @@ const CHANGES: RequestChange["change"][] = [
 async function askChange(
   root: string,
   request: Placed,
-  want: { text?: string; stop?: boolean },
+  want: { text?: string; stop?: boolean; urgent?: boolean },
   remotes: RemoteBoard[],
 ): Promise<RequestChange> {
   if (!request.board)
@@ -185,7 +186,12 @@ async function askChange(
       request.ray,
       routeOf(request) + "/turns/" + request.turn,
       {
-        changeRequest: want.text === undefined ? "take_back" : "edit",
+        // A board that does not know "urgent" yet changes nothing.
+        changeRequest: want.urgent
+          ? "urgent"
+          : want.text === undefined
+            ? "take_back"
+            : "edit",
         text: want.text,
         stop: want.stop === true,
       },
@@ -221,7 +227,7 @@ async function askChange(
 export async function changeSent<T extends Kept>(
   root: string,
   request: T,
-  want: { text?: string; stop?: boolean },
+  want: { text?: string; stop?: boolean; urgent?: boolean },
   keep: (record: T) => void,
   saved: Partial<T> = {},
   remotes: RemoteBoard[] = remoteBoards(),
@@ -233,7 +239,7 @@ export async function changeSent<T extends Kept>(
   const { change, next } = await askChange(
     root,
     request,
-    { text, stop: want.stop },
+    { text, stop: want.stop, urgent: want.urgent },
     remotes,
   );
   const at = new Date().toISOString();
@@ -253,7 +259,16 @@ export async function changeSent<T extends Kept>(
     then = next
       ? " Your corrected words start next there (turn " + next + ")."
       : "";
+  if (want.urgent && ["started", "ended", "running"].includes(change))
+    return {
+      content: place + " has already started on it, so it no longer waits.",
+      isError: false,
+    };
   const says: Record<RequestChange["change"], string> = {
+    first:
+      "It is first now in " +
+      place +
+      ": it starts before everything else that waits there. A running reply is not cut off.",
     edited:
       "Changed. " +
       place +
@@ -295,7 +310,8 @@ export async function changeSent<T extends Kept>(
   return {
     content: says[change],
     isError:
-      !next && !["edited", "unstarted", "stopped", "stopping"].includes(change),
+      !next &&
+      !["edited", "first", "unstarted", "stopped", "stopping"].includes(change),
   };
 }
 

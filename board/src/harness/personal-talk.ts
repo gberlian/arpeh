@@ -308,10 +308,10 @@ async function answer(
         NL +
         readChatMemory(root, folder, chat.id).slice(0, 6000),
       "# The conversation so far" + NL + recent(dir),
-      rulesFor(folder),
       earlierWords(folder, text),
       "# Live state of the boards" + NL + (await liveState(folder)),
       pageNote(folder, seen),
+      rulesFor(folder),
       languageLine(folder, text),
     ]
       .filter(Boolean)

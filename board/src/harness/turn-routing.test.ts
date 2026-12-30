@@ -1,3 +1,4 @@
+import { Interrupted } from "./chatgpt-responses.ts";
 import { test, expect } from "bun:test";
 import { runAgent } from "jsx-ai";
 import { jsx } from "jsx-ai/jsx-runtime";
@@ -613,4 +614,45 @@ test("a model that does not work is replaced by the next one that does, and the 
       }),
     ).rejects.toThrow("Bad request");
     expect(wrong).toEqual([gpt.model]);
+  }));
+
+test("a ChatGPT server error goes to a backup at once, and is waited out only when nothing else works", () =>
+  sandbox(async () => {
+    const gpt = {
+      provider: "codex",
+      auth: "chatgpt-plan",
+      model: "gpt-6.3-astra",
+    } as const;
+    const run = async (backups: number, works: (model: string) => boolean) => {
+      const tries: string[] = [],
+        route = turnRouter("team", gpt, true, undefined, () => {}, {
+          pool: async () => [{ ...gpt, id: "plan" }],
+          usage: async () => 0,
+          other: async () =>
+            backups
+              ? [
+                  {
+                    cfg: { ...cfg, model: "claude-opus-5-6" },
+                    fromName: "GPT",
+                    toName: "Opus",
+                    pool: async () => [{ ...cfg, id: "one" }],
+                  },
+                ]
+              : [],
+        });
+      const said = await route(async (_, want, patient) => {
+        tries.push(want.model + (patient ? " patient" : ""));
+        if (works(want.model!)) return "done";
+        throw new Interrupted("ChatGPT Responses returned HTTP 503.");
+      }).catch((error) => (error as Error).message);
+      return { said, tries };
+    };
+    expect(await run(1, (model) => model !== gpt.model)).toEqual({
+      said: "done",
+      tries: [gpt.model, "claude-opus-5-6"],
+    });
+    expect(await run(0, () => false)).toEqual({
+      said: "ChatGPT Responses returned HTTP 503.",
+      tries: [gpt.model, gpt.model + " patient"],
+    });
   }));

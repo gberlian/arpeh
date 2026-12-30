@@ -195,7 +195,12 @@ export async function ordersText(folder: string, root = settings().root) {
 export function changeOrder(
   folder: string,
   order: Order,
-  want: { text?: string; words?: string[]; stop?: boolean },
+  want: {
+    text?: string;
+    words?: string[];
+    stop?: boolean;
+    urgent?: boolean;
+  },
   root = settings().root,
 ) {
   if (order.moved || order.back)
@@ -208,6 +213,7 @@ export function changeOrder(
     order,
     {
       stop: want.stop,
+      urgent: want.urgent,
       ...(want.text === undefined ? {} : { text: orderText(want.text, words) }),
     },
     (next) => keep(folder, next),

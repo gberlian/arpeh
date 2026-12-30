@@ -1,3 +1,5 @@
+import { readdirSync } from "node:fs";
+import { changeRequest, urgentQueuedMessage } from "./project-chats.ts";
 import { DecisionService } from "../decisions.ts";
 import {
   letterFile,
@@ -383,4 +385,55 @@ test("a private message, a document, a file and a task reach one teammate, who a
     text: "It is blue now.",
   });
   expect(lettersText(o, b)).not.toContain("NOT ANSWERED");
+});
+
+test("a task that already waits is put first by its sender or by the agent that passed it on, and by nobody else", async () => {
+  const busy = () => {
+      throw new ChatError("busy", 409);
+    },
+    started: string[] = [],
+    start = ((_root: string, _ray: string, _id: string, input: any) => {
+      started.push(input.text);
+      return { id: input.id };
+    }) as any,
+    passedOn = "[Site project's agent] six";
+  for (const text of ["four", "five", passedOn]) {
+    // Two messages of the same millisecond have no order of their own.
+    await Bun.sleep(3);
+    expect(
+      sendToChat(
+        root,
+        "team",
+        chat,
+        text,
+        busy as any,
+        // One waits without an ID of its own, as an answered decision does.
+        text === "five" ? undefined : randomUUID(),
+        { model: "gpt-6.3-astra" },
+        { by: "Ann", author },
+      ),
+    ).toBe("queued");
+  }
+  const dir = path.join(projectChatFolder(root, "team", chat), "queued"),
+    idOf = (text: string): string =>
+      readdirSync(dir)
+        .filter((name) => name.endsWith(".json"))
+        .map((name) => ({
+          id: name.slice(0, -5),
+          ...JSON.parse(readFileSync(path.join(dir, name), "utf8")),
+        }))
+        .find((message) => message.text === text)!.id;
+  expect(() =>
+    urgentQueuedMessage(root, "team", chat, idOf("five"), false, "another"),
+  ).toThrow("You cannot put this message first.");
+  urgentQueuedMessage(root, "team", chat, idOf("five"), false, author);
+  expect(
+    await changeRequest(root, "team", chat, idOf(passedOn), { urgent: true }),
+  ).toEqual({ change: "first" });
+  // An agent changes only what an agent sent.
+  await expect(
+    changeRequest(root, "team", chat, idOf("four"), { urgent: true }),
+  ).rejects.toThrow();
+  while (startQueuedTurn(root, "team", chat, start));
+  expect(started).toEqual(["five", passedOn, "four"]);
 });

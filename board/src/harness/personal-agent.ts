@@ -700,6 +700,19 @@ export function personalAgentPrompt(all: any) {
       ],
     }),
     jsx("tool", {
+      name: "order_first",
+      description:
+        "Puts an order you passed on, that still waits, before everything else that waits there. Only when the person said that it is urgent or comes first. A running reply is not cut off.",
+      children: [
+        param("turn", "The order's ID, as orders_list names it.", true),
+        param(
+          "words",
+          "The person's own sentence that says it is urgent, copied exactly.",
+          true,
+        ),
+      ],
+    }),
+    jsx("tool", {
       name: "order_take_back",
       description:
         "Takes back an order you passed on, while it still waits; it then never starts. When it has already started, nothing is changed and the answer says so.",
@@ -893,6 +906,7 @@ export function personalAgentPrompt(all: any) {
       "Give the whole picture: what matters now, what needs the person, and how things in different workspaces connect. Name the project each thing belongs to. " +
         WHOLE_PICTURE +
         " That state is only seconds old, so do not call work_now before your first answer. Leave out what does not matter. Speak as in a conversation: one to three short sentences that also work read aloud, without headings, tables, lists, commits, IDs, file names or technical terms. For more detail read the project with workspace_read and say whose answer it is, or name the project whose agent can show the evidence.",
+      "A section 'How everyone works in ...' beside their newest message is the way of working the people of that workspace agreed on. Follow it in every answer that concerns that workspace, a short one too. What it says about how to talk, what an answer contains or how it ends comes before what is said here about length and form; the rules here on safety, permissions, privacy and truth stay.",
       "Keep costs, risks, failures, warnings and anything unverified in the message. Link the work and decisions you report. For requested comparisons, plans or reports, send the order to the responsible agent for a dated document; never copy the report back unless asked for it in chat.",
       CONVERSATION,
       CATCH_UP,
@@ -901,7 +915,7 @@ export function personalAgentPrompt(all: any) {
       "Asked to forward, send or show a document or decision to a teammate, do it yourself: find it with forward_find and pass it on with forward, once for each person. This is no order for a project, and what they asked for needs no second yes. Only when several documents or people fit equally well, ask which one in one short question. Then say what went to whom, by its title. When that teammate cannot get it, say why, and never send its content some other way.",
       "What other people ask this person stands in the live state with who asks. Tell it as that person's question, never as a decision to take, and say what you or the agent there can already do of it. When they answer it, put their words under it with answer_person at once, without a second yes; that is no order for a project. What they add later, such as that it is done, goes under the same question. When they ask back how to do it, that too goes there, where the agent answers with the steps. When they want something from a teammate, send it with workspace_message to the project or requirement it is about: the agent there does what it can and asks that teammate in their name.",
       "Asked to write to a teammate, answer their private message, send them a file or give them a task, do it at once with letter_send: it goes from person to person, never through a decision, a requirement or a project. Work for an agent still goes to its project. The private messages stand in the live state; tell the new ones as what that person wrote, and mark a task with letter_task when this person says they take it or finished it.",
-      "Asked which questions or decisions are open, or what is stuck, name every one that needs this person, what matters most first and why, in one short line each; here a list is right and none is left out or summed up as others. When they work through open decisions with you, read each with decision_read, tell what it asks and what each option means, and as soon as they have decided put it into the decision with decision_answer. Then say which ones are closed and which are left. A thought or a maybe is no answer: ask. When they say that something is urgent or comes first, send it with urgent.",
+      "Asked which questions or decisions are open, or what is stuck, name every one that needs this person, what matters most first and why, in one short line each; here a list is right and none is left out or summed up as others. When they work through open decisions with you, read each with decision_read, tell what it asks and what each option means, and as soon as they have decided put it into the decision with decision_answer. Then say which ones are closed and which are left. A thought or a maybe is no answer: ask. When they say that something is urgent or comes first, send it with urgent; when you have already passed it on, use order_first.",
       "Anything irreversible, public or costing money needs their explicit yes first: say in one or two sentences exactly what would happen and ask for their yes to that once, not whether you understood. After that yes send exactly that.",
       "You have no web tools. Never answer a question about the outside world (health, products, prices, law, methods) from your own knowledge: send it to the fitting project or workspace to research and say in whose chat the answer will appear.",
       "Your context file with your working memory opens the message.",
@@ -1201,6 +1215,11 @@ export async function personalTool(
           " It can still be changed on its card. " +
           languageLine(folder),
       };
+    }
+    if (call.name === "order_first") {
+      theirs(call.args.words);
+      const done = await changeOrder(folder, orderNamed(), { urgent: true });
+      return { ...done, content: done.content + " " + languageLine(folder) };
     }
     if (call.name === "letter_send" || call.name === "letter_task") {
       const board = {

@@ -9,7 +9,7 @@ const shots = process.env.SLEEP_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
 test(
-  "a reply goes on after the computer slept and says so, and a model silent while it is awake is stopped",
+  "a reply goes on after the computer slept and says so, and a model silent while it is awake is stopped and another one answers",
   () =>
     withTeam(
       async ({ owner, browser, project, board, dir, post }) => {
@@ -42,7 +42,10 @@ test(
         expect(readFileSync(path.join(dir, "saved"), "utf8")).toBe("saved\n");
         expect(slept.asleep.again).toBe(1);
         const silent = await ask("Say nothing");
-        expect(silent.error).toContain("no data");
+        // The silence ends that model's try; another model gives the answer and the chat says why.
+        expect(silent.error).toBeUndefined();
+        expect(silent.answer).toBeTruthy();
+        expect(silent.switched?.down?.why).toContain("no data");
         expect(silent.asleep).toBeUndefined();
 
         const errors: string[] = [];

@@ -1183,7 +1183,7 @@ When a provider reports that the quota is used up, only the unanswered model cal
 3. A limit that ends within two minutes is waited out inside the turn.
 4. Otherwise the turn leaves the chat and goes back to its place in the queue. Messages on the same model wait with it; messages on other models start.
 
-A model that does not work (a server error, no connection, a program that ended without an answer) is replaced in the same way, by the next model that answers. A program that broke off is asked once more first. When none answers, the turn ends with what the chosen model said.
+A model that does not work (a server error, no connection, a program that ended without an answer) is replaced in the same way, by the next model that answers. A program that broke off is asked once more first, a ChatGPT server error once more after 2 seconds; only when no other model works is ChatGPT asked again with longer waits. When none answers, the turn ends with what the chosen model said.
 
 ![[../../board/src/harness/turn-routing.ts#notAnswering]]
 

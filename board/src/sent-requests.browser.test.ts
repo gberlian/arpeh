@@ -17,7 +17,7 @@ test(
         { project: site.project, text },
       ];
       const first = requestId((await agent(send("Prepare the move")))[0]);
-      await site.say("Typed by the owner");
+      const typed = await site.say("Typed by the owner");
       const [b, c] = await agent(
           send("Order a server"),
           send("Paint the door"),
@@ -49,6 +49,9 @@ test(
       });
       await page.waitForSelector("#parallel-log .ex");
       await showMessages(page, "all");
+      // A project's messages stand behind its Messages link.
+      await page.locator("[data-open-list=messages]").click();
+      await page.waitForSelector("#parallel-log .ex", { visible: true });
       const at = (id: string) => `[data-waiting-turn="${id}"]`,
         line = (id: string) =>
           page.$eval(at(id) + " .turn-by", (e: Element) => e.textContent);
@@ -91,6 +94,19 @@ test(
       expect(asked).toEqual([
         "Remove this waiting request? It will not start.",
       ]);
+      // What is urgent goes first; the running reply is not cut off.
+      await page.click(at(typed) + " [data-first-queued]");
+      await page.waitForFunction(
+        (s: string) =>
+          document.querySelector(s)?.textContent?.includes("queued first"),
+        {},
+        at(typed),
+      );
+      expect(await page.$(at(typed) + " [data-first-queued]")).toBeNull();
+      expect(await site.waiting()).toEqual([
+        "Typed by the owner",
+        "[Workspace agent] Leave the server where it is",
+      ]);
       await page.setViewport({ width: 390, height: 844 });
       await page.waitForSelector(at(first));
       await page.$eval(at(first), (e: Element) => e.scrollIntoView());
@@ -99,8 +115,8 @@ test(
       release(busy);
       const ran = [
         "Work on " + busy,
-        "[Workspace agent] Leave the server where it is",
         "Typed by the owner",
+        "[Workspace agent] Leave the server where it is",
       ];
       expect(await site.received()).toEqual(ran);
       await page.setViewport({ width: 1320, height: 900 });

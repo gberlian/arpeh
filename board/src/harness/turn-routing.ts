@@ -1,3 +1,4 @@
+import { Interrupted } from "./chatgpt-responses.ts";
 import { awakeTimeout, clock } from "./awake.ts";
 import {
   mkdirSync,
@@ -243,7 +244,8 @@ function notAnswering(error: unknown): string {
     if (
       status >= 400 ||
       e instanceof ModelCallError ||
-      /Claude stopped before returning a reply|Claude could not start|Claude returned an incomplete response|ended before completion|ended this response before it was complete(?! .(?:max_output|content))|sent no data for|could not be reached/i.test(
+      e instanceof Interrupted ||
+      /Claude stopped before returning a reply|Claude could not start|Claude returned an incomplete response|ended before completion|ended this response before it was complete(?! .(?:max_output|content))|sent no data for|AI model sent nothing for|could not be reached/i.test(
         e.message,
       )
     )
@@ -302,6 +304,9 @@ export function turnRouter(
     twice = new Set<string>();
   /** Asked by a teammate: when the chosen model does not work, the turn looks for one that does. */
   let broken: string | undefined;
+  /** A ChatGPT call broke off after its short wait; when no model works it is asked again with the long ones. */
+  let cut = false,
+    patient = false;
   let said: Error | undefined,
     slow = 0,
     worked = false,
@@ -309,7 +314,11 @@ export function turnRouter(
   /** Asks each subscription of one provider that still has quota; answers when the first is free again if none did. */
   async function through<T>(
     route: Route,
-    invoke: (profile: Profile, cfg: HarnessConfig) => Promise<T>,
+    invoke: (
+      profile: Profile,
+      cfg: HarnessConfig,
+      /** Nothing else works: long waits between tries are right. */ patient: boolean,
+    ) => Promise<T>,
     signal?: AbortSignal,
   ): Promise<{ value: T } | { limit: Limit; found: boolean; again: number }> {
     const want = route.cfg,
@@ -415,8 +424,9 @@ export function turnRouter(
       });
       const asked = Date.now();
       try {
-        const value = await invoke(p, actual);
+        const value = await invoke(p, actual, patient || !opts.other);
         slow = 0;
+        cut = patient = false;
         return { value };
       } catch (error) {
         signal?.throwIfAborted();
@@ -426,6 +436,7 @@ export function turnRouter(
           // A program that broke off once is asked again before another model is; a refused call was already sent twice.
           if (
             /^(?:The )?(?:Claude|ChatGPT) /.test(why) &&
+            !/sent no data for|returned HTTP/.test(why) &&
             !twice.has(key + want.model)
           ) {
             twice.add(key + want.model);
@@ -433,6 +444,8 @@ export function turnRouter(
             continue;
           }
           down.add(key + want.model);
+          if (want.provider === "codex" && !/sent no data for/.test(why))
+            cut = true;
           if (route === main) broken = why;
           if ((route === main || !said) && error instanceof Error) said = error;
           reason = "Subscription changed · not working";
@@ -508,7 +521,11 @@ export function turnRouter(
     );
   }
   async function ask<T>(
-    invoke: (profile: Profile, cfg: HarnessConfig) => Promise<T>,
+    invoke: (
+      profile: Profile,
+      cfg: HarnessConfig,
+      /** Nothing else works: long waits between tries are right. */ patient: boolean,
+    ) => Promise<T>,
     signal?: AbortSignal,
   ): Promise<T> {
     for (;;) {
@@ -557,8 +574,16 @@ export function turnRouter(
           continue;
         }
       }
+      const nothing =
+        !Number.isFinite(limit.until) || (broken && !own.limited && long());
+      if (nothing && cut && !patient) {
+        patient = true;
+        down.clear();
+        twice.clear();
+        continue;
+      }
       // Nothing works: the chosen model's own failure is told, not a backup's quota.
-      if (!Number.isFinite(limit.until) || (broken && !own.limited && long()))
+      if (nothing)
         throw (
           said ??
           Error(
@@ -580,7 +605,11 @@ export function turnRouter(
   /** Owner 27 Dec: a request refused before this turn did anything is asked once on another model with quota. A turn
    * that already worked stops and keeps its work, and refused content is never taken to another model. */
   return async function request<T>(
-    invoke: (profile: Profile, cfg: HarnessConfig) => Promise<T>,
+    invoke: (
+      profile: Profile,
+      cfg: HarnessConfig,
+      /** Nothing else works: long waits between tries are right. */ patient: boolean,
+    ) => Promise<T>,
     signal?: AbortSignal,
   ): Promise<T> {
     try {

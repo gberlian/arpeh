@@ -10553,10 +10553,10 @@ export async function mountWorkspaceLegacy({
   function waitingTurnNode(item, data) {
     const me = window.__arpehMe,
       edit = queuedEdits.get(item.id);
-    const canEdit =
-      item.editable &&
-      !access &&
-      (!me?.guest || (!!item.author && item.author === me.author));
+    const mine =
+        !access && (!me?.guest || (!!item.author && item.author === me.author)),
+      canEdit = item.editable && mine,
+      mayPutFirst = mine && !item.urgent;
     function close() {
       queuedEdits.delete(item.id);
       drawParallelChat(data);
@@ -10580,6 +10580,21 @@ export async function mountWorkspaceLegacy({
       } catch (e) {
         alert(e.message);
       }
+    }
+    async function first() {
+      const chat = activeChat;
+      try {
+        const r = await withPageToken(
+          thisChatUrl(chat) + "/turns/" + encodeURIComponent(item.id),
+          JSON.stringify({ urgentQueued: true }),
+          AbortSignal.timeout(15000),
+        );
+        const result = await r.json();
+        if (!r.ok) throw Error(result.error || "Could not put it first.");
+      } catch (e) {
+        alert(e.message);
+      }
+      if (chat === activeChat) await loadParallelChat();
     }
     async function remove() {
       if (!confirm("Remove this waiting request? It will not start.")) return;
@@ -10614,7 +10629,10 @@ export async function mountWorkspaceLegacy({
         <div key="asked" class="turn owner">
           <small key="by" class="turn-by" data-no-translate="">
             {item.sender || item.by || "Owner"}
-            {" · queued" + editedNote(item.edited) + " "}
+            {" · queued" +
+              (item.urgent ? " first" : "") +
+              editedNote(item.edited) +
+              " "}
             {canEdit && !edit ? (
               <button
                 type="button"
@@ -10634,6 +10652,17 @@ export async function mountWorkspaceLegacy({
                 }}
               >
                 Edit
+              </button>
+            ) : null}
+            {mayPutFirst && !edit ? (
+              <button
+                type="button"
+                style="margin-left:8px;font:inherit;color:inherit;padding:0;border:none;background:none;text-decoration:underline"
+                data-first-queued=""
+                title="Start it before everything else that waits"
+                onClick={first}
+              >
+                Do first
               </button>
             ) : null}
             {canEdit && !edit ? (

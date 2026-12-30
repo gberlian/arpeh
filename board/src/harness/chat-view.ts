@@ -387,6 +387,18 @@ function derivedTitle(name: string, a: any): string {
     case "request_edit":
     case "order_edit":
       return "Edit a request it sent" + (a.text ? ": " + cut(a.text) : "");
+    case "order_first":
+      return "Put a request it sent first";
+    case "letter_send":
+      return (
+        (a.task ? "Give a task to " : "Write to ") +
+        cut(a.to) +
+        (a.words ? ": " + cut(a.words) : "")
+      );
+    case "letter_task":
+      return "Mark a task as " + cut(a.state);
+    case "decision_answer":
+      return "Answer a decision" + (a.words ? ": " + cut(a.words) : "");
     case "request_take_back":
     case "order_take_back":
       return "Take back a request it sent";
