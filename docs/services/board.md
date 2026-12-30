@@ -267,7 +267,7 @@ A task takes along the files it names. The receiving chat, also one on a connect
 
 A file added on the voice screen waits there and goes with the next spoken words. The window to choose a file does not end the conversation, although it covers the page on a phone. Spoken words that come with a file go to the regular agent, because the quick one cannot open files.
 
-The personal agent also shows notifications: a decision assigned to the person, a document or decision forwarded to them, their name after an @ in a message, and messages in chats and of teammates they follow. Whoever writes in a chat follows it until they stop. A name in a message to the personal agent calls that teammate once the message is passed on. The message is sent first and the others are told afterwards, without a model:
+The personal agent also shows notifications: a decision assigned to the person, a document or decision forwarded to them, a question another person asks them, their name after an @ in a message, and messages in chats and of teammates they follow. Whoever writes in a chat follows it until they stop. A name in a message to the personal agent calls that teammate once the message is passed on. The message is sent first and the others are told afterwards, without a model:
 
 ![[../../board/src/notices.ts#tell]]
 
@@ -294,6 +294,24 @@ It gives nobody new access. What the reference names, and whether the teammate m
 The owner can also forward what is on a connected board to people with a login there:
 
 ![[../../board/src/remote-notices.ts#forwardAway]]
+
+### One person asks another
+
+What one person wants from another is passed on as a message from the one who asked, never as a decision. The agent of the chat first does what its tools can do, then asks for the step that is left:
+
+![[../../board/src/harness/project-chat-prompt.ts#PEOPLE_LINE]]
+
+Who asks is read from the saved message that started the reply. A person already named there with an @ is not told twice, and the one who asked follows the discussion from then on:
+
+![[../../board/src/harness/ask-person.ts#askTeammate]]
+
+![[../../board/src/forwards.ts#askPerson]]
+
+The notification opens the discussion, where an answer typed beside it stands under the question. By voice or from another page the personal agent finds the question in its live state and puts the person's own words there:
+
+![[../../board/src/harness/personal-agent.ts#askedOf]]
+
+![[../../board/src/harness/personal-agent.ts#passFollowUp]]
 
 On a screen of 1200 pixels or more it stands at the right of every page. It is a page of its own in a frame, so its conversation, draft and voice go on while the page beside it changes, and a link in it opens on that page:
 

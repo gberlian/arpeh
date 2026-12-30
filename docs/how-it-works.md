@@ -10,6 +10,8 @@
 
 With a project message open in the middle, the same personal agent box on the right names the conversation. A typed follow-up goes to that conversation, and its answer appears under the message.
 
+When one person wants something from another, the agent does what it can itself and passes the rest on as a message from the one who asked, not as a decision. It opens the discussion it came from; the answer stands there and the one who asked is told.
+
 ![[../board/src/harness/personal-agent.ts#passFollowUp]]
 
 A request: the owner writes to their personal agent, which answers or passes the work on, or presses the button on an artifact, document or command → that agent runs a turn (a workspace agent sends the work to the projects concerned) → the board commits, merges and runs the checks → each command says Works, Does not work, Not built yet or Not known.

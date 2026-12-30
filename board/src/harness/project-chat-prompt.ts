@@ -64,6 +64,7 @@ export const DELIVERY_TOOLS = new Set([
   "view_image",
   "merge",
   "serve_preview",
+  "ask_person",
   "ask_decision",
   "decision_answer_read",
   "board_status",
@@ -678,7 +679,12 @@ export function projectChatPrompt(
     );
   if (ownerAccess) children.push(workspaceDirectoryTool(), interactiveTool());
   if (projectId)
-    children.push(boardStatusTool(), projectCreateTool(), serviceControlTool());
+    children.push(
+      askPersonTool(),
+      boardStatusTool(),
+      projectCreateTool(),
+      serviceControlTool(),
+    );
   if (projectId && ownerAccess)
     children.push(
       projectMessageTool(),
@@ -701,6 +707,7 @@ export function projectChatPrompt(
       depthLine(true),
       RESEARCH_LINE,
       BATCH_LINE,
+      PEOPLE_LINE,
       DELIVERY_LINE,
       APP_SERVICE_LINE,
       PUBLISH_LINE,
@@ -806,6 +813,7 @@ export function projectChatOptions(
 /** Owner 19 Dec: the workspace agent answers on the workspace page and forwards work to the projects' agents. */
 // Owner 20 Dec: "wtf why workspace agent cant create new projects or edit existing ones".
 export const WORKSPACE_TOOLS = new Set([
+  "ask_person",
   ...SENT_TOOLS,
   "workspace_message",
   "workspace_read",
@@ -883,6 +891,31 @@ export const requirementEditTool = () =>
         children: "The requirement's new words, one plain sentence.",
       }),
       jsx("param", { name: "name", type: "string", children: SHORT_NAME }),
+    ],
+  }) as ToolNode;
+/** Owner 30 Dec: Sergey asked to be added on X, and Oleg got a decision, invite or not. */
+export const PEOPLE_LINE =
+  "Several people can write in this chat. When one of them wants something from another person (an answer, an access, an invitation, a step only that person can take), first do every part of it that your own tools can do. Then pass the rest on with ask_person: that person gets it as a message from the one who asked, it opens this discussion, and their answer stands here for the one who asked. Never make it a decision, such as invite or do not invite: ask_decision is only for a choice between real alternatives. Write what the asker wants in their words, what is already done, the exact step that is left with its link, and what you offer to take over or connect so that the person has less to do; offer only what you really can do. A message with an @name of a person is already in that person's notifications: do not answer in their place and do not ask them a second time, add only what helps them. When someone answers what another person asked, the answer is meant for that person: leave it as they said it, do what it now makes possible, and when they ask back how to do it, give them the exact steps.";
+export const askPersonTool = () =>
+  jsx("tool", {
+    name: "ask_person",
+    description:
+      "Pass a question or request on to one person of this workspace. They get it as a message from the person who asked, it opens this discussion, and their answer appears here. For anything one person wants from another; ask_decision is for a choice between alternatives.",
+    children: [
+      jsx("param", {
+        name: "to",
+        type: "string",
+        required: true,
+        children:
+          "The person's name, or Owner. A wrong name is refused with the list of people.",
+      }),
+      jsx("param", {
+        name: "text",
+        type: "string",
+        required: true,
+        children:
+          "The message, in the language that person writes in: what is asked, in the asker's words, what is already done, the one step left with its link, and what you can take over. Up to 2,000 characters. No passwords or codes.",
+      }),
     ],
   }) as ToolNode;
 export const projectMessageTool = () =>
@@ -1072,6 +1105,7 @@ function workspaceAgentPrompt(
     boardCardTool(NAMED_PROJECT),
     checkpointTool(),
     ...historyTools(),
+    askPersonTool(),
     workspaceCreateTool(),
   );
   if (!ownerAccess) {
@@ -1080,12 +1114,13 @@ function workspaceAgentPrompt(
         "board_status",
         "project_message",
         "project_create",
+        "ask_person",
         ...SENT_TOOLS,
         ...HISTORY_TOOLS,
       ].includes(tool.props.name),
     );
     return {
-      system: `You are the workspace assistant for ${ray}. Answer the signed-in teammate using this workspace's boards and history. Send implementation requests to the relevant project only. Do not perform account or workspace administration. ${SHORT_REPLY} ${SENT_LINE} ${FOLLOW_THROUGH}`,
+      system: `You are the workspace assistant for ${ray}. Answer the signed-in teammate using this workspace's boards and history. Send implementation requests to the relevant project only. Do not perform account or workspace administration. ${PEOPLE_LINE} ${SHORT_REPLY} ${SENT_LINE} ${FOLLOW_THROUGH}`,
       tools: { ...all, children: safe },
       toolList: safe.map(({ props }) => ({
         name: props.name,
@@ -1128,6 +1163,7 @@ function workspaceAgentPrompt(
     "Create a new workspace with workspace_create only when the owner asks for one, then move projects into it with project_move.",
     "To reach another workspace, on this Mac or the server board, send workspace_message yourself (its workspace agent, or a named project) and read its board and the replies with workspace_read; never ask the owner to paste text into another workspace.",
     "Projects of this workspace:\n" + (projects || "None yet."),
+    PEOPLE_LINE,
     ownerAccess ? remoteServiceHint(ray) : "",
     installedSkillsLine(),
     chatSetup(ray, chat, checkout),

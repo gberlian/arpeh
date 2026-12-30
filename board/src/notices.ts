@@ -205,7 +205,10 @@ function brief(file: string) {
 }
 
 /** The message where it stands now: answered, waiting, or joined with the one before it. Nothing once it is deleted. */
-function messageAt(root: string, item: Kept) {
+export function messageAt(
+  root: string,
+  item: Pick<Kept, "ray" | "chat" | "id">,
+) {
   const dir = path.join(
       root,
       item.ray,

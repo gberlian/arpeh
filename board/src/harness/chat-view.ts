@@ -465,6 +465,8 @@ function derivedTitle(name: string, a: any): string {
       return "Rerun task validation";
     case "result_now":
       return "Update where result " + (a.result ?? "") + " stands";
+    case "ask_person":
+      return "Ask " + cut(a.to ?? "a teammate");
     case "ask_decision":
       return "Ask you" + (a.title ? ": " + cut(a.title) : " a decision");
     case "decision_answer_read":

@@ -1525,6 +1525,28 @@ const linkedTurns = (turns: Turn[]) =>
     follows: turn.follows ?? turn.continuedFrom,
     sender: messageSender(turn) || undefined,
   }));
+/** Whether this person already wrote under a message. `author` is how the chat marks a teammate, or owner. */
+export function wroteUnder(
+  root: string,
+  ray: string,
+  id: string,
+  turnId: string,
+  author: string,
+) {
+  const turns = linkedTurns(getTurns(directory(root, ray, id))),
+    asked = turns.find((turn) => turn.id === turnId);
+  return (
+    !!asked &&
+    threadOf(turns, turnId).some(
+      (turn) =>
+        turn.at > asked.at &&
+        !turn.source &&
+        (author === "owner"
+          ? !turn.by && !turn.sender
+          : !!turn.by && turn.author === author),
+    )
+  );
+}
 /** What the agent reads before a message that carries on from an earlier one: all that was said there. */
 function threadNote(dir: string, turn: Turn) {
   if (!turn.follows) return "";

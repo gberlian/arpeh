@@ -11,15 +11,17 @@ const ADDRESS = "/api/personal/notices",
 const title = (n: Notice) =>
   n.kind === "assigned"
     ? (n.who || "Someone") + " assigned you a decision"
-    : n.kind === "forward"
-      ? (n.who || "Someone") +
-        " forwarded you a " +
-        (n.decision ? "decision" : "document")
-      : n.kind === "mention"
-        ? n.who + " mentioned you"
-        : n.ids.length > 1
-          ? n.who + ": " + n.ids.length + " messages"
-          : n.who + " wrote";
+    : n.kind === "asked"
+      ? (n.who || "An agent") + " asks you"
+      : n.kind === "forward"
+        ? (n.who || "Someone") +
+          " forwarded you a " +
+          (n.decision ? "decision" : "document")
+        : n.kind === "mention"
+          ? n.who + " mentioned you"
+          : n.ids.length > 1
+            ? n.who + ": " + n.ids.length + " messages"
+            : n.who + " wrote";
 const where = (n: Notice) =>
   [n.board, n.ray, n.project].filter(Boolean).join(" / ");
 const when = (at: string) =>
@@ -80,7 +82,11 @@ export function watchNotices(o: {
   const row = (n: Notice) => (
     <a
       key={n.ids[0]}
-      class={"notice-row" + (n.seen ? "" : " new")}
+      class={
+        "notice-row" +
+        (n.seen ? "" : " new") +
+        (n.kind === "asked" ? " asked" : "")
+      }
       href={n.href}
       onClick={(e: MouseEvent) => go(e, n)}
     >

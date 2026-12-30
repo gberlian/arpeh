@@ -20,11 +20,11 @@ import {
 import { readSource } from "./doc-embeds.ts";
 import { docsList } from "./docs-list.ts";
 import type { Forwardable, Notice } from "./notice-types.ts";
-import { opens, peopleOf, titleOf, type Place } from "./notices.ts";
+import { messageAt, opens, peopleOf, titleOf, type Place } from "./notices.ts";
 import { firstSourceHeading } from "./vendor/md-embed.js";
 
 type Board = Place & { decisions: Pick<DecisionService, "list"> };
-/** `ref` is decision:<id>, or a document as the board's own document links name it. */
+/** `ref` is decision:<id>, message:<chat>/<message> for a question asked there, or a document as the board's own document links name it. */
 type Kept = {
   id: string;
   ray: string;
@@ -44,9 +44,36 @@ function folderOf(dir: string, person: string) {
   return path.join(dir, "notices", person + "-forwarded");
 }
 
+type Found = {
+  title: string;
+  project?: string;
+  decision?: string;
+  /** Where the question was asked. */ message?: {
+    id: string;
+    chat: string;
+    topic: boolean;
+  };
+};
 /** What the reference names now, for this person. Nothing when it is gone or closed to them. */
-function lookUp(o: Board, person: string, ray: string, ref: string) {
+function lookUp(
+  o: Board,
+  person: string,
+  ray: string,
+  ref: string,
+): Found | undefined {
   if (!opens(o, person).includes(ray)) return;
+  const asked = /^message:([a-z0-9-]{1,80})\/([a-z0-9-]{1,80})$/i.exec(ref);
+  if (asked) {
+    const chat = asked[1]!,
+      found = messageAt(o.root, { ray, chat, id: asked[2]! });
+    return (
+      found && {
+        title: String(found.text ?? "").slice(0, 240),
+        project: found.project,
+        message: { id: found.id, chat, topic: found.topic },
+      }
+    );
+  }
   const decision = /^decision:(.+)$/.exec(ref)?.[1];
   if (decision) {
     const found = o.decisions
@@ -76,6 +103,36 @@ function lookUp(o: Board, person: string, ray: string, ref: string) {
 
 /** Puts the reference into the other person's notifications. */
 export function forward(o: Board, from: string, sent: Forward) {
+  if (String(sent?.ref ?? "").startsWith("message:"))
+    throw Error("NOT FORWARDED: only a document or a decision is forwarded.");
+  return passOn(o, from, sent, 400);
+}
+
+/** One person's question or request to another, asked in a chat. It opens in that discussion, and what the other person
+ * writes there stands under it. `from` is empty when no person started the turn. */
+export function askPerson(
+  o: Board,
+  from: string,
+  asked: { ray: string; chat: string; turn: string; to: string; text: string },
+) {
+  const text = String(asked.text ?? "").trim();
+  if (!text) throw Error("NOT ASKED: write the question.");
+  if (text.length > 2000)
+    throw Error("NOT ASKED: keep the question under 2,000 characters.");
+  return passOn(
+    o,
+    from,
+    {
+      ray: asked.ray,
+      to: asked.to,
+      ref: "message:" + asked.chat + "/" + asked.turn,
+      note: text,
+    },
+    2000,
+  );
+}
+
+function passOn(o: Board, from: string, sent: Forward, most: number) {
   const ray = String(sent?.ray ?? ""),
     ref = String(sent?.ref ?? ""),
     wanted = String(sent?.to ?? "")
@@ -84,8 +141,9 @@ export function forward(o: Board, from: string, sent: Forward) {
       .toLowerCase(),
     note = String(sent?.note ?? "")
       .trim()
-      .slice(0, 400);
-  const thing = lookUp(o, from, ray, ref);
+      .slice(0, most);
+  // A turn no person started looks with the owner's eyes; the receiver is checked on their own below.
+  const thing = lookUp(o, from || "owner", ray, ref);
   if (!thing)
     throw Error(
       "NOT FORWARDED: no such document or decision is open to this person in " +
@@ -148,7 +206,7 @@ export function forwardsFor(
     .sort()
     .reverse()
     .slice(0, MOST)
-    .flatMap((name) => {
+    .flatMap((name): Notice[] => {
       let kept: Kept;
       try {
         kept = JSON.parse(readFileSync(path.join(folder, name), "utf8"));
@@ -157,6 +215,30 @@ export function forwardsFor(
       }
       const thing = lookUp(o, person, kept.ray, kept.ref);
       if (!thing) return [];
+      const who =
+        peopleOf(o.accounts, kept.ray).find(({ id }) => id === kept.from)
+          ?.name ?? "";
+      if (thing.message) {
+        const { id, chat, topic } = thing.message,
+          place = new URLSearchParams({
+            ...(thing.project ? { project: thing.project } : {}),
+            ...(topic ? { topic: chat } : {}),
+          });
+        return [
+          {
+            ids: [kept.id],
+            kind: "asked" as const,
+            who,
+            ray: kept.ray,
+            project: titleOf(o.root, kept.ray, thing.project),
+            text: kept.note ?? thing.title,
+            at: kept.at,
+            seen: seen.has(kept.id),
+            href: "/board/p/" + kept.ray + "?" + place + "#turn-" + id,
+            chat: kept.ray + "/" + chat,
+          },
+        ];
+      }
       const query = new URLSearchParams(
         thing.decision
           ? { decision: thing.decision }
@@ -169,9 +251,7 @@ export function forwardsFor(
         {
           ids: [kept.id],
           kind: "forward" as const,
-          who:
-            peopleOf(o.accounts, kept.ray).find(({ id }) => id === kept.from)
-              ?.name ?? "",
+          who,
           ray: kept.ray,
           project: titleOf(o.root, kept.ray, thing.project),
           text: thing.title,

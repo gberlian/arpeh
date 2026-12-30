@@ -158,6 +158,7 @@ import {
   LiveOutput,
   NoProgressGuard,
 } from "./turn-progress.ts";
+import { askTeammate } from "./ask-person.ts";
 
 // Calls sent in one step that may run side by side. Owner 7 Dec: bash (run) is the agent's main tool, so its commands from
 // one step run in parallel too (the prompt asks for independent calls only); board writes, checkpoint and task_check
@@ -365,6 +366,7 @@ export function projectChatTools(
         "board_status",
         "project_message",
         "project_create",
+        "ask_person",
         ...SENT_TOOLS,
         ...HISTORY_TOOLS,
       ].includes(call.name)
@@ -525,6 +527,17 @@ export function projectChatTools(
             !!directory,
             { turnId: deps.turnId, chatId: chat?.id, context: deps.context },
           ),
+        };
+      } catch (error) {
+        return { content: (error as Error).message, isError: true };
+      }
+    }
+    if (call.name === "ask_person") {
+      try {
+        if (!chat || !deps.turnId)
+          throw Error("NOT ASKED: this chat has no people.");
+        return {
+          content: askTeammate(root, ray, chat.id, deps.turnId, call.args),
         };
       } catch (error) {
         return { content: (error as Error).message, isError: true };

@@ -245,7 +245,7 @@ export function HarnessTools() {
       </tool>
       <tool
         name="ask_decision"
-        description="Offer the owner concrete alternatives (code variants, UI looks, post wordings), never for permission. Show each alternative itself in its option's detail: the code snippet in a fenced block, the exact wording, or an image. Question with options, or questions: several, each with options, answered together."
+        description="Offer the owner concrete alternatives (code variants, UI looks, post wordings), never for permission and never to pass on what one person wants from another. Show each alternative itself in its option's detail: the code snippet in a fenced block, the exact wording, or an image. Question with options, or questions: several, each with options, answered together."
       >
         <param name="description" type="string" required>
           {DESCRIBE}

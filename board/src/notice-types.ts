@@ -2,7 +2,8 @@
 export type Notice = {
   /** The messages or the assignment it stands for; several messages of one chat are one notice. */
   ids: string[];
-  kind: "assigned" | "mention" | "message" | "forward";
+  /** asked: a question or request another person has for them. */
+  kind: "assigned" | "mention" | "message" | "forward" | "asked";
   who: string;
   ray: string;
   project: string;

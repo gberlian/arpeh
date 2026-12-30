@@ -68,6 +68,7 @@ body[data-beside] .delivery-layout .chat-compose { width:auto; }
 .notice-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 12px; padding:8px 10px; border:1px solid var(--rule); border-radius:7px; background:var(--row); color:var(--text); text-decoration:none; }
 .notice-row strong { font-weight:500; overflow-wrap:anywhere; } .notice-row.new strong { font-weight:700; } .notice-row small { color:var(--mute); }
 .notice-row span { grid-column:1 / -1; color:var(--soft); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.notice-row.asked span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:5; white-space:normal; overflow-wrap:anywhere; }
 .notice-all { align-self:center; height:auto; min-height:32px; padding:4px 10px; border:0; background:none; color:var(--soft); font:inherit; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
 .notice-list { width:min(640px,calc(100vw - 24px)); max-height:min(760px,calc(100dvh - 24px)); padding:18px; border:1px solid var(--rule); border-radius:10px; background:var(--ink); color:var(--text); overflow:auto; }
 .notice-list header { display:flex; align-items:center; justify-content:space-between; gap:12px; } .notice-list h2 { margin:0; font-size:1.2em; }
