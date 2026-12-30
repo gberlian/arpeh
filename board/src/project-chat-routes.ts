@@ -237,6 +237,7 @@ export async function handleProjectChats(
               author: memberAuthor(req),
               ownerAccess: privateOwner,
               queue: true,
+              urgent: input.urgent === true,
               ...once.pick,
             }),
             req,

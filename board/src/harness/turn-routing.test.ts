@@ -20,7 +20,7 @@ import {
 } from "./chat-models.ts";
 import { parseQuota } from "./subscription-usage.ts";
 import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
-import { RefusedRequest } from "./model-fetch.ts";
+import { ModelCallError, RefusedRequest } from "./model-fetch.ts";
 const cfg = {
   provider: "claude",
   auth: "oauth",
@@ -542,4 +542,75 @@ test("a request refused before any work is asked once on another model and never
     ).rejects.toThrow("Refused by claude-opus-5-6");
     expect(asked).toEqual([gpt.model, "claude-opus-5-6"]);
     expect(state.switched?.refused).toEqual({ by: "GPT", why: "bad level" });
+  }));
+
+test("a model that does not work is replaced by the next one that does, and the chosen model's own failure is told when none does", () =>
+  sandbox(async () => {
+    const gpt = {
+      provider: "codex",
+      auth: "chatgpt-plan",
+      model: "gpt-6.3-astra",
+    } as const;
+    const other = (model: string) => ({
+      cfg: { ...cfg, model },
+      fromName: "GPT",
+      toName: model,
+      pool: async () => [{ ...cfg, id: "one" }],
+    });
+    const begin = (state: RouteState) =>
+      turnRouter("team", gpt, true, undefined, (s) => Object.assign(state, s), {
+        pool: async () => [{ ...gpt, id: "plan" }],
+        usage: async () => 0,
+        other: async () => [
+          other("claude-opus-5-6"),
+          other("claude-sonnet-5-6"),
+        ],
+      });
+    const down = (model: string) =>
+      Object.assign(new ModelCallError("Overloaded: " + model), {
+        status: 529,
+      });
+    const asked: string[] = [],
+      state: RouteState = {},
+      route = begin(state),
+      step = () =>
+        route(async (_, want) => {
+          asked.push(want.model!);
+          if (want.model !== "claude-sonnet-5-6") throw down(want.model!);
+          return "done";
+        });
+    expect(await step()).toBe("done");
+    expect(asked).toEqual([gpt.model, "claude-opus-5-6", "claude-sonnet-5-6"]);
+    expect(state.switched?.down).toEqual({
+      by: "GPT",
+      why: "Overloaded: " + gpt.model,
+    });
+    // The next step stays on the one that works.
+    expect(await step()).toBe("done");
+    expect(asked.slice(3)).toEqual(["claude-sonnet-5-6"]);
+    await expect(
+      begin({})(async (_, want) => {
+        throw down(want.model!);
+      }),
+    ).rejects.toThrow("Overloaded: " + gpt.model);
+    // A program that broke off once is asked again on the same model.
+    const again: string[] = [];
+    expect(
+      await begin({})(async (_, want) => {
+        again.push(want.model!);
+        if (again.length === 1)
+          throw Error("The ChatGPT response ended before completion.");
+        return "done";
+      }),
+    ).toBe("done");
+    expect(again).toEqual([gpt.model, gpt.model]);
+    // A mistake in the request itself is not taken to another model.
+    const wrong: string[] = [];
+    await expect(
+      begin({})(async (_, want) => {
+        wrong.push(want.model!);
+        throw Object.assign(new ModelCallError("Bad request"), { status: 400 });
+      }),
+    ).rejects.toThrow("Bad request");
+    expect(wrong).toEqual([gpt.model]);
   }));

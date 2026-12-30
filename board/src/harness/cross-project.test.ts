@@ -401,3 +401,58 @@ test("in a turn the owner started a project's agent sends another project a requ
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a project's agent corrects the words of its own requirement and of no other project's", async () => {
+  const root = realpathSync(
+    mkdtempSync(path.join(tmpdir(), "apetown-own-card-")),
+  );
+  try {
+    const ray = "team";
+    await createNewProject(
+      root,
+      { name: ray, mission: "Publish a guide", provider: "codex" },
+      {
+        testConnection: async () => ({ ok: true, model: "test", detail: "" }),
+      },
+    );
+    const [site, shop] = ["Site", "Shop"].map((title) =>
+      createDeliveryProject(root, ray, {
+        id: randomUUID(),
+        title,
+        purpose: "Show the guide",
+      }),
+    );
+    const add = (project: string, text: string) =>
+        addBoardTask(root, ray, project, { id: randomUUID(), text }),
+      own = add(site!.id, "The site opens in ten seconds"),
+      foreign = add(shop!.id, "The shop opens");
+    const chat = await enableDeliveryAgent(root, ray, site!),
+      run = projectChatTools(root, ray, path.join(root, ray), undefined, chat, {
+        compare: async () => undefined,
+        repoFolder: null,
+      }),
+      edit = (args: Record<string, string>) =>
+        run({ id: randomUUID(), name: "requirement_edit", args });
+    const done = await edit({
+      card: own.id,
+      text: "The site opens in two seconds",
+    });
+    expect(done.isError).toBeFalsy();
+    expect(boardTask(root, ray, site!.id, own.id).text).toBe(
+      "The site opens in two seconds",
+    );
+    expect(
+      changedCards("requirement_edit", {}, String(done.content)),
+    ).toMatchObject([{ id: own.id, change: "edited" }]);
+    for (const project of [shop!.id, "Shop"])
+      expect(
+        (await edit({ project, card: foreign.id, text: "The shop is closed" }))
+          .isError,
+      ).toBe(true);
+    expect(boardTask(root, ray, shop!.id, foreign.id).text).toBe(
+      "The shop opens",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

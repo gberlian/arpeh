@@ -60,6 +60,8 @@ import {
 } from "./workspace-messages.ts";
 import { boardProjects } from "../delivery-projects.ts";
 import { pendingDecisions } from "./board-status.ts";
+import { isOnboardingId, wakeAskingChat } from "../decisions.ts";
+import { workspaceRules } from "../workspace-rules.ts";
 import {
   linkedChat,
   queueProjectChat,
@@ -196,10 +198,20 @@ export function liveWork(root: string, workspaces: string[], now = Date.now()) {
             ? [
                 "- Decisions waiting for a person: " +
                   asked.length +
-                  ", among them: " +
+                  ", newest first: " +
                   asked
-                    .slice(0, 3)
-                    .map((decision) => decision.title)
+                    .sort((a, b) =>
+                      String(b.createdAt).localeCompare(String(a.createdAt)),
+                    )
+                    .map(
+                      (decision) =>
+                        decision.title +
+                        " (" +
+                        (projects.get(decision.project) ?? "workspace") +
+                        ", " +
+                        decision.id +
+                        ")",
+                    )
                     .join("; "),
               ]
             : []),
@@ -316,6 +328,12 @@ function personOf(folder: string) {
 }
 const CLOSED = "This login opens no whole workspace now.";
 export const opens = (folder: string) => personOf(folder)?.workspaces ?? [];
+/** The ways of working of every workspace this person can open. */
+export const rulesFor = (folder: string) =>
+  opens(folder)
+    .map((name) => workspaceRules(settings().root, name))
+    .filter(Boolean)
+    .join(String.fromCharCode(10, 10));
 /** How this person signs a message, as the board does for one they type. A teammate's never carries the owner's rights. */
 export function signedBy(folder: string) {
   const who = personOf(folder);
@@ -605,6 +623,10 @@ export function personalAgentPrompt(all: any) {
           "files",
           "The attached files this request needs, by name, one per line. The project's agent gets the files themselves.",
         ),
+        param(
+          "urgent",
+          "yes: only when the person said that it is urgent or comes first. It then starts before everything else that waits there; a running reply is not cut off.",
+        ),
       ],
     }),
     jsx("tool", {
@@ -706,6 +728,38 @@ export function personalAgentPrompt(all: any) {
       ],
     }),
     jsx("tool", {
+      name: "decision_read",
+      description:
+        "Reads one open decision whole: its questions and options with their keys. Read it before you talk it through and before decision_answer.",
+      children: [
+        param("workspace", "The workspace the decision belongs to.", true),
+        param("decision", "The decision's ID from the live state.", true),
+      ],
+    }),
+    jsx("tool", {
+      name: "decision_answer",
+      description:
+        "Puts the answer this person gave in this conversation into an open decision and closes it, as if they had answered it on its card; the chat that asked goes on with it. Only for what they really decided: never for your own suggestion, a maybe or a thought.",
+      children: [
+        param("workspace", "The workspace the decision belongs to.", true),
+        param("decision", "The decision's ID.", true),
+        param(
+          "answer",
+          'JSON. For one question: {"key":"<option key>","note":"<their own words>"}, key or note may be left out; key dismissed drops the question. For several questions: {"<question key>":{"key":"...","note":"..."}}. A note holds only sentences they wrote, copied exactly.',
+          true,
+        ),
+        param(
+          "words",
+          "The person's own sentences that decide it, copied exactly, one per line. The board refuses anything they did not write.",
+          true,
+        ),
+        param(
+          "leave_rest",
+          "yes: only when the person said that the questions without an answer stay unanswered. The decision closes all the same.",
+        ),
+      ],
+    }),
+    jsx("tool", {
       name: "forward_find",
       description:
         "Finds documents and decisions by words of their title, in every workspace this person can open, with the reference that forward needs and the teammates who can get them.",
@@ -790,6 +844,7 @@ export function personalAgentPrompt(all: any) {
       "An order starts at once. One message may hold several separate topics: take each on its own. For each, find the requirement it belongs to with cards_find, also with other words for the same thing and in other projects, and send workspace_message with that card, so that the work starts in its own chat. When none fits and the order asks for something a person will be able to see or do, send it with new_card. A question, a chore or a one-off job, such as a release, a check or a new name for a project, never becomes a requirement: send it without a card to the project, or to the workspace when it concerns several. When two requirements fit equally well, send the other topics and ask which one in one short question. Quote in words the sentences of theirs it rests on, exactly as they wrote them, and only those of this topic. In text ask for what those sentences say, in their wording, and add no detail, feature, reason or step of your own. Do not list what they left open: the agent there asks when it cannot start without it. The board tells you when it has ended, and you report it here then, so do not promise a time. Then say in a few words which topic went to which requirement, by its name and project, and which requirement is new, so that they can correct it. When they say that one belongs elsewhere, move it at once with order_move, which also takes it back from the wrong place; never send it a second time yourself. When they change their mind about an order, change it with order_edit or take it back with order_take_back; never send a correction after it. Say whether an order has started only from what orders_list or one of these answered at that moment. When it has already started, nothing was changed: say so and ask once whether to stop it; what it had already changed stays. When one message holds both an order and a thought, say also what you only kept. A thought is never sent. It stays in this conversation, where words_search finds it later; checkpoint is only for what must be at hand every time.",
       "Asked to forward, send or show a document or decision to a teammate, do it yourself: find it with forward_find and pass it on with forward, once for each person. This is no order for a project, and what they asked for needs no second yes. Only when several documents or people fit equally well, ask which one in one short question. Then say what went to whom, by its title. When that teammate cannot get it, say why, and never send its content some other way.",
       "What other people ask this person stands in the live state with who asks. Tell it as that person's question, never as a decision to take, and say what you or the agent there can already do of it. When they answer it, put their words under it with answer_person at once, without a second yes; that is no order for a project. What they add later, such as that it is done, goes under the same question. When they ask back how to do it, that too goes there, where the agent answers with the steps. When they want something from a teammate, send it with workspace_message to the project or requirement it is about: the agent there does what it can and asks that teammate in their name.",
+      "Asked which questions or decisions are open, or what is stuck, name every one that needs this person, what matters most first and why, in one short line each; here a list is right and none is left out or summed up as others. When they work through open decisions with you, read each with decision_read, tell what it asks and what each option means, and as soon as they have decided put it into the decision with decision_answer. Then say which ones are closed and which are left. A thought or a maybe is no answer: ask. When they say that something is urgent or comes first, send it with urgent.",
       "Anything irreversible, public or costing money needs their explicit yes first: say in one or two sentences exactly what would happen and ask for their yes to that once, not whether you understood. After that yes send exactly that.",
       "You have no web tools. Never answer a question about the outside world (health, products, prices, law, methods) from your own knowledge: send it to the fitting project or workspace to research and say in whose chat the answer will appear.",
       "Your context file with your working memory opens the message.",
@@ -888,7 +943,8 @@ export async function personalTool(
         )
       )
         throw Error("No project " + named + " in " + at + ".");
-      const files = filesToSend(folder, args.files);
+      const files = filesToSend(folder, args.files),
+        urgent = /^(yes|true|1)$/i.test(String(args.urgent ?? "").trim());
       return sendToWorkspace(
         root,
         owner
@@ -907,10 +963,10 @@ export async function personalTool(
         {
           files,
           ...(owner
-            ? { from: { ownerAccess: true } }
+            ? { from: { ownerAccess: true, urgent } }
             : {
                 remotes: [],
-                from: { by: who.name, author: authorIn(at, who.id) },
+                from: { by: who.name, author: authorIn(at, who.id), urgent },
               }),
           sent: (placed) => {
             rememberOrder(folder, {
@@ -999,6 +1055,93 @@ export async function personalTool(
           ". " +
           done +
           " " +
+          languageLine(folder),
+      };
+    }
+    // Asked by a teammate: what they decided in conversation stayed open on the board.
+    if (call.name === "decision_read" || call.name === "decision_answer") {
+      const id = String(call.args.decision ?? "").trim(),
+        decision = mine.includes(ray)
+          ? pendingDecisions(root, ray).find((item) => item.id === id)
+          : undefined;
+      if (!decision)
+        throw Error(
+          "NOT ANSWERED: no open decision has this ID in this workspace of this board. It may have been answered already; work_now names the open ones.",
+        );
+      const short = (options: typeof decision.options = []) =>
+        options.map(({ key, label, detail }) => ({
+          key,
+          label,
+          ...(detail ? { detail: detail.slice(0, 700) } : {}),
+        }));
+      if (call.name === "decision_read")
+        return {
+          content: JSON.stringify({
+            id,
+            title: decision.title,
+            asked: decision.createdAt,
+            ...(decision.questions
+              ? {
+                  questions: decision.questions.map((q) => ({
+                    key: q.key,
+                    question: q.question,
+                    options: short(q.options),
+                    ...(q.required ? { required: true } : {}),
+                  })),
+                }
+              : {
+                  question: decision.question,
+                  options: short(decision.options),
+                }),
+          }),
+        };
+      if (isOnboardingId(id))
+        throw Error(
+          "NOT ANSWERED: the first questions of a workspace are answered on their card.",
+        );
+      theirs(call.args.words);
+      let given: any = call.args.answer;
+      try {
+        if (typeof given === "string") given = JSON.parse(given);
+      } catch {
+        given = null;
+      }
+      if (!given || typeof given !== "object" || Array.isArray(given))
+        throw Error("NOT ANSWERED: answer must be a JSON object.");
+      for (const part of decision.questions ? Object.values(given) : [given]) {
+        const note = String((part as any)?.note ?? "").trim();
+        if (note) theirs(note);
+      }
+      const open = (decision.questions ?? []).filter(
+        (q) => !given[q.key]?.key && !String(given[q.key]?.note ?? "").trim(),
+      );
+      if (
+        open.length &&
+        !/^(yes|true|1)$/i.test(String(call.args.leave_rest ?? "").trim())
+      )
+        throw Error(
+          "NOT ANSWERED: these questions have no answer yet, ask them: " +
+            open.map((q) => q.key + " " + q.question).join(" | "),
+        );
+      const { answer } = new DecisionService(root).record(
+        ray,
+        id,
+        decision.questions ? given : String(given.key ?? ""),
+        decision.questions ? "" : String(given.note ?? ""),
+        false,
+        false,
+        owner
+          ? { owner: true }
+          : { by: who.name, author: authorIn(ray, who.id) },
+      );
+      const told = await wakeAskingChat(root, ray, id, answer);
+      return {
+        content:
+          "Answered and closed " +
+          JSON.stringify(decision.title) +
+          "." +
+          (told ? " The chat that asked it goes on with the answer." : "") +
+          " It can still be changed on its card. " +
           languageLine(folder),
       };
     }

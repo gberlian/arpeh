@@ -93,7 +93,12 @@ type Deps = {
   /** Files that go with the message; the receiving chat gets its own copy. */
   files?: ChatImageUpload[];
   /** The teammate who sends; without it the message is the owner's. */
-  from?: { by?: string; author?: string; ownerAccess?: boolean };
+  from?: {
+    by?: string;
+    author?: string;
+    ownerAccess?: boolean;
+    /** It starts before everything else that waits in that chat. */ urgent?: boolean;
+  };
   makeCard?: MakeCard;
   /** Told where the request landed, so that its sender can follow it or take it back. */
   sent?: (placed: Placed) => void;
@@ -377,6 +382,7 @@ export async function sendToWorkspace(
     attached = deps.files?.length
       ? { images: await filesFor(board, deps.files) }
       : {};
+  const hurry = deps.from?.urgent ? { urgent: true } : {};
   const wanted: { once?: boolean; model?: string; effort?: string } =
     typeof args.model === "string" && args.model.trim()
       ? {
@@ -405,7 +411,14 @@ export async function sendToWorkspace(
       found
         ? "/api/rays/" + ws + "/chats/" + found.chat
         : "/api/rays/" + ws + "/projects/" + project.id + "/chat",
-      { id: turnId, text: message, queue: true, ...wanted, ...attached },
+      {
+        id: turnId,
+        text: message,
+        queue: true,
+        ...hurry,
+        ...wanted,
+        ...attached,
+      },
     );
     target = project.title + (found ? " · " + cardName(found.card) : "");
     href =
@@ -424,7 +437,14 @@ export async function sendToWorkspace(
       board,
       workspace,
       "/api/rays/" + ws + "/chats/" + agent.id,
-      { id: turnId, text: message, queue: true, ...wanted, ...attached },
+      {
+        id: turnId,
+        text: message,
+        queue: true,
+        ...hurry,
+        ...wanted,
+        ...attached,
+      },
     );
     target = "workspace agent";
     href = board.url + "/board/p/" + ws + "#turn-" + turnId;

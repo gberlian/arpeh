@@ -10,6 +10,7 @@ import {
 } from "./delivery-projects.ts";
 import { publishedContext } from "./published-apps.ts";
 import { boardTasks, taskColumn } from "./board-tasks.ts";
+import { workspaceRules } from "./workspace-rules.ts";
 import { projectSkillRows } from "./harness/skills.ts";
 
 /** One agent per project (owner 7 Dec): what its system text carries about its own project, read fresh for every
@@ -31,6 +32,7 @@ export function projectAgentContext(
       path.join(deliveryProjectFolder(root, ray, project.id), "tasks"),
     ...(project.purpose ? ["Purpose: " + project.purpose] : []),
     ...project.expectations,
+    workspaceRules(root, ray),
     ...projectSkillRows(root, ray, project.id)
       .filter((skill) => skill.on)
       .map(

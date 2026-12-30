@@ -1424,7 +1424,11 @@ function topicsFull(root: string, ray: string, chat: ProjectChat) {
 /** A topic that finished makes room: the ones that waited for it start. */
 function startWaitingTopics(root: string, ray: string, id: string) {
   if (restartHold(root)) return;
-  for (const other of siblingChats(root, ray, getProjectChat(root, ray, id))) {
+  const later = (chat: string) =>
+    queueState(root, ray, chat)[0]?.item.urgent ? 0 : 1;
+  for (const other of [
+    ...siblingChats(root, ray, getProjectChat(root, ray, id)),
+  ].sort((a, b) => later(a) - later(b))) {
     const dir = directory(root, ray, other);
     if (!existsSync(heldFile(dir))) continue;
     rmSync(heldFile(dir), { force: true });
@@ -2907,6 +2911,7 @@ export function queueProjectChat(
     /** Owner 22 Dec: a model and thinking level for this one request; the chat keeps its own saved choice. */ model?: string;
     effort?: ThinkingEffort;
     /** Owner 20 Dec: wait in the chat's queue while a turn runs instead of refusing. */ queue?: boolean;
+    /** It waits before everything else that waits. */ urgent?: boolean;
     /** Several waiting messages joined into one turn. */ merged?: boolean;
   },
 ) {
@@ -3028,6 +3033,7 @@ export function queueProjectChat(
         ...(quotes.length ? { quotes } : {}),
         ...(seen ? { seen } : {}),
         ...(input.follows ? { follows: input.follows } : {}),
+        ...(input.urgent ? { urgent: true as const } : {}),
         model: cfg.model,
         effort: cfg.effort,
         override: !!input.model,
@@ -3136,6 +3142,7 @@ const queuedDir = (dir: string) => path.join(dir, "queued");
 type Edited = { at: string; by?: string };
 type Waiting = {
   edited?: Edited;
+  /** The person said it is urgent: it starts before everything else that waits. */ urgent?: true;
   byOwner?: true;
   /** Out of quota: it waits here, and every message on the same model with it. */ quota?: QuotaMark;
   continuedFrom?: string;
@@ -3189,7 +3196,8 @@ function queueState(
     .flatMap((file) => {
       const item = read<Waiting>(path.join(queuedDir(dir), file));
       return item ? [{ file, item }] : [];
-    });
+    })
+    .sort((a, b) => Number(!!b.item.urgent) - Number(!!a.item.urgent));
   if (!rows.some((row) => row.item.quota)) return rows;
   const accounts = subscriptionsKey(),
     marks = new Map<string, QuotaMark>();
@@ -3434,6 +3442,7 @@ export function sendToChat(
     author?: string;
     byOwner?: boolean;
     /** The sending turn was the owner's own; the request keeps those rights while it waits. */ ownerAccess?: boolean;
+    urgent?: boolean;
   } = {},
   uploads: ChatImageUpload[] = [],
 ): "started" | "queued" {
@@ -3447,6 +3456,7 @@ export function sendToChat(
     text,
     at: new Date().toISOString(),
     ...(images.length ? { images } : {}),
+    ...(from.urgent ? { urgent: true as const } : {}),
     ...(from.by
       ? { by: from.by, author: from.author }
       : from.byOwner
@@ -3674,6 +3684,7 @@ export function startQueuedTurn(
         i > 0 &&
         (first.continuedFrom ||
           item.continuedFrom ||
+          !!first.urgent !== !!item.urgent ||
           first.source ||
           item.source ||
           first.override ||
@@ -4102,6 +4113,8 @@ export async function runProjectChatTurn(
   // A message that arrived while this turn ran (an answered decision) is the next turn.
   try {
     // A topic that waited for a free place goes before this topic's own next message.
+    if (queueState(root, here, id)[0]?.item.urgent)
+      startQueuedTurn(root, here, id);
     startWaitingTopics(root, here, id);
     startQueuedTurn(root, here, id);
   } catch (error) {

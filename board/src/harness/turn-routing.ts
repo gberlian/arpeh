@@ -54,6 +54,8 @@ export type Switched = {
   guessed?: boolean;
   /** The model that refused the request before any work was done, and its reason. */
   refused?: { by: string; why: string };
+  /** The model that did not work, and what it said. */
+  down?: { by: string; why: string };
 };
 export type RouteUpdate = RouteState &
   Partial<Pick<HarnessConfig, "model" | "effort" | "provider" | "auth">>;
@@ -231,6 +233,25 @@ function failure(error: unknown) {
   }
 }
 
+/** What a model that does not work said; empty when the request itself was refused or something else went wrong. */
+function notAnswering(error: unknown): string {
+  if (refusedRequest(error)) return "";
+  for (let e: any = error, n = 0; e && n < 6; e = e.cause, n++) {
+    const status = Number(e.status) || 0;
+    if (status >= 400 && status < 500 && status !== 404 && status !== 408)
+      return "";
+    if (
+      status >= 400 ||
+      e instanceof ModelCallError ||
+      /Claude stopped before returning a reply|Claude could not start|Claude returned an incomplete response|ended before completion|ended this response before it was complete(?! .(?:max_output|content))|sent no data for|could not be reached/i.test(
+        e.message,
+      )
+    )
+      return String(e.message);
+  }
+  return "";
+}
+
 /** A refusal the router itself waits out or takes to another subscription. */
 export const quotaRefused = (error: unknown) => !!failure(error)?.quota;
 
@@ -275,7 +296,12 @@ export function turnRouter(
     others: OtherRoute[] | undefined,
     running: Route = main,
     own = { ...NONE, limited: 0 };
-  const refused = new Set<string>();
+  const refused = new Set<string>(),
+    /** Subscription and model that did not work in this turn. */ down =
+      new Set<string>(),
+    twice = new Set<string>();
+  /** Asked by a teammate: when the chosen model does not work, the turn looks for one that does. */
+  let broken: string | undefined;
   let said: Error | undefined,
     slow = 0,
     worked = false,
@@ -300,6 +326,7 @@ export function turnRouter(
             (want.auth === "chatgpt-plan" && p.auth === "oauth") ||
             (want.auth === "oauth" && p.auth === "chatgpt-plan")) &&
           !refused.has(keyOf(p)) &&
+          !down.has(keyOf(p) + want.model) &&
           (!isCustomId(p.id) ||
             !!customModel(customUrl(p.id) ?? { models: [] }, want.model)),
       )
@@ -332,7 +359,9 @@ export function turnRouter(
         reason = other
           ? declined
             ? "Model changed · request refused"
-            : "Model changed · quota reached"
+            : broken && !own.limited
+              ? "Model changed · not working"
+              : "Model changed · quota reached"
           : "Resumed requested model · quota available";
         change = {
           model: want.model,
@@ -351,11 +380,13 @@ export function turnRouter(
                     why: declined.why,
                   },
                 }
-              : {
-                  limited: own.limited,
-                  until: own.until,
-                  ...(own.guessed ? { guessed: true } : {}),
-                }),
+              : broken && !own.limited
+                ? { until: 0, down: { by: other.fromName, why: broken } }
+                : {
+                    limited: own.limited,
+                    until: own.until,
+                    ...(own.guessed ? { guessed: true } : {}),
+                  }),
           },
         };
       } else {
@@ -389,10 +420,29 @@ export function turnRouter(
         return { value };
       } catch (error) {
         signal?.throwIfAborted();
-        const issue = failure(error);
+        const issue = failure(error),
+          why = issue ? "" : opts.other ? notAnswering(error) : "";
+        if (why) {
+          // A program that broke off once is asked again before another model is; a refused call was already sent twice.
+          if (
+            /^(?:The )?(?:Claude|ChatGPT) /.test(why) &&
+            !twice.has(key + want.model)
+          ) {
+            twice.add(key + want.model);
+            candidates.splice(candidates.indexOf(p) + 1, 0, p);
+            continue;
+          }
+          down.add(key + want.model);
+          if (route === main) broken = why;
+          if ((route === main || !said) && error instanceof Error) said = error;
+          reason = "Subscription changed · not working";
+          continue;
+        }
         if (!issue) throw error;
         if (!issue.quota) {
           refused.add(key);
+          if (route === main && opts.other)
+            broken = (error as Error).message || "sign-in refused";
           if (error instanceof ModelCallError) said = error;
           reason = "Subscription changed · model or sign-in unavailable";
           continue;
@@ -475,7 +525,7 @@ export function turnRouter(
         found ||= tried.found;
         again = Math.min(again, tried.again);
       }
-      if (!found)
+      if (!found && !broken)
         throw (
           said ??
           Error(
@@ -490,7 +540,7 @@ export function turnRouter(
       }
       const long = () =>
         Number.isFinite(limit.until) && limit.until - Date.now() > SHORT_WAIT;
-      if (opts.other && long()) {
+      if (opts.other && (long() || (broken && !Number.isFinite(limit.until)))) {
         others ??= await opts.other().catch((error) => {
           console.error("Could not look for another model:", error);
           return [];
@@ -507,7 +557,8 @@ export function turnRouter(
           continue;
         }
       }
-      if (!Number.isFinite(limit.until))
+      // Nothing works: the chosen model's own failure is told, not a backup's quota.
+      if (!Number.isFinite(limit.until) || (broken && !own.limited && long()))
         throw (
           said ??
           Error(

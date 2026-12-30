@@ -4619,6 +4619,8 @@ export async function mountWorkspaceLegacy({
         " refused this request before any work was done. Its reason: " +
         s.refused.why
       );
+    if (s.down)
+      return prefix + s.down.by + " did not work. It said: " + s.down.why;
     if (s.limited > 1)
       return (
         prefix +
@@ -4665,6 +4667,8 @@ export async function mountWorkspaceLegacy({
       return "Back on the workspace’s preferred Claude subscription.";
     if (/previous unavailable/.test(reason))
       return "The subscription this chat used before was no longer available, so another one answered.";
+    if (/not working/.test(reason))
+      return "One subscription did not answer, so another one answered with the same model.";
     if (/model or sign-in unavailable/.test(reason))
       return "One subscription could not run this model or needs a new sign-in, so another one answered.";
     if (/quota reached/.test(reason))

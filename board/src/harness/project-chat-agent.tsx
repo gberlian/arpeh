@@ -11,6 +11,7 @@ import {
   isPersonal,
   languageLine,
   liveState,
+  rulesFor,
   personalTool,
 } from "./personal-agent.ts";
 import { terminalTool, sessionPath } from "./interactive.ts";
@@ -782,13 +783,21 @@ export function projectChatTools(
     // Owner 20 Dec: the workspace agent creates projects and edits them and their requirements, as the owner does on the board.
     if (chat?.workspace && call.name === "project_create")
       return createProject(call.args);
+    // Asked by a teammate: a requirement's own agent corrects its words too, only in its own project.
     if (
-      chat?.workspace &&
-      (call.name === "project_edit" || call.name === "requirement_edit")
+      (chat?.workspace && call.name === "project_edit") ||
+      call.name === "requirement_edit"
     ) {
-      const named = String(call.args.project ?? "").trim(),
+      const named =
+          String(call.args.project ?? "").trim() ||
+          (chat?.workspace ? "" : (projectId ?? "")),
         project = workspaceProject(named);
       if (!project) return { content: noProject(named), isError: true };
+      if (!chat?.workspace && project.id !== projectId)
+        return {
+          content: "This agent works only on its own project.",
+          isError: true,
+        };
       try {
         if (call.name === "project_edit") {
           const input: Record<string, unknown> = {};
@@ -1270,6 +1279,7 @@ if (import.meta.main) {
         ? [
             written,
             fileList(ray),
+            rulesFor(ray),
             earlierWords(ray),
             "# Live state of the boards\n" + (await liveState(ray)),
             languageLine(ray),
