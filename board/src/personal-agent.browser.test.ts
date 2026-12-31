@@ -182,6 +182,12 @@ test("the personal agent opens over the page, keeps its own words and is another
       await hers.goto(origin + "/board/p/team");
       await hers.click("#pick-btn");
       await hers.waitForSelector("[data-tree-personal]", { visible: true });
+      // The list slides in; a click before it has arrived finds nothing.
+      await hers.waitForFunction(
+        () =>
+          document.querySelector("#board-tree")!.getBoundingClientRect().left >=
+          0,
+      );
       await hers.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
       await hers.click("[data-tree-personal]");
       await hers.waitForFunction(
