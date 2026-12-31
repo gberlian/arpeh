@@ -63,27 +63,11 @@ test("a document opens beside the workspace and expands to its page with its age
       page.$eval("#chat-compose", (e) => (e as HTMLElement).offsetHeight > 0);
     await page.setViewport({ width: 1920, height: 950 });
     await page.goto(owner + "/board/p/team?project=" + project);
-    await page.waitForSelector(row("document:docs/plan.md"), {
-      visible: true,
-      timeout: 30000,
-    });
-    const folds = (level: number) =>
-      page.$$eval(".tree-level-" + level + " .tree-fold", (rows) =>
-        rows.map((e) => e.textContent!.trim()),
-      );
-    const groups = await folds(3);
-    // Owner 31 Dec: documents belong to the workspace, not to the project.
-    expect(await folds(2)).toEqual(["Documents 2"]);
+    await page.waitForSelector(`a[data-tree="team/${project}"]`);
     expect(
-      await page.$eval("a[data-tree-doc]", (e) =>
-        e.getAttribute("data-tree-doc"),
-      ),
-    ).toBe("rays:team/docs/ovens.md");
-    console.log("tree", JSON.stringify(groups));
-    // The branch stands right under its project.
-    expect(await page.$(".tree-level-3 " + row(card))).not.toBeNull();
-    // Another page in the Result folder is not listed (owner 31 Dec: no artifacts in projects).
-    expect(groups).toEqual([]);
+      await page.$(".tree-fold, [data-tree-doc], .tree-level-3"),
+    ).toBeNull();
+    expect(await page.$(row(card))).toBeNull();
     await page.waitForSelector(".task-inbox", { visible: true });
     expect(
       await page.evaluate(() => /artifact/i.test(document.body.innerText)),
@@ -96,7 +80,18 @@ test("a document opens beside the workspace and expands to its page with its age
     expect(demo.items.map((item: any) => item.kind)).toEqual(["document"]);
     await shot("project");
 
-    await page.click(row("document:docs/plan.md"));
+    await page.click("a[data-tree=team]");
+    await page.locator("[data-open-list=documents]").click();
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll(".project-document-row")].some((e) =>
+        e.textContent?.includes("Bakery plan"),
+      ),
+    );
+    await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLButtonElement>(".project-document-row")]
+        .find((e) => e.textContent?.includes("Bakery plan"))!
+        .click(),
+    );
     await page.waitForFunction(() =>
       document
         .querySelector("#panel .document-reader")
@@ -148,7 +143,7 @@ test("a document opens beside the workspace and expands to its page with its age
           ?.textContent?.includes("Improve this document."),
     );
 
-    await page.click(row(card));
+    await page.goto(owner + `/board/p/team?project=${project}&card=${card}`);
     await page.waitForSelector(".task-detail [data-improve]", {
       visible: true,
     });

@@ -1,13 +1,6 @@
 /** @jsxImportSource tradjs/client */
 import { render } from "tradjs/client";
-import type {
-  TreeCard,
-  TreeChat,
-  TreeItem,
-  TreeMessage,
-  TreeProject,
-  TreeWorkspace,
-} from "../board-tree-types.ts";
+import type { TreeCard, TreeWorkspace } from "../board-tree-types.ts";
 
 /** Owner 26 Dec: one tree on the left: workspaces, their projects and their requirement cards. A row opens its own chat. */
 export type Place = {
@@ -27,15 +20,13 @@ type Row = {
   label: string;
   /** All of a requirement's words, shown over its short name. */
   full?: string;
-  place?: Place;
-  /** A document of the workspace itself, which opens over the page. */
-  doc?: string;
+  place: Place;
   open?: boolean;
   lane?: TreeCard["lane"];
   working?: boolean;
   failing?: number;
   /** Replies the person has not seen: those of the row's own chat and of the rows hidden inside it. */
-  unread?: number;
+  unread: number;
 };
 const sum = (counts: number[]) => counts.reduce((a, b) => a + b, 0);
 const newText = (count: number) =>
@@ -58,16 +49,6 @@ const LANE = {
   unknown: "Not known",
   passing: "Works",
 };
-const OPEN = "arpeh-tree-open";
-const LANES = [
-  ["failing", "not working"],
-  ["unbuilt", "not built yet"],
-  ["unknown", "not known"],
-  ["passing", "work"],
-] as const;
-/** More rows than this are folded into one, so what comes after them stays in sight. */
-const FOLD = 10;
-
 export function placeUrl(place: Place, extra: Record<string, string> = {}) {
   const query = new URLSearchParams();
   if (place.project) query.set("project", place.project);
@@ -111,217 +92,76 @@ const keyOf = (place: Place) =>
     .filter(Boolean)
     .join("/");
 
-/** A short group stands open and a long one folded; the arrow turns either around. */
-const groupOpen = (open: Set<string>, key: string, count: number) =>
-  count <= FOLD !== open.has(key);
-
-/** The rows in sight. A search shows every match with the project and workspace it is in. `reading` is the row whose
- * chat is on screen: its replies are being read, so they are not new. */
+/** Only work in progress and recent unseen answers belong under a project. Keep the full
+ * index for direct links and the page itself. Search narrows the same visible set. */
 export function treeRows(
   list: TreeWorkspace[],
-  open: Set<string>,
+  collapsed: Set<string>,
   find = "",
   reading = "",
 ): Row[] {
   const words = find.trim().toLowerCase(),
-    hit = (text: string) => text.toLowerCase().includes(words);
-  const rows: Row[] = [],
-    fresh = (key: string, item: { unread?: number }) =>
-      key === reading ? 0 : (item.unread ?? 0);
-  for (const {
-    ray,
-    name,
-    working,
-    unread,
-    projects,
-    documents: written = [],
-  } of list) {
-    const within = (
-        project: string,
-        items: (TreeCard | TreeItem | TreeChat | TreeMessage)[],
-      ) =>
-        sum(
-          items.map((item) => fresh([ray, project, item.id].join("/"), item)),
-        ),
-      whole = (project: TreeProject) =>
-        fresh(ray + "/" + project.id, project) +
-        within(project.id, [...project.cards, ...(project.chats ?? [])]);
-    const inside = projects
-      .map((project) => ({
-        project,
-        cards: words
-          ? project.cards.filter(
-              (card) => hit(card.name ?? "") || hit(card.text),
-            )
-          : project.cards,
-        chats: words
-          ? (project.chats ?? []).filter((chat) => hit(chat.title))
-          : (project.chats ?? []),
-        messages: (project.messages ?? []).filter(
-          (message) => !words || hit(message.name),
-        ),
-      }))
-      .filter(
-        ({ project, cards, chats, messages }) =>
-          !words ||
-          cards.length ||
-          chats.length ||
-          messages.length ||
-          hit(project.title) ||
-          hit(name),
-      );
-    /** Owner 31 Dec: documents belong to the workspace, not to the project whose repository holds them. */
-    const documents = projects.flatMap((project) =>
-        (project.items ?? [])
-          .filter(
-            (item) =>
-              item.kind === "document" &&
-              (!words || hit(item.name) || hit(item.id)),
-          )
-          .map((item) => ({ project, item })),
-      ),
-      newDocuments = sum(
-        documents.map(({ project, item }) =>
-          fresh([ray, project.id, item.id].join("/"), item),
-        ),
-      );
-    const ownDocuments = written.filter(
-        (doc) => !words || hit(doc.name) || hit(doc.id),
-      ),
-      count = ownDocuments.length + documents.length;
-    if (words && !hit(name) && !inside.length && !count) continue;
-    const wide = words ? inside.length + count > 0 : open.has(ray);
-    rows.push({
+    hit = (text: string) => text.toLowerCase().includes(words),
+    expanded = (key: string) => !!words || !collapsed.has(key),
+    fresh = (key: string, count = 0) => (key === reading ? 0 : count);
+  const rows: Row[] = [];
+  for (const { ray, name, projects, working, unread } of list) {
+    const workspace: Row = {
       key: ray,
       level: 1,
       label: name,
       place: { ray, project: "", card: "" },
-      open: projects.length + count ? wide : undefined,
+      open: projects.length ? expanded(ray) : undefined,
       working,
-      unread:
-        fresh(ray, { unread }) +
-        sum(projects.map(whole)) -
-        (wide ? sum(inside.map(({ project }) => whole(project))) : 0) +
-        (wide ? 0 : newDocuments),
-    });
-    if (!wide) continue;
-    if (count) {
-      const at = ray + "/documents",
-        shown = !!words || groupOpen(open, at, count);
-      rows.push({
-        key: at,
-        level: 2,
-        label: "Documents " + count,
-        open: shown,
-        working: documents.some(({ item }) => item.working),
-        unread: shown ? 0 : newDocuments,
-      });
-      if (shown)
-        rows.push(
-          ...ownDocuments.map((doc) => ({
-            key: ray + "/" + doc.id,
-            level: 3,
-            label: doc.name,
-            full: doc.id.slice(doc.id.indexOf(":") + 1),
-            place: { ray, project: "", card: "" },
-            doc: doc.id,
-          })),
-          ...documents.map(({ project, item }) => ({
-            key: [ray, project.id, item.id].join("/"),
-            level: 3,
-            label: item.name,
-            full: project.title + ": " + item.id.slice("document:".length),
-            place: { ray, project: project.id, card: "", item: item.id },
-            doc: "repo:" + project.id + "/" + item.id.slice("document:".length),
-            working: item.working,
-            unread: fresh([ray, project.id, item.id].join("/"), item),
-          })),
-        );
-    }
-    for (const { project, cards, chats, messages } of inside) {
+      unread: fresh(ray, unread),
+    };
+    const children: Row[] = [];
+    for (const project of projects) {
       const key = ray + "/" + project.id,
-        shown = words
-          ? cards.length + chats.length + messages.length > 0
-          : open.has(key);
-      rows.push({
+        place = { ray, project: project.id, card: "" },
+        showAll = !words || hit(name) || hit(project.title);
+      const branches: Row[] = [];
+      let failing = 0;
+      for (const card of project.cards) {
+        if (card.lane === "failing") failing++;
+        if (!card.working && !card.recentUnread) continue;
+        const id = key + "/" + card.id,
+          count = fresh(id, card.recentUnread);
+        if (!card.working && !count) continue;
+        if (!showAll && !hit(card.name ?? "") && !hit(card.text)) continue;
+        branches.push({
+          key: id,
+          level: 3,
+          label: card.name || card.text,
+          full: card.text,
+          place: { ...place, card: card.id },
+          lane: card.lane,
+          working: card.working,
+          unread: count,
+        });
+      }
+      if (!showAll && !branches.length) continue;
+      const own = fresh(key, project.unread),
+        inside = sum(branches.map((row) => row.unread));
+      if (!workspace.open) {
+        workspace.unread += own + inside;
+        continue;
+      }
+      const open = branches.length ? expanded(key) : undefined;
+      children.push({
         key,
         level: 2,
         label: project.title,
-        place: { ray, project: project.id, card: "" },
-        open:
-          project.cards.length +
-          (project.messages ?? []).length +
-          (project.chats?.length ?? 0)
-            ? shown
-            : undefined,
+        place,
+        open,
         working: project.working,
-        failing: project.cards.filter((card) => card.lane === "failing").length,
-        unread:
-          whole(project) -
-          (shown ? within(project.id, [...cards, ...chats]) : 0),
+        failing,
+        unread: own + (open ? 0 : inside),
       });
-      if (!shown) continue;
-      // Owner 31 Dec: the branches stand right under their project. A long state is one row until it is opened.
-      const row = (card: TreeCard, level: number): Row => ({
-        key: key + "/" + card.id,
-        level,
-        label: card.name || card.text,
-        full: card.text,
-        place: { ray, project: project.id, card: card.id },
-        lane: card.lane,
-        working: card.working,
-        unread: fresh(key + "/" + card.id, card),
-      });
-      for (const [lane, says] of LANES) {
-        const own = cards.filter((card) => card.lane === lane),
-          fold = key + "/" + lane,
-          wide = open.has(fold);
-        if (words || own.length <= FOLD) {
-          rows.push(...own.map((card) => row(card, 3)));
-          continue;
-        }
-        rows.push({
-          key: fold,
-          level: 3,
-          label: own.length + " " + says,
-          open: wide,
-          working: own.some((card) => card.working),
-          unread: wide ? 0 : within(project.id, own),
-        });
-        if (wide) rows.push(...own.map((card) => row(card, 4)));
-      }
-      rows.push(
-        ...chats.map((chat) => ({
-          key: key + "/" + chat.id,
-          level: 3,
-          label: chat.title,
-          place: { ray, project: project.id, card: "", topic: chat.id },
-          working: chat.working,
-          unread: fresh(key + "/" + chat.id, chat),
-        })),
-      );
-      // Under the branches: the project's conversations. Its documents stand under the workspace, and it has no artifacts.
-      const talks = key + "/messages",
-        talksOpen = !!words || groupOpen(open, talks, messages.length);
-      if (messages.length)
-        rows.push({
-          key: talks,
-          level: 3,
-          label: "Messages",
-          open: talksOpen,
-          working: messages.some((message) => message.working),
-        });
-      if (talksOpen)
-        rows.push(
-          ...messages.map(({ id, name, card = "", item, topic, working }) => ({
-            key: key + "/" + id,
-            level: 4,
-            label: name,
-            place: { ray, project: project.id, card, item, topic, turn: id },
-            working,
-          })),
-        );
+      if (open) children.push(...branches);
     }
+    if (!words || hit(name) || children.length)
+      rows.push(workspace, ...children);
   }
   return rows;
 }
@@ -355,15 +195,14 @@ export function mountTree(options: {
   /** Notifications the person has not seen. */
   notices?: () => number;
   go: (place: Place) => void;
-  /** Opens a document of the workspace itself. */
-  openDocument: (place: Place, ref: string) => void;
   near: (place: Place) => void;
   /** Whether the chat of the open item is on screen. */
   reading: () => boolean;
 }) {
   const { host, shell, toggle, place } = options;
   const phone = matchMedia("(max-width:900px)"),
-    open = new Set(saved(OPEN).split(" ").filter(Boolean)),
+    // Every visit starts expanded; an explicit fold lasts through in-page navigation.
+    collapsed = new Set<string>(),
     rank = new Map<string, number>();
   let list: TreeWorkspace[] = [],
     find = "",
@@ -396,9 +235,7 @@ export function mountTree(options: {
     paintToggle();
   }
   function flip(key: string) {
-    if (open.has(key)) open.delete(key);
-    else open.add(key);
-    save(OPEN, [...open].join(" "));
+    if (!collapsed.delete(key)) collapsed.add(key);
     paint();
   }
   function rowNode(row: Row) {
@@ -422,48 +259,29 @@ export function mountTree(options: {
             {row.open ? "▾" : "▸"}
           </button>
         )}
-        {row.place ? (
-          <a
-            href={placeUrl(
-              row.place,
-              row.doc && !row.place.item ? { doc: row.doc } : {},
-            )}
-            data-tree={row.key}
-            data-tree-doc={row.doc}
-            title={row.full ?? row.label}
-          >
-            {row.lane ? (
-              <span
-                class={"tree-lane " + row.lane}
-                role="img"
-                aria-label={LANE[row.lane]}
-              />
-            ) : null}
-            <span class="tree-name">{row.label}</span>
-            {row.failing ? (
-              <small class="bad" title={row.failing + " not working"}>
-                {String(row.failing)}
-              </small>
-            ) : null}
-            {newMark(row.unread)}
-            {row.working ? (
-              <span class="dot running" role="img" aria-label="Agent working" />
-            ) : null}
-          </a>
-        ) : (
-          <button type="button" class="tree-fold" data-tree-toggle={row.key}>
-            {row.label}
-            {row.failing ? (
-              <small class="bad" title={row.failing + " not working"}>
-                {String(row.failing)}
-              </small>
-            ) : null}
-            {newMark(row.unread)}
-            {row.working ? (
-              <span class="dot running" role="img" aria-label="Agent working" />
-            ) : null}
-          </button>
-        )}
+        <a
+          href={placeUrl(row.place)}
+          data-tree={row.key}
+          title={row.full ?? row.label}
+        >
+          {row.lane ? (
+            <span
+              class={"tree-lane " + row.lane}
+              role="img"
+              aria-label={LANE[row.lane]}
+            />
+          ) : null}
+          <span class="tree-name">{row.label}</span>
+          {row.failing ? (
+            <small class="bad" title={row.failing + " not working"}>
+              {String(row.failing)}
+            </small>
+          ) : null}
+          {newMark(row.unread)}
+          {row.working ? (
+            <span class="dot running" role="img" aria-label="Agent working" />
+          ) : null}
+        </a>
       </div>
     );
   }
@@ -471,13 +289,16 @@ export function mountTree(options: {
     const here = place(),
       home = keyOf({ ...here, turn: "" }),
       reading = options.reading() ? home : "",
-      rows = treeRows(list, open, find, reading),
-      // An older message has no row; then the place it is in stays marked.
-      message = keyOf(here),
-      at = rows.some((row) => row.key === message) ? message : home,
-      total = sum(
-        treeRows(list, new Set(), "", reading).map((row) => row.unread ?? 0),
-      ),
+      rows = treeRows(list, collapsed, find, reading),
+      // Reading the last new answer removes the shortcut, not the page or its chat.
+      parent = here.ray + "/" + here.project,
+      at = rows.some((row) => row.key === home)
+        ? home
+        : rows.some((row) => row.key === parent)
+          ? parent
+          : here.ray,
+      all = find.trim() ? treeRows(list, collapsed, "", reading) : rows,
+      total = sum(all.map((row) => row.unread)),
       needs = options.needs?.() ?? 0,
       personal = options.personal?.() ?? null,
       notices = options.notices?.() ?? 0,
@@ -532,7 +353,7 @@ export function mountTree(options: {
           type="search"
           class="tree-find"
           placeholder="Find"
-          aria-label="Find a workspace, project or requirement"
+          aria-label="Find a workspace, project or worktree"
         />
         {needs ? (
           <button
@@ -575,27 +396,10 @@ export function mountTree(options: {
   }
   /** Opens the branches of the selected item and brings its row into sight. */
   function reveal() {
-    const at = place(),
-      project = list
-        .find((item) => item.ray === at.ray)
-        ?.projects.find((item) => item.id === at.project),
-      cards = project?.cards;
+    const at = place();
     if (!at.ray) return paint();
-    open.add(at.ray);
-    if (at.project) open.add(at.ray + "/" + at.project);
-    const lane = cards?.find((card) => card.id === at.card)?.lane;
-    if (lane) open.add(at.ray + "/" + at.project + "/" + lane);
-    const home = list.find((item) => item.ray === at.ray),
-      count =
-        (home?.documents?.length ?? 0) +
-        (home?.projects ?? [])
-          .flatMap((item) => item.items ?? [])
-          .filter((item) => item.kind === "document").length,
-      group = at.ray + "/documents";
-    if (at.item && !groupOpen(open, group, count) && !open.delete(group))
-      open.add(group);
-    if (at.turn) open.delete(at.ray + "/" + at.project + "/messages");
-    save(OPEN, [...open].join(" "));
+    collapsed.delete(at.ray);
+    if (at.project) collapsed.delete(at.ray + "/" + at.project);
     paint();
     // Scroll only this list. scrollIntoView can move the whole page or an outer frame.
     const row = host.querySelector(".tree-row.on"),
@@ -631,10 +435,7 @@ export function mountTree(options: {
     e.preventDefault();
     clearTimeout(nearTimer);
     if (phone.matches) show(false);
-    const doc = (e.target as Element).closest<HTMLElement>("[data-tree-doc]")
-      ?.dataset.treeDoc;
-    if (doc) options.openDocument(next, doc);
-    else options.go(next);
+    options.go(next);
   });
   // Resting on a row fetches what it opens, so the click itself has nothing to wait for.
   host.addEventListener("pointerover", (e) => {
@@ -648,9 +449,7 @@ export function mountTree(options: {
     paint();
   });
   host.addEventListener("keydown", (e) => {
-    const rows = [
-        ...host.querySelectorAll<HTMLElement>("a[data-tree],.tree-fold"),
-      ],
+    const rows = [...host.querySelectorAll<HTMLElement>("a[data-tree]")],
       i = rows.indexOf(e.target as HTMLElement),
       step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (step) {

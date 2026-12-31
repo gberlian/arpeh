@@ -1898,6 +1898,15 @@ export function listProjectChats(root: string, ray: string, replies = false) {
           ...(replies
             ? {
                 replies: replyTimes(turns),
+                ...(chat.topic?.card
+                  ? {
+                      answers: turns
+                        .filter(
+                          (turn) => !turn.resumedBy && turn.answer?.trim(),
+                        )
+                        .map((turn) => turn.endedAt ?? turn.at),
+                    }
+                  : {}),
                 messages: newestMessages(turns, chat.projectId),
               }
             : {}),

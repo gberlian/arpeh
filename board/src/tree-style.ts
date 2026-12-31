@@ -8,11 +8,11 @@ export const TREE_CSS = `
 .tree-list { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:2px 6px 16px; }
 .tree-list .mute { margin:10px; }
 .tree-row { display:flex; align-items:center; border-radius:6px; }
-.tree-level-2 { padding-left:14px; } .tree-level-3 { padding-left:30px; } .tree-level-4 { padding-left:48px; }
+.tree-level-2 { padding-left:14px; } .tree-level-3 { padding-left:30px; }
 .tree-row:hover { background:var(--hover); } .tree-row.on { background:var(--card); box-shadow:inset 0 0 0 1px var(--rule); }
 .tree-row > :is(.tree-arrow,.tree-gap) { flex:none; width:22px; padding:0; border:0; background:none; color:var(--mute); font:inherit; cursor:pointer; align-self:stretch; }
-:is(.tree-level-3,.tree-level-4) > .tree-gap { width:4px; }
-.tree-row > :is(a,.tree-fold) { flex:1; min-width:0; display:flex; align-items:center; gap:7px; padding:6px 8px 6px 2px; color:var(--soft); font:inherit; text-align:left; text-decoration:none; background:none; border:0; cursor:pointer; }
+.tree-level-3 > .tree-gap { width:4px; }
+.tree-row > a { flex:1; min-width:0; display:flex; align-items:center; gap:7px; padding:6px 8px 6px 2px; color:var(--soft); font:inherit; text-align:left; text-decoration:none; background:none; border:0; cursor:pointer; }
 .tree-level-1 > a { color:var(--text); font-weight:600; } .tree-row.on > a { color:var(--text); }
 .tree-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .tree-row small { flex:none; color:var(--hot); } .tree-row .dot { flex:none; }
@@ -35,7 +35,7 @@ export const TREE_CSS = `
   .board-shell > .board-tree { display:flex !important; position:fixed; inset:0 auto 0 0; z-index:58; width:min(340px,88vw); transform:translateX(-102%); visibility:hidden; }
   .board-shell.tree-open > .board-tree { transform:none; visibility:visible; transition:transform .16s ease-out; }
   .board-shell.tree-open > .tree-veil { display:block; position:fixed; inset:0; z-index:57; background:rgb(0 0 0 / .35); }
-  .tree-find { font-size:16px; } .tree-row > :is(a,.tree-fold) { padding-block:10px; } .tree-row > .tree-arrow { width:32px; }
+  .tree-find { font-size:16px; } .tree-row > a { padding-block:10px; } .tree-row > .tree-arrow { width:32px; }
   .delivery-layout #pick-btn { font-size:20px; padding:6px 10px; }
   .board-shell #pick-btn[data-unread]::after { display:inline-block; }
   .delivery-layout .project-top .workspace-home-link { max-width:34%; order:0 !important; font-size:inherit !important; padding:0 !important; }

@@ -8,8 +8,10 @@ export type TreeCard = {
   working?: true;
   /** Replies in the chat this row opens that the person has not seen; left out when there are none. */
   unread?: number;
+  /** Unseen answers from the last day, excluding stops and older history. */
+  recentUnread?: number;
 };
-/** A document in the project's repository, which the tree lists under the workspace. */
+/** A document in the project's repository, kept here for document pages and links. */
 export type TreeItem = {
   /** Its kind and path: document:docs/plan.md */
   id: string;

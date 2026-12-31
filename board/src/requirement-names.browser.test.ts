@@ -1,3 +1,4 @@
+import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, test } from "bun:test";
 import { boardTasks, findBoardTask, requirementName } from "./board-tasks.ts";
 import { nameRequirements } from "./board-validator.ts";
@@ -11,7 +12,7 @@ test("a short name is a few words on one line without a final period", () => {
 
 // Owner 27 Dec: whole descriptions do not fit in the sidebar, so a requirement has a very short name.
 test("the tree and the page show a requirement by its short name, and a person can change it", async () => {
-  await withTeam(async ({ owner, browser, dir, project, post }) => {
+  await withTeam(async ({ owner, browser, dir, board, project, post }) => {
     const root = dir + "/workspaces",
       oven = crypto.randomUUID(),
       crust = crypto.randomUUID(),
@@ -29,6 +30,23 @@ test("the tree and the page show a requirement by its short name, and a person c
       await post("/projects/" + project + "/tasks/" + card.id, {
         script: "echo 140 degrees; exit 1",
       });
+    }
+    for (const card of [oven, crust]) {
+      const { id: chat } = await (
+        await post(`/projects/${project}/topics`, { card })
+      ).json();
+      const id = crypto.randomUUID(),
+        turns = `${board}/harness/chats/${chat}/turns/`;
+      mkdirSync(turns, { recursive: true });
+      writeFileSync(
+        turns + id + ".json",
+        JSON.stringify({
+          id,
+          at: new Date().toISOString(),
+          text: "Check",
+          pid: process.pid,
+        }),
+      );
     }
     const asked: string[] = [];
     const left = await nameRequirements(
@@ -85,7 +103,7 @@ test("the tree and the page show a requirement by its short name, and a person c
     expect(await text(".task-detail h2")).toBe("Oven temperature");
     expect(await text(".task-detail .task-words")).toBe(words);
 
-    await page.click(".task-detail h2 .inline-value");
+    await page.locator(".task-detail h2 .inline-value").click();
     await page.waitForSelector(".task-detail h2 input");
     await page.$eval(".task-detail h2 input", (input) =>
       (input as HTMLInputElement).select(),

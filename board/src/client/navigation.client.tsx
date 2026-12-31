@@ -8,8 +8,6 @@ const tree = mountTree({
   toggle: document.getElementById("pick-btn")!,
   place: () => ({ ray: "", project: "", card: "" }),
   go: (place) => location.assign(placeUrl(place)),
-  openDocument: (place, doc) =>
-    location.assign(placeUrl(place, place.item ? {} : { doc })),
   near: () => {},
   reading: () => false,
   canCreate: () => false,

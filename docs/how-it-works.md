@@ -2,7 +2,7 @@
 
 | Part | Does |
 |---|---|
-| Board | One server on this computer. The tree of workspaces, documents, projects and branches stays on the left while the selected page opens in the middle. A branch's chat, an open document or the details of a change appear beside it. The person's own agent is a messenger in the bottom right corner. Open the full personal agent for notifications in the middle and the conversation on the right, directly in the chosen Text or Voice view. |
+| Board | One server on this computer. The expanded list of workspaces, projects and branches with work in progress or recent unread replies stays on the left while the selected page opens in the middle. A branch's chat, an open document or the details of a change appear beside it. The person's own agent is a messenger in the bottom right corner. Open the full personal agent for notifications in the middle and the conversation on the right, directly in the chosen Text or Voice view. |
 | Services | The owner checks local previews and linked apps on different servers. The board can transfer a running Mac preview to bgrun. Only confirmed bgrun links offer remote controls |
 | Project agent | Works in the project's own chat. Each document in a project's repository also has an agent of its own: a button or a request from the personal agent starts it, and people follow its log, which has no message box. Each chat or log has its own history, queue and checkout; up to six work at once on a computer with 8 GB of memory (three with 4 GB, twelve with 16 GB or more) and merge one at a time into the project's main branch |
 | Connected apps | A teammate approves an outside app with their own login. The app then reads, through MCP, the projects that login opens, and changes nothing |

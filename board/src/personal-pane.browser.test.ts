@@ -194,7 +194,7 @@ test("the personal agent stays in the bottom right corner while the page under i
       text: "The door opens",
       name: "Door opens",
     });
-    const row = 'a[data-tree="team/' + project + "/" + card + '"]';
+    const row = `[data-task-id="${card}"] .task-card-title`;
     await page.waitForSelector(row, { visible: true, timeout: 30000 });
     await page.click(row);
     await page.waitForFunction((id) => location.search.includes(id), {}, card);

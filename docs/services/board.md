@@ -12,7 +12,7 @@ A clean installation opens the Welcome to Arpeh project on Home. The example fil
 
 ## The tree and the pane
 
-On the left, one tree lists the workspaces the signed-in person can open, each workspace's documents and projects and, in each project, its branches with their status. More than ten branches in one state are one row until it is opened, and a group of many items starts folded. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its page fills the room beside the tree, and the person's own agent stays in the bottom right corner. A document opens beside the workspace's page. People write to their own agent and in the chat of a branch; the other pages are for reading, quoting and pressing buttons. The edge of a branch's chat can be dragged, and the browser remembers the width. Up to 900 pixels wide the personal agent opens in place of the page. On a phone the same round button opens it, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
+The sidebar starts with every accessible workspace expanded and all its projects visible. Under each project it shows only branches processing a message or with an unread answer from the last 24 hours. No status groups, document folders, message lists or other chats appear there. **Find** narrows those same rows. A light means work is in progress; a number counts new replies. Reading the last new answer removes the shortcut when work has finished, without closing the chat. To reopen a quiet branch, choose it on its project page. A click opens that item without loading the page again, in another workspace too: its page fills the room beside the tree, and the person's own agent stays in the bottom right corner. A document opens beside the workspace's page. People write to their own agent and in the chat of a branch; the other pages are for reading, quoting and pressing buttons. The edge of a branch's chat can be dragged, and the browser remembers the width. Up to 900 pixels wide the personal agent opens in place of the page. On a phone the same round button opens it, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
 
 A requirement has a short name of two to four words, which the tree shows. Its page has the name first and the full words under it. The agent that adds a requirement names it, or the check writer does; a person can change the name on the page. The board names the ones without:
 
@@ -486,7 +486,7 @@ Words quoted from a branch's own messages go into its message box; words from it
 
 ## Documents of a project
 
-A document is a text file in the project's repository; the tree lists it under the workspace. Projects have no artifacts. Older Result links still work, but only branches show their own rendered pages.
+A document is a text file in the project's repository; it opens from a link or the workspace’s Documents. Projects have no artifacts. Older Result links still work, but only branches show their own rendered pages.
 
 ![[../../board/src/project-items.ts#projectItems]]
 
@@ -508,7 +508,7 @@ The page of a document is drawn again when its file changed, but not while someo
 
 ## Chats of a project and its cards
 
-A project row opens its overview. **Messages** opens its earlier messages. A branch opens its own page with its chat. A chat that neither opens, one about no item or an older one of an item, has its own row under the project.
+A project row opens its overview. **Messages** opens its earlier messages. A branch opens its own page with its chat. The index retains older chats for links and read marks without giving them sidebar rows.
 
 ![[../../board/src/board-tree.ts#otherChats]]
 
@@ -1101,7 +1101,7 @@ A login limited to one project has no personal agent. It keeps the chat and the 
 
 ### Messages under a project
 
-**Messages** in the tree lists the five most recently active conversations across the project and its items. **Open** beside a message in a log and a `#turn-` link both open its conversation, oldest first. A link to a follow-up opens the same conversation and highlights that exchange.
+Open **Messages** on the project page for its history. **Open** beside a message in a log and a `#turn-` link both open its conversation, oldest first. A link to a follow-up opens the same conversation and highlights that exchange.
 
 ![[../../board/src/harness/project-chats.ts#newestMessages]]
 

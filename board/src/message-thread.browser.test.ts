@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { messageBox } from "./personal-agent-fixture.ts";
 import { withTeam } from "./shared-chat-fixture.ts";
 
-test("the sidebar continues the selected project message, not the last turn", async () => {
+test("the personal agent continues the selected project message, not the last turn", async () => {
   await withTeam(
     async ({ owner, board, browser, project, post, claude, dir }) => {
       const card = crypto.randomUUID();
@@ -48,7 +48,8 @@ test("the sidebar continues the selected project message, not the last turn", as
       let a = await messageBox(p);
       const row = `a[data-tree="team/${project}/${old}"]`;
       try {
-        await p.waitForSelector(row, { visible: true });
+        await p.waitForSelector(".tree-level-2 a");
+        expect(await p.$(row)).toBeNull();
         await p.waitForSelector("#turn-" + old, { visible: true });
         expect(await p.$("#turn-" + next)).toBeNull();
         expect(
@@ -114,7 +115,9 @@ test("the sidebar continues the selected project message, not the last turn", as
         await p.waitForSelector("#personal-pane.open", { visible: true });
         expect(await p.$("#turn-" + old)).toBeNull();
         await a.type("#chat-text", "Already in progress");
-        await p.click(row);
+        await p.evaluate((id) => {
+          location.hash = "#turn-" + id;
+        }, old);
         await p.waitForSelector("#turn-" + old, { visible: true });
         await a.waitForFunction(() =>
           document

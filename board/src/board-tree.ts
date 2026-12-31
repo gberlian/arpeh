@@ -21,7 +21,7 @@ import { type ReadMarks, unseen } from "./read-marks.ts";
 
 type Branch = Pick<TreeWorkspace, "working" | "projects" | "documents"> & {
   /** By row, with an empty name for the workspace: the chat it opens and when that chat's replies ended. */
-  replies: Map<string, { chat: string; ended: string[] }>;
+  replies: Map<string, { chat: string; ended: string[]; answers?: string[] }>;
 };
 type Snapshot = {
   signature: string;
@@ -81,7 +81,11 @@ function buildBranch(root: string, ray: string): Branch {
   const replies: Branch["replies"] = new Map();
   const opens = (row: string, chat?: (typeof chats)[number]) => {
     if (chat?.replies?.length)
-      replies.set(row, { chat: chat.id, ended: chat.replies });
+      replies.set(row, {
+        chat: chat.id,
+        ended: chat.replies,
+        answers: chat.answers,
+      });
   };
   opens(
     "",
@@ -111,7 +115,12 @@ function buildBranch(root: string, ray: string): Branch {
             ...(task.name ? { name: String(task.name) } : {}),
             text: String(task.text).split("\n", 1)[0]!.slice(0, 160),
             lane: taskLane(task),
-            ...light(running.some((chat) => chat.topic?.card === task.id)),
+            ...light(
+              running.some(
+                (chat) =>
+                  chat.projectId === project.id && chat.topic?.card === task.id,
+              ),
+            ),
           }));
         const about = (chat: (typeof chats)[number], id: string) =>
           !!chat.topic?.item && itemId(chat.topic.item) === id;
@@ -137,7 +146,7 @@ function buildBranch(root: string, ray: string): Branch {
         );
         for (const { id } of cards)
           opens(
-            id,
+            project.id + "/" + id,
             own.find((chat) => chat.topic?.card === id),
           );
         for (const { id } of other)
@@ -222,10 +231,18 @@ function readBranch(
 
 /** The same branch for everyone, with the number of replies this person has not seen on each row. */
 function forPerson({ replies, ...branch }: Branch, marks: ReadMarks) {
+  // Evaluate the moving window outside the shared snapshot. Expiry changes the
+  // next poll even when no chat was written, without resetting any read marks.
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const news = (row: string) => {
     const opened = replies.get(row),
       count = opened ? unseen(marks, opened.chat, opened.ended) : 0;
-    return count ? { unread: count } : {};
+    if (!opened || !count) return {};
+    const seen = marks.chats[opened.chat] ?? marks.since,
+      recentUnread = opened.answers?.filter(
+        (at) => at > seen && at > since,
+      ).length;
+    return { unread: count, ...(recentUnread ? { recentUnread } : {}) };
   };
   return {
     ...branch,
@@ -233,7 +250,10 @@ function forPerson({ replies, ...branch }: Branch, marks: ReadMarks) {
     projects: branch.projects.map((project) => ({
       ...project,
       ...news(project.id),
-      cards: project.cards.map((card) => ({ ...card, ...news(card.id) })),
+      cards: project.cards.map((card) => ({
+        ...card,
+        ...news(project.id + "/" + card.id),
+      })),
       items: project.items?.map((item) => ({
         ...item,
         ...news(project.id + "/" + item.id),

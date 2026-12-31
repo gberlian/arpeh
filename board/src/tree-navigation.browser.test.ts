@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
+import { treeRows } from "./client/board-tree.tsx";
 import { withTeam } from "./shared-chat-fixture.ts";
 
 test("the tree stays put and shows the new destination before a slow workspace answers", async () => {
   await withTeam(
-    async ({ browser, owner, project, post, dir }) => {
+    async ({ browser, owner, project, post, dir, board }) => {
       // An owner response must not be reused for a different permission set.
       const { boardTree } = await import("./board-tree.ts");
       const tree = (scope: string[] | null, tag = "") =>
@@ -37,6 +38,21 @@ test("the tree stays put and shows the new destination before a slow workspace a
         name: "Oven heat",
         text: "The oven heats up",
       });
+      const { id: chat } = await (
+        await post(`/projects/${project}/topics`, { card })
+      ).json();
+      const turns = `${board}/harness/chats/${chat}/turns/`,
+        id = crypto.randomUUID();
+      mkdirSync(turns, { recursive: true });
+      writeFileSync(
+        turns + id + ".json",
+        JSON.stringify({
+          id,
+          at: new Date().toISOString(),
+          text: "Check heat",
+          pid: process.pid,
+        }),
+      );
       const row = (key: string) => `a[data-tree="${key}"]`;
       const shot = async (name: string) => {
         if (process.env.SHOT_DIR)
@@ -262,5 +278,141 @@ test("opening Personal agent never flashes an empty frame or Voice before Text",
       showFrame();
       showChat();
     }
+  });
+}, 60000);
+
+test("all projects start open, with no status folders even for eleven running branches", () => {
+  const cards = Array.from({ length: 11 }, (_, i) => ({
+    id: String(i),
+    text: `Heat ${i}`,
+    lane: "passing" as const,
+    working: true as const,
+  }));
+  const list = ["one", "two"].map((ray) => ({
+    ray,
+    name: ray,
+    documents: [{ id: "doc:notes", name: "Notes" }],
+    projects: [
+      {
+        id: "demo",
+        title: "Demo",
+        cards,
+        chats: [{ id: "old", title: "Earlier" }],
+        messages: [{ id: "thread", name: "Chat" }],
+      },
+      { id: "quiet", title: "Quiet", cards: [] },
+    ],
+  }));
+  const rows = treeRows(list, new Set());
+  expect(rows.map((r) => r.key)).toEqual(
+    list.flatMap(({ ray }) => [
+      ray,
+      ray + "/demo",
+      ...cards.map((card) => `${ray}/demo/${card.id}`),
+      ray + "/quiet",
+    ]),
+  );
+  expect(treeRows(list, new Set(), "Notes")).toEqual([]);
+});
+
+test("only active work and fresh unseen answers appear, and reading one keeps its chat open", async () => {
+  await withTeam(async ({ browser, owner, project, post, board, dir }) => {
+    const base = owner + "/board/p/team",
+      demo = "team/" + project;
+    const page = await browser.newPage();
+    page.setDefaultTimeout(13000);
+    await page.setViewport({ width: 1440, height: 900 });
+    await page.goto(base);
+    await page.waitForSelector(".tree-level-2 a");
+    const task = async (
+      name: string,
+      reply: "working" | "new" | "old" | "error" | "idle",
+    ) => {
+      const card = crypto.randomUUID(),
+        id = crypto.randomUUID();
+      await post(`/projects/${project}/tasks`, {
+        id: card,
+        name,
+        text: name + " is ready",
+      });
+      if (reply === "idle") return card;
+      const { id: chat } = await (
+        await post(`/projects/${project}/topics`, { card })
+      ).json();
+      const at = new Date(
+        Date.now() - (reply === "old" ? 25 * 3600000 : 0),
+      ).toISOString();
+      const turns = `${board}/harness/chats/${chat}/turns/`;
+      mkdirSync(turns, { recursive: true });
+      writeFileSync(
+        turns + id + ".json",
+        JSON.stringify({
+          id,
+          at,
+          text: "Check " + name,
+          ...(reply === "working"
+            ? { pid: process.pid }
+            : {
+                endedAt: at,
+                ...(reply === "error"
+                  ? { error: "Stopped" }
+                  : { answer: "Ready: " + name }),
+              }),
+        }),
+      );
+      return card;
+    };
+    const working = await task("Oven heat", "working"),
+      old = await task("Old answer", "old"),
+      quiet = await task("Quiet work", "idle"),
+      stopped = await task("Stopped work", "error"),
+      fresh = await task("Door opens", "new");
+    // An established reader has both replies unread; only one belongs in the sidebar.
+    const { boardTree } = await import("./board-tree.ts");
+    const snapshot = await (
+      await boardTree(
+        { headers: new Headers() },
+        dir + "/workspaces",
+        null,
+        "early-reader",
+        { since: "", chats: {} },
+      )
+    ).json();
+    const cards = snapshot.workspaces[0].projects[0].cards;
+    expect(cards.find((c: any) => c.id === old)).toMatchObject({ unread: 1 });
+    expect(cards.find((c: any) => c.id === stopped)).toMatchObject({
+      unread: 1,
+    });
+    expect(
+      treeRows(snapshot.workspaces, new Set())
+        .map((r) => r.key)
+        .sort(),
+    ).toEqual(["team", demo, demo + "/" + fresh, demo + "/" + working].sort());
+    const row = (id: string) => `a[data-tree="${demo}/${id}"]`;
+    await page.waitForSelector(row(working) + " .dot.running");
+    await page.waitForSelector(row(fresh) + " .tree-unread");
+    expect(await page.$$(".tree-level-3")).toHaveLength(2);
+    for (const id of [old, quiet, stopped])
+      expect(await page.$(row(id))).toBeNull();
+    if (process.env.SHOT_DIR)
+      await page.screenshot({ path: `${process.env.SHOT_DIR}/active.png` });
+    await page.click(row(fresh));
+    await page.waitForFunction(() =>
+      document
+        .querySelector("#parallel-log")
+        ?.textContent?.includes("Ready: Door opens"),
+    );
+    await page.waitForSelector(row(fresh), { hidden: true });
+    await page.waitForSelector("#chat-text", { visible: true });
+    expect(new URL(page.url()).searchParams.get("card")).toBe(fresh);
+    await page.click(`a[data-tree="${demo}"]`);
+    await page.waitForSelector(`[data-task-id="${quiet}"]`, { visible: true });
+    await page.click(`[data-task-id="${quiet}"] .task-card-title`);
+    await page.waitForFunction((id) => location.search.includes(id), {}, quiet);
+    await page.waitForSelector("#chat-text", { visible: true });
+    expect(await page.$(row(quiet))).toBeNull();
+    await page.goto(base);
+    await page.waitForSelector(row(working));
+    expect(await page.$(row(fresh))).toBeNull();
   });
 }, 60000);

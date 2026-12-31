@@ -54,8 +54,10 @@ test("two branches of a project each have their own page, check, chat and worktr
           path: (process.env.SHOT_DIR + "/" + name + ".png") as `${string}.png`,
         });
     };
-    const row = (id: string) =>
-      'a[data-tree="team/' + project + "/" + id + '"]';
+    const choose = async (id: string) => {
+      await page.click(`a[data-tree="team/${project}"]`);
+      await page.locator(`[data-task-id="${id}"] .task-card-title`).click();
+    };
     const framed = async (words: string) => {
       await page.waitForFunction(
         (words) =>
@@ -124,15 +126,16 @@ test("two branches of a project each have their own page, check, chat and worktr
 
     await page.setViewport({ width: 1920, height: 950 });
     await page.goto(owner + "/board/p/team?project=" + project);
-    await page.waitForSelector(row(oven), { visible: true, timeout: 30000 });
-    const rows = await page.$$eval(".tree-level-3", (all) =>
-      all.map((e) => e.textContent!.replace(/[▾▸]/g, "").trim()),
+    await page.waitForSelector(`[data-task-id="${oven}"]`, { visible: true });
+    await page.waitForSelector(`a[data-tree="team/${project}"]`);
+    expect(await page.$(".tree-level-3")).toBeNull();
+    const names = await page.$$eval(".task-card-name", (rows) =>
+      rows.map((r) => r.textContent),
     );
-    console.log("tree", JSON.stringify(rows));
-    expect(rows.sort()).toEqual(["Door opens", "Oven heat"]);
+    expect(names.sort()).toEqual(["Door opens", "Oven heat"]);
     await shot("project");
 
-    await page.click(row(door));
+    await choose(door);
     await framed("Door page");
     expect(await page.$eval(".task-words", (e) => e.textContent)).toContain(
       "The door opens for every guest",
@@ -170,11 +173,18 @@ test("two branches of a project each have their own page, check, chat and worktr
     show("New door page");
     await framed("New door page");
 
-    await page.click(row(oven));
-    await page.waitForFunction(() =>
-      document
-        .querySelector<HTMLIFrameElement>(".branch-artifact iframe")
-        ?.contentDocument?.body.innerText.includes("Run history"),
+    await choose(oven);
+    // Poll the loaded history frame, not the previous branch or its transient empty body.
+    await page.waitForFunction(
+      (id) =>
+        document
+          .querySelector<HTMLIFrameElement>(
+            `.branch-artifact iframe[src*="branch-history/${id}/"]`,
+          )
+          ?.contentDocument?.querySelector("header strong")?.textContent ===
+        "Run history",
+      { polling: 100 },
+      oven,
     );
     await page.waitForFunction(
       () =>
@@ -214,7 +224,7 @@ test("two branches of a project each have their own page, check, chat and worktr
         { timeout: 40000 },
         words,
       );
-    await page.click(row(door));
+    await choose(door);
     await framed("New door page");
     await merge("Nothing to merge yet");
     writeFileSync(

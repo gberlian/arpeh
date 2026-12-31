@@ -20339,20 +20339,6 @@ export async function mountWorkspaceLegacy({
         allQuestions.reduce((sum, group) => sum + group.questions.length, 0),
       openNeeds: () => openList("needs"),
       go: (next) => openPlace(next, { pane: firstPane(next) }),
-      openDocument: (next, ref) => {
-        if (!dropsEdits()) return;
-        // Without room beside the page, a document of a project opens as its own page at once.
-        if (next.item && !(ONE_CHAT && branchWide()))
-          return openPlace(next, { pane: "overview" });
-        // Documents belong to the workspace, so this one stands beside the workspace's page.
-        if (next.ray !== RAY || !workspaceView || personalOpen || agentWide)
-          openPlace(
-            { ray: next.ray, project: "", card: "" },
-            { pane: "overview" },
-          );
-        if (ref.startsWith("doc:")) void openDocument(ref.slice(4));
-        else void openSourceInPanel(ref);
-      },
       near: (next) => void prefetch(next),
       personal: () =>
         access || window.__arpehMe?.projectId
