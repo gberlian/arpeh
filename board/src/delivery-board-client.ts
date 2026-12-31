@@ -194,6 +194,9 @@ export const DELIVERY_BOARD_CSS = `
 .task-items { display:flex; flex-direction:column; gap:7px; }
 .task-items:empty { display:none; }
 .task-inbox .task-items { margin-top:9px; }
+/* A long list still scrolls as one page. Lay out card text as it approaches
+   the viewport, not all the way to the bottom before the first paint. */
+.task-items > .board-task-card:not(:has(details[open])) { content-visibility:auto; contain-intrinsic-block-size:auto 100px; }
 .board-task-card { display:block; width:100%; padding:9px 11px; color:var(--text); background:var(--card); border:1px solid var(--rule); border-radius:7px; text-align:left; text-decoration:none; font:inherit; line-height:1.4; overflow-wrap:anywhere; cursor:pointer; }
 .board-task-card:hover, .board-task-card:focus-visible { border-color:var(--mute); background:var(--hover); }
 .board-task-card small { display:block; color:var(--mute); margin-top:4px; overflow-wrap:anywhere; }

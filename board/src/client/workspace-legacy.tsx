@@ -8524,7 +8524,8 @@ export async function mountWorkspaceLegacy({
   }
   /** The open tab comes back after a reload, with Back, and on the next visit. */
   function keepPane() {
-    history.replaceState({ ...history.state, pane: paneName() }, "");
+    if (history.state?.pane !== paneName())
+      history.replaceState({ ...history.state, pane: paneName() }, "");
     if (FRAMED) return;
     try {
       localStorage.setItem(
@@ -14966,7 +14967,10 @@ export async function mountWorkspaceLegacy({
       )
         update(".delivery-preview");
     } else rpm.replaceChildren(...next.childNodes);
-    growTaskBox(rpm.querySelector(".task-add textarea"));
+    // Empty boxes already have the single-line height in CSS. Reading
+    // scrollHeight here forces layout of the entire newly mounted project.
+    const input = rpm.querySelector(".task-add textarea");
+    if (input?.value) growTaskBox(input);
     if (access) void loadPreviewDocument();
   }
   function loadDeliveryBoard() {
@@ -15341,9 +15345,9 @@ export async function mountWorkspaceLegacy({
         drawParallelChat(activeChatData);
       void loadParallelChat();
     }
+    tree?.reveal();
     renderDeliveryBoard();
     keepPane();
-    tree?.reveal();
     void loadDeliveryBoard();
     if (projectDetail !== "chat") void loadProjectDetail(true);
   }

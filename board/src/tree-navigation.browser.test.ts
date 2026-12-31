@@ -4,7 +4,26 @@ import { withTeam } from "./shared-chat-fixture.ts";
 
 test("the tree stays put and shows the new destination before a slow workspace answers", async () => {
   await withTeam(
-    async ({ browser, owner, project, post }) => {
+    async ({ browser, owner, project, post, dir }) => {
+      // An owner response must not be reused for a different permission set.
+      const { boardTree } = await import("./board-tree.ts");
+      const tree = (scope: string[] | null, tag = "") =>
+        boardTree(
+          { headers: new Headers({ "if-none-match": tag }) },
+          dir + "/workspaces",
+          scope,
+          "reader",
+          { since: "", chats: {} },
+        );
+      const full = await tree(null);
+      const tag = full.headers.get("etag")!;
+      expect((await full.json()).workspaces.length).toBe(2);
+      expect((await tree(null, tag)).status).toBe(304);
+      const limited = await tree(["team"], tag);
+      expect(
+        (await limited.json()).workspaces.map((w: { ray: string }) => w.ray),
+      ).toEqual(["team"]);
+      expect((await (await tree([], tag)).json()).workspaces).toEqual([]);
       const page = await browser.newPage(),
         errors: string[] = [];
       page.on("pageerror", (e) => errors.push(String(e)));

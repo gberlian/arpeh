@@ -368,6 +368,7 @@ export function mountTree(options: {
   let list: TreeWorkspace[] = [],
     find = "",
     drawn = "",
+    selected = "",
     top = 0,
     waiting = true,
     nearTimer: ReturnType<typeof setTimeout> | undefined;
@@ -400,16 +401,12 @@ export function mountTree(options: {
     save(OPEN, [...open].join(" "));
     paint();
   }
-  function rowNode(row: Row, at: string) {
-    const on = row.key === at;
+  function rowNode(row: Row) {
     return (
       <div
         key={row.key}
         class={
-          "tree-row tree-level-" +
-          row.level +
-          (on ? " on" : "") +
-          (row.unread ? " has-new" : "")
+          "tree-row tree-level-" + row.level + (row.unread ? " has-new" : "")
         }
       >
         {row.open === undefined ? (
@@ -434,7 +431,6 @@ export function mountTree(options: {
             data-tree={row.key}
             data-tree-doc={row.doc}
             title={row.full ?? row.label}
-            aria-current={on ? "page" : undefined}
           >
             {row.lane ? (
               <span
@@ -487,7 +483,6 @@ export function mountTree(options: {
       notices = options.notices?.() ?? 0,
       sign = JSON.stringify([
         rows,
-        at,
         find,
         total,
         options.canCreate(),
@@ -495,7 +490,12 @@ export function mountTree(options: {
         personal,
         notices,
       ]);
-    if (sign === drawn) return;
+    // The selection is independent of the rows. A switch normally changes
+    // just two highlights, not the contents of hundreds of tree rows.
+    if (sign === drawn) {
+      if (selected !== at) highlight(at);
+      return;
+    }
     drawn = sign;
     // While the tree is out of sight its button carries the total.
     if (total + notices) toggle.dataset.unread = short(total + notices);
@@ -546,7 +546,7 @@ export function mountTree(options: {
           </button>
         ) : null}
         <nav key="list" class="tree-list" aria-label="Workspaces">
-          {rows.map((row) => rowNode(row, at))}
+          {rows.map(rowNode)}
           {find && !rows.length ? <p class="mute">Nothing found</p> : null}
         </nav>
         {options.canCreate() ? (
@@ -562,6 +562,16 @@ export function mountTree(options: {
       </>,
       host,
     );
+    highlight(at);
+  }
+  function highlight(at: string) {
+    const old = host.querySelector("a[data-tree][aria-current=page]");
+    old?.parentElement?.classList.remove("on");
+    old?.removeAttribute("aria-current");
+    const link = host.querySelector(`a[data-tree="${CSS.escape(at)}"]`);
+    link?.parentElement?.classList.add("on");
+    link?.setAttribute("aria-current", "page");
+    selected = at;
   }
   /** Opens the branches of the selected item and brings its row into sight. */
   function reveal() {

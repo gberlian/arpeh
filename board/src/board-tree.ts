@@ -16,17 +16,20 @@ import {
   TREE_MESSAGES,
   workspaceAgentId,
 } from "./harness/project-chats.ts";
-import { listProjects } from "./projects.ts";
+import { workspaceRows } from "./projects.ts";
 import { type ReadMarks, unseen } from "./read-marks.ts";
 
 type Branch = Pick<TreeWorkspace, "working" | "projects" | "documents"> & {
   /** By row, with an empty name for the workspace: the chat it opens and when that chat's replies ended. */
   replies: Map<string, { chat: string; ended: string[] }>;
 };
-const built = new Map<
-  string,
-  { signature: string; at: number; branch: Branch }
->();
+type Snapshot = {
+  signature: string;
+  at: number;
+  branch: Branch;
+  refreshing?: boolean;
+};
+const built = new Map<string, Snapshot>();
 const light = (on: boolean) => (on ? { working: true as const } : {});
 
 /** Chats that neither the project's row nor a card's row opens, so each one still has a row of its own. */
@@ -178,11 +181,35 @@ function buildBranch(root: string, ray: string): Branch {
 function branchOf(root: string, ray: string, signature: string): Branch {
   const key = root + "\n" + ray,
     last = built.get(key);
-  if (
-    last?.signature === signature &&
-    Date.now() - last.at < LIST_MAX_AGE_MS - 500
-  )
+  if (last?.signature === signature) {
+    // The timestamp fallback used to expire every workspace at the same time.
+    // Keep answering while an unchanged workspace is checked for unstamped edits.
+    if (Date.now() - last.at >= LIST_MAX_AGE_MS - 500 && !last.refreshing) {
+      last.refreshing = true;
+      const refresh = () => {
+        if (built.get(key) !== last) return;
+        readBranch(key, root, ray, signature);
+      };
+      refreshes.push(refresh);
+      if (refreshes.length === 1) setTimeout(refreshNext, 0).unref();
+    }
     return last.branch;
+  }
+  return readBranch(key, root, ray, signature);
+}
+
+const refreshes: (() => void)[] = [];
+function refreshNext() {
+  refreshes.shift()?.();
+  if (refreshes.length) setTimeout(refreshNext, 25).unref();
+}
+
+function readBranch(
+  key: string,
+  root: string,
+  ray: string,
+  signature: string,
+): Branch {
   let branch: Branch = { projects: [], replies: new Map() };
   try {
     branch = buildBranch(root, ray);
@@ -228,44 +255,22 @@ export function boardTree(
   person: string,
   marks: ReadMarks,
 ) {
-  const rows = listProjects(root, [])
-    .filter((row) => !mine || mine.includes(row.ray))
-    .sort((a, b) => (b.lastActivity || 0) - (a.lastActivity || 0))
-    .map((row) => ({
-      ray: row.ray,
-      name: row.name || row.ray,
-      signature: projectListSignature(root, row.ray),
-    }));
+  // Share even the directory scans between nearby requests. Board writes clear
+  // this cache. Read marks and the caller's current permissions never wait.
   return answerBySignature(
     req,
-    "tree:" +
-      person +
-      ":" +
-      root +
-      ":" +
-      (mine ? [...mine].sort().join(",") : "*"),
-    [
-      JSON.stringify(marks),
-      ...rows.map((row) => row.ray + row.name + row.signature),
-    ].join("\n"),
-    LIST_MAX_AGE_MS,
-    async () => {
-      // On a cold start or a periodic full scan, let the selected page's own
-      // requests through between expensive reads of unrelated workspaces.
-      const workspaces: TreeWorkspace[] = [];
-      let start = performance.now();
-      for (const { ray, name, signature } of rows) {
-        workspaces.push({
-          ray,
-          name,
-          ...forPerson(branchOf(root, ray, signature), marks),
-        });
-        if (performance.now() - start >= 12) {
-          await new Promise<void>((resume) => setImmediate(resume));
-          start = performance.now();
-        }
-      }
-      return { workspaces };
-    },
+    "tree:" + JSON.stringify([root, person, mine && [...mine].sort()]),
+    JSON.stringify(marks),
+    1200,
+    () => ({
+      workspaces: workspaceRows(root, false, mine).map(({ ray, name }) => ({
+        ray,
+        name: name || ray,
+        ...forPerson(
+          branchOf(root, ray, projectListSignature(root, ray)),
+          marks,
+        ),
+      })),
+    }),
   );
 }

@@ -109,11 +109,15 @@ Home, Decisions, Stats and Sharing have the same tree. On these board-wide pages
 
 ![[../../board/src/client/workspace-legacy.tsx#openPlace]]
 
-The tree has its own small list. Simultaneous requests from one page share one read. A change to a workspace or a periodic rescan refreshes its branch. A long rebuild yields between workspaces. Unchanged plan mappings no longer rewrite a watched file on each process's first read.
+The tree reads workspace names and order without counting every card again. Simultaneous requests from a page share one read. The same person’s tabs can share an answer for 1.2 seconds if their access and read marks match. Writes clear that answer. Changed workspaces are rebuilt on demand; the periodic recheck of unchanged ones runs after the response, one workspace at a time. Unchanged plan mappings no longer rewrite a watched file on each process's first read.
 
 ![[../../board/src/plan-cards.ts#syncPlanCards]]
 
+![[../../board/src/projects.ts#workspaceRows]]
+
 ![[../../board/src/board-tree.ts#boardTree]]
+
+![[../../board/src/board-tree.ts#branchOf]]
 
 ![[../../board/src/board-tree.ts#buildBranch]]
 
