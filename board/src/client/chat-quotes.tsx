@@ -327,7 +327,7 @@ export function QuoteItem(
             (quote.whole ? " · whole message" : "")}
         </small>
         <span key="words" class="quote-words">
-          {shown(quote).replace(/(?:\n){2,}/g, LINE)}
+          {shown(quote).replace(/\n{2,}/g, LINE)}
         </span>
       </a>
       {remove ? (

@@ -45,6 +45,11 @@ export function createMessageBox(
   }
   /** Takes over what was typed or dictated into the fields. */
   function sync() {
+    if (!rows.length) {
+      text = last.value;
+      drawn[0] = text;
+      return;
+    }
     const now = areas().map((area) => area.value);
     if (now.every((value, i) => value === drawn[i])) return;
     ({ text, quotes } = joinParts(now, quotes));
@@ -119,7 +124,13 @@ export function createMessageBox(
     area.setSelectionRange(at, at);
     const box = lines.getBoundingClientRect(),
       line = area.getBoundingClientRect();
-    if (line.bottom > box.bottom) lines.scrollTop += line.bottom - box.bottom;
+    // For a long suffix show the start (the quote and the caret), not its last line.
+    if (!at && i) {
+      const quote = rows[i - 1]!.item.getBoundingClientRect();
+      if (line.top + 36 > box.bottom || quote.top < box.top)
+        lines.scrollTop += quote.top - box.top;
+    } else if (line.bottom > box.bottom)
+      lines.scrollTop += line.bottom - box.bottom;
     else if (line.top < box.top) lines.scrollTop -= box.top - line.top;
   }
   /** The words around a removed quote stay, each on its own line. */
@@ -143,12 +154,17 @@ export function createMessageBox(
       area = all[i]!,
       // A restored draft that was never focused has no cursor yet: the quote goes under it.
       cut = visited.has(area) ? area.selectionEnd : area.value.length,
-      before = area.value.slice(0, cut).trimEnd();
-    let after = area.value.slice(cut);
-    if (!after.trim()) after = "";
-    // An empty line for the comment, so that it does not run into the words that follow.
-    else if (before && !after.startsWith(LINE))
-      after = LINE + after.trimStart();
+      prefix = area.value.slice(0, cut),
+      suffix = area.value.slice(cut),
+      // The boundary between fields already accounts for one newline. Keep indentation and blank lines.
+      before =
+        prefix.endsWith(LINE) && prefix.length > 1
+          ? prefix.slice(0, -1)
+          : prefix,
+      after =
+        !prefix.endsWith(LINE) && before && suffix.startsWith(LINE)
+          ? suffix.slice(1)
+          : suffix;
     const parts = [...drawn],
       list = [...quotes];
     parts.splice(i, 1, before, ...added.slice(1).map(() => ""), after);
@@ -163,6 +179,13 @@ export function createMessageBox(
     visited.add(current);
   });
   lines.addEventListener("input", sync);
+  // Changing the width of the pane reflows the text, even without typing.
+  let width = 0;
+  new ResizeObserver(() => {
+    if (width === lines.clientWidth) return;
+    width = lines.clientWidth;
+    if (width && rows.length) grow();
+  }).observe(lines);
   // The fields read as one text: the arrows go on past a quote, and deleting at its edge removes it.
   lines.addEventListener("keydown", (event) => {
     const area = event.target;

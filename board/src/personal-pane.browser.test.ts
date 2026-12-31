@@ -97,7 +97,14 @@ test("the personal agent stays in the bottom right corner while the page under i
       })),
       ...(await agent.evaluate(() => ({
         kept: !!(window as any).kept,
-        draft: document.querySelector<HTMLTextAreaElement>("#chat-text")!.value,
+        draft: [
+          ...document.querySelectorAll<HTMLTextAreaElement>(
+            "#chat-lines textarea",
+          ),
+        ]
+          .map((e) => e.value)
+          .filter(Boolean)
+          .join("\n"),
         said: document
           .querySelector("#parallel-log")!
           .textContent!.includes("how is it going?"),
@@ -369,8 +376,14 @@ test("the personal agent stays in the bottom right corner while the page under i
     await page.waitForFunction(() => document.querySelector(".personal-view"));
     await page.waitForFunction(
       () =>
-        document.querySelector<HTMLTextAreaElement>("#chat-text")!.value ===
-        "half a thought",
+        [
+          ...document.querySelectorAll<HTMLTextAreaElement>(
+            "#chat-lines textarea",
+          ),
+        ]
+          .map((e) => e.value)
+          .filter(Boolean)
+          .join("\n") === "half a thought",
     );
     // It was open as text in the window, so it is text here too.
     expect(await page.$(".voice-view")).toBeNull();

@@ -9,6 +9,10 @@
 | Branch agent | The unit of work under a project: a feature, metric or experiment with its own purpose, rendered .tsx page with its check above it, chat with a message box, context, and worktree with its merge status |
 | Check | One command that shows whether a branch's requirement is true, run by a person or by agents. An independent reviewer must accept a changed command from an agent before it runs |
 
+Select words and press **Quote** to put them at the cursor in the message box. The sent message and the agent keep each quote beside its comment.
+
+![[../board/src/chat-quote-text.ts#withQuotes]]
+
 With a project message open in the middle, the personal agent in the bottom right corner names the conversation. A typed follow-up goes to that conversation, and its answer appears under the message.
 
 When one person wants something from another, the agent does what it can itself and passes the rest on as a message from the one who asked, not as a decision. It opens the discussion it came from; the answer stands there and the one who asked is told.

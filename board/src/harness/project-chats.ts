@@ -9,7 +9,12 @@ import { totalmem } from "node:os";
 import { findProjectItem, itemId, type ItemRef } from "../project-items.ts";
 import { serviceCommand } from "../approved-services.ts";
 import { processBirth, replyRuns } from "../process-identity.ts";
-import { settleParts, withQuotes, type ChatQuote } from "../chat-quote-text.ts";
+import {
+  MAX_QUOTES,
+  settleParts,
+  withQuotes,
+  type ChatQuote,
+} from "../chat-quote-text.ts";
 import { QuoteError, settleQuotes } from "./chat-quotes.ts";
 import {
   pageNote,
@@ -3006,7 +3011,10 @@ export function queueProjectChat(
     );
   // Trimming and settling the text must not move a quote to another line.
   const asked: readonly { pos?: unknown }[] =
-      input.retainedQuotes ?? (Array.isArray(input.quotes) ? input.quotes : []),
+      input.retainedQuotes ??
+      (Array.isArray(input.quotes) && input.quotes.length <= MAX_QUOTES
+        ? input.quotes
+        : []),
     settled = settleParts(
       resume || typeof input.text !== "string" ? text : input.text,
       asked.map((quote) => ({ pos: quote?.pos })),
@@ -3793,7 +3801,7 @@ export function startQueuedTurn(
           item.source ||
           first.override ||
           item.override ||
-          // A quote belongs to the words written under it.
+          // Keep each quote with its own comment.
           !!first.quotes ||
           !!item.quotes ||
           !!first.by ||

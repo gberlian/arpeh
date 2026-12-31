@@ -147,8 +147,8 @@ test("a waiting message keeps its quote through an edit and starts on its own", 
       ).toMatchObject({ id, queued: true });
       return id;
     };
-    const quoted = send("Why this?", [
-      { turn: old, part: "reply", text: "green" },
+    const quoted = send("First.\nWhy this?", [
+      { turn: old, part: "reply", text: "green", pos: 7 },
     ]);
     await Bun.sleep(5);
     send("Another thing");
@@ -157,9 +157,12 @@ test("a waiting message keeps its quote through an edit and starts on its own", 
       "demo",
       chat.id,
       quoted,
-      "Why this?",
-      "Why that?",
+      "First.\nWhy this?",
+      "  One more thing.\nWhy that?",
       true,
+      undefined,
+      undefined,
+      [18],
     );
     save(running, { ...now, answer: "done" });
     const seen: any[] = [],
@@ -168,9 +171,12 @@ test("a waiting message keeps its quote through an edit and starts on its own", 
         return { id: input.id };
       }) as unknown as typeof queueProjectChat;
     while (startQueuedTurn(root, "demo", chat.id, start));
-    expect(seen.map((s) => s.text)).toEqual(["Why that?", "Another thing"]);
+    expect(seen.map((s) => s.text)).toEqual([
+      "One more thing.\nWhy that?",
+      "Another thing",
+    ]);
     expect(seen[0].retainedQuotes).toMatchObject([
-      { turn: old, text: "green", by: "Agent" },
+      { turn: old, text: "green", by: "Agent", pos: 16 },
     ]);
     expect(seen[1].retainedQuotes).toBeUndefined();
   } finally {

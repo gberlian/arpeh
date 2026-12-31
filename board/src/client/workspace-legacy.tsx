@@ -7443,6 +7443,7 @@ export async function mountWorkspaceLegacy({
     keepDraft(state.id, state.text);
     if (boxShows !== state) return;
     const own = chatBox.quotes;
+    if (!state.quotes && !own.length) return;
     state.quotes = state.sendingQuotes?.length
       ? [...state.sendingQuotes, ...own]
       : own.length
@@ -9130,6 +9131,7 @@ export async function mountWorkspaceLegacy({
     }
   }
   function withoutQuotes(list, gone) {
+    if (!gone?.length) return list?.length ? list : undefined;
     // The same quote may have moved to another line since.
     const key = (quote) => JSON.stringify({ ...quote, pos: undefined }),
       left = new Set((gone || []).map(key)),
@@ -9299,6 +9301,7 @@ export async function mountWorkspaceLegacy({
       state.error = true;
       paintComposer();
     } else if (fresh.length) {
+      if (chatDictating()) cancelChatDictation();
       paintQuotes(state);
       chatBox.add(fresh);
     }

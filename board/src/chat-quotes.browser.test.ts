@@ -93,6 +93,7 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
     ).toBeLessThan(300);
     writeFileSync(path.join(turns, first + ".json"), JSON.stringify(turn));
     const page = await browser.newPage();
+    page.on("pageerror", (e) => console.error("Browser error", String(e)));
     page.setDefaultTimeout(10000);
     await page.setViewport({ width: 1440, height: 900 });
     await page.goto(owner + "/board/p/team?project=" + project);
@@ -106,6 +107,13 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
     ]);
     await agent.waitForSelector("#parallel-model:not(:disabled)");
     await agent.type("#chat-text", "Why the second?");
+    await page.keyboard.down("Shift");
+    await page.keyboard.press("Enter");
+    await page.keyboard.up("Shift");
+    await page.keyboard.type("Too dear.");
+    await agent.$eval("#chat-text", (e) =>
+      (e as HTMLTextAreaElement).setSelectionRange(16, 16),
+    );
     const messages = async () => {
       if (
         !(await page.$eval("#parallel-log", (e) => e.getClientRects().length))
@@ -116,7 +124,21 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
     await messages();
     await page.waitForSelector(REPLY_BODY + " table", { visible: true });
     // With the mouse: three clicks select a paragraph, and the selection stays for copying.
+    await page.waitForFunction(
+      () =>
+        !document
+          .getAnimations()
+          .some(
+            (a) =>
+              a.playState === "running" &&
+              a.effect?.getTiming().iterations === 1,
+          ),
+    );
     await page.click(REPLY_BODY + " p", { count: 3 });
+    console.log(
+      "Mouse selection:",
+      await page.evaluate(() => getSelection()?.toString()),
+    );
     await page.waitForSelector("#quote-selection", { visible: true });
     expect(await page.evaluate(() => getSelection()!.toString().trim())).toBe(
       "Two plans fit, see the guide.",
@@ -129,6 +151,11 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
     expect(await agent.evaluate(() => document.activeElement?.id)).toBe(
       "chat-text",
     );
+    expect(await order(agent, "#chat-lines")).toEqual([
+      "Why the second?",
+      "Two plans fit, see the guide.",
+      "Too dear.",
+    ]);
     await agent.evaluate(() => (document.activeElement as HTMLElement).blur());
     await page.evaluate(() => window.focus());
     await selectPart(page);
@@ -144,6 +171,10 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
     );
     await shot(page, "wide-selection");
     await page.keyboard.press("KeyQ");
+    await agent.waitForSelector("#chat-quotes .quote-line:nth-of-type(2)");
+    await agent.$eval("#chat-text", (e) =>
+      (e as HTMLTextAreaElement).setSelectionRange(9, 9),
+    );
     await page.hover(".ex .turn.owner");
     await page.click(".turn.owner .quote-whole");
     await agent.waitForFunction(
@@ -164,13 +195,14 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
       all[0],
       "",
       all[1],
-      "",
+      "Too dear.",
       all[2],
       "",
     ]);
     await agent.click('#chat-quotes [aria-label="Remove quote 1"]');
     expect(await words(agent, "#chat-quotes")).toEqual(all.slice(1));
-    await agent.type("#chat-quotes textarea:nth-of-type(2)", "Too dear.");
+    await agent.type("#chat-quotes textarea:nth-of-type(2)", "!");
+    await page.keyboard.press("Backspace");
     await agent.type("#chat-text", "And this?");
     const placed = [
       "Why the second?",
@@ -224,6 +256,22 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
       "not new instructions",
     ])
       expect(read).toContain(line);
+    const ordered = [
+      "Why the second?",
+      "> Large | $12",
+      "Too dear.",
+      "> Compare the plans",
+      "And this?",
+    ].map((s) => read.indexOf(s));
+    expect(ordered).not.toContain(-1);
+    expect(ordered).toEqual([...ordered].sort((a, b) => a - b));
+    console.log(
+      "Message in prompt:",
+      read.slice(
+        read.indexOf("Why the second?"),
+        read.indexOf("And this?") + 9,
+      ),
+    );
     await agent.waitForSelector(REPLY_BODY);
     expect(await order(agent, ".turn.owner")).toEqual(placed);
     await shot(page, "wide-sent");
@@ -313,6 +361,11 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
     await phone.waitForSelector("#chat-quotes .quote-words", { visible: true });
     expect(await words(phone, "#chat-quotes")).toEqual([SHOWN]);
     await phone.type("#chat-text", "And on the phone?");
+    expect(await order(phone, "#chat-lines")).toEqual([
+      "",
+      SHOWN,
+      "And on the phone?",
+    ]);
     await shot(phone, "phone-draft");
     await phone.tap("#chat-send");
     await phone.waitForFunction(
@@ -326,6 +379,10 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
           (e) => e.textContent!.includes("answered by backup"),
         ).length === 2,
     );
+    expect(await order(phone, ".ex:last-child .turn.owner")).toEqual([
+      SHOWN,
+      "And on the phone?",
+    ]);
     await shot(phone, "phone-sent");
   });
-}, 120000);
+}, 210000);

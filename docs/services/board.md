@@ -1185,7 +1185,9 @@ A report and the one it replaces embed each other. The Read tab opens each of th
 
 ## Quoting a message
 
-Select words on a page, in a document or in a message and press **Quote** (or Q), or press **Quote** beside a whole message. The quote goes to the personal agent, or from a branch's own messages into that branch's chat, and stands above the message box until it is sent or removed and is kept with the draft in this browser.
+Select words on a page, in a document or in a message and press **Quote** (or Q), or press **Quote** beside a whole message. The quote goes into the personal agent’s message box at the cursor. Quotes from a branch’s own messages go into that branch’s box. Type a comment directly under each quote, or move the cursor to insert a quote before a comment already written. Remove it with × or Backspace at the start of its comment. The browser keeps the quotes and their places with the draft.
+
+![[../../board/src/client/message-box.tsx#createMessageBox]]
 
 ![[../../board/src/client/chat-quotes.tsx#wordsIn]]
 
@@ -1199,7 +1201,13 @@ A quote for the personal agent names the page it was taken from. A message is re
 
 ![[../../board/src/harness/page-seen.ts#quoteSources]]
 
-Quotes are stored beside the text, so they never count as the person’s own words. The agent reads them as marked material before the request.
+Quotes are stored beside the text, so they never count as the person’s own words. Each quote keeps its place when a message is sent or edited in the queue. The agent receives the same order, with the quoted material marked separately from the person’s comments. Older messages without positions keep their original order.
+
+![[../../board/src/chat-quote-text.ts#joinParts]]
+
+![[../../board/src/chat-quote-text.ts#settleParts]]
+
+![[../../board/src/client/workspace-legacy.tsx#placedNodes]]
 
 ![[../../board/src/chat-quote-text.ts#withQuotes]]
 
