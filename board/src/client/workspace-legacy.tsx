@@ -20143,8 +20143,20 @@ export async function mountWorkspaceLegacy({
       documentRef = query.get("doc"),
       edit = query.get("editDoc") === "1";
     // From a page without the tree, such as Home.
+    // The round button is in sight before this code has loaded; a press made until then is carried out now.
+    const early = document.getElementById("personal-open"),
+      pressed = !!early?.dataset.pressed;
+    if (pressed) delete early.dataset.pressed;
     if (query.get("personal") === "1" && !TASK_BOARD && !access)
       void openPersonal({ push: false });
+    else if (
+      pressed &&
+      !(
+        agentPane?.on() &&
+        document.getElementById("personal-pane").classList.contains("open")
+      )
+    )
+      early.click();
     const lettersWith = query.get("letters");
     if (lettersWith && !FRAMED && !TASK_BOARD && !access) {
       const url = new URL(location.href);

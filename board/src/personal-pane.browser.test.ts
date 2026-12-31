@@ -418,6 +418,44 @@ test("the personal agent stays in the bottom right corner while the page under i
       await phone.screenshot({
         path: (process.env.SHOT_DIR + "/phone-agent.png") as `${string}.png`,
       });
+    // A press made before the page's code has loaded is not lost, and never closes a window that was left open.
+    for (const [width, left] of [
+      [390, "0"],
+      [1440, "0"],
+      [1440, "1"],
+    ] as const) {
+      const slow = await browser.newPage();
+      slow.setDefaultTimeout(20000);
+      slow.on("pageerror", (e) => errors.push(String(e)));
+      await slow.setViewport({ width, height: 844 });
+      await slow.evaluateOnNewDocument((left) => {
+        try {
+          if (window === top) localStorage.setItem("board-agent-open", left);
+        } catch {}
+      }, left);
+      let release = () => {};
+      const released = new Promise<void>((done) => (release = done));
+      await slow.setRequestInterception(true);
+      slow.on("request", async (r) => {
+        if (r.resourceType() === "script") await released;
+        r.continue().catch(() => {});
+      });
+      const loading = slow.goto(owner + "/board/p/team?project=" + project);
+      await slow.waitForSelector("#personal-open", { visible: true });
+      await slow.click("#personal-open");
+      expect(await slow.evaluate(() => !!(window as any).__arpehPage)).toBe(
+        false,
+      );
+      release();
+      await loading;
+      const opened =
+        width > 900 ? "#personal-pane.open" : ".delivery-layout.personal-view";
+      await slow.waitForSelector(opened, { visible: true });
+      await Bun.sleep(1500);
+      expect(await slow.$(opened)).not.toBeNull();
+      console.log("early press", width, "left open before:", left, "opened");
+      await slow.close();
+    }
     expect(errors).toEqual([]);
   });
-}, 120000);
+}, 180000);
