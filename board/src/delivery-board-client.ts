@@ -468,7 +468,7 @@ body.one-chat .delivery-layout.card-page:not(.personal-view) { display:flex !imp
 .branch-body { flex:none; min-width:0; container-type:inline-size; }
 /* Where the row has no room for all, the merge status gets a line of its own. */
 @container (max-width:760px) { .branch-head .branch-worktree { order:1; flex-basis:100%; } }
-@container (max-width:480px) { .branch-head .branch-worktree code { display:none; } }
+@container (max-width:480px) { .branch-head .branch-worktree code { display:none; } .branch-head .branch-worktree strong { flex-shrink:1; max-width:none; } }
 .branch-artifact:not(:empty) { position:relative; flex:1 1 0; min-height:280px; }
 .branch-artifact iframe { position:absolute; inset:0; display:block; box-sizing:border-box; width:100%; height:100%; border:1px solid var(--rule); border-radius:8px; color-scheme:light; background:white; }
 .branch-head { display:grid; gap:6px; min-width:0; } .branch-head [hidden] { display:none !important; } .branch-head > .delivery-error:empty { display:none; }
@@ -482,7 +482,7 @@ body.one-chat .delivery-layout.card-page:not(.personal-view) { display:flex !imp
 .branch-toggle:hover { background:none !important; text-decoration:underline; text-underline-offset:3px; }
 .branch-panel .check-grid { margin-top:0; } .branch-panel .check-grid > :first-child > :first-child { margin-top:0; }
 .branch-head > .delivery-error { line-height:1.45; max-height:2.9em; overflow:hidden; }
-.branch-worktree { display:flex; flex:1 1 260px; align-items:baseline; gap:8px; min-width:0; } .branch-worktree > span { flex:none; } .branch-worktree strong { min-width:0; } .branch-worktree code { flex:0 99 auto; min-width:0; max-width:22ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:calc(12px * var(--font-scale)); }
+.branch-worktree { display:flex; flex:1 1 260px; align-items:baseline; gap:8px; min-width:0; } .branch-worktree > span { flex:none; } .branch-worktree strong { flex:0 0 auto; min-width:0; max-width:calc(100% - 120px); } .branch-worktree code { flex:0 1 22ch; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:calc(12px * var(--font-scale)); }
 .branch-worktree [data-merge=merged] { color:var(--pass); } .branch-worktree [data-merge=conflict] { color:var(--fail); }
 /* An account of one project has no personal agent, so its chat stays beside the page. */
 @media (min-width:1200px) { body:is([data-project-account],.chat-beside) {

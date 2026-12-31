@@ -16165,15 +16165,19 @@ export async function mountWorkspaceLegacy({
     const own = JSON.stringify(
       keptReplies.get(task.project + ":" + task.id)?.replies ?? [],
     );
-    const merge = branchMerge.get(mergeKey(task))?.now?.line;
+    const merge = branchMerge.get(mergeKey(task))?.now?.line,
+      // What this person may do can arrive after the first draw; the buttons that need it are drawn then.
+      rights = [!!P?.editEnabled, mayManage(), canTalk()].join();
     if (
       checkSession.signature !== cardSignature(task) ||
+      checkSession.rights !== rights ||
       checkSession.own !== own ||
       checkSession.merge !== merge ||
       !projectDetails.querySelector(".task-detail")
     ) {
       checkSession.own = own;
       checkSession.merge = merge;
+      checkSession.rights = rights;
       drawTask(task, branchBody(task), checkSession);
       paintImprove();
     }
