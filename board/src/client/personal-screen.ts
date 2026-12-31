@@ -192,6 +192,8 @@ export function mountPersonalScreen(o: {
       opening = wait;
       failed = "";
       arrange();
+      if (on && o.beside)
+        window.frameElement?.dispatchEvent(new Event("personal-ready"));
     },
     fail(message: string) {
       failed = message;

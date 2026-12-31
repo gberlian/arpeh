@@ -224,6 +224,17 @@ test("opening Personal agent never flashes an empty frame or Voice before Text",
       });
       await page.waitForSelector(".agent-wide .agent-start", { visible: true });
       await page.waitForFunction(() => (window as any).trace.includes("frame"));
+      // The document can finish loading before the async client has initialized.
+      await page.evaluate(async () => {
+        document
+          .querySelector("#personal-pane iframe")!
+          .dispatchEvent(new Event("load"));
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+      });
+      expect(await page.evaluate(() => (window as any).trace)).toEqual([
+        "frame",
+      ]);
       await shot("agent-start");
       showFrame();
       await page.waitForFunction(() => (window as any).trace.includes("chat"));

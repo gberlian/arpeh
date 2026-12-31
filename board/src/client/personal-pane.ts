@@ -98,12 +98,25 @@ export function mountPersonalPane(o: {
       frame.src = o.address();
       // The frame can arrive well after the first click. Never expose its empty document.
       start.hidden = false;
-      const pane = frame;
-      pane.addEventListener("load", () => {
-        if (pane !== frame) return;
-        tellSize();
-        start.hidden = true;
-      });
+      // A load event can precede the async markdown import and the first render.
+      const pane = frame,
+        line = start.querySelector("span")!;
+      line.textContent = "Opening…";
+      const timeout = setTimeout(() => {
+        if (frame === pane && !start.hidden)
+          line.textContent =
+            "Still waiting for the personal agent. Reload the page to try again.";
+      }, 30000);
+      pane.addEventListener(
+        "personal-ready",
+        () => {
+          clearTimeout(timeout);
+          if (pane !== frame) return;
+          tellSize();
+          start.hidden = true;
+        },
+        { once: true },
+      );
       host.append(frame);
     } else if (!room.matches && frame) {
       frame.remove();
