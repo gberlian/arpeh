@@ -9,10 +9,11 @@ export type TreeCard = {
   /** Replies in the chat this row opens that the person has not seen; left out when there are none. */
   unread?: number;
 };
-/** An artifact (an index.tsx page) or a document of the project. */
+/** A document in the project's repository, which the tree lists under the workspace. */
 export type TreeItem = {
   /** Its kind and path: document:docs/plan.md */
   id: string;
+  /** A connected board of an earlier version also lists artifacts; the tree leaves them out. */
   kind: "artifact" | "document";
   name: string;
   working?: true;

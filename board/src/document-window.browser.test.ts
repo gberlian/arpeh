@@ -8,8 +8,8 @@ const long = Array(12)
   .fill("Every part of the guide is in one text. ".repeat(8))
   .join(gap);
 
-// Owner 27 Dec: a document opens in its window over the page, never in the middle pane.
-test("a document opens in a window over the page at every width, and closing it keeps the draft in the chat", async () => {
+// Owner 31 Dec: the workspace's page has no chat, so a document stands on its right side; without room there it opens in the window.
+test("a document opens beside the workspace's page, or in a window where there is no room, and unsaved words are kept", async () => {
   await withTeam(async ({ owner, browser, dir }) => {
     const docs = dir + "/workspaces/team/docs/";
     mkdirSync(docs, { recursive: true });
@@ -22,9 +22,6 @@ test("a document opens in a window over the page at every width, and closing it 
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(String(error)));
     await page.setViewport({ width: 1440, height: 900 });
-    await page.goto(owner + "/board/p/team", { waitUntil: "domcontentloaded" });
-    await page.waitForSelector("#chat-text", { visible: true });
-    await page.type("#chat-text", "a question");
     const address = owner + "/board/p/team?doc=rays%3Ateam%2Fdocs%2Fguide.md";
     for (const [width, height] of [
       [390, 844],
@@ -43,11 +40,18 @@ test("a document opens in a window over the page at every width, and closing it 
           right: Math.round(innerWidth - box.right),
           veil: !document.getElementById("pveil")!.hidden,
           modal: document.getElementById("panel")!.getAttribute("aria-modal"),
+          page: Math.round(
+            document.getElementById("rpm")!.getBoundingClientRect().right,
+          ),
         };
       });
       console.log(width + " px wide:", JSON.stringify(seen));
-      expect([seen.veil, seen.modal]).toEqual([true, "true"]);
-      expect(Math.abs(seen.left - seen.right)).toBeLessThan(3);
+      const beside = width === 1440;
+      expect([seen.veil, seen.modal]).toEqual([!beside, String(!beside)]);
+      if (beside) {
+        expect(seen.right).toBe(0);
+        expect(Math.abs(seen.left - seen.page)).toBeLessThan(3);
+      } else expect(Math.abs(seen.left - seen.right)).toBeLessThan(3);
       // The keyboard belongs to the text at once: an arrow goes to the next page without a click.
       await page.waitForFunction(() =>
         document.activeElement?.classList.contains("reader-scroll"),
@@ -58,14 +62,23 @@ test("a document opens in a window over the page at every width, and closing it 
       ).toBe("2 / 2");
       await page.keyboard.press("Escape");
       await page.waitForFunction(
-        () => document.getElementById("panel")!.hidden,
+        () =>
+          document.getElementById("panel")!.hidden &&
+          !location.search.includes("doc="),
       );
     }
-    await page.waitForFunction(
-      () =>
-        (document.querySelector("#chat-text") as HTMLTextAreaElement).value ===
-        "a question",
-    );
+    // Expanded it fills the page under an address of its own, which a reload keeps.
+    await page.goto(address, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector(".document-reader .reader-page");
+    await page.click("#pexpand");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForSelector(".document-reader .reader-page");
+    expect(
+      await page.evaluate(() => [
+        document.body.classList.contains("docked-full"),
+        new URLSearchParams(location.search).get("page"),
+      ]),
+    ).toEqual([true, "1"]);
     // Unsaved changes are never dropped without asking.
     let leave = false;
     const asked: string[] = [];
@@ -90,7 +103,7 @@ test("a document opens in a window over the page at every width, and closing it 
   });
 }, 60_000);
 
-test("a document clicked in the list of documents opens in the window, and closing it returns to the list", async () => {
+test("a document clicked in the list of documents opens beside the list, and closing it returns to the list", async () => {
   await withTeam(async ({ owner, browser, project }) => {
     const { projects } = (await (
       await fetch(owner + "/api/rays/team/projects")
@@ -133,8 +146,12 @@ test("a document clicked in the list of documents opens in the window, and closi
         ?.textContent?.includes("Plant in March."),
     );
     expect(
-      await page.$eval("#pveil", (veil) => (veil as HTMLElement).hidden),
-    ).toBe(false);
+      await page.evaluate(() => {
+        const box = (id: string) =>
+          document.getElementById(id)!.getBoundingClientRect();
+        return box("list-window").right <= box("panel").left;
+      }),
+    ).toBe(true);
     await page.click("#pclose");
     await page.waitForFunction(() => document.getElementById("panel")!.hidden);
     await page.waitForSelector(row, { visible: true });

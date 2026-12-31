@@ -8,7 +8,7 @@ export type QuotePlace = {
   ray: string;
   project?: string;
   card?: string;
-  /** An artifact or document, by its kind and path. */ item?: string;
+  /** A document, by its path (document:docs/plan.md). */ item?: string;
   open?: string;
 };
 export type ChatQuote = {

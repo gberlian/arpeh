@@ -1,11 +1,11 @@
-// An artifact and a document have an agent that is followed, not written to; a branch has a chat of its own.
+// A document has an agent that is followed, not written to; a branch has a chat of its own; a project has no artifacts.
 import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { projectCodeRepository } from "./delivery-projects.ts";
 import { withTeam } from "./shared-chat-fixture.ts";
 
-test("artifacts and documents open with their own agent's log and no message box", async () => {
+test("a document opens beside the workspace and expands to its page with its agent's log, and a project shows no artifacts", async () => {
   await withTeam(async ({ dir, owner, browser, project, claude, post }) => {
     const root = path.join(dir, "workspaces"),
       repo = projectCodeRepository(root, "team", project)!,
@@ -82,10 +82,27 @@ test("artifacts and documents open with their own agent's log and no message box
     console.log("tree", JSON.stringify(groups));
     // The branch stands right under its project.
     expect(await page.$(".tree-level-3 " + row(card))).not.toBeNull();
-    expect(groups.map((name) => name.split(" ")[0])).toEqual(["Artifacts"]);
+    // Another page in the Result folder is not listed (owner 31 Dec: no artifacts in projects).
+    expect(groups).toEqual([]);
+    await page.waitForSelector(".task-inbox", { visible: true });
+    expect(
+      await page.evaluate(() => /artifact/i.test(document.body.innerText)),
+    ).toBe(false);
     await shot("project");
 
     await page.click(row("document:docs/plan.md"));
+    await page.waitForFunction(() =>
+      document
+        .querySelector("#panel .document-reader")
+        ?.textContent?.includes("Bread first."),
+    );
+    expect(
+      await page.evaluate(() => [
+        document.body.classList.contains("docked"),
+        location.search,
+      ]),
+    ).toEqual([true, ""]);
+    await page.click("#pexpand");
     await page.waitForFunction(() =>
       document
         .querySelector(".item-page")
@@ -125,19 +142,6 @@ test("artifacts and documents open with their own agent's log and no message box
           ?.textContent?.includes("Improve this document."),
     );
 
-    await page.click(row("artifact:.apetown/menu/index.tsx"));
-    const frame = await (await page.waitForSelector(".artifact-page iframe", {
-      visible: true,
-    }))!.contentFrame();
-    await frame!.waitForFunction(
-      () => document.querySelector("h1")?.textContent === "Menu page",
-    );
-    expect(
-      await page.$eval("#parallel-log", (e) => e.textContent),
-    ).not.toContain("Improve this document.");
-    expect(await box()).toBe(false);
-    await shot("artifact");
-
     await page.click(row(card));
     await page.waitForSelector(".task-detail [data-improve]", {
       visible: true,
@@ -146,8 +150,7 @@ test("artifacts and documents open with their own agent's log and no message box
     await shot("command");
     await page.setViewport({ width: 1440, height: 900 });
     await page.goBack();
-    await page.waitForSelector(".artifact-page iframe", { visible: true });
-    await shot("artifact-1440");
+    await page.waitForSelector(".item-page", { visible: true });
     // On a phone an item's address opens its page, with its log under it.
     await page.setViewport({ width: 390, height: 844 });
     await page.goto(

@@ -604,17 +604,13 @@ export function chatSetup(
 const TOPIC_LINE =
   "The project's own chat and each requirement card's chat have their own history, branch and checkout, and they may work at the same time; the owner opens each from the tree on the left of the board. Stay with what this chat is about, change only the files it needs and never edit another chat's checkout. Merges run one at a time onto the latest main branch: when main has moved, rebase onto it and run the tests on the result before you merge. On a conflict keep both sides' intent; never overwrite the other chat's change.";
 
-/** Owner 29 Dec: every artifact and document has an agent of its own, started by buttons and by other agents. */
+/** Owner 29 Dec: every document has an agent of its own, started by buttons and by other agents. */
 function topicItem(item?: ItemRef) {
-  if (!item) return "";
+  if (item?.kind !== "document") return "";
   return [
-    item.kind === "artifact"
-      ? "You are the agent of one artifact of this project, the page " +
-        item.path +
-        " (its file is in the project's Result folder in the workspace repository, named below). Improve that page."
-      : "You are the agent of one document of this project, " +
-        item.path +
-        " in your checkout. Improve that document.",
+    "You are the agent of one document of this project, " +
+      item.path +
+      " in your checkout. Improve that document.",
     "People do not write to you here. A turn starts from a button on the item or from a request their personal agent or another agent passes on, and they follow your log beside the item. Read the item and what it describes as they are now, change what makes it wrong, unclear or incomplete for its reader, and change other files only when the request needs it. When nothing is worth changing, change nothing and say so.",
   ].join("\n");
 }
@@ -957,7 +953,7 @@ export const projectMessageTool = () =>
         name: "card",
         type: "string",
         children:
-          "The requirement the request is about, by ID or exact name: it then starts in that card's own chat, beside other work of the project. An artifact or document has an agent of its own too: name it as artifact:<path> or document:<path>, such as document:docs/plan.md. Also for a card of your own project. Leave out for work that belongs to no single card.",
+          "The requirement the request is about, by ID or exact name: it then starts in that card's own chat, beside other work of the project. A document has an agent of its own too: name it as document:<path>, such as document:docs/plan.md. Also for a card of your own project. Leave out for work that belongs to no single card.",
       }),
       jsx("param", {
         name: "model",

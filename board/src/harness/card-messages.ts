@@ -96,7 +96,7 @@ export async function cardFor(
 }
 
 export type MakeCard = typeof addRequirement;
-/** Where the page of a command, artifact or document opens, after the project's address. */
+/** Where the page of a requirement or document opens, after the project's address. */
 export const placeQuery = (id: string) =>
   itemNamed(id) ? "&item=" + encodeURIComponent(id) : "&card=" + id;
 type Found = {
@@ -104,7 +104,7 @@ type Found = {
   made: boolean;
   chat: string;
 };
-/** The card, or the artifact or document it names, and its own chat on this board. */
+/** The card, or the document it names, and its own chat on this board. */
 export async function localCardChat(
   root: string,
   ray: string,
@@ -279,7 +279,7 @@ export async function findCards(
           card.text.replace(/\s+/g, " ").slice(0, 260),
       ),
     items.length
-      ? "Artifacts and documents with these words, each with an agent of its own:"
+      ? "Documents with these words, each with an agent of its own:"
       : "",
     ...items.slice(0, 20),
     items.length > 20

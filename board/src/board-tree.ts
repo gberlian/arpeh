@@ -60,7 +60,7 @@ function itemsOf(root: string, ray: string, project: string) {
   try {
     return projectItems(root, ray, project);
   } catch (error) {
-    console.error("Artifacts and documents of " + project + ":", error);
+    console.error("Documents of " + project + ":", error);
     return [];
   }
 }
@@ -151,7 +151,7 @@ function buildBranch(root: string, ray: string): Branch {
           .map(({ id, name, working, chat, topic }) => ({
             id,
             name,
-            ...(topic?.item
+            ...(topic?.item?.kind === "document"
               ? { item: itemId(topic.item) }
               : topic?.card
                 ? { card: topic.card }

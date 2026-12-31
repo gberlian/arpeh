@@ -801,7 +801,7 @@ export async function handleDeliveryProjects(
         throw new DeliveryError("Invalid request.");
       const board = getBoardProject(root, ray!, id),
         who = { by: memberName(req), author: memberAuthor(req) };
-      // {item: {kind, path}} is the agent of an artifact or document.
+      // {item: {kind, path}} is the agent of a document.
       // {topic, card} moves a topic under a card; {card} alone is Discuss on that card; {title} starts a named topic.
       const topic =
         body.topic !== undefined
@@ -811,7 +811,7 @@ export async function handleDeliveryProjects(
             : body.card && body.title === undefined
               ? await openCardTopic(root, ray!, board, body.card, who)
               : await createProjectTopic(root, ray!, board, body, who);
-      // The button on a branch, artifact or document: its agent starts a turn without a message.
+      // The button on a branch or document: its agent starts a turn without a message.
       if (body.improve === true) {
         const { item, card } = topic.topic ?? {};
         if (!item && !card)

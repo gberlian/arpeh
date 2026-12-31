@@ -12,7 +12,7 @@ A clean installation opens the Welcome to Arpeh project on Home. The example fil
 
 ## The tree and the pane
 
-On the left, one tree lists the workspaces the signed-in person can open, each workspace's documents and projects and, in each project, its branches with their status, then its artifacts. More than ten branches in one state are one row until it is opened, and a group of many items starts folded. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its page fills the room beside the tree, and the person's own agent stays in the bottom right corner. A document of the workspace's own repository opens in a window over the page. People write to their own agent and in the chat of a branch; the other pages are for reading, quoting and pressing buttons. The edge of a branch's chat can be dragged, and the browser remembers the width. Up to 900 pixels wide the personal agent opens in place of the page. On a phone the same round button opens it, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
+On the left, one tree lists the workspaces the signed-in person can open, each workspace's documents and projects and, in each project, its branches with their status. More than ten branches in one state are one row until it is opened, and a group of many items starts folded. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its page fills the room beside the tree, and the person's own agent stays in the bottom right corner. A document opens beside the workspace's page. People write to their own agent and in the chat of a branch; the other pages are for reading, quoting and pressing buttons. The edge of a branch's chat can be dragged, and the browser remembers the width. Up to 900 pixels wide the personal agent opens in place of the page. On a phone the same round button opens it, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
 
 A requirement has a short name of two to four words, which the tree shows. Its page has the name first and the full words under it. The agent that adds a requirement names it, or the check writer does; a person can change the name on the page. The board names the ones without:
 
@@ -29,10 +29,19 @@ Each item has one page without tabs. Sections and links appear only when there i
 | Needs you | Questions of every project | |
 | Working now | The newest line of every running reply | The newest line of its running replies |
 | What changed | What replies in every project did | What its replies did, with their commits |
-| Below | Projects | Result, artifacts, branches |
+| Below | Projects | Result, branches |
+| On the right | The open document | The details of a change |
 | Opens in a window | Documents, decisions, repository, services and files | Its repository, services and files |
 
 A branch is one page too: its own rendered page first, then its name, status, purpose and worktree, the latest output, what the check proves, the check, its own changes, and its runs. Its chat stands beside it. **Skills** is in the project's ⋯ menu.
+
+A workspace and a project have no chat beside them, so a document or the details of a change opens there. Its edge can be dragged, and the browser remembers the width. **Expand** lets it fill the page: a document of a project's repository then opens as its own page with its agent's log, and any other document gets an address of its own. On a branch, or where the page has less than 860 pixels, it opens in a window over the page. Unsaved words are never dropped without asking:
+
+![[../../board/src/client/workspace-legacy.tsx#paintDock]]
+
+![[../../board/src/client/workspace-legacy.tsx#expandPanel]]
+
+![[../../board/src/client/workspace-legacy.tsx#dropsEdits]]
 
 Documents and decisions belong to the workspace. **Add note** and **New decision** stand in its Documents and Decisions windows. A login limited to one project has no workspace page, so it still finds the documents on the project.
 
@@ -235,7 +244,7 @@ An order is sent only with sentences the person really wrote:
 
 ![[../../board/src/harness/own-words.ts#notTheirs]]
 
-Each topic of a message goes to the agent of the branch, document or artifact it belongs to. The personal agent finds that item by its words, in every workspace the person can open:
+Each topic of a message goes to the agent of the branch or document it belongs to. The personal agent finds that item by its words, in every workspace the person can open:
 
 ![[../../board/src/harness/card-messages.ts#findCards]]
 
@@ -441,9 +450,9 @@ Words quoted from a branch's own messages go into its message box; words from it
 
 ![[../../board/src/client/workspace-legacy.tsx#addQuotes]]
 
-## Artifacts and documents
+## Documents of a project
 
-An artifact is any other index.tsx page in the project's Result folder, and a document is a text file in its repository:
+A document is a text file in the project's repository; the tree lists it under the workspace. A project has no artifacts: its Result is on its own page, and a branch's page is on the branch.
 
 ![[../../board/src/project-items.ts#projectItems]]
 
@@ -459,7 +468,7 @@ A turn also starts with the button on the item (**Improve**, **Fix** for a branc
 
 ![[../../board/src/harness/project-chat-prompt.ts#topicItem]]
 
-The page of an artifact or document is drawn again when its file changed, but not while someone edits it:
+The page of a document is drawn again when its file changed, but not while someone edits it:
 
 ![[../../board/src/client/workspace-legacy.tsx#drawItemPage]]
 
@@ -1028,7 +1037,7 @@ Every open page of a workspace reads its shared theme every 4 s, and when it com
 
 ## Shared chats and models
 
-A person writes to their personal agent and in the chat of a branch. The other pages have no message box, and no page has tabs. A project's page shows its purpose, its links and, under them, its artifact; its earlier chat opens from **Messages** among the links. An artifact or document is one page with its agent's log under it, the newest turn first.
+A person writes to their personal agent and in the chat of a branch. The other pages have no message box, and no page has tabs. A project's page shows its purpose, its links and, under them, its Result; its earlier chat opens from **Messages** among the links. A document of a project's repository is one page with its agent's log under it, the newest turn first.
 
 A login limited to one project has no personal agent. It keeps the chat and the tabs, and both panes stand side by side from 1200 px:
 

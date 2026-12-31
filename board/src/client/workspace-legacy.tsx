@@ -2798,10 +2798,91 @@ export async function mountWorkspaceLegacy({
     if (typeof history !== "undefined" && !history.state?.boardModal)
       history.pushState({ ...history.state, boardModal: true }, "");
   }
-  // Owner 27 Dec: a document opens in its window over the page at every width, never in the middle pane.
-  function showPanel() {
+  // Owner 31 Dec: a page without a chat has its right side free. A document and the details of a change stand there, beside
+  // the page. On a branch, which has its chat there, and on a narrow screen they open in the window over the page.
+  let dockWanted = false,
+    panelFull = false;
+  const expandButton = document.createElement("button");
+  const dockFits = () =>
+    ONE_CHAT &&
+    VIEW === "project" &&
+    !itemOpen() &&
+    !personalOpen &&
+    !agentWide &&
+    branchWide();
+  function paintDock() {
+    const on = !panel.hidden && dockWanted && dockFits(),
+      full = on && panelFull;
+    document.body.classList.toggle("docked", on && !full);
+    document.body.classList.toggle("docked-full", full);
+    workspaceLayout.classList.toggle("panel-beside", on && !full);
+    pveil.hidden = panel.hidden || on;
+    panel.setAttribute("aria-modal", String(!on));
+    expandButton.hidden = !on;
+    expandButton.textContent = full ? "Beside the page" : "Expand";
+    if (!on) return;
+    const box = workspaceLayout.getBoundingClientRect(),
+      width = full
+        ? box.width
+        : parseFloat(getComputedStyle(workspaceLayout).paddingRight),
+      top = full
+        ? workspaceLayout.querySelector(".project-top").getBoundingClientRect()
+            .bottom
+        : box.top;
+    for (const [name, px] of Object.entries({
+      left: box.right - width,
+      page: box.left,
+      top,
+      width,
+    }))
+      document.body.style.setProperty("--dock-" + name, px + "px");
+  }
+  /** A document fills the page under an address of its own. One of a project has such a page already, with its agent's log. */
+  function expandPanel() {
+    const ref =
+        panelCard?.source || (panelCard?.doc ? "doc:" + panelCard.doc : ""),
+      [, project, file] = /^repo:([^/]+)[/](.+)$/.exec(ref) || [],
+      item = "document:" + file;
+    if (file && itemsOfProject(project).some((one) => one.id === item))
+      return openPlace(
+        { ray: RAY, project, card: "", item },
+        { pane: "overview" },
+      );
+    panelFull = !panelFull;
+    const url = new URL(location.href);
+    for (const [key, value] of [
+      ["doc", ref],
+      ["page", ref && "1"],
+    ])
+      if (panelFull && value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    history.replaceState(history.state, "", url);
+    paintDock();
+  }
+  expandButton.type = "button";
+  expandButton.id = "pexpand";
+  expandButton.hidden = true;
+  expandButton.onclick = expandPanel;
+  /** The page beside an open document can be used, so what it opens never drops unsaved words without asking. */
+  function dropsEdits() {
+    const text = pbody.querySelector(".document-edit textarea");
+    if (
+      panel.hidden ||
+      !panelCard?.editing ||
+      !text?.defaultValue ||
+      text.value === text.defaultValue.replaceAll(String.fromCharCode(13), "")
+    )
+      return true;
+    if (!confirm("Close this document without saving your changes?"))
+      return false;
+    panelCard.editing = false;
+    return true;
+  }
+  function showPanel(dock = false) {
     panel.hidden = false;
-    pveil.hidden = false;
+    dockWanted = dock;
+    if (!dock) panelFull = false;
+    paintDock();
     discussButton.hidden = !canTalk();
     panel.scrollTop = 0;
     prepareAnswerForm();
@@ -3220,8 +3301,9 @@ export async function mountWorkspaceLegacy({
     panel.classList.toggle("wide", false);
     panel.classList.toggle("card-modal", false);
     panel.hidden = true;
-    pveil.hidden = true;
     document.body.classList.remove("beside");
+    dockWanted = panelFull = false;
+    paintDock();
     panelCard = null;
     pbody.replaceChildren();
     load(true);
@@ -3258,7 +3340,16 @@ export async function mountWorkspaceLegacy({
           panelCard.i === wanted.i
         ))
           openCard(wanted.id, wanted.i);
-      } else if (!panel.hidden) hidePanel();
+      } else if (!panel.hidden) {
+        hidePanel();
+        // A closed document does not come back with a reload.
+        const url = new URL(location.href);
+        if (url.searchParams.has("doc")) {
+          for (const key of ["doc", "page", "line", "editDoc"])
+            url.searchParams.delete(key);
+          history.replaceState(history.state, "", url);
+        }
+      }
     });
   }
   document.getElementById("pclose").onclick = closePanel;
@@ -5561,6 +5652,7 @@ export async function mountWorkspaceLegacy({
 
   let docRequest = 0;
   async function openDocument(relative, edit = false) {
+    if (!dropsEdits()) return;
     const session = { doc: relative };
     beginPanel(session);
     const request = docRequest;
@@ -5580,7 +5672,7 @@ export async function mountWorkspaceLegacy({
       </div>,
     );
     panel.classList.toggle("wide", true);
-    showPanel();
+    showPanel(true);
     const docContent = pbody.querySelector(".doc-body");
     try {
       const response = await fetch(
@@ -6732,6 +6824,7 @@ export async function mountWorkspaceLegacy({
     }
   });
   function openCommitDiff(commit) {
+    if (!dropsEdits()) return;
     const url = new URL(commit.href);
     url.searchParams.set("embed", "1");
     beginPanel({ diff: url.href });
@@ -6742,7 +6835,7 @@ export async function mountWorkspaceLegacy({
     frame.setAttribute("sandbox", "allow-scripts");
     frame.src = url.pathname + url.search;
     pbody.replaceChildren(frame);
-    showPanel();
+    showPanel(true);
   }
   sharedList.addEventListener("click", (e) => {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
@@ -7073,11 +7166,9 @@ export async function mountWorkspaceLegacy({
     );
   }
   // Owner 27 Nov: the chat's edge can be dragged, or moved with the arrow keys; the width is remembered per browser.
-  (function () {
-    const grip = document.getElementById("chat-resize"),
-      proj = grip?.closest?.(".proj");
+  function dragEdge(grip, chat, size, kept) {
+    const proj = grip?.closest?.(".proj");
     if (!grip || !proj) return;
-    const chat = grip.parentElement;
     new ResizeObserver(() => {
       if (!grip.getClientRects().length) return;
       grip.setAttribute("aria-valuemin", "340");
@@ -7089,17 +7180,17 @@ export async function mountWorkspaceLegacy({
       const px = Math.round(
         Math.max(340, Math.min(width, proj.clientWidth - 400)),
       );
-      proj.style.setProperty("--chatw", px + "px");
+      proj.style.setProperty(size, px + "px");
     };
     const keep = () => {
-      const px = parseInt(proj.style.getPropertyValue("--chatw"));
+      const px = parseInt(proj.style.getPropertyValue(size));
       try {
-        if (px) localStorage.setItem("board-chat-width", String(px));
+        if (px) localStorage.setItem(kept, String(px));
       } catch {}
     };
     try {
-      const saved = Number(localStorage.getItem("board-chat-width"));
-      if (saved >= 280) proj.style.setProperty("--chatw", saved + "px");
+      const saved = Number(localStorage.getItem(kept));
+      if (saved >= 280) proj.style.setProperty(size, saved + "px");
     } catch {}
     grip.addEventListener("pointerdown", (e) => {
       e.preventDefault();
@@ -7124,7 +7215,23 @@ export async function mountWorkspaceLegacy({
       set(chat.offsetWidth + step);
       keep();
     });
-  })();
+  }
+  {
+    const grip = document.getElementById("chat-resize"),
+      dock = document.createElement("div");
+    dragEdge(grip, grip?.parentElement, "--chatw", "board-chat-width");
+    dock.className = "dock-resize";
+    dock.tabIndex = 0;
+    dock.title = "Drag to resize";
+    for (const [name, value] of [
+      ["role", "separator"],
+      ["aria-orientation", "vertical"],
+      ["aria-label", "Width of the right side"],
+    ])
+      dock.setAttribute(name, value);
+    document.getElementById("project-layout")?.append(dock);
+    dragEdge(dock, panel, "--dockw", "board-dock-width");
+  }
   function projectTasksForChat(
     ray = RAY,
     fallback = ray === RAY ? P?.tasks : null,
@@ -8342,6 +8449,7 @@ export async function mountWorkspaceLegacy({
   const branchWide = () => workspaceLayout.clientWidth >= 860;
   if (ONE_CHAT)
     new ResizeObserver(() => {
+      if (dockWanted) paintDock();
       const other = branchWide() ? "card-page" : "branch-beside";
       if (workspaceLayout.classList.contains(other) && branchOpen())
         renderProjectDetails();
@@ -8576,9 +8684,9 @@ export async function mountWorkspaceLegacy({
   }
   function itemOf(chat) {
     const item = chat?.topic?.item;
-    return item ? item.kind + ":" + item.path : "";
+    return item?.kind === "document" ? "document:" + item.path : "";
   }
-  /** The chat that is the log of an artifact's or document's agent. */
+  /** The chat that is the log of a document's agent. */
   function itemTopic(item, project = selectedProject) {
     return parallelChats
       .filter((chat) => chat.projectId === project && itemOf(chat) === item)
@@ -8598,42 +8706,6 @@ export async function mountWorkspaceLegacy({
       itemsOfProject(selectedProject).find((item) => item.id === id)?.name ||
       id.slice(id.indexOf(":") + 1)
     );
-  }
-  /** The artifacts above the branches on a project's page; each opens as its own page. */
-  function projectItemsNodes(project) {
-    if (access) return [];
-    return [["artifact", "Artifacts"]].flatMap(([kind, title]) => {
-      const own = itemsOfProject(project.id).filter(
-        (item) => item.kind === kind,
-      );
-      return own.length
-        ? [
-            <section class="project-items" data-items={kind}>
-              <div class="task-heading">
-                <h3>{title}</h3>
-                <span class="task-count">{String(own.length)}</span>
-              </div>
-              <ul>
-                {own.map((item) => (
-                  <li>
-                    <a
-                      href={placeUrl({
-                        ray: RAY,
-                        project: project.id,
-                        card: "",
-                        item: item.id,
-                      })}
-                      data-open-pane="overview"
-                    >
-                      {item.name}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </section>,
-          ]
-        : [];
-    });
   }
   function improveBar() {
     let bar = document.getElementById("item-agent");
@@ -8714,15 +8786,11 @@ export async function mountWorkspaceLegacy({
   document.addEventListener("click", (e) => {
     if (e.target.closest?.("[data-improve]")) void improveOpenItem();
   });
-  /** An artifact or a document fills the page; it is drawn again when its file changed, never while someone edits it. */
+  /** A document fills the page; it is drawn again when its file changed, never while someone edits it. */
   function drawItemPage(project) {
     const item = selectedItem,
-      kind = item.slice(0, item.indexOf(":")),
-      path = item.slice(kind.length + 1),
-      shell = path.replace(/index[.]tsx$/, "index.html"),
-      file = (project.previews || []).find(
-        (one) => one.name === path || one.name === shell,
-      ),
+      path = item.slice("document:".length),
+      file = (project.previews || []).find((one) => one.name === path),
       key = [RAY, project.id, item].join("|"),
       last = projectDetails.itemSession,
       same = last?.key === key && projectDetails.contains(last.host),
@@ -8736,42 +8804,18 @@ export async function mountWorkspaceLegacy({
     const host = document.createElement("div"),
       session = { key, version, host, editing: false };
     projectDetails.itemSession = session;
-    const address =
-      deliveryUrl +
-      "/" +
-      project.id +
-      "/preview/" +
-      shell.split("/").map(encodeURIComponent).join("/") +
-      "?v=" +
-      encodeURIComponent(version);
-    host.className =
-      "pcard item-page" + (kind === "artifact" ? " artifact-page" : "");
+    host.className = "pcard item-page";
     host.append(
       ...tradNodes(
         <div class="item-head">
           <h2>{itemTitle(item)}</h2>
-          {kind === "artifact" ? (
-            <a href={address} target="_blank" rel="noopener noreferrer">
-              Open in new tab
-            </a>
-          ) : (
-            <small>{path}</small>
-          )}
+          <small>{path}</small>
           {improveNodes()}
         </div>,
-        kind === "artifact" ? (
-          <iframe
-            title={itemTitle(item)}
-            src={address}
-            sandbox={previewSandbox({ key: OUTCOME_KEY })}
-          />
-        ) : (
-          <div class="board-document" />
-        ),
+        <div class="board-document" />,
       ),
     );
     projectDetails.replaceChildren(host);
-    if (kind === "artifact") return;
     const ref = "repo:" + project.id + "/" + path;
     mountDocumentTabs({
       heading: host.querySelector(".item-head"),
@@ -8803,11 +8847,11 @@ export async function mountWorkspaceLegacy({
   function branchOpen() {
     return itemOpen() && !!selectedCard && !messageOpen();
   }
-  /** The agent of an artifact or document is followed, not written to. */
+  /** The agent of a document is followed, not written to. */
   function logOnly() {
     return itemOpen() && !selectedCard;
   }
-  /** A branch, an artifact or a document is open, not a project or workspace. */
+  /** A branch or a document is open, not a project or workspace. */
   function itemOpen() {
     return (
       !access &&
@@ -12895,7 +12939,7 @@ export async function mountWorkspaceLegacy({
     deliveryLoading = null,
     deliveryDraft,
     deliverySignature = "";
-  // Owner 29 Dec: an artifact or document of the project, by its kind and path (document:docs/plan.md).
+  // Owner 29 Dec: a document in the project's repository, by its path (document:docs/plan.md).
   let selectedProject = "",
     selectedCard = "",
     selectedItem = "";
@@ -12914,7 +12958,8 @@ export async function mountWorkspaceLegacy({
     if (!TASK_BOARD && !access) {
       const asked = new URLSearchParams(location.search);
       selectedCard = asked.get("card") || "";
-      selectedItem = asked.get("item") || "";
+      // An address of a project's artifact, from before 31 Dec, opens the project.
+      selectedItem = /^document:.+/.exec(asked.get("item") || "")?.[0] || "";
     }
     try {
       sessionStorage.setItem("board-project-" + RAY, askedProject);
@@ -14051,7 +14096,6 @@ export async function mountWorkspaceLegacy({
     );
     const error = taskErrors.get(project.id);
     return [
-      ...projectItemsNodes(project),
       <section class="task-inbox" aria-label="Branches">
         {heading("Branches", live.length)}
         {mayManage() ? (
@@ -15044,6 +15088,7 @@ export async function mountWorkspaceLegacy({
     } = {},
   ) {
     if (TASK_BOARD || access || !next) return;
+    if (push && !dropsEdits()) return;
     askedResult = "";
     closeList();
     cancelChatDictation();
@@ -16395,7 +16440,7 @@ export async function mountWorkspaceLegacy({
       );
       closePanel();
     };
-    document.getElementById("pclose").after(discussButton);
+    document.getElementById("pclose").after(discussButton, expandButton);
     const watch = new ResizeObserver(placeBeside);
     for (const area of [rpm.parentElement, projectDetails]) watch.observe(area);
     listWindow.addEventListener("click", (e) => {
@@ -17223,11 +17268,12 @@ export async function mountWorkspaceLegacy({
   }
   // The Open link in an embed's header opens its source in the same reader, at the quoted lines.
   async function openSourceInPanel(source, start, edit = false, change = null) {
+    if (!dropsEdits()) return;
     const session = { source };
     beginPanel(session);
     panel.classList.add("wide");
     panelRender(panelDocNode(source.replace(/^\w+:/, "").split("/").at(-1)));
-    showPanel();
+    showPanel(true);
     const area = pbody.querySelector(".board-document");
     try {
       if (!access && change?.change === "deleted") {
@@ -17818,9 +17864,15 @@ export async function mountWorkspaceLegacy({
   function openList(kind) {
     // The earlier chat of a workspace or project takes the page's place; Back returns to the page.
     if (kind === "messages") {
-      // The page keeps its own step, so Back finds it.
-      keepPane();
-      history.pushState({ ...history.state, pane: "chat" }, "");
+      if (!dropsEdits()) return;
+      // The page keeps its own step, so Back finds it; a document beside it gives its step to the chat.
+      const beside = !panel.hidden && history.state?.boardModal;
+      if (!panel.hidden) hidePanel();
+      if (!beside) keepPane();
+      history[beside ? "replaceState" : "pushState"](
+        { ...history.state, boardModal: false, pane: "chat" },
+        "",
+      );
       showProjectDetails("chat");
       requestAnimationFrame(followLatest);
       return;
@@ -19758,6 +19810,7 @@ export async function mountWorkspaceLegacy({
   };
   /** A forwarded document, in its own workspace when that is another one. */
   const openForwarded = (ray, ref) => {
+    if (!dropsEdits()) return;
     if (ray !== RAY)
       openPlace(
         {
@@ -20000,11 +20053,19 @@ export async function mountWorkspaceLegacy({
         allQuestions.reduce((sum, group) => sum + group.questions.length, 0),
       openNeeds: () => openList("needs"),
       go: (next) => openPlace(next, { pane: firstPane(next) }),
-      openDocument: (ray, ref) => {
-        if (!ref.startsWith("doc:")) return openForwarded(ray, ref);
-        if (ray !== RAY)
-          openPlace({ ray, project: "", card: "" }, { pane: "overview" });
-        void openDocument(ref.slice(4));
+      openDocument: (next, ref) => {
+        if (!dropsEdits()) return;
+        // Without room beside the page, a document of a project opens as its own page at once.
+        if (next.item && !(ONE_CHAT && branchWide()))
+          return openPlace(next, { pane: "overview" });
+        // Documents belong to the workspace, so this one stands beside the workspace's page.
+        if (next.ray !== RAY || !workspaceView || personalOpen || agentWide)
+          openPlace(
+            { ray: next.ray, project: "", card: "" },
+            { pane: "overview" },
+          );
+        if (ref.startsWith("doc:")) void openDocument(ref.slice(4));
+        else void openSourceInPanel(ref);
       },
       near: (next) => void prefetch(next),
       personal: () =>
@@ -20197,6 +20258,10 @@ export async function mountWorkspaceLegacy({
       void openDocument(documentRef.slice(4), edit);
     else if (documentRef)
       void openSourceInPanel(documentRef, query.get("line"), edit);
+    if (documentRef && query.get("page") === "1") {
+      panelFull = true;
+      paintDock();
+    }
   }
   // 29 Nov (desktop: nine board windows hold about 3 GB): a hidden window stops polling and redrawing; it catches up
   // the moment it is shown again.

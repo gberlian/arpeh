@@ -176,7 +176,7 @@ type Card = {
 export type ChatTopic = {
   /** The requirement card this topic is about (owner 26 Dec). */
   card?: string;
-  /** The artifact or document this agent improves (owner 29 Dec). */
+  /** The document this agent improves (owner 29 Dec). */
   item?: ItemRef;
   by?: string;
   author?: string;
@@ -1372,7 +1372,7 @@ export async function openCardTopic(
   void start.finally(() => startingCards.delete(key)).catch(() => {});
   return start;
 }
-/** The agent of one artifact or document: the chat it already has, or a new one. */
+/** The agent of one document: the chat it already has, or a new one. */
 export async function openItemTopic(
   root: string,
   ray: string,

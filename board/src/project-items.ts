@@ -1,25 +1,24 @@
-/** The artifacts (index.tsx pages) and documents of a project. Its branches are the saved requirement cards (board-tasks.ts),
- * each with a page of its own (branchPage). Each item has an agent of its own (openItemTopic). */
+/** The documents in a project's repository, each with an agent of its own (openItemTopic). Its branches are the saved
+ * requirement cards (board-tasks.ts), each with a page of its own (branchPage). Owner 31 Dec: a project has no artifacts. */
 import { lstatSync, readdirSync } from "node:fs";
 import path from "node:path";
 import {
   DeliveryError,
-  OUTCOME_PAGE,
   projectCodeRepository,
   repositoryPreviews,
 } from "./delivery-projects.ts";
 
+/** Only a chat started before 31 Dec can still be about an artifact; it keeps a row of its own. */
 export type ItemKind = "artifact" | "document";
-/** An artifact's path starts with .apetown/, as in its preview address; a document's path is in the project's repository. */
+/** A document's path is in the project's repository. */
 export type ItemRef = { kind: ItemKind; path: string };
 export type ProjectItem = ItemRef & { name: string };
 
 export const itemId = (item: ItemRef) => item.kind + ":" + item.path;
-/** The artifact or document an ID such as document:docs/plan.md names; nothing for a command's ID or name. */
+/** The document an ID such as document:docs/plan.md names; nothing for a command's ID or name. */
 export function itemNamed(value: unknown): ItemRef | undefined {
-  const [, kind, file] =
-    /^(artifact|document):(.+)$/.exec(String(value ?? "").trim()) ?? [];
-  return kind && file ? { kind: kind as ItemKind, path: file } : undefined;
+  const file = /^document:(.+)$/.exec(String(value ?? "").trim())?.[1];
+  return file ? { kind: "document", path: file } : undefined;
 }
 
 /** The page of one branch (a requirement card), beside the project's own in its Result folder. */
@@ -53,26 +52,6 @@ export function branchPages(root: string, ray: string, project: string) {
   return found;
 }
 
-/** Every index.tsx in the project's Result folder; links to other places are not followed. */
-function pages(folder: string, inside = "", depth = 0): string[] {
-  let children;
-  try {
-    children = readdirSync(path.join(folder, inside), { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  return children
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .flatMap((entry) => {
-      if (entry.name.startsWith(".") || entry.name === "node_modules")
-        return [];
-      const relative = inside ? inside + "/" + entry.name : entry.name;
-      if (entry.isDirectory())
-        return depth < 4 ? pages(folder, relative, depth + 1) : [];
-      return entry.isFile() && entry.name === "index.tsx" ? [relative] : [];
-    });
-}
-
 export function projectItems(
   root: string,
   ray: string,
@@ -80,28 +59,13 @@ export function projectItems(
 ): ProjectItem[] {
   const repo = projectCodeRepository(root, ray, id),
     files = repo ? repositoryPreviews(repo) : [];
-  // A branch's page belongs to that branch, not to the project's artifacts.
-  const found = pages(path.join(root, ray, ".apetown", "results", id))
-    .filter((file) => !file.startsWith("branches/"))
-    .map((file) => ".apetown/" + file);
-  // A project whose page is still in its own repository keeps it as its artifact.
-  if (!found.length && files.some((file) => file.name === OUTCOME_PAGE))
-    found.push(OUTCOME_PAGE);
-  return [
-    ...found.map((file) => ({
-      kind: "artifact" as const,
-      path: file,
-      name:
-        path.posix.dirname(file).split("/").slice(1).join("/") || "Main page",
-    })),
-    ...files
-      .filter((file) => /\.(md|markdown|txt|csv)$/i.test(file.name))
-      .map((file) => ({
-        kind: "document" as const,
-        path: file.name,
-        name: file.name.replace(/^docs\//, "").replace(/\.(md|markdown)$/i, ""),
-      })),
-  ];
+  return files
+    .filter((file) => /\.(md|markdown|txt|csv)$/i.test(file.name))
+    .map((file) => ({
+      kind: "document" as const,
+      path: file.name,
+      name: file.name.replace(/^docs\//, "").replace(/\.(md|markdown)$/i, ""),
+    }));
 }
 
 export function findProjectItem(
@@ -117,9 +81,6 @@ export function findProjectItem(
     (one) => one.kind === kind && one.path === file,
   );
   if (!item)
-    throw new DeliveryError(
-      "This artifact or document is not in the project.",
-      404,
-    );
+    throw new DeliveryError("This document is not in the project.", 404);
   return item;
 }

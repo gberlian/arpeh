@@ -16,7 +16,7 @@ export type Place = {
   card: string;
   /** Only for a chat that has its own row: the chat's id. */
   topic?: string;
-  /** An artifact or document, by its kind and path. */
+  /** A document, by its path (document:docs/plan.md). */
   item?: string;
   /** The message that is open as a page of its own. */
   turn?: string;
@@ -94,7 +94,11 @@ export function placeOf(url: URL): Place | null {
     project,
     card: project ? url.searchParams.get("card") || "" : "",
     topic: project ? url.searchParams.get("topic") || "" : "",
-    item: project ? url.searchParams.get("item") || "" : "",
+    // An address of a project's artifact, from before 31 Dec, opens the project.
+    item:
+      (project &&
+        /^document:.+/.exec(url.searchParams.get("item") || "")?.[0]) ||
+      "",
     ...(turn ? { turn } : {}),
   };
 }
@@ -139,15 +143,9 @@ export function treeRows(
         sum(
           items.map((item) => fresh([ray, project, item.id].join("/"), item)),
         ),
-      artifacts = (project: TreeProject) =>
-        (project.items ?? []).filter((item) => item.kind === "artifact"),
       whole = (project: TreeProject) =>
         fresh(ray + "/" + project.id, project) +
-        within(project.id, [
-          ...project.cards,
-          ...artifacts(project),
-          ...(project.chats ?? []),
-        ]);
+        within(project.id, [...project.cards, ...(project.chats ?? [])]);
     const inside = projects
       .map((project) => ({
         project,
@@ -159,19 +157,15 @@ export function treeRows(
         chats: words
           ? (project.chats ?? []).filter((chat) => hit(chat.title))
           : (project.chats ?? []),
-        items: artifacts(project).filter(
-          (item) => !words || hit(item.name) || hit(item.id),
-        ),
         messages: (project.messages ?? []).filter(
           (message) => !words || hit(message.name),
         ),
       }))
       .filter(
-        ({ project, cards, chats, items, messages }) =>
+        ({ project, cards, chats, messages }) =>
           !words ||
           cards.length ||
           chats.length ||
-          items.length ||
           messages.length ||
           hit(project.title) ||
           hit(name),
@@ -238,15 +232,16 @@ export function treeRows(
             label: item.name,
             full: project.title + ": " + item.id.slice("document:".length),
             place: { ray, project: project.id, card: "", item: item.id },
+            doc: "repo:" + project.id + "/" + item.id.slice("document:".length),
             working: item.working,
             unread: fresh([ray, project.id, item.id].join("/"), item),
           })),
         );
     }
-    for (const { project, cards, chats, items, messages } of inside) {
+    for (const { project, cards, chats, messages } of inside) {
       const key = ray + "/" + project.id,
         shown = words
-          ? cards.length + chats.length + items.length + messages.length > 0
+          ? cards.length + chats.length + messages.length > 0
           : open.has(key);
       rows.push({
         key,
@@ -255,7 +250,6 @@ export function treeRows(
         place: { ray, project: project.id, card: "" },
         open:
           project.cards.length +
-          artifacts(project).length +
           (project.messages ?? []).length +
           (project.chats?.length ?? 0)
             ? shown
@@ -264,7 +258,7 @@ export function treeRows(
         failing: project.cards.filter((card) => card.lane === "failing").length,
         unread:
           whole(project) -
-          (shown ? within(project.id, [...cards, ...items, ...chats]) : 0),
+          (shown ? within(project.id, [...cards, ...chats]) : 0),
       });
       if (!shown) continue;
       // Owner 31 Dec: the branches stand right under their project. A long state is one row until it is opened.
@@ -306,44 +300,18 @@ export function treeRows(
           unread: fresh(key + "/" + chat.id, chat),
         })),
       );
-      /** Under the branches: the project's own pages and conversations. Its documents stand under the workspace. */
-      const group = (
-        name: string,
-        label: string,
-        all: (TreeItem | TreeMessage)[],
-      ) => {
-        if (!all.length) return false;
-        const at = key + "/" + name,
-          wide = !!words || groupOpen(open, at, all.length);
+      // Under the branches: the project's conversations. Its documents stand under the workspace, and it has no artifacts.
+      const talks = key + "/messages",
+        talksOpen = !!words || groupOpen(open, talks, messages.length);
+      if (messages.length)
         rows.push({
-          key: at,
+          key: talks,
           level: 3,
-          // Only the newest conversations stand here, so their number would say nothing.
-          label: name === "messages" ? label : label + " " + all.length,
-          open: wide,
-          working: all.some((item) => item.working),
-          unread: wide ? 0 : within(project.id, all),
+          label: "Messages",
+          open: talksOpen,
+          working: messages.some((message) => message.working),
         });
-        return wide;
-      };
-      for (const [kind, name, label] of [
-        ["artifact", "artifacts", "Artifacts"],
-      ] as const) {
-        const own = items.filter((item) => item.kind === kind);
-        if (group(name, label, own))
-          rows.push(
-            ...own.map((item) => ({
-              key: key + "/" + item.id,
-              level: 4,
-              label: item.name,
-              full: item.id.slice(kind.length + 1),
-              place: { ray, project: project.id, card: "", item: item.id },
-              working: item.working,
-              unread: fresh(key + "/" + item.id, item),
-            })),
-          );
-      }
-      if (group("messages", "Messages", messages))
+      if (talksOpen)
         rows.push(
           ...messages.map(({ id, name, card = "", item, topic, working }) => ({
             key: key + "/" + id,
@@ -388,7 +356,7 @@ export function mountTree(options: {
   notices?: () => number;
   go: (place: Place) => void;
   /** Opens a document of the workspace itself. */
-  openDocument: (ray: string, ref: string) => void;
+  openDocument: (place: Place, ref: string) => void;
   near: (place: Place) => void;
   /** Whether the chat of the open item is on screen. */
   reading: () => boolean;
@@ -459,7 +427,10 @@ export function mountTree(options: {
         )}
         {row.place ? (
           <a
-            href={placeUrl(row.place, row.doc ? { doc: row.doc } : {})}
+            href={placeUrl(
+              row.place,
+              row.doc && !row.place.item ? { doc: row.doc } : {},
+            )}
             data-tree={row.key}
             data-tree-doc={row.doc}
             title={row.full ?? row.label}
@@ -603,20 +574,14 @@ export function mountTree(options: {
     if (at.project) open.add(at.ray + "/" + at.project);
     const lane = cards?.find((card) => card.id === at.card)?.lane;
     if (lane) open.add(at.ray + "/" + at.project + "/" + lane);
-    const kind = at.item?.split(":", 1)[0],
-      home = list.find((item) => item.ray === at.ray),
+    const home = list.find((item) => item.ray === at.ray),
       count =
-        kind === "document"
-          ? (home?.documents?.length ?? 0) +
-            (home?.projects ?? []).flatMap((item) =>
-              (item.items ?? []).filter((one) => one.kind === kind),
-            ).length
-          : kind && project?.items?.filter((item) => item.kind === kind).length,
-      group =
-        kind === "document"
-          ? at.ray + "/documents"
-          : at.ray + "/" + at.project + "/" + kind + "s";
-    if (count && !groupOpen(open, group, count) && !open.delete(group))
+        (home?.documents?.length ?? 0) +
+        (home?.projects ?? [])
+          .flatMap((item) => item.items ?? [])
+          .filter((item) => item.kind === "document").length,
+      group = at.ray + "/documents";
+    if (at.item && !groupOpen(open, group, count) && !open.delete(group))
       open.add(group);
     if (at.turn) open.delete(at.ray + "/" + at.project + "/messages");
     save(OPEN, [...open].join(" "));
@@ -648,7 +613,7 @@ export function mountTree(options: {
     if (phone.matches) show(false);
     const doc = (e.target as Element).closest<HTMLElement>("[data-tree-doc]")
       ?.dataset.treeDoc;
-    if (doc) options.openDocument(next.ray, doc);
+    if (doc) options.openDocument(next, doc);
     else options.go(next);
   });
   // Resting on a row fetches what it opens, so the click itself has nothing to wait for.

@@ -2,9 +2,9 @@
 
 | Part | Does |
 |---|---|
-| Board | One server on this computer. Its page has a tree of workspaces with their documents, projects and each project's branches and artifacts on the left, the page of the selected one with its chat or its agent's log in the middle, and the person's own agent as a messenger in the bottom right corner |
+| Board | One server on this computer. Its page has a tree of workspaces with their documents, projects and each project's branches on the left, the page of the selected one in the middle with a branch's chat, an open document or the details of a change beside it, and the person's own agent as a messenger in the bottom right corner |
 | Services | The owner checks local previews and linked apps on different servers. The board can transfer a running Mac preview to bgrun. Only confirmed bgrun links offer remote controls |
-| Project agent | Works in the project's own chat. Each artifact and document also has an agent of its own: a button or a request from the personal agent starts it, and people follow its log, which has no message box. Each chat or log has its own history, queue and checkout; up to six work at once on a computer with 8 GB of memory (three with 4 GB, twelve with 16 GB or more) and merge one at a time into the project's main branch |
+| Project agent | Works in the project's own chat. Each document in a project's repository also has an agent of its own: a button or a request from the personal agent starts it, and people follow its log, which has no message box. Each chat or log has its own history, queue and checkout; up to six work at once on a computer with 8 GB of memory (three with 4 GB, twelve with 16 GB or more) and merge one at a time into the project's main branch |
 | Connected apps | A teammate approves an outside app with their own login. The app then reads, through MCP, the projects that login opens, and changes nothing |
 | Branch agent | The unit of work under a project: a feature, metric or experiment with its own purpose, rendered .tsx page, requirement check, chat with a message box, and worktree |
 | Check | One command that shows whether a branch's requirement is true, run by a person or by agents. An independent reviewer must accept a changed command from an agent before it runs |
@@ -19,7 +19,7 @@ Two people write to each other privately through their personal agents, with fil
 
 A workspace can keep its way of working in `docs/how-we-work.md`; every agent there follows it with everyone.
 
-A request: the owner writes in a branch's chat, or to their personal agent, which answers or passes the work on, or presses the button on a branch, artifact or document → that agent runs a turn (a workspace agent sends the work to the projects concerned) → the board commits, merges and runs the checks → each branch says Works, Does not work, Not built yet or Not known.
+A request: the owner writes in a branch's chat, or to their personal agent, which answers or passes the work on, or presses the button on a branch or document → that agent runs a turn (a workspace agent sends the work to the projects concerned) → the board commits, merges and runs the checks → each branch says Works, Does not work, Not built yet or Not known.
 
 Claude tries the destination workspace’s preferred sign-in first. When it runs out of quota, other authorized Claude accounts get the same model and thinking level before the board tries a different model. GPT requests go directly through the destination workspace’s selected ChatGPT subscription or custom URL. A request the provider refuses before any work was done is asked once on another model; refused content is not. When the chosen model does not work at all, the turn goes on with the next one that answers. Chat shows which model answered and why it changed.
 

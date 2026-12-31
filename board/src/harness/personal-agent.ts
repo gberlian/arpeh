@@ -611,7 +611,7 @@ export function personalAgentPrompt(all: any) {
         ),
         param(
           "card",
-          "The requirement, document or artifact the order belongs to, by the ID cards_find gave. A document or artifact has an agent of its own: send it what should change in that document or page.",
+          "The requirement or document the order belongs to, by the ID cards_find gave. A document has an agent of its own: send it what should change in that document.",
         ),
         param(
           "new_card",

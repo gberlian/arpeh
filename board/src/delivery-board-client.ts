@@ -145,12 +145,9 @@ export const DELIVERY_BOARD_CSS = `
 #item-agent[hidden], [data-improve][hidden] { display:none !important; }
 .item-head { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; } .item-head h2 { margin:0; } .item-head small { color:var(--mute); overflow-wrap:anywhere; } .item-head [data-improve] { margin-left:auto; }
 [data-improve-error] { color:var(--fail); } [data-improve-error]:empty { display:none; }
-.artifact-page { display:flex; flex-direction:column; gap:10px; height:100%; box-sizing:border-box; }
-.artifact-page iframe { flex:1; width:100%; min-height:60vh; border:1px solid var(--rule); border-radius:8px; color-scheme:light; background:white; }
 /* A document being read keeps to the height of its page, so its text scrolls in it as in the window; past its end the page goes on. */
 .item-page:has(> .document-reader:not([hidden]),> .doc-version:not([hidden])) { display:flex; flex-direction:column; height:100%; margin-bottom:0; padding-bottom:0; box-sizing:border-box; }
 .item-page .reader-scroll { overscroll-behavior:auto; }
-.project-items { grid-column:1 / -1; margin:0 0 18px; } .project-items ul { list-style:none; display:flex; flex-wrap:wrap; gap:6px 18px; margin:0; padding:0; } .project-items a { color:var(--text); overflow-wrap:anywhere; }
 .board-service-group + .board-service-group { margin-top:18px; }
 .project-lead { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; margin-bottom:22px; }
 .project-lead:has(.delivery-preview:not([data-preview-key=""])) .project-context { margin-bottom:0; }
@@ -492,7 +489,6 @@ body.one-chat .delivery-layout.card-page:not(.personal-view) { display:flex !imp
 .board-shell:not(.agent-wide):has(> .personal-open):has(.card-page:not(.personal-view)) > .agent-news { bottom:calc(88px + var(--page-box,0px) + env(safe-area-inset-bottom)); }
 .board-shell:not(.agent-wide):has(> .personal-open):has(.card-page:not(.personal-view)) > .personal-pane { bottom:calc(88px + var(--page-box,0px)); height:min(640px,calc(100dvh - 108px - var(--page-box,0px))); }
 .one-chat .card-page .ex { scroll-margin-top:60px; }
-.one-chat .card-page .artifact-page { height:auto; } .one-chat .card-page .artifact-page iframe { flex:none; height:max(420px,calc(100dvh - 170px)); }
 .one-chat .card-page .item-page:has(> .document-reader:not([hidden]),> .doc-version:not([hidden])) { height:max(420px,calc(100dvh - 82px)); }
 .one-chat .delivery-layout.card-page.no-chat:not(.personal-view):has(.item-page > :is(.document-reader,.doc-version):not([hidden]))::after { display:none; }
 @media (max-width:1390px) { .one-chat .item-page .reader-bar { padding-inline-end:72px; } }
