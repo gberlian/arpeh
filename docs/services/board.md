@@ -99,7 +99,19 @@ Commits are listed under the day they were made, each with the reply that made i
 
 ![[../../board/src/client/pane-parts.tsx#CommitList]]
 
-The tree has its own small list. A workspace is read again only when one of its files changed.
+Home, Decisions, Stats and Sharing have the same tree. On these board-wide pages, a choice opens the workspace client. From there, workspace, project and branch choices update the right side in place. The tree scrolls only its own list to reveal a choice. The page does not dim. If the full data has not arrived, the selected name and any known project rows stand in its place. This first paint grants no editing rights.
+
+![[../../board/src/board-nav.ts#boardNav]]
+
+![[../../board/src/client/board-tree.tsx#mountTree]]
+
+![[../../board/src/client/workspace-legacy.tsx#openingPage]]
+
+![[../../board/src/client/workspace-legacy.tsx#openPlace]]
+
+The tree has its own small list. Simultaneous requests from one page share one read. A change to a workspace or a periodic rescan refreshes its branch. A long rebuild yields between workspaces. Unchanged plan mappings no longer rewrite a watched file on each process's first read.
+
+![[../../board/src/plan-cards.ts#syncPlanCards]]
 
 ![[../../board/src/board-tree.ts#boardTree]]
 
@@ -194,7 +206,7 @@ Agents work on four levels. The workspace, project and task levels are told thei
 
 ![[../../board/src/harness/project-chat-prompt.ts#levelLine]]
 
-The personal agent stands above all workspaces. Each signed-in person opens their own with the button above **Find**, or first in the top bar of Home, Stats and Sharing, which have no tree; a login limited to one project has none. Its conversation is an ordinary chat in a private folder outside every workspace:
+The personal agent stands above all workspaces. Each signed-in person opens their own with the button above **Find**, or first in the top bar of Home, Stats and Sharing; a login limited to one project has none. Its conversation is an ordinary chat in a private folder outside every workspace:
 
 ![[../../board/src/harness/personal-agent.ts#ensurePersonalAgent]]
 

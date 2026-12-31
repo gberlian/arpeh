@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 
 const entries = [
   "workspace",
+  "navigation",
   "home",
   "document",
   "decision-inbox",

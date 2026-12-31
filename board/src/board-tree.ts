@@ -249,12 +249,23 @@ export function boardTree(
       ...rows.map((row) => row.ray + row.name + row.signature),
     ].join("\n"),
     LIST_MAX_AGE_MS,
-    (): { workspaces: TreeWorkspace[] } => ({
-      workspaces: rows.map(({ ray, name, signature }) => ({
-        ray,
-        name,
-        ...forPerson(branchOf(root, ray, signature), marks),
-      })),
-    }),
+    async () => {
+      // On a cold start or a periodic full scan, let the selected page's own
+      // requests through between expensive reads of unrelated workspaces.
+      const workspaces: TreeWorkspace[] = [];
+      let start = performance.now();
+      for (const { ray, name, signature } of rows) {
+        workspaces.push({
+          ray,
+          name,
+          ...forPerson(branchOf(root, ray, signature), marks),
+        });
+        if (performance.now() - start >= 12) {
+          await new Promise<void>((resume) => setImmediate(resume));
+          start = performance.now();
+        }
+      }
+      return { workspaces };
+    },
   );
 }

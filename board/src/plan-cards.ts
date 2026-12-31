@@ -92,6 +92,7 @@ export function syncPlanCards(
   const results = parseRpm(md, ray).results;
   const stateFile = path.join(store, PLAN_STATE);
   let state = readState(stateFile);
+  const before = JSON.stringify(state);
   mkdirSync(store, { recursive: true });
   try {
     writeFileSync(path.join(store, ".gitignore"), "*\n", { flag: "wx" });
@@ -201,7 +202,10 @@ export function syncPlanCards(
       changed++;
     }
   }
-  atomicWrite(stateFile, JSON.stringify(state));
+  // Other board processes watch this file and the tree watches its directory.
+  // Replacing an identical map makes every reader invalidate every other reader.
+  const after = JSON.stringify(state);
+  if (after !== before) atomicWrite(stateFile, after);
   return changed;
 }
 

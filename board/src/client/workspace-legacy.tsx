@@ -176,7 +176,9 @@ export async function mountWorkspaceLegacy({
     return shelves.get(ray);
   };
   let tree = null,
-    treeList = [];
+    treeList = [],
+    treeRequest = null,
+    mayCreate = false;
   let initialCard = typeof location !== "undefined" ? cardHash() : null;
   let initialDecision =
     typeof location !== "undefined"
@@ -186,7 +188,8 @@ export async function mountWorkspaceLegacy({
   const rpm = document.getElementById("rpm");
   const editing = () =>
     document.activeElement && document.activeElement.isContentEditable;
-  let loading = false;
+  let loading = false,
+    workspaceVisit = 0;
   function edNode(op, extra, text, cls, tag) {
     const Tag = tag || "div";
     return (
@@ -1283,10 +1286,10 @@ export async function mountWorkspaceLegacy({
       return;
     loading = true;
     loadStarted = performance.now();
-    const at = RAY;
+    const visit = workspaceVisit;
     try {
       const next = await (await fetch(API, { cache: "no-store" })).json();
-      if (at !== RAY) return;
+      if (visit !== workspaceVisit) return;
       const getRows = async (url, key) => {
         try {
           const r = await fetch(url, { cache: "no-store" });
@@ -1312,6 +1315,7 @@ export async function mountWorkspaceLegacy({
         return;
       P = shelf().board = next;
       if (window.__arpehMe?.guest) P.editEnabled = false;
+      mayCreate = !!P.editEnabled;
       tree?.paint();
       render();
       if (TASK_BOARD && P.editEnabled && typeof ensureModel === "function")
@@ -1353,7 +1357,7 @@ export async function mountWorkspaceLegacy({
       }
     } catch {
     } finally {
-      if (at === RAY) {
+      if (visit === workspaceVisit) {
         loading = false;
         if (!P && !TASK_BOARD) renderDeliveryBoard();
       }
@@ -1372,6 +1376,12 @@ export async function mountWorkspaceLegacy({
   document.getElementById("pick-name").textContent = RAY;
   const treeHost = document.getElementById("board-tree");
   async function loadTree() {
+    // The initial page, project list and timer can ask for the same tree together.
+    return (treeRequest ??= fetchTree().finally(() => {
+      treeRequest = null;
+    }));
+  }
+  async function fetchTree() {
     const r = await pollJson("/api/board/tree");
     if (!r.ok || !tree) return;
     if (r.changed || !treeList.length) {
@@ -9566,9 +9576,9 @@ export async function mountWorkspaceLegacy({
   async function loadParallelChats() {
     if (access) return;
     try {
-      const at = RAY,
+      const visit = workspaceVisit,
         response = await pollJson(chatListUrl);
-      if (!response.ok || at !== RAY) return;
+      if (!response.ok || visit !== workspaceVisit) return;
       const data = response.data;
       legacyChatAttachments = !!data.enabled;
       const activeCards = (chats) =>
@@ -14143,9 +14153,7 @@ export async function mountWorkspaceLegacy({
     // Lanes come from taskLane (card-lane.ts), the server's own rule: Passing only when the card's check ran and passed.
     const live = tasks.filter((task) => !task.archived);
     const laneOf = (lane) =>
-      live
-        .filter((task) => (access ? task.lane : taskLane(task)) === lane)
-        .map(taskNode);
+      live.filter((task) => (access ? task.lane : taskLane(task)) === lane);
     const failing = laneOf("failing"),
       unbuilt = laneOf("unbuilt"),
       unknown = laneOf("unknown"),
@@ -14186,7 +14194,7 @@ export async function mountWorkspaceLegacy({
             </button>
           ) : null,
         )}
-        <div class="task-items">{fold ? null : list}</div>
+        <div class="task-items">{fold ? null : list.map(taskNode)}</div>
       </section>
     );
     const error = taskErrors.get(project.id);
@@ -14721,6 +14729,54 @@ export async function mountWorkspaceLegacy({
         rpm.querySelector(".project-work")
       )?.scrollIntoView({ block: "start" });
   });
+  // The tree already has the destination. Keep this read-only first paint separate
+  // from deliveryData: a tree row isn't a full task and grants no editing rights.
+  function openingPage(host) {
+    const home = treeList.find((row) => row.ray === RAY),
+      project =
+        !workspaceView && home?.projects.find((p) => p.id === selectedProject),
+      card = project && project.cards.find((c) => c.id === selectedCard),
+      title = workspaceView
+        ? home?.name || RAY
+        : card?.name ||
+          card?.text ||
+          (selectedItem && itemTitle(selectedItem)) ||
+          project?.title;
+    const key = JSON.stringify([
+      RAY,
+      workspaceView,
+      selectedProject,
+      selectedCard,
+      selectedItem,
+      title,
+      deliveryError,
+      workspaceView && home?.projects.map((p) => p.title),
+    ]);
+    if (host.firstElementChild?.dataset.opening === key) return;
+    host.replaceChildren(
+      ...tradNodes(
+        <section class="delivery-board" data-opening={key}>
+          {title ? <h1>{title}</h1> : null}
+          {card?.name ? <p>{card.text}</p> : null}
+          {workspaceView && home?.projects.length
+            ? ProjectRows({
+                projects: home.projects.map(({ id, title, working }) => ({
+                  id,
+                  title,
+                  agentWorking: working,
+                })),
+                latest: {},
+                waiting: {},
+                canCreate: false,
+              })
+            : null}
+          <p role="status" class={deliveryError ? "bad" : "mute"}>
+            {deliveryError || "Loading…"}
+          </p>
+        </section>,
+      ),
+    );
+  }
   function renderDeliveryBoard() {
     const data = deliveryData;
     const projects = data?.projects || [];
@@ -14736,14 +14792,31 @@ export async function mountWorkspaceLegacy({
     if (shownPane() !== "overview") return;
     // Editing rights come with the workspace data a moment after the projects; drawing before them would push the cards
     // down under the cursor. The next poll draws anyway when that data is slow.
-    if (!P && loading && performance.now() - loadStarted < 1500) return;
+    if (
+      (!data && tree) ||
+      (!P && loading && performance.now() - loadStarted < 1500)
+    ) {
+      if (tree && !rpm.querySelector(".delivery-project,.ws-board"))
+        openingPage(rpm);
+      return;
+    }
     keepWorkspaceDocuments();
     if (workspaceView || project)
       void loadReplies(workspaceView ? "all" : project.id);
     keepNeeds();
     const signature = JSON.stringify([
-      data,
-      project?.id,
+      // Don't serialize other projects' check histories on every paint.
+      workspaceView
+        ? projects.map((p) => [
+            p.id,
+            p.title,
+            p.purpose,
+            p.agent,
+            p.agentWorking,
+            p.quotaWait,
+            p.tasks?.map((task) => taskLane(task)),
+          ])
+        : project,
       deliveryError,
       parallelChats.flatMap((chat) =>
         chat.topic?.card
@@ -14880,18 +14953,19 @@ export async function mountWorkspaceLegacy({
   }
   function loadDeliveryBoard() {
     if (TASK_BOARD) return Promise.resolve();
-    deliveryLoading ??= fetchDeliveryBoard().finally(() => {
-      deliveryLoading = null;
+    if (deliveryLoading) return deliveryLoading;
+    const request = fetchDeliveryBoard().finally(() => {
+      if (request === deliveryLoading) deliveryLoading = null;
     });
-    return deliveryLoading;
+    return (deliveryLoading = request);
   }
   async function fetchDeliveryBoard() {
-    const at = RAY;
+    const visit = workspaceVisit;
     try {
       const response = access
         ? { ok: true, data: await access.board() }
         : await pollJson(deliveryUrl);
-      if (at !== RAY) return;
+      if (visit !== workspaceVisit) return;
       if (!response.ok) throw Error("Could not load projects.");
       if (response.changed && tree) void loadTree().catch(() => {});
       deliveryData = response.data;
@@ -14907,8 +14981,9 @@ export async function mountWorkspaceLegacy({
       openAskedResult();
       askedResult = "";
     } catch (error) {
-      if (at === RAY) deliveryError = error.message;
+      if (visit === workspaceVisit) deliveryError = error.message;
     } finally {
+      if (visit !== workspaceVisit) return;
       renderDeliveryBoard();
       void loadProjectDetail();
       if (VIEW === "decisions") renderLibrary();
@@ -14966,6 +15041,7 @@ export async function mountWorkspaceLegacy({
   };
   /** Puts one workspace's data away and takes out another's. The caller then draws the item that was chosen. */
   function changeWorkspace(ray) {
+    workspaceVisit++;
     Object.assign(shelf(), {
       tasks: [...taskDrafts],
       details: [...detailCache],
@@ -15232,7 +15308,10 @@ export async function mountWorkspaceLegacy({
     const tab = fitPane(pane);
     projectDetail = tab === "overview" ? "chat" : tab;
     workspaceLayout.classList.toggle("agents-view", tab !== "overview");
-    projectDetails.scrollTop = rpm.parentElement.scrollTop = 0;
+    workspaceLayout.scrollTop =
+      projectDetails.scrollTop =
+      rpm.parentElement.scrollTop =
+        0;
     deliverySignature = "";
     syncProjectChat();
     composerKept = false;
@@ -15249,9 +15328,6 @@ export async function mountWorkspaceLegacy({
     tree?.reveal();
     void loadDeliveryBoard();
     if (projectDetail !== "chat") void loadProjectDetail(true);
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
-      for (const part of [rpm, parallelLog, projectDetails])
-        part.animate([{ opacity: 0.5 }, { opacity: 1 }], 120);
   }
   /** Reads what a row would open while the cursor rests on it. */
   async function prefetch(next) {
@@ -17861,7 +17937,8 @@ export async function mountWorkspaceLegacy({
     if (ownList()) drawOwnList();
     const moved = !!listKind && !ownList(),
       kind = moved ? listKind : shownPane(),
-      show = !!project && kind !== "chat" && kind !== "overview";
+      opening = tree && !deliveryData && kind === "check" && !moved,
+      show = opening || (!!project && kind !== "chat" && kind !== "overview");
     projectDetails.hidden = !show;
     // A requirement is one scrolling page, with its own messages under it.
     const itemPage = ONE_CHAT && show && !moved && kind === "check",
@@ -17881,7 +17958,8 @@ export async function mountWorkspaceLegacy({
     if (!show) return;
     if (kind === "check") {
       projectDetails.rendered = null;
-      if (selectedItem) drawItemPage(project);
+      if (opening) openingPage(projectDetails);
+      else if (selectedItem) drawItemPage(project);
       else if (task) drawCheckTab(task);
       else projectDetails.replaceChildren();
       paintImprove();
@@ -20217,7 +20295,8 @@ export async function mountWorkspaceLegacy({
           (messageOpen() === messageThread.id && messageThread.root) ||
           messageOpen(),
       }),
-      canCreate: () => !!P?.editEnabled,
+      // While another workspace loads, its rights are not known yet: the tree keeps the row it had.
+      canCreate: () => mayCreate,
       needs: () =>
         allQuestions.reduce((sum, group) => sum + group.questions.length, 0),
       openNeeds: () => openList("needs"),
@@ -20401,7 +20480,7 @@ export async function mountWorkspaceLegacy({
     const query = new URLSearchParams(location.search),
       documentRef = query.get("doc"),
       edit = query.get("editDoc") === "1";
-    // From a page without the tree, such as Home.
+    // From a board-wide page, such as Home.
     // The round button is in sight before this code has loaded; a press made until then is carried out now.
     const early = document.getElementById("personal-open"),
       pressed = !!early?.dataset.pressed;

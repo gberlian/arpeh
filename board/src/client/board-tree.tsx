@@ -570,6 +570,7 @@ export function mountTree(options: {
         .find((item) => item.ray === at.ray)
         ?.projects.find((item) => item.id === at.project),
       cards = project?.cards;
+    if (!at.ray) return paint();
     open.add(at.ray);
     if (at.project) open.add(at.ray + "/" + at.project);
     const lane = cards?.find((card) => card.id === at.card)?.lane;
@@ -586,7 +587,15 @@ export function mountTree(options: {
     if (at.turn) open.delete(at.ray + "/" + at.project + "/messages");
     save(OPEN, [...open].join(" "));
     paint();
-    host.querySelector(".tree-row.on")?.scrollIntoView({ block: "nearest" });
+    // Scroll only this list. scrollIntoView can move the whole page or an outer frame.
+    const row = host.querySelector(".tree-row.on"),
+      listBox = row?.parentElement;
+    if (!listBox || !row || !isOpen()) return;
+    const view = listBox.getBoundingClientRect(),
+      box = row.getBoundingClientRect();
+    if (box.top < view.top) listBox.scrollTop += box.top - view.top;
+    else if (box.bottom > view.bottom)
+      listBox.scrollTop += box.bottom - view.bottom;
   }
   const placeAt = (target: EventTarget | null) => {
     const link = (target as Element | null)?.closest?.<HTMLAnchorElement>(
@@ -610,6 +619,7 @@ export function mountTree(options: {
     if (!next || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button)
       return;
     e.preventDefault();
+    clearTimeout(nearTimer);
     if (phone.matches) show(false);
     const doc = (e.target as Element).closest<HTMLElement>("[data-tree-doc]")
       ?.dataset.treeDoc;
@@ -622,6 +632,7 @@ export function mountTree(options: {
     const next = placeAt(e.target);
     if (next) nearTimer = setTimeout(() => options.near(next), 70);
   });
+  host.addEventListener("pointerleave", () => clearTimeout(nearTimer));
   host.addEventListener("input", (e) => {
     find = (e.target as HTMLInputElement).value;
     paint();

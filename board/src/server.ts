@@ -2004,6 +2004,19 @@ async function serveBoard(
     ) {
       const headers = new Headers(r.headers);
       headers.delete("content-length");
+      // The private Sharing page permits inline scripts only. Keep its strict
+      // policy and inline just the same trusted bundle as on Home.
+      let pageHTML = await r.text();
+      if (p === "/board/sharing") {
+        const navigation = await browserBundles
+          .get("/board/client/navigation.js")!
+          .text();
+        pageHTML = pageHTML.replace(
+          '<script type="module" src="/board/client/navigation.js"></script>',
+          () =>
+            `<script type="module">${navigation.replace(/<\/script/gi, "<\\/script")}</script>`,
+        );
+      }
       const themeRay =
         boundWorkspace ||
         member?.workspace ||
@@ -2013,7 +2026,7 @@ async function serveBoard(
         injectSidebar(
           injectLocale(
             injectTheme(
-              await r.text(),
+              pageHTML,
               themeFor(config.dataDir, s.root, themeRay),
               true,
               p === "/board/diff" && u.searchParams.get("embed") === "1",

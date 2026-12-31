@@ -741,7 +741,7 @@ ${
 <div id="board-subscriptions"></div>
 <output id="board-subscriptions-status" role="status"></output></dialog>
 <section class="new-workspace-inline" id="onb" hidden></section>
-${clientEntry("home", { token })}</body></html>`;
+</div></div>${clientEntry("home", { token })}</body></html>`;
 }
 
 export function projectPage(
@@ -878,5 +878,5 @@ ${boardNav("")}
 .drow time { color:var(--dim); font-size:calc(12px * var(--font-scale)); white-space:nowrap; }
 </style>
 <main class="dinbox"><h1>Decisions</h1>${body || `<p class="mute">Nothing waits for you.</p>`}</main>
-${clientEntry("decision-inbox", { token })}</body></html>`;
+</div></div>${clientEntry("decision-inbox", { token })}</body></html>`;
 }
