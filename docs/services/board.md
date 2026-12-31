@@ -29,7 +29,7 @@ Each item has one page without tabs. Sections and links appear only when there i
 | Needs you | Questions of every project | |
 | Working now | The newest line of every running reply | The newest line of its running replies |
 | What changed | What replies in every project did | What its replies did, with their commits |
-| Below | Projects | Result, branches |
+| Below | Projects | Branches |
 | On the right | The open document | The details of a change |
 | Opens in a window | Documents, decisions, repository, services and files | Its repository, services and files |
 
@@ -83,7 +83,7 @@ A choice an agent already took is not a question:
 
 ![[../../board/src/decision-kind.ts#choiceTaken]]
 
-A document opens in a window over the page, and closing it returns to the same place. The window asks before it drops unsaved changes.
+A document opens beside the workspace, or in a window on a narrow screen. Closing it returns to the same place. The window asks before it drops unsaved changes.
 
 Documents finds a document by its title, file name or first lines. A row shows the document's opening prose:
 
@@ -452,7 +452,7 @@ Words quoted from a branch's own messages go into its message box; words from it
 
 ## Documents of a project
 
-A document is a text file in the project's repository; the tree lists it under the workspace. A project has no artifacts: its Result is on its own page, and a branch's page is on the branch.
+A document is a text file in the project's repository; the tree lists it under the workspace. Projects have no artifacts. Older Result links still work, but only branches show their own rendered pages.
 
 ![[../../board/src/project-items.ts#projectItems]]
 
@@ -474,7 +474,7 @@ The page of a document is drawn again when its file changed, but not while someo
 
 ## Chats of a project and its cards
 
-The tree opens every chat: a project's row opens the project's own chat, an item's row opens its page with its agent's log. A chat that neither opens, one about no item or an older one of an item, has its own row under the project.
+A project row opens its overview. **Messages** opens its earlier messages. A branch opens its own page with its chat. A chat that neither opens, one about no item or an older one of an item, has its own row under the project.
 
 ![[../../board/src/board-tree.ts#otherChats]]
 
@@ -1037,7 +1037,7 @@ Every open page of a workspace reads its shared theme every 4 s, and when it com
 
 ## Shared chats and models
 
-A person writes to their personal agent and in the chat of a branch. The other pages have no message box, and no page has tabs. A project's page shows its purpose, its links and, under them, its Result; its earlier chat opens from **Messages** among the links. A document of a project's repository is one page with its agent's log under it, the newest turn first.
+A person writes to their personal agent and in the chat of a branch. The other pages have no message box, and no page has tabs. A project's page shows its purpose, its links and what changed; its earlier chat opens from **Messages** among the links. A document of a project's repository is one page with its agent's log under it, the newest turn first.
 
 A login limited to one project has no personal agent. It keeps the chat and the tabs, and both panes stand side by side from 1200 px:
 

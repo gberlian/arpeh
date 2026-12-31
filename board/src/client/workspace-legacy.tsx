@@ -103,7 +103,7 @@ export async function mountWorkspaceLegacy({
 }) {
   const TASK_BOARD =
     !access && (taskBoard || location.hash.startsWith("#card"));
-  /** Owner 29 Dec: a person writes only to their personal agent; every page is there to read and to quote from. */
+  /** People write in branches and to their personal agent. */
   const ONE_CHAT =
     !TASK_BOARD &&
     !access &&
@@ -2843,7 +2843,12 @@ export async function mountWorkspaceLegacy({
         panelCard?.source || (panelCard?.doc ? "doc:" + panelCard.doc : ""),
       [, project, file] = /^repo:([^/]+)[/](.+)$/.exec(ref) || [],
       item = "document:" + file;
-    if (file && itemsOfProject(project).some((one) => one.id === item))
+    if (
+      file &&
+      !panelCard.editing &&
+      !panelFull &&
+      itemsOfProject(project).some((one) => one.id === item)
+    )
       return openPlace(
         { ray: RAY, project, card: "", item },
         { pane: "overview" },
@@ -2868,14 +2873,15 @@ export async function mountWorkspaceLegacy({
     const text = pbody.querySelector(".document-edit textarea");
     if (
       panel.hidden ||
-      !panelCard?.editing ||
-      !text?.defaultValue ||
-      text.value === text.defaultValue.replaceAll(String.fromCharCode(13), "")
+      !text ||
+      text.disabled ||
+      text.value === text.defaultValue.replace(/\r\n?/g, "\n")
     )
       return true;
     if (!confirm("Close this document without saving your changes?"))
       return false;
-    panelCard.editing = false;
+    // The following navigation can pass through more than one guard.
+    text.defaultValue = text.value;
     return true;
   }
   function showPanel(dock = false) {
@@ -3309,14 +3315,7 @@ export async function mountWorkspaceLegacy({
     load(true);
   }
   function closePanel() {
-    if (panel.hidden) return;
-    const source = pbody.querySelector(".document-edit textarea");
-    if (
-      source?.defaultValue &&
-      source.value !== source.defaultValue.replace(/\r\n?/g, "\n") &&
-      !confirm("Close this document without saving your changes?")
-    )
-      return;
+    if (panel.hidden || !dropsEdits()) return;
     if (typeof history !== "undefined" && history.state?.boardModal)
       history.back();
     else hidePanel();
@@ -3341,6 +3340,10 @@ export async function mountWorkspaceLegacy({
         ))
           openCard(wanted.id, wanted.i);
       } else if (!panel.hidden) {
+        if (!dropsEdits()) {
+          history.pushState({ ...history.state, boardModal: true }, "");
+          return;
+        }
         hidePanel();
         // A closed document does not come back with a reload.
         const url = new URL(location.href);
@@ -3385,6 +3388,7 @@ export async function mountWorkspaceLegacy({
     changing = false,
     fromChat = false,
   ) {
+    if (!dropsEdits()) return;
     const local =
       ray === RAY && P
         ? (P.decisionInbox || []).find((x) => x.id === id) ||
@@ -8351,6 +8355,7 @@ export async function mountWorkspaceLegacy({
     encodeURIComponent(id);
   /** `push`: a step of its own for Back. Pressed while it is open, the button returns to the page under it. */
   async function openPersonal({ push = true } = {}) {
+    if (!dropsEdits()) return;
     if (agentPane?.on()) return enlargePersonal(push);
     if (personalOpen) {
       if (!push) return;
@@ -14667,7 +14672,6 @@ export async function mountWorkspaceLegacy({
       Math.floor(Date.now() / 60000),
       deliveryData ? pageLists(workspaceView ? null : project) : 0,
       [...openLanes],
-      itemsOfProject(project?.id),
     ]);
     if (signature === deliverySignature) return;
     deliverySignature = signature;
@@ -14700,7 +14704,8 @@ export async function mountWorkspaceLegacy({
       return;
     }
 
-    const preview = project && projectPreview(project);
+    // An old Result link still opens its own reader. Only the separate project-account view needs a preview here.
+    const preview = access && project && projectPreview(project);
     const context = project ? (
       <div class="project-context">
         {briefFieldNode(
@@ -14728,7 +14733,7 @@ export async function mountWorkspaceLegacy({
           </div>
           {overviewNow(project)}
           {workingNode(project)}
-          {previewNode(preview, project)}
+          {access ? previewNode(preview, project) : null}
           {changedNode(project)}
         </div>
         <div class="project-work">{projectTasksNodes(project)}</div>
@@ -14774,13 +14779,14 @@ export async function mountWorkspaceLegacy({
           update(selector);
       } else update(".task-inbox");
       if (
+        access &&
         rpm.querySelector(".delivery-preview").dataset.previewKey !==
-        next.querySelector(".delivery-preview").dataset.previewKey
+          next.querySelector(".delivery-preview").dataset.previewKey
       )
         update(".delivery-preview");
     } else rpm.replaceChildren(...next.childNodes);
     growTaskBox(rpm.querySelector(".task-add textarea"));
-    void loadPreviewDocument();
+    if (access) void loadPreviewDocument();
   }
   function loadDeliveryBoard() {
     if (TASK_BOARD) return Promise.resolve();
@@ -15088,7 +15094,7 @@ export async function mountWorkspaceLegacy({
     } = {},
   ) {
     if (TASK_BOARD || access || !next) return;
-    if (push && !dropsEdits()) return;
+    if (!dropsEdits()) return;
     askedResult = "";
     closeList();
     cancelChatDictation();
@@ -17146,6 +17152,7 @@ export async function mountWorkspaceLegacy({
   // The summary page in the reader (owner 7 Dec: "it can be opened in modal"): the same page at full size, live, with
   // Edit as its one action.
   function openSummaryReader(projectId) {
+    if (!dropsEdits()) return;
     const project = deliveryData?.projects.find(
       (item) => item.id === projectId,
     );
@@ -18383,6 +18390,7 @@ export async function mountWorkspaceLegacy({
     };
   }
   function openNoteForm(project) {
+    if (!dropsEdits()) return;
     const session = { project, kind: "note" };
     beginPanel(session);
     panel.classList.add("wide");
@@ -18500,6 +18508,7 @@ export async function mountWorkspaceLegacy({
     };
   }
   function openProjectRecordForm(project, kind) {
+    if (!dropsEdits()) return;
     const spec = projectRecordForms[kind];
     if (!spec) return;
     const session = { project, kind };

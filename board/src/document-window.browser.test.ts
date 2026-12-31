@@ -91,6 +91,15 @@ test("a document opens beside the workspace's page, or in a window where there i
     await page.click("[data-doc-tab=source]");
     await page.waitForSelector(".document-edit textarea", { visible: true });
     await page.type(".document-edit textarea", "More. ");
+    await page.click(".tree-level-2 a[data-tree]");
+    expect(asked.pop()).toBe(
+      "Close this document without saving your changes?",
+    );
+    expect(
+      await page.$eval(".document-edit textarea", (e) =>
+        (e as HTMLTextAreaElement).value.includes("More. "),
+      ),
+    ).toBe(true);
     await page.keyboard.press("Escape");
     expect(asked).toEqual(["Close this document without saving your changes?"]);
     expect(

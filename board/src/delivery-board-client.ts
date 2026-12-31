@@ -470,8 +470,7 @@ details.earlier > summary:hover { color:var(--text); }
 }
 @media (max-width:900px) and (prefers-reduced-motion:reduce) { .board-shell.tree-open > .board-tree { transition:none; } }
 /* Owner 26 Dec: on a wide screen the chat is a third pane beside the tabs, and its edge can be dragged. */
-/* Owner 29 Dec: people write only to their personal agent. A requirement is one scrolling page with its own messages under it;
-   a project's artifact fills the page under its purpose and links. */
+/* The overview has no tabs. A branch has its own chat. */
 body.one-chat .delivery-layout .project-detail-tabs { display:none; }
 body.one-chat .delivery-layout.card-page:not(.personal-view) { display:flex !important; flex-direction:column; overflow:auto; scroll-padding-bottom:calc(var(--page-box,0px) + 12px); }
 .one-chat .card-page:not(.personal-view) > :is(.left-pane,.chat) > * { flex:none; }
@@ -495,9 +494,6 @@ body.one-chat .delivery-layout.card-page:not(.personal-view) { display:flex !imp
 /* The newest message stands first, right under the requirement. */
 .one-chat .card-page:not(.personal-view) #parallel-log:not([hidden]) { order:2; scroll-margin-top:110px; display:flex; flex-direction:column-reverse; justify-content:flex-end; flex:none; height:auto; max-height:none; overflow:visible; }
 .one-chat .card-page:not(.personal-view) .jump-latest { display:none; }
-.one-chat .project-lead:has(> .delivery-preview:not([data-preview-key=""])) { display:flex; flex-direction:column; }
-.one-chat .project-lead > .project-brief { order:-2; } .one-chat .project-lead > .delivery-preview { order:-1; }
-.one-chat .delivery-preview :is(.delivery-site,.preview-document) { height:max(420px,calc(100dvh - 300px)); max-height:none; }
 /* Owner 31 Dec: a branch has its own chat, beside its page where there is room; otherwise under it, with the message box always in sight. */
 .delivery-layout.branch-beside:not(.personal-view) { display:grid !important; grid-template-columns:minmax(0,1fr) clamp(340px,var(--chatw,42%),calc(100% - 400px)) !important; grid-template-rows:minmax(0,1fr); }
 .delivery-layout.branch-beside:not(.personal-view) > .chat { display:flex; min-height:0; height:auto !important; border-left:1px solid var(--rule); }

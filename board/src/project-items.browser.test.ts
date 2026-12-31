@@ -88,6 +88,12 @@ test("a document opens beside the workspace and expands to its page with its age
     expect(
       await page.evaluate(() => /artifact/i.test(document.body.innerText)),
     ).toBe(false);
+    expect(await page.$(".delivery-project .delivery-preview")).toBeNull();
+    const tree = await (await fetch(owner + "/api/board/tree")).json();
+    const demo = tree.workspaces
+      .find((w: any) => w.ray === "team")
+      .projects.find((p: any) => p.id === project);
+    expect(demo.items.map((item: any) => item.kind)).toEqual(["document"]);
     await shot("project");
 
     await page.click(row("document:docs/plan.md"));

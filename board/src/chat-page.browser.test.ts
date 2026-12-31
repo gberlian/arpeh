@@ -655,7 +655,7 @@ test("the requirement board draws its lanes and cards, and a card opens its wind
     expect(board.lanes).toContain("Works");
     expect(board.tabs).toBeGreaterThan(0);
     expect(board.title.length).toBeGreaterThan(0);
-    expect(board.preview).toBe(true);
+    expect(board.preview).toBe(false);
     expect(detail.title.length).toBeGreaterThan(10);
     expect(detail.state).toBe("Works");
     expect(detail.coloured).toBeGreaterThan(0);
@@ -1415,18 +1415,11 @@ test("Repo is a tab of its own, Skills opens from the project menu and Settings 
   }
 }, 120000);
 
-test("Result has Refresh and Expand, then Preview, Edit and Open in new tab", async () => {
+test("the project has no inline artifact, but an existing Result address still opens Preview, Edit and Open in new tab", async () => {
   await withPage(false, async (page) => {
-    await openOverview(page);
-    const box = ".delivery-preview[data-summary]";
-    await page.waitForSelector(box);
-    expect(
-      await page.$$eval(
-        box + " .delivery-artifact-caption :is(button,a)",
-        (nodes: any[]) => nodes.map((n) => n.title),
-      ),
-    ).toEqual(["Refresh", "Expand"]);
-    await page.click(box + " [data-open-summary]");
+    await page.waitForSelector(".delivery-project", { visible: true });
+    expect(await page.$(".delivery-preview")).toBeNull();
+    await page.goto(url + "&pane=result", { waitUntil: "domcontentloaded" });
     await page.waitForSelector('#result-preview-tab[aria-selected="true"]');
     expect(await page.$eval(".summary-tabs a", (n: any) => n.textContent)).toBe(
       "Open in new tab",

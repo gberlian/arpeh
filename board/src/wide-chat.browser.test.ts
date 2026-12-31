@@ -4,13 +4,15 @@ import type { Page } from "puppeteer-core";
 import { withTeam } from "./shared-chat-fixture.ts";
 
 const counts = (page: Page) =>
-  page.$$eval(".tree-row", (rows) =>
-    rows.map(
-      (row) =>
-        row.querySelector(".tree-name")!.textContent +
-        " " +
-        (row.querySelector(".tree-unread")?.textContent ?? "-"),
-    ),
+  page.$$eval(
+    ".tree-level-1:has(.tree-name), .tree-level-2:has(.tree-name)",
+    (rows) =>
+      rows.map(
+        (row) =>
+          row.querySelector(".tree-name")!.textContent +
+          " " +
+          (row.querySelector(".tree-unread")?.textContent ?? "-"),
+      ),
   );
 
 test(
