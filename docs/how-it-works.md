@@ -6,7 +6,7 @@
 | Services | The owner checks local previews and linked apps on different servers. The board can transfer a running Mac preview to bgrun. Only confirmed bgrun links offer remote controls |
 | Project agent | Works in the project's own chat. Each document in a project's repository also has an agent of its own: a button or a request from the personal agent starts it, and people follow its log, which has no message box. Each chat or log has its own history, queue and checkout; up to six work at once on a computer with 8 GB of memory (three with 4 GB, twelve with 16 GB or more) and merge one at a time into the project's main branch |
 | Connected apps | A teammate approves an outside app with their own login. The app then reads, through MCP, the projects that login opens, and changes nothing |
-| Branch agent | The unit of work under a project: a feature, metric or experiment with its own purpose, rendered .tsx page, requirement check, chat with a message box, and worktree |
+| Branch agent | The unit of work under a project: a feature, metric or experiment with its own purpose, rendered .tsx page with its check above it, chat with a message box, context, and worktree with its merge status |
 | Check | One command that shows whether a branch's requirement is true, run by a person or by agents. An independent reviewer must accept a changed command from an agent before it runs |
 
 With a project message open in the middle, the personal agent in the bottom right corner names the conversation. A typed follow-up goes to that conversation, and its answer appears under the message.

@@ -1,3 +1,4 @@
+import { withFacts } from "./opening-blocks.ts";
 import {
   conversations,
   messageName,
@@ -2564,11 +2565,17 @@ async function viewRequestTokens(
 async function nextChatRequest(root: string, ray: string, chat: ProjectChat) {
   const cfg = chatConfig(root, ray, chat);
   const checkout = checkoutPath(root, ray, chat.id);
-  const { system, tools } = projectChatPrompt(ray, chat, checkout, cfg, root);
+  const { system, facts, tools } = projectChatPrompt(
+    ray,
+    chat,
+    checkout,
+    cfg,
+    root,
+  );
   return nextRequest(
     system,
     tools,
-    readChatContext(root, ray, chat.id),
+    withFacts(readChatContext(root, ray, chat.id), facts),
     cfg,
     checkout,
   );
@@ -2587,7 +2594,7 @@ export async function projectChatContext(
   const chat = getProjectChat(root, ray, id);
   const cfg = chatConfig(root, ray, chat);
   const checkout = checkoutPath(root, ray, id);
-  const { system, toolList, tools } = projectChatPrompt(
+  const { system, facts, toolList, tools } = projectChatPrompt(
     ray,
     chat,
     checkout,
@@ -2619,17 +2626,24 @@ export async function projectChatContext(
       projectChatRequest(
         system,
         tools,
-        context,
+        withFacts(context, facts),
         outside + "(your next message)",
       ),
     ),
   };
   // Owner 7 Dec: Instructions and Tools tabs show the system text and tool definitions exactly as the request sends them.
   const { nextRequest } = await import("./request-preview.ts");
-  const request = nextRequest(system, tools, context, cfg, checkout);
+  const request = nextRequest(
+    system,
+    tools,
+    withFacts(context, facts),
+    cfg,
+    checkout,
+  );
   return {
     model: cfg.model,
     system,
+    facts,
     toolList,
     context,
     request,

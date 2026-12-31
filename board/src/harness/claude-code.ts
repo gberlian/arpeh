@@ -1,3 +1,4 @@
+import { openingBlocks } from "./opening-blocks.ts";
 import { silence } from "./awake.ts";
 import { systemKills } from "./command-guard.ts";
 import { readFileSync, statSync } from "node:fs";
@@ -166,7 +167,9 @@ async function runClaudeCode(
     ],
     {
       cwd,
-      env,
+      // Owner 31 Dec: an agent keeps its cache. Claude Code puts the Git status of the folder before the conversation, so
+      // every file an agent changed made the whole context count as new.
+      env: { ...env, CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: "1" },
       stdin: Buffer.from(input),
       stdout: "pipe",
       stderr: "ignore",
@@ -249,6 +252,7 @@ export async function callClaudeCode(
   options: CallOptions = {},
   onProgress?: (p: ModelProgress) => void,
   account?: string,
+  markContext = true,
 ): Promise<LLMResponse> {
   const cwd = options.codex?.workingDirectory ?? process.cwd();
   // Owner 23 Dec: a custom URL is never answered by the Claude Code sign-in on this computer.
@@ -337,10 +341,21 @@ export async function callClaudeCode(
             message.toolCalls.map(({ id, name, args }) => ({ id, name, args })),
           )
         : "";
-    content.push({
-      type: "text",
-      text: role + ":\n" + message.content + calls,
-    });
+    const said = role + ":\n" + message.content + calls,
+      opening =
+        markContext && role === "User" && message === prepared.messages[0]
+          ? openingBlocks(said)
+          : { context: [], rest: said };
+    opening.context.forEach((part, i) =>
+      content.push({
+        type: "text",
+        text: part,
+        ...(i === opening.context.length - 1
+          ? { cache_control: { type: "ephemeral", ttl: "1h" } }
+          : {}),
+      }),
+    );
+    content.push({ type: "text", text: opening.rest });
     for (const image of message.attachments ?? []) {
       const file = path.resolve(cwd, image.path);
       // Owner 10 Dec: two turns died because a viewed screenshot was deleted before a later step re-read it.
@@ -426,6 +441,9 @@ export async function callClaudeCode(
     );
   const raw = JSON.parse(result);
   if (status || raw.is_error) {
+    // Claude Code sets cache marks of its own. When ours does not fit beside them, the request goes without it.
+    if (markContext && /cache_control/.test(String(raw.result ?? "")))
+      return callClaudeCode(prompt, options, onProgress, account, false);
     // Owner 21 Dec: a subscription out of quota is told apart, so the chat waits for it instead of dropping its messages.
     const quota = parseQuota(output);
     if (

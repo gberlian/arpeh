@@ -72,6 +72,7 @@ import {
   repoSync,
 } from "./repos-tab.ts";
 import { gitQueued } from "./git-queue.ts";
+import { branchMerges } from "./branch-merge.ts";
 import { readConfig } from "./harness/provider.ts";
 import {
   addBoardTask,
@@ -281,6 +282,21 @@ export async function handleDeliveryProjects(
             replies: await projectReplies(root, ray!, id, card, {
               repository: projectCodeRepository(root, ray!, id),
             }),
+          },
+          { headers: { "cache-control": "no-store" } },
+        );
+      }
+      // How each branch of the project is merged or not; with ?card= only that one.
+      if (id && action === "topics" && !artifact) {
+        getBoardProject(root, ray!, id);
+        return Response.json(
+          {
+            branches: await branchMerges(
+              root,
+              ray!,
+              id,
+              new URL(req.url).searchParams.get("card") ?? "",
+            ),
           },
           { headers: { "cache-control": "no-store" } },
         );

@@ -501,7 +501,9 @@ body.one-chat .delivery-layout.card-page:not(.personal-view) { display:flex !imp
 .branch-beside .chat-resize::after { content:""; position:absolute; top:calc(50% - 20px); left:3px; height:40px; width:3px; border-radius:2px; background:var(--mute); opacity:.6; }
 .branch-beside .chat-resize:is(:hover,:focus-visible,.on)::after { background:var(--text); opacity:1; }
 .branch-artifact:not(:empty) { margin:14px 0 18px; } .branch-artifact iframe { display:block; box-sizing:border-box; width:100%; height:320px; border:1px solid var(--rule); border-radius:8px; color-scheme:light; background:white; }
-.branch-artifact a { display:inline-block; margin-top:6px; color:var(--soft); } .branch-worktree code { overflow-wrap:anywhere; }
+.branch-artifact a { display:inline-block; margin-top:6px; color:var(--soft); } .branch-worktree { display:flex; flex-wrap:wrap; gap:2px 10px; } .branch-worktree code { overflow-wrap:anywhere; }
+.branch-worktree [data-merge=merged] { color:var(--pass); } .branch-worktree [data-merge=conflict] { color:var(--fail); }
+.branch-check { margin-top:10px; } .branch-check > summary { cursor:pointer; font-weight:600; padding:4px 0; }
 /* An account of one project has no personal agent, so its chat stays beside the page. */
 @media (min-width:1200px) { body:is([data-project-account],.chat-beside) {
   .delivery-layout.proj { display:grid !important; grid-template-columns:minmax(0,1fr) clamp(340px,var(--chatw,42%),calc(100% - 400px)) !important; grid-template-rows:minmax(0,1fr); }

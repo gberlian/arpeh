@@ -33,7 +33,7 @@ Each item has one page without tabs. Sections and links appear only when there i
 | On the right | The open document | The details of a change |
 | Opens in a window | Documents, decisions, repository, services and files | Its repository, services and files |
 
-A branch is one page too: its own rendered page first, then its name, status, purpose and worktree, the latest output, what the check proves, the check, its own changes, and its runs. Its chat stands beside it. **Skills** is in the project's ⋯ menu.
+A branch is one page too: its name, state, purpose and worktree with its merge status, then its check, then its own rendered page, then its own changes. The check is folded unless it fails; it holds what a pass shows, the latest output, the command and the runs. The chat stands to the right. **Skills** is in the project's ⋯ menu.
 
 A workspace and a project have no chat beside them, so a document or the details of a change opens there. Its edge can be dragged, and the browser remembers the width. **Expand** lets it fill the page: a document of a project's repository then opens as its own page with its agent's log, and any other document gets an address of its own. On a branch, or where the page has less than 860 pixels, it opens in a window over the page. Unsaved words are never dropped without asking:
 
@@ -442,6 +442,12 @@ The page is loaded again only when its file changed, not when a check or a reply
 
 ![[../../board/src/client/workspace-legacy.tsx#branchBody]]
 
+The merge status beside the worktree is read from Git, again every ten seconds while the branch is open:
+
+![[../../board/src/branch-merge.ts#mergeState]]
+
+![[../../board/src/branch-merge.ts#branchMerges]]
+
 The chat stands beside the page where both fit. Otherwise the messages stand under the page, newest first, and the message box stays at the bottom of the window:
 
 ![[../../board/src/client/workspace-legacy.tsx#branchOpen]]
@@ -641,6 +647,20 @@ What a command leaves running is named to the agent and ends with the reply, als
 A reply that continues after a restart is told which commands were open and whether memory had run out.
 
 ![[../../board/src/harness/command-guard.ts#openCommandsNote]]
+
+## Context and cache between turns
+
+Each chat has one context file: its working memory, a summary of earlier turns and a record of each turn. The model's provider reuses a request only up to its first difference, so what changes between turns stands after that file:
+
+![[../../board/src/harness/opening-blocks.ts#withFacts]]
+
+For Claude Code the file is sent in blocks and its end is marked for the cache, for one hour. A checkpoint, or folding old turns, changes the file itself, so the next turn stores it anew.
+
+![[../../board/src/harness/opening-blocks.ts#openingBlocks]]
+
+Claude Code's own snapshot of the folder's Git status is switched off, because every changed file made the whole context count as new:
+
+![[../../board/src/harness/claude-code.ts#runClaudeCode]]
 
 ## Shortening a long turn
 

@@ -217,7 +217,14 @@ test("manual projects keep their expectations and delivered snapshots when the p
       " · Branch: apetown-chat/" + id + " · Checkout: ",
     );
     expect(context.request.added).toEqual([]);
-    expect(context.system).toContain(deliveryContext(root, ray, id));
+    expect(context.facts).toContain(deliveryContext(root, ray, id));
+    // What changes between turns stands after the context file, so the cache keeps what is before it.
+    expect(context.system).not.toContain("## Workspace board");
+    expect(context.raw.messages[0]?.content).toContain(
+      context.context.trim() +
+        "\n\n# The project now (from the board)\n\n" +
+        context.facts,
+    );
     expect(context.raw.system).toBe(context.system);
     expect(
       context.raw.tools.find((tool) => tool.name === "task_check")?.parameters
@@ -232,11 +239,11 @@ test("manual projects keep their expectations and delivered snapshots when the p
     expect(context.toolList.map((tool) => tool.name)).not.toContain(
       "project_checkout",
     );
-    expect(context.system).toContain("Link check");
+    expect(context.facts).toContain("Link check");
     expect(context.toolList.map((tool) => tool.name)).not.toContain(
       "publish_artifact",
     );
-    expect(context.system).toContain("Requirement records (<task ID>.json)");
+    expect(context.facts).toContain("Requirement records (<task ID>.json)");
     expect(context.toolList.map((tool) => tool.name)).not.toContain(
       "plan_task",
     );
@@ -267,7 +274,7 @@ test("manual projects keep their expectations and delivered snapshots when the p
       previewSource: "file:" + file.id,
     });
     expect(listArtifacts(root, ray, id)).toHaveLength(2);
-    expect((await projectChatContext(root, ray, id)).system).toContain(
+    expect((await projectChatContext(root, ray, id)).facts).toContain(
       "Orient new members",
     );
 
@@ -279,7 +286,7 @@ test("manual projects keep their expectations and delivered snapshots when the p
       script: 'echo "FAIL: opening time is missing"; exit 1',
     }));
     const liveContext = await projectChatContext(root, ray, chat.id);
-    expect(liveContext.system).toContain(
+    expect(liveContext.facts).toContain(
       "Does not work " + task.id + " Include the club opening time",
     );
     expect(liveContext.toolList.map((tool) => tool.name)).toContain(
@@ -320,7 +327,7 @@ test("manual projects keep their expectations and delivered snapshots when the p
       [ray],
       true,
     );
-    expect((await projectChatContext(root, ray, id)).system).toContain(
+    expect((await projectChatContext(root, ray, id)).facts).toContain(
       "Status page: workspace repository .apetown/results/" +
         id +
         "/index.tsx (the project repository Result is a legacy fallback)\nApp service 127.0.0.1:47758: http://127.0.0.1:47758/",

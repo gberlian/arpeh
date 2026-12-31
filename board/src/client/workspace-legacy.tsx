@@ -15775,8 +15775,8 @@ export async function mountWorkspaceLegacy({
     if (!reopen) showPanel();
   }
   /** Owner 26 Dec: beside a card's chat its page shows the script and the result of its runs. */
-  /** Owner 31 Dec: a branch has its own rendered page. It stands above the purpose and the check and is loaded again only
-   * when its file changed, not when a check or a reply is drawn. Returns the place for the rest. */
+  /** Owner 31 Dec: a branch has its own rendered page on the left, with its check above it. The page is loaded again only
+   * when its file changed, not when a check or a reply is drawn. Returns the place above it. */
   function branchBody(task) {
     let body = projectDetails.querySelector(":scope > .branch-body");
     if (body?.dataset.branch !== task.id) {
@@ -15785,9 +15785,11 @@ export async function mountWorkspaceLegacy({
       body = document.createElement("div");
       body.className = "branch-body";
       body.dataset.branch = task.id;
-      projectDetails.replaceChildren(top, body);
+      const more = document.createElement("div");
+      more.className = "branch-more";
+      projectDetails.replaceChildren(body, top, more);
     }
-    const host = body.previousElementSibling,
+    const host = body.nextElementSibling,
       version = String(task.page || "");
     if (access || host.dataset.version === version) return body;
     host.dataset.version = version;
@@ -15830,7 +15832,41 @@ export async function mountWorkspaceLegacy({
     });
     return body;
   }
+  /** How the open branch is merged or not, read again every ten seconds while it is open. */
+  const branchMerge = new Map();
+  async function loadMerge(task) {
+    const kept = branchMerge.get(task.id);
+    if (
+      access ||
+      kept?.reading ||
+      Date.now() - (kept?.at || 0) < 9000 ||
+      !cardTopic(task.id)?.branch
+    )
+      return;
+    branchMerge.set(task.id, { ...kept, reading: true });
+    let now = kept?.now;
+    try {
+      const response = await fetch(
+        deliveryUrl +
+          "/" +
+          task.project +
+          "/topics?card=" +
+          encodeURIComponent(task.id),
+        { cache: "no-store", signal: AbortSignal.timeout(15000) },
+      );
+      if (response.ok) now = (await response.json()).branches[0];
+    } catch {}
+    branchMerge.set(task.id, { at: Date.now(), now });
+    const open = branchOpen() && openTask();
+    if (open && open.id === task.id && !projectDetails.hidden)
+      drawCheckTab(open);
+  }
+  setInterval(() => {
+    const task = !document.hidden && branchOpen() && openTask();
+    if (task) void loadMerge(task);
+  }, 10000);
   function drawCheckTab(task) {
+    void loadMerge(task);
     if (checkSession?.boardTask !== task.id)
       checkSession = { boardTask: task.id, project: task.project };
     if (checkSession.editing || checkSession.checking) return;
@@ -15838,13 +15874,21 @@ export async function mountWorkspaceLegacy({
     const own = JSON.stringify(
       keptReplies.get(task.project + ":" + task.id)?.replies ?? [],
     );
+    const merge = branchMerge.get(task.id)?.now?.line;
     if (
       checkSession.signature !== cardSignature(task) ||
       checkSession.own !== own ||
+      checkSession.merge !== merge ||
       !projectDetails.querySelector(".task-detail")
     ) {
       checkSession.own = own;
-      drawTask(task, branchBody(task), checkSession);
+      checkSession.merge = merge;
+      const body = branchBody(task);
+      drawTask(task, body, checkSession);
+      replaceScrollNodes(
+        body.parentElement.querySelector(":scope > .branch-more"),
+        ...ownNodes(task),
+      );
     }
     const now = projectDetails.querySelector(".project-working"),
       [fresh] = tradNodes(workingNode({ id: task.project }, task.id));
@@ -16007,6 +16051,26 @@ export async function mountWorkspaceLegacy({
           { "data-brief-task": task.id, "data-brief-project": task.project },
         ),
       words = brief("Edit task", "title", task.text);
+    const merge = branchMerge.get(task.id)?.now,
+      columns = (
+        root === pbody
+          ? [scriptColumn, outputColumn]
+          : [outputColumn, scriptColumn]
+      ).filter(Boolean);
+    // What the check is and what it found.
+    const evidence = [
+      columns.length ? (
+        <div key="grid" class="check-grid">
+          {columns}
+        </div>
+      ) : null,
+      runs.length > 1 ? <h3 key="runs-title">Runs</h3> : null,
+      runs.length > 1 ? (
+        <div key="runs" class="check-runs">
+          {runRowNodes(runs, session.run)}
+        </div>
+      ) : null,
+    ].filter(Boolean);
     replaceScrollNodes(
       root,
       <div class="pcard task-detail">
@@ -16043,17 +16107,16 @@ export async function mountWorkspaceLegacy({
           <p key="worktree" class="mute branch-worktree">
             <span>Worktree</span>{" "}
             <code data-no-translate="">{cardTopic(task.id).branch}</code>
+            {merge ? (
+              <strong key="merge" data-merge={merge.state}>
+                {merge.line}
+              </strong>
+            ) : null}
           </p>
         ) : null}
         {task.details ? (
           <p key="details" class="task-details">
             {String(task.details)}
-          </p>
-        ) : null}
-        {root !== pbody && task.script && task.proves ? (
-          <p key="proves" class="check-proves">
-            <strong>What a pass shows </strong>
-            {String(task.proves)}
           </p>
         ) : null}
         {stateLane === "unbuilt" && task.plan ? (
@@ -16089,28 +16152,32 @@ export async function mountWorkspaceLegacy({
             : errorLine(task.error)}
         </output>
         {needsDetail}
-        {scriptColumn || outputColumn ? (
-          <div key="grid" class="check-grid">
-            {(root === pbody
-              ? [scriptColumn, outputColumn]
-              : [outputColumn]
-            ).filter(Boolean)}
-          </div>
-        ) : null}
-        {root === pbody ? null : ownNodes(task)}
-        {root !== pbody && scriptColumn ? (
-          <div key="command" class="check-grid">
-            {scriptColumn}
-          </div>
-        ) : null}
-        {runs.length > 1 ? <h3 key="runs-title">Runs</h3> : null}
-        {runs.length > 1 ? (
-          <div key="runs" class="check-runs">
-            {runRowNodes(runs, session.run)}
-          </div>
+        {root === pbody ? (
+          evidence
+        ) : evidence.length ? (
+          // Folded, so the page of the branch stays in sight; a check that fails says why at once.
+          <details
+            key="check"
+            class="branch-check"
+            open={(session.open ?? stateLane === "failing") ? true : undefined}
+          >
+            <summary>Check</summary>
+            {task.script && task.proves ? (
+              <p key="proves" class="check-proves">
+                <strong>What a pass shows </strong>
+                {String(task.proves)}
+              </p>
+            ) : null}
+            {evidence}
+          </details>
         ) : null}
       </div>,
     );
+    root
+      .querySelector(".branch-check > summary")
+      ?.addEventListener("click", (e) => {
+        session.open = !e.currentTarget.parentElement.open;
+      });
     root
       .querySelector("[data-discuss-card]")
       ?.addEventListener("click", (e) => {

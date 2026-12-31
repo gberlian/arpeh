@@ -562,7 +562,7 @@ export const PLAIN_REPLY_LINE =
   "Reply in the owner's terms: what they will see, what you verified and what is still open. Leave out file, function and field names and system tools unless the owner asks how it works, and explain in a few words any term the owner has not used. Describe what the product does now, never the old code you found on the way.";
 
 export const CONTEXT_LINE =
-  "Your context file opens the user message: your working memory (after the card's brief, for a card's chat), a summary of earlier turns and a record of each previous turn (tools, durations, output sizes, tokens); the new message follows. Use checkpoint to rewrite your working memory or compact old turn records (from your next turn). A runtime meter after tool results reports this turn's usage.";
+  "Your context file opens the user message: your working memory (after the card's brief, for a card's chat), a summary of earlier turns and a record of each previous turn (tools, durations, output sizes, tokens). For a project, the board as it is now follows under The project now, then the new message. Use checkpoint to rewrite your working memory or compact old turn records (from your next turn). A runtime meter after tool results reports this turn's usage.";
 
 /** Owner 7 Dec: where the agent works (workspace, project, repository, branch, checkout) is a fact about its setup, so it
  * belongs in the system text, not at the top of the context file (which now opens with the conversation memory). */
@@ -617,17 +617,20 @@ function topicItem(item?: ItemRef) {
 
 /** Owner 26 Dec: a chat about a requirement card carries that card as it is now in every request. */
 function topicCard(root: string, ray: string, project: string, id?: string) {
-  if (!id) return "";
+  if (!id) return { rules: "", now: "" };
   const task = boardTasks(root, ray, project, true).find(
     (item) => item.id === id,
   );
   if (!task)
-    return "This chat was about a requirement card that is no longer on the board.";
+    return {
+      rules: "",
+      now: "This chat was about a requirement card that is no longer on the board.",
+    };
   const cut = (text: string, most: number) =>
     text.length > most ? text.slice(0, most) + "…" : text;
   const run = task.verdict;
-  return [
-    "You are a branch agent of this project. Your branch has its own purpose, its own requirement check, its own page (a .tsx artifact), its own chat and its own worktree, which is your checkout. The purpose and the check are shown here as they are now. Build and improve what the purpose says, keep its words and check true to what the owner decided, and add no second card for it. People discuss the branch with you here; a turn also starts from the button on the branch or from a request their personal agent or another agent passes on.",
+  const rules = [
+    "You are a branch agent of this project. Your branch has its own purpose, its own requirement check, its own page (a .tsx artifact), its own chat and its own worktree, which is your checkout. The purpose and the check stand under The project now, as they are now. Build and improve what the purpose says, keep its words and check true to what the owner decided, and add no second card for it. People discuss the branch with you here; a turn also starts from the button on the branch or from a request their personal agent or another agent passes on.",
     "The branch's page is " +
       path.join(
         root,
@@ -640,6 +643,8 @@ function topicCard(root: string, ray: string, project: string, id?: string) {
       ", written in JSX like the project's Result and shown at the top of the branch. It shows the feature, metric or experiment itself: the thing working, its real measurements or its variants side by side, read live where it can be (the project's status is fetch(\"../../../../status\") from there). It never repeats the purpose, the check or the chat, which stand under it. When it is missing, make it in the turn in which there is first something real to show, and bring it up to date in every turn that changes what it shows. Fetch it from the board at preview/" +
       branchPage(task.id) +
       " to see that it compiles, and commit only that file in the workspace repository.",
+  ].join("\n");
+  const now = [
     `Card ${task.id} (${laneTitle(taskLane(task))}): ${task.name ? task.name + ": " : ""}${task.text}`,
     task.details ? "Details: " + task.details : "",
     task.script
@@ -656,6 +661,7 @@ function topicCard(root: string, ray: string, project: string, id?: string) {
   ]
     .filter(Boolean)
     .join("\n");
+  return { rules, now };
 }
 
 export function projectChatPrompt(
@@ -667,7 +673,7 @@ export function projectChatPrompt(
   ownerAccess = false,
 ) {
   const all = HarnessTools() as FragmentNode;
-  if (isPersonal(root)) return personalAgentPrompt(all);
+  if (isPersonal(root)) return { ...personalAgentPrompt(all), facts: "" };
   if (chat.workspace)
     return workspaceAgentPrompt(
       ray,
@@ -714,12 +720,13 @@ export function projectChatPrompt(
       checkSaveTool(),
     );
   if (projectId) {
-    const project = getBoardProject(root, ray, projectId);
+    const project = getBoardProject(root, ray, projectId),
+      card = topicCard(root, ray, projectId, chat.topic?.card);
     const system = [
       "You are this project's Apetown agent. Work from your context file and the owner's new message.",
       "Use bash (run) in your own checkout. Give a test run or a build the time it needs (up to 1800 s, named in reason), everything else 60 s or less. The inbox, cards, checks and decisions the owner asks about are the Apetown board: read them with board_status, not files in the checkout.",
       TOPIC_LINE,
-      topicCard(root, ray, projectId, chat.topic?.card),
+      card.rules,
       topicItem(chat.topic?.item),
       FOLLOW_THROUGH,
       depthLine(true),
@@ -768,6 +775,12 @@ export function projectChatPrompt(
         project: project.title + " (ID " + project.id + ")",
         repository: projectAgentRepository(root, ray, projectId),
       }),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    // What changes between turns stands after the context file, so the cache keeps everything before it.
+    const facts = [
+      card.now,
       deliveryContext(root, ray, projectId),
       projectAgentContext(root, ray, projectId),
       ownerAccess ? remoteServiceHint(ray, projectId) : "",
@@ -777,6 +790,7 @@ export function projectChatPrompt(
       .join("\n\n");
     return {
       system,
+      facts,
       tools: { ...all, children },
       toolList: children.map(({ props }) => ({
         name: props.name,
@@ -805,6 +819,7 @@ export function projectChatPrompt(
   ].join("\n\n");
   return {
     system,
+    facts: "",
     tools: { ...all, children },
     toolList: children.map(({ props }) => ({
       name: props.name,
@@ -1193,6 +1208,7 @@ function workspaceAgentPrompt(
     .join("\n\n");
   return {
     system,
+    facts: "",
     tools: { ...all, children },
     toolList: children.map(({ props }) => ({
       name: props.name,

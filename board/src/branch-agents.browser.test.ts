@@ -85,7 +85,7 @@ test("two branches of a project each have their own page, check, chat and worktr
       page.evaluate(() => {
         const at = (s: string) =>
             document.querySelector(s)!.getBoundingClientRect(),
-          details = at(".task-detail"),
+          details = at(".branch-artifact"),
           log = at("#parallel-log");
         return log.left >= details.right - 1
           ? "beside"
@@ -144,6 +144,16 @@ test("two branches of a project each have their own page, check, chat and worktr
       (frame.contentWindow as any).kept = true;
     });
     await shot("branch");
+    // Its check stands above its page.
+    expect(
+      await page.evaluate(
+        () =>
+          document.querySelector(".task-detail")!.getBoundingClientRect()
+            .bottom <=
+          document.querySelector(".branch-artifact")!.getBoundingClientRect()
+            .top,
+      ),
+    ).toBe(true);
     await say("Which hinge do we use?");
     await page.waitForSelector(".branch-worktree code", { visible: true });
     expect(await layout()).toBe("beside");
@@ -194,6 +204,33 @@ test("two branches of a project each have their own page, check, chat and worktr
     for (const chat of own)
       expect(listed).toContain("branch refs/heads/" + chat.branch);
 
+    // The worktree says how it is merged or not, as Git has it now.
+    const merge = (words: string) =>
+      page.waitForFunction(
+        (words) =>
+          document
+            .querySelector(".branch-worktree [data-merge]")
+            ?.textContent?.includes(words),
+        { timeout: 40000 },
+        words,
+      );
+    await page.click(row(door));
+    await framed("New door page");
+    await merge("Nothing to merge yet");
+    writeFileSync(
+      path.join(
+        chats,
+        own.find((chat) => chat.topic.card === door).id,
+        "checkout/hinge.txt",
+      ),
+      "brass",
+    );
+    await merge("Not merged: 1 uncommitted file");
+    await shot("branch-open");
+    await say("Keep the brass hinge.");
+    await merge("Merged into ");
+    await shot("branch-merged");
+
     // Without room for both, the messages stand under the page and the message box stays in sight.
     for (const [name, width, height] of [
       ["narrow", 1000, 900],
@@ -235,4 +272,4 @@ test("two branches of a project each have their own page, check, chat and worktr
     }
     expect(errors).toEqual([]);
   });
-}, 180000);
+}, 300000);

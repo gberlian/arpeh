@@ -54,6 +54,7 @@ import {
 import { readConfig, usesClaudeCode, type HarnessConfig } from "./provider.ts";
 import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
 import { callClaudeCode } from "./claude-code.ts";
+import { withFacts } from "./opening-blocks.ts";
 import {
   openCardTopic,
   ChatError,
@@ -1305,7 +1306,7 @@ if (import.meta.main) {
           ? await prepareProjectCheckout(root, ray, chat)
           : checkoutPath(root, ray, id);
       if (stop.aborted) throw stop.reason;
-      const { system, tools } = projectChatPrompt(
+      const { system, facts, tools } = projectChatPrompt(
         ray,
         chat,
         checkout,
@@ -1741,7 +1742,7 @@ if (import.meta.main) {
               const prompt = projectChatRequest(
                 system,
                 tools,
-                context,
+                withFacts(context, facts),
                 message,
                 heading,
                 turn,
