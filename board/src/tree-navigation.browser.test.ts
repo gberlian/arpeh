@@ -44,7 +44,7 @@ test("the tree stays put and shows the new destination before a slow workspace a
         const blocked = new Promise<void>((resolve) => {
           w.release = resolve;
         });
-        window.fetch = async (...args) => {
+        w.fetch = async (...args: Parameters<typeof fetch>) => {
           const url = String(args[0]);
           const result = await original(...args);
           if (/\/(?:rays|board\/project)\/side\b/.test(url)) {
