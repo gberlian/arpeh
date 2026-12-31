@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { withTeam } from "./shared-chat-fixture";
+import { openLog, withTeam } from "./shared-chat-fixture";
 import { moveProject } from "./workspace-admin";
 
 // Owner 27 Dec: after a project moved to another workspace, links to its messages still name the old one.
@@ -145,7 +145,7 @@ test(
         await tab.goto(owner + "/board/p/team?project=" + project, {
           waitUntil: "domcontentloaded",
         });
-        await tab.locator("[data-open-list=messages]").click();
+        await openLog(tab);
         const link = "#turn-" + source + " a[data-produced-message]";
         await tab.waitForSelector(link, { visible: true });
         await tab.$eval(link, (e) => e.scrollIntoView({ block: "center" }));

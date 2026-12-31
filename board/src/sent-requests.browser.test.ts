@@ -1,7 +1,7 @@
 // Owner 29 Dec: "since you already scheduled a message what you can do edit it or something?"
 import { expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
-import { showMessages } from "./shared-chat-fixture.ts";
+import { openLog, showMessages } from "./shared-chat-fixture.ts";
 import { requestId, withTwoBoards } from "./two-boards-fixture.ts";
 
 const shots = process.env.SENT_SHOTS;
@@ -49,8 +49,7 @@ test(
       });
       await page.waitForSelector("#parallel-log .ex");
       await showMessages(page, "all");
-      // A project's messages stand behind its Messages link.
-      await page.locator("[data-open-list=messages]").click();
+      await openLog(page);
       await page.waitForSelector("#parallel-log .ex", { visible: true });
       const at = (id: string) => `[data-waiting-turn="${id}"]`,
         line = (id: string) =>

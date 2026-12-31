@@ -2815,13 +2815,15 @@ export async function mountWorkspaceLegacy({
     if (typeof history !== "undefined" && !history.state?.boardModal)
       history.pushState({ ...history.state, boardModal: true }, "");
   }
-  // Owner 31 Dec: a page without a chat has its right side free. Documents, decisions and the details of a change stand there, beside
-  // the page. On a branch, which has its chat there, and on a narrow screen they open in the window over the page.
+  // Owner 31 Dec: the workspace's page has its right side free. Documents, decisions and the details of a change stand there, beside
+  // the page. A project has its history there and a branch its chat, so on them, and on a narrow screen, they open in the window
+  // over the page.
   let dockWanted = false,
     panelFull = false;
   const expandButton = document.createElement("button");
   const dockFits = () =>
     ONE_CHAT &&
+    workspaceView &&
     VIEW === "project" &&
     !itemOpen() &&
     !personalOpen &&
@@ -9801,8 +9803,16 @@ export async function mountWorkspaceLegacy({
       ? project?.cards.find((card) => card.id === at.card)
       : project;
   }
+  /** The page of a project itself, not of one of its branches or documents. */
+  const projectPage = () =>
+    ONE_CHAT &&
+    VIEW === "project" &&
+    !workspaceView &&
+    !!selectedProject &&
+    !selectedCard &&
+    !selectedItem;
   const seenReplies = new Map();
-  /** Replies on screen are no longer new, on every device this person uses. */
+  /** Replies on screen are no longer new, on every device this person uses. A project's page shows what its replies did. */
   function replySeen() {
     const id = activeChat,
       data = activeChatData;
@@ -9811,7 +9821,10 @@ export async function mountWorkspaceLegacy({
       !tree ||
       !id ||
       !data ||
-      !chatOnScreen(id) ||
+      !(
+        chatOnScreen(id) ||
+        (projectPage() && document.visibilityState === "visible")
+      ) ||
       !openRow()?.unread
     )
       return;
@@ -14578,15 +14591,30 @@ export async function mountWorkspaceLegacy({
       };
     });
   }
-  const changedNode = (project) => (
-    <div class="project-changed">
-      {WhatChanged({
-        changes: changesOf(project),
-        open: openChanges,
-        links: producedNode,
-      })}
-    </div>
-  );
+  /** Owner 31 Dec: on a project's page this is its history, the pane on the right of its branches. */
+  const changedNode = (project) => {
+    const part = WhatChanged({
+      changes: changesOf(project),
+      open: openChanges,
+      links: producedNode,
+      all: !!project,
+    });
+    if (!project) return <div class="project-changed">{part}</div>;
+    // The pane keeps its place while the history is read, so the branches do not jump.
+    const reading =
+      !access &&
+      !keptReplies.get(project.id + ":")?.replies &&
+      parallelChats.some((chat) => chat.projectId === project.id);
+    return (
+      <aside
+        class="project-changed project-history"
+        aria-label="What changed"
+        data-reading={reading ? "1" : undefined}
+      >
+        {part}
+      </aside>
+    );
+  };
   function pageLists(project) {
     const projects = project ? [project] : deliveryData?.projects || [],
       documents = projects.reduce(
@@ -14615,23 +14643,14 @@ export async function mountWorkspaceLegacy({
         bad: kind === "services" && down > 0,
       }))
       .concat(
-        ONE_CHAT &&
-          (project
-            ? parallelChats.some(
-                (chat) => chat.projectId === project.id && !chat.topic,
-              )
-            : !!workspaceAgentChat)
+        // Nobody talks to a project any more, only to its branches, so its page has no messages.
+        ONE_CHAT && !project && workspaceAgentChat
           ? [
               {
                 kind: "messages",
                 label: "Messages",
                 note: String(
-                  (project
-                    ? treeList
-                        .find((item) => item.ray === RAY)
-                        ?.projects.find((item) => item.id === project.id)
-                    : treeList.find((item) => item.ray === RAY)
-                  )?.unread || "",
+                  treeList.find((item) => item.ray === RAY)?.unread || "",
                 ),
                 bad: false,
               },
@@ -14818,6 +14837,22 @@ export async function mountWorkspaceLegacy({
         openCommitDiff(commit);
       } else if (e.target.closest?.(".change-row .turn-produced a[href]"))
         openReplyLink(e);
+      else if (projectPage() && !access) {
+        // Everything in a project's history opens over its page.
+        const reply = e.target.closest?.("a.change-reply");
+        if (
+          !reply ||
+          e.button ||
+          e.ctrlKey ||
+          e.metaKey ||
+          e.shiftKey ||
+          e.altKey
+        )
+          return;
+        e.preventDefault();
+        e.stopPropagation();
+        openSentTurn(reply);
+      }
     });
   }
   watchChanges(rpm);
@@ -15010,8 +15045,8 @@ export async function mountWorkspaceLegacy({
           </div>
           {workingNode(project)}
           {access ? previewNode(preview, project) : null}
-          {changedNode(project)}
         </div>
+        {changedNode(project)}
         <div class="project-work">{projectTasksNodes(project)}</div>
       </article>
     ) : data ? (

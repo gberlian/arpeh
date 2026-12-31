@@ -367,6 +367,17 @@ echo '{"type":"result","is_error":false,"result":"answered","structured_output":
   }
 }
 
+/** The log of a project's own chat. The project's page has no link to it; a link to one of its messages still opens it. */
+export async function openLog(tab: import("puppeteer-core").Page) {
+  await tab.waitForSelector(".delivery-project", { visible: true });
+  await tab.evaluate(() => {
+    history.replaceState({ ...history.state, pane: "overview" }, "");
+    history.pushState({ pane: "chat" }, "");
+    dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+  });
+  await tab.waitForSelector("#parallel-log", { visible: true });
+}
+
 /** Chooses Mine ('') or Everyone ('all') in the sidebar settings with real clicks. */
 export async function showMessages(
   tab: import("puppeteer-core").Page,

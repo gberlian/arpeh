@@ -81,7 +81,8 @@ test("What changed folds a long reply and offers Show all only where something i
     };
     const page = await browser.newPage();
     page.setDefaultTimeout(20000);
-    await page.setViewport({ width: 1920, height: 900 });
+    // Low enough that the pane of the history cannot hold all of it.
+    await page.setViewport({ width: 1920, height: 500 });
     const open = async () => {
       await page.goto(owner + "/board/p/team?project=" + project);
       await page.waitForSelector("[data-overview=changed] .change-row", {
@@ -150,8 +151,8 @@ test("What changed folds a long reply and offers Show all only where something i
       });
     }
     expect(listed.all).toBe(true);
-    // The page holds the four newest; the window below holds all six.
-    expect(listed.rows.length).toBe(4);
+    // The history of a project has a pane of its own, so all six are in it.
+    expect(listed.rows.length).toBe(6);
     expect(listed.rows[0]).toEqual({
       commits: ["Fix shelf 1", "Fix shelf 2", "Fix shelf 3"],
       actions: 6,
@@ -180,5 +181,49 @@ test("What changed folds a long reply and offers Show all only where something i
     expect(full.rows[0]!.actions).toBe(9);
     await page.keyboard.press("Escape");
     await page.waitForSelector("#list-window", { hidden: true });
+
+    // Owner 31 Dec: branches as cards on the left, history on the right; a history item opens in a modal, a branch as its page.
+    await page.setViewport({ width: 1440, height: 900 });
+    await open();
+    const sides = await page.evaluate(() => {
+      const box = (s: string) =>
+        document.querySelector(s)!.getBoundingClientRect();
+      return {
+        apart: box(".project-history").left - box(".project-work").right,
+        edge: Math.round(innerWidth - box(".project-history").right),
+        columns: new Set(
+          [...document.querySelectorAll(".board-task-card")].map((e) =>
+            Math.round(e.getBoundingClientRect().left),
+          ),
+        ).size,
+        messages: !!document.querySelector("[data-open-list=messages]"),
+      };
+    });
+    expect(sides.apart).toBeGreaterThanOrEqual(0);
+    expect(sides.edge).toBe(0);
+    expect(sides.columns).toBeGreaterThan(1);
+    expect(sides.messages).toBe(false);
+    for (const [item, shown] of [
+      ["[data-change-commit]", "#panel iframe"],
+      ["a.change-reply", "#panel .trace [data-chapter], #panel .trace pre"],
+    ] as const) {
+      await page.click(".project-history " + item);
+      await page.waitForSelector(shown, { visible: true });
+      expect(
+        await page.evaluate(() => [
+          document.getElementById("panel")!.getAttribute("aria-modal"),
+          document.getElementById("pveil")!.hidden,
+        ]),
+      ).toEqual(["true", false]);
+      await page.click("#pclose");
+      await page.waitForSelector("#panel", { hidden: true });
+    }
+    const card = await page.$eval(
+      ".board-task-card",
+      (e) => (e as HTMLElement).dataset.taskId!,
+    );
+    await page.click(".board-task-card .task-card-title");
+    await page.waitForSelector(".task-detail", { visible: true });
+    expect(new URL(page.url()).searchParams.get("card")).toBe(card);
   });
 }, 90_000);

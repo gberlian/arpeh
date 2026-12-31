@@ -679,13 +679,8 @@ aside.panel:has(.dec-bar) { scroll-padding-bottom:90px; }
   .prow .ago { grid-column:2; grid-row:1; }
   nav.top { padding:10px 16px; }
 }
-/* Owner 17 Dec: the left side scrolls as one page, so every list shows all its cards. Inbox takes the row; Failing and
-   Passing sit side by side when both have cards and the pane is wide enough. */
+/* Owner 17 Dec: the left side scrolls as one page, so every list shows all its cards. */
 .delivery-layout .main-pane { container:mainpane / inline-size; }
-@container mainpane (min-width:640px) {
-  .delivery-layout .project-work:has(.task-lane.failing:not(.empty)):has(.task-lane.passing:not(.empty):not(.folded)) { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .delivery-layout .project-work :is(.task-inbox,.task-lane.turn-failures) { grid-column:1 / -1; }
-}
 `;
 
 export function projectsPage(

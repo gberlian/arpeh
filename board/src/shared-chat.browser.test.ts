@@ -1,4 +1,4 @@
-import { showMessages } from "./shared-chat-fixture.ts";
+import { openLog, showMessages } from "./shared-chat-fixture.ts";
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { withTeam } from "./shared-chat-fixture";
@@ -210,6 +210,10 @@ test(
           els.map((el) => el.textContent),
         );
       for (const kind of ["workspace", "project"]) {
+        const openMessages = () =>
+          kind === "project"
+            ? openLog(tab)
+            : tab.locator("[data-open-list=messages]").click();
         await tab.setViewport({ width: 320, height: 668 });
         await tab.goto(
           origin +
@@ -218,7 +222,7 @@ test(
           { waitUntil: "domcontentloaded" },
         );
         await tab.waitForSelector("#parallel-log .turn-by");
-        await tab.locator("[data-open-list=messages]").click();
+        await openMessages();
         await tab.waitForSelector("#parallel-model:not(:disabled)", {
           visible: true,
         });
@@ -310,7 +314,7 @@ test(
             shown: [".main-pane"],
             overflow: false,
           });
-          await tab.locator("[data-open-list=messages]").click();
+          await openMessages();
         }
         await tab.waitForSelector("#parallel-log .turn-by", { visible: true });
         await showMessages(tab, "all");

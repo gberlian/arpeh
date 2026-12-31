@@ -29,13 +29,17 @@ Each item has one page without tabs. Sections and links appear only when there i
 | Decisions and Documents | A grid of all decisions, with questions that need you first, and a grid of documents | |
 | Working now | The newest line of every running reply | The newest line of its running replies |
 | What changed | What replies in every project did | What its replies did, with their commits |
-| Below | Projects | Branches |
-| On the right | The selected decision or document | The details of a change |
-| Opens in a window | Documents, decisions, repository, services and files | Its repository, services and files |
+| Below | Projects | Branches, as cards; a click opens the branch |
+| On the right | The selected decision or document | What changed: its newest 40 replies that did something |
+| Opens in a window | Documents, decisions, repository, services and files | Each item of What changed, its repository, services and files |
 
 A branch is one page too. On top stand its name, state and buttons, then its purpose, then a row with **Check**, **Changes**, its merge status, **Copy reference**, **Open in new tab** and **Delete**. Its artifact takes the rest of the page. **Check** opens what a pass shows, the latest output, the command and the runs; **Changes** opens what its replies did. One of them is open at a time. A purpose longer than two lines has **Show all**. The chat stands to the right. **Skills** is in the project's ⋯ menu.
 
-A workspace and a project have no chat beside them, so a decision, a document or the details of a change open there. Its edge can be dragged, and the browser remembers the width. **Expand** lets it fill the page: a document of a project's repository then opens as its own page with its agent's log, and any other document gets an address of its own. On a branch, or where the page has less than 860 pixels, it opens in a window over the page. Unsaved words are never dropped without asking:
+A project has its branches on the left and What changed on the right, each scrolling on its own. Where the page has less than 720 pixels, What changed stands above the branches:
+
+![[../../board/src/client/workspace-legacy.tsx#changedNode]]
+
+A workspace has no chat beside it, so a decision, a document or the details of a change open there. Its edge can be dragged, and the browser remembers the width. **Expand** lets it fill the page: a document of a project's repository then opens as its own page with its agent's log, and any other document gets an address of its own. On a project or a branch, or where the page has less than 860 pixels, it opens in a window over the page. Unsaved words are never dropped without asking:
 
 ![[../../board/src/client/workspace-legacy.tsx#paintDock]]
 
@@ -75,7 +79,7 @@ Who is working and what changed:
 
 ![[../../board/src/harness/project-chats.ts#projectReplies]]
 
-What changed lists only replies that brought commits or have links under them in the chat; merge commits are left out. The page holds the four newest and the window all of them. A row shows three commit messages and six links and folds the rest:
+What changed lists only replies that brought commits or have links under them in the chat; merge commits are left out. A workspace's or a branch's page holds the four newest and the window all of them; a project's pane holds all of them. A row shows three commit messages and six links and folds the rest:
 
 ![[../../board/src/client/overview-parts.tsx#changeRow]]
 
@@ -524,7 +528,7 @@ The page of a document is drawn again when its file changed, but not while someo
 
 ## Chats of a project and its cards
 
-A project row opens its overview. **Messages** opens its earlier messages. A branch opens its own page with its chat. The index retains older chats for links and read marks without giving them sidebar rows.
+A project row opens its page, which marks its replies as read. The page has no messages: people talk to its branches. A branch opens its own page with its chat. The index retains older chats for links and read marks without giving them sidebar rows.
 
 ![[../../board/src/board-tree.ts#otherChats]]
 
@@ -1121,7 +1125,7 @@ Every open page of a workspace reads its shared theme every 4 s, and when it com
 
 ## Shared chats and models
 
-A person writes to their personal agent and in the chat of a branch. The other pages have no message box, and no page has tabs. A project's page shows its purpose, its links and what changed; its earlier chat opens from **Messages** among the links. A document of a project's repository is one page with its agent's log under it, the newest turn first.
+A person writes to their personal agent and in the chat of a branch. The other pages have no message box, and no page has tabs. A project's page shows its purpose, its links, its branches and what changed. A document of a project's repository is one page with its agent's log under it, the newest turn first.
 
 A login limited to one project has no personal agent. It keeps the chat and the tabs, and both panes stand side by side from 1200 px:
 
@@ -1133,7 +1137,7 @@ A login limited to one project has no personal agent. It keeps the chat and the 
 
 ### Messages under a project
 
-Open **Messages** on the project page for its history. **Open** beside a message in a log and a `#turn-` link both open its conversation, oldest first. A link to a follow-up opens the same conversation and highlights that exchange.
+A project page has no link to its earlier messages. **Open** beside a message in a log and a `#turn-` link both open its conversation, oldest first. A link to a follow-up opens the same conversation and highlights that exchange.
 
 ![[../../board/src/harness/project-chats.ts#newestMessages]]
 

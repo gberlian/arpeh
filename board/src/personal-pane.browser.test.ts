@@ -138,7 +138,7 @@ test("the personal agent stays in the bottom right corner while the page under i
           return [e.textContent, !!top && e.contains(top)];
         }),
       );
-      expect(links.length).toBeGreaterThan(1);
+      expect(links.length).toBeGreaterThan(0);
       // However many links a project has, their row ends where the window begins.
       expect(
         await page.evaluate(() => {

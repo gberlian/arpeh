@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "bun:test";
 import type { Page } from "puppeteer-core";
-import { showMessages, withTeam } from "./shared-chat-fixture.ts";
+import { openLog, showMessages, withTeam } from "./shared-chat-fixture.ts";
 
 const chat = randomUUID(),
   turn = randomUUID(),
@@ -49,7 +49,7 @@ test("replies of another chat stand in a message, from the saved words and only 
       page.setDefaultTimeout(15000);
       await page.setViewport({ width: 1440, height: 900 });
       await page.goto(owner + "/board/p/team?project=" + project);
-      await page.locator("[data-open-list=messages]").click();
+      await openLog(page);
       await page.waitForFunction(
         () =>
           document.querySelectorAll(".reply-embed .doc-embed-name b").length ===
@@ -139,7 +139,7 @@ test("replies of another chat stand in a message, from the saved words and only 
       hers.setDefaultTimeout(15000);
       await hers.setViewport({ width: 1440, height: 900 });
       await hers.goto(origin + "/board/p/team?project=" + project);
-      await hers.locator("[data-open-list=messages]").click();
+      await openLog(hers);
       await hers.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
       await showMessages(hers, "all");
       await hers.waitForFunction(

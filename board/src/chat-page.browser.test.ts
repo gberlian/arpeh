@@ -8,6 +8,7 @@ import { projectPage, projectsPage } from "./projects-page.ts";
 
 import { buildBoardClients } from "./client-entry.ts";
 import { messageBox } from "./personal-agent-fixture.ts";
+import { openLog } from "./shared-chat-fixture.ts";
 import { readingHtml } from "./doc-book.ts";
 const clientBundles = buildBoardClients();
 
@@ -341,9 +342,9 @@ async function withPage(
   }
 }
 
-/** A project's earlier messages stand behind its Messages link. */
+/** The log of the project's own chat; its page has no link to it. */
 async function openMessages(page: any) {
-  await page.locator("[data-open-list=messages]").click();
+  await openLog(page);
   await page.waitForSelector("#parallel-log .ex", {
     visible: true,
     timeout: 15000,
@@ -1347,7 +1348,7 @@ test("Repo is a tab of its own, Skills opens from the project menu and Settings 
             'Array.from(document.querySelectorAll(".page-facts [data-open-list]")).map(e => e.dataset.openList)',
           )) as string[]
         ).filter((tab) => !["decisions", "files", "services"].includes(tab)),
-      ).toEqual(["code", "messages"]);
+      ).toEqual(["code"]);
       await page.evaluate(
         'document.querySelector("[data-open-list=code]").click()',
       );

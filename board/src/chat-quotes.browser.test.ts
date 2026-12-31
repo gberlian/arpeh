@@ -4,7 +4,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Frame, Page } from "puppeteer-core";
 import { messageBox } from "./personal-agent-fixture.ts";
-import { withTeam } from "./shared-chat-fixture.ts";
+import { openLog, withTeam } from "./shared-chat-fixture.ts";
 
 const REPLY = [
   "Two **plans** fit, see [the guide](https://example.com/guide).",
@@ -118,7 +118,7 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
       if (
         !(await page.$eval("#parallel-log", (e) => e.getClientRects().length))
       )
-        await page.locator("[data-open-list=messages]").click();
+        await openLog(page);
       await page.waitForSelector(REPLY_BODY, { visible: true });
     };
     await messages();

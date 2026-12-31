@@ -301,6 +301,8 @@ export async function handleDeliveryProjects(
         return Response.json(
           {
             replies: await projectReplies(root, ray!, id, card, {
+              // The history of a project has a pane of its own.
+              ...(card ? {} : { limit: 40 }),
               repository: projectCodeRepository(root, ray!, id),
             }),
           },

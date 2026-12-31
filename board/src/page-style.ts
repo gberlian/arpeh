@@ -73,6 +73,22 @@ body:is(.docked,.docked-full) aside.panel h2 { margin-right:250px; }
 .dock-resize:is(:hover,.on) { background:var(--rule); }
 .dock-resize::after { content:""; position:absolute; top:calc(50% - 20px); left:3px; height:40px; width:3px; border-radius:2px; background:var(--mute); opacity:.6; }
 .dock-resize:is(:hover,:focus-visible,.on)::after { background:var(--text); opacity:1; }
+/* Owner 31 Dec: a project has its branches on the left, as cards, and its history in the pane on the right. Where both do not fit, the history stands above the branches. */
+.project-work .task-items:not(:empty) { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr)); gap:9px; }
+.project-work .board-task-card > small { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.project-history { min-width:0; margin-bottom:22px; } .project-history .turn-produced a { max-width:100%; box-sizing:border-box; } .project-history .turn-produced a > small:first-child { flex:none; }
+@container mainpane (min-width:720px) {
+  .delivery-board:has(.project-history:is(:not(:empty),[data-reading])) { max-width:none; padding-block:0; padding-inline-end:0; }
+  .delivery-project:has(.project-history:is(:not(:empty),[data-reading])) { --history:clamp(320px,40cqi,560px); display:grid; grid-template-columns:minmax(0,1fr) var(--history); grid-template-rows:auto 1fr; column-gap:28px; }
+  .delivery-project:has(.project-history:is(:not(:empty),[data-reading])) > .project-history { grid-column:2; grid-row:1 / span 2; position:sticky; top:0; align-self:start; display:flex; flex-direction:column; box-sizing:border-box; height:calc(100dvh - 50px); margin:0; padding:20px 20px 0; border-left:1px solid var(--rule); }
+  .delivery-project:has(.project-history:is(:not(:empty),[data-reading])) > .project-lead { grid-column:1; padding-top:20px; }
+  .delivery-project:has(.project-history:is(:not(:empty),[data-reading])) > .project-work { grid-column:1; padding-bottom:60px; }
+  .project-history > .overview-part { flex:1; min-height:0; display:flex; flex-direction:column; }
+  .project-history .overview-scroll { flex:1; min-height:0; max-height:none; padding-bottom:88px; }
+  .project-history .change-row { grid-template-columns:minmax(0,1fr); }
+  /* The open messenger stands over the history; the links keep clear of what reaches past it. */
+  .board-shell:has(> .personal-pane.open) .delivery-project:has(.project-history:is(:not(:empty),[data-reading])) .page-facts { padding-right:max(0px,calc(392px - var(--history))); }
+}
 /* A list stays open beside the document picked from it. */
 body.docked #list-window { inset:5vh auto auto calc(var(--dock-page) + 16px); width:calc(var(--dock-left) - var(--dock-page) - 32px); margin:0; }
 #list-window .overview-part + .overview-part { margin-top:26px; }

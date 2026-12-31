@@ -33,27 +33,20 @@ test(
       for (const width of [1920, 1000]) {
         await page.setViewport({ width, height: 900 });
         await page.goto(owner + "/board/p/team?project=" + project);
-        await page.waitForSelector("[data-open-list=messages]", {
-          visible: true,
-        });
         await page.waitForSelector("[data-open-list=code]", { visible: true });
         expect(await look()).toEqual([true, false, false, false]);
         const lists = await page.$$eval(".page-facts [data-open-list]", (all) =>
           all.map((e) => (e as HTMLElement).dataset.openList!),
         );
-        for (const list of lists.filter((name) => name !== "messages")) {
+        // Nobody talks to a project, only to its branches.
+        expect(lists).not.toContain("messages");
+        for (const list of lists) {
           await page.click(`[data-open-list=${list}]`);
           await page.waitForSelector("#list-window", { visible: true });
           await page.keyboard.press("Escape");
           await page.waitForSelector("#list-window", { hidden: true });
           expect(await look()).toEqual([true, false, false, false]);
         }
-        await page.click("[data-open-list=messages]");
-        await page.waitForSelector(".main-pane", { hidden: true });
-        expect(await look()).toEqual([false, true, false, false]);
-        await page.evaluate(() => history.back());
-        await page.waitForSelector(".main-pane", { visible: true });
-        expect(await look()).toEqual([true, false, false, false]);
       }
       await Bun.sleep(2500);
     }),
@@ -61,7 +54,7 @@ test(
 );
 
 test(
-  "the tree counts new messages until this person opens the chat",
+  "the tree counts new messages until this person opens the project",
   async () =>
     withTeam(
       async ({ owner, origin, browser, board, project, ann, loginAs }) => {
@@ -110,13 +103,7 @@ test(
         await his.click(
           "a[data-tree=" + JSON.stringify("team/" + project) + "]",
         );
-        // Its page says so until the messages themselves are opened.
-        await his.waitForFunction(() =>
-          document
-            .querySelector("[data-open-list=messages]")
-            ?.textContent!.includes("2"),
-        );
-        await his.locator("[data-open-list=messages]").click();
+        // Its page shows what its replies did, so opening it is enough.
         await his.waitForFunction(
           () => !document.querySelector(".tree-unread"),
         );

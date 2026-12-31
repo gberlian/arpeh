@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import MarkdownIt from "markdown-it";
 import { createChatMarkdown } from "./session-chat-render.ts";
-import { withTeam } from "./shared-chat-fixture.ts";
+import { openLog, withTeam } from "./shared-chat-fixture.ts";
 
 test("a loopback board link works from another device, and one of another local board keeps its port", () => {
   const place = "/board/p/team?project=abc",
@@ -131,7 +131,7 @@ test("a plain click on a board link in a reply opens it in this page, and a Resu
     page.on("pageerror", (e) => errors.push(String(e)));
     await page.setViewport({ width: 1440, height: 900 });
     await page.goto(owner + home);
-    await page.locator("[data-open-list=messages]").click();
+    await openLog(page);
     browser.on("targetcreated", (target) => {
       if (target.type() === "page") tabs.push(target);
     });
