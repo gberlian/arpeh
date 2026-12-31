@@ -40,7 +40,7 @@ function simulate(speech: boolean) {
   };
 }
 
-test("the personal agent fills both panes, follows the sound and keeps the conversation between voice and text", async () => {
+test("the conversation beside notifications follows the sound and keeps the conversation between voice and text", async () => {
   const fish = speechService();
   try {
     await withTeam(

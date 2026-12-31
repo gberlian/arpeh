@@ -56,7 +56,7 @@ const inLink = (order: Placed, name: string) =>
   new URL(order.href, "http://board").searchParams.get(name) ?? "";
 export const projectOf = (order: Placed) => inLink(order, "project");
 
-/** What the personal agent is told once orders ended. Its first line is what the person sees in the conversation. */
+/** What the personal agent is told once orders ended. Its first line is the heading the person sees in Notifications. */
 function report(folder: string, ended: { order: Order; now: RequestState }[]) {
   return [
     "Ended: " + ended.map(({ order }) => order.target).join("; "),

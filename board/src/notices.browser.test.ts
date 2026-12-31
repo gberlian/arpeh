@@ -232,6 +232,13 @@ test("a teammate's name and answer reach the person in their personal agent and 
       expect(await split("#chat-compose")).toBe(true);
       expect(await split("#parallel-log")).toBe(true);
       expect(await unseen(page)).toBe(1);
+      await agent.waitForSelector("#notice-reports .board-event", {
+        visible: true,
+        timeout: 45000,
+      });
+      expect(await agent.$(".chat .board-event")).toBeNull();
+      await says(agent, "#notice-reports", "Ended: Demo");
+      await says(agent, "#parallel-log", "look at the hull");
       await shot(page, "text-1440");
       await agent.click(".notice-all");
       await agent.waitForSelector("dialog.notice-list[open] .notice-row", {

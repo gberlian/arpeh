@@ -73,6 +73,12 @@ export function watchNotices(o: {
     dialog: HTMLDialogElement | undefined,
     latest = "",
     busy = false;
+  // Reports are turns of the personal agent. Keep one copy of their working links and controls,
+  // including when the phone opens the notification list in a dialog.
+  const feed = document.createElement("div");
+  const reports = document.createElement("div");
+  reports.id = "notice-reports";
+  strip.append(feed, reports);
   const opened = new Date().toISOString();
   const soundOn = () => localStorage.getItem(SOUND) === "on";
 
@@ -141,7 +147,7 @@ export function watchNotices(o: {
         </div>
         {unavailable()}
       </>,
-      strip,
+      feed,
     );
     if (dialog) paintAll(dialog);
     paintNews();
@@ -213,6 +219,7 @@ export function watchNotices(o: {
           {items.length ? items.map(row) : <p>Nothing yet.</p>}
         </div>
         {unavailable()}
+        <div class="notice-reports-slot" />
         {people.length ? (
           <fieldset>
             <legend>Tell me about every message of</legend>
@@ -251,11 +258,14 @@ export function watchNotices(o: {
       if (e.target === box) box.close();
     };
     box.onclose = () => {
+      if (box.contains(reports)) strip.append(reports);
       dialog = undefined;
       box.remove();
     };
     dialog = box;
     paintAll(box);
+    if (matchMedia("(max-width:599px)").matches)
+      box.querySelector(".notice-reports-slot")!.append(reports);
     document.body.append(box);
     box.showModal();
   }
@@ -364,7 +374,7 @@ export function watchNotices(o: {
   document.addEventListener("visibilitychange", () => void poll());
   void poll();
   setInterval(poll, EVERY);
-  return { unseen: () => state?.unseen ?? 0, paint };
+  return { unseen: () => state?.unseen ?? 0, paint, reports };
 }
 
 /** Offers the people who can open this chat after an @ in the message box. */

@@ -76,8 +76,19 @@ test("a task reaches a teammate, who accepts, finishes and answers it in the sam
         await agent.waitForSelector(
           "#parallel-model[data-chat]:not(:disabled)",
         );
+        await agent.waitForSelector("#chat-text:not(:disabled)", {
+          visible: true,
+        });
         await agent.type("#chat-text", text);
-        await agent.click("#chat-send");
+        await agent.waitForFunction(
+          (words) =>
+            document
+              .querySelector<HTMLTextAreaElement>("#chat-text")!
+              .value.includes(words),
+          {},
+          text,
+        );
+        await agent.locator("#chat-send:not(:disabled)").click();
         await shows(agent, "#parallel-log", "It is with them now.");
       };
       const kinds = (page: Page) =>

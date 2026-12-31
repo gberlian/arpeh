@@ -37,7 +37,7 @@ body[data-beside] .delivery-layout .chat-compose { width:auto; }
   .personal-pane iframe { flex:1; min-width:0; width:100%; height:100%; border:0; }
   /* The links of a page wrap beside the open window, so none of them is under it. */
   .board-shell:has(> .personal-pane.open) .page-facts { padding-right:400px; }
-  .board-shell.agent-wide > .project-shell.proj { display:none !important; }
+  .board-shell.agent-wide > #project-layout { display:none !important; }
   .agent-wide > .personal-pane { position:static; width:auto; height:auto; min-width:0; min-height:0; border:0; border-radius:0; box-shadow:none; visibility:visible; }
 }
 :is(.personal-head,.voice-screen)[hidden] { display:none !important; }
@@ -93,6 +93,14 @@ body[data-beside] .delivery-layout .chat-compose { width:auto; }
   .personal-view > .chat { min-width:0; }
   .personal-view #notice-open { display:none; }
 }
+#notice-strip > div { flex:none; min-width:0; }
+#notice-strip > div:has(> header) { display:contents; }
+#notice-reports .ex { margin-top:10px; padding:12px; border:1px solid var(--rule); border-radius:7px; background:var(--ink); }
+#notice-reports .agent-turn-activity button[data-chat-turn] { font-size:.85em; text-align:left; white-space:normal; }
+#notice-reports .agent-turn-activity time { white-space:nowrap; }
+#notice-reports .board-event .turn-head, #notice-reports .agent-event small { display:none; }
+#notice-reports .agent-event { background:none; border:0; padding:0; font-weight:600; }
+#notice-strip:has(#notice-reports .ex) .notice-items > p { display:none; }
 #notice-strip header { position:sticky; top:0; z-index:1; display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; padding:12px 0; background:var(--row); }
 #notice-strip h2 { display:flex; align-items:center; gap:8px; margin:0; font-size:1.05em; }
 #notice-strip p { margin:6px 0; color:var(--mute); }

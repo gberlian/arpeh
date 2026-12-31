@@ -11103,6 +11103,22 @@ export async function mountWorkspaceLegacy({
         quotaWait: waiting?.length ? data.quotaWait : undefined,
       };
     }
+    // A report sent when delegated work ends is not a message the person wrote.
+    // Split only the display, after audience filtering. Keep the transcript and the current turn intact.
+    if (personalOpen && notices && data.id === personalChat) {
+      const reports = data.turns.filter((turn) => turn.source === "event");
+      tradRender(
+        <>
+          {reports.reverse().map((turn) => chatTurnNode(data, turn, current))}
+        </>,
+        notices.reports,
+      );
+      if (reports.length)
+        data = {
+          ...data,
+          turns: data.turns.filter((turn) => turn.source !== "event"),
+        };
+    }
     const hiddenResume =
       scope && current?.source === "restart" && !scope.show(current);
     const hiddenWork =
@@ -11189,7 +11205,7 @@ export async function mountWorkspaceLegacy({
             ? messageMissing === openId
               ? "This message is no longer there. It may have been deleted."
               : "Opening the message…"
-            : hasHistory
+            : hasHistory && !personalOpen
               ? "Mine hides messages from others. Choose Everyone in personal settings to see them."
               : data.busy || data.preparing
                 ? "The agent is working…"
@@ -11811,7 +11827,7 @@ export async function mountWorkspaceLegacy({
       " What it changed so far is kept."
     );
   }
-  parallelLog.addEventListener("click", async (event) => {
+  async function continueFromTurn(event) {
     const button = event.target.closest("[data-continue-turn]");
     if (!button || !activeChat) return;
     const out = button.nextElementSibling;
@@ -11847,7 +11863,8 @@ export async function mountWorkspaceLegacy({
       if (out) out.textContent = error.message;
       void loadParallelChat();
     }
-  });
+  }
+  parallelLog.addEventListener("click", continueFromTurn);
   async function deleteChatTurn(turn) {
     if (
       !activeChat ||
@@ -11871,13 +11888,14 @@ export async function mountWorkspaceLegacy({
       return false;
     }
   }
-  parallelLog.addEventListener("click", async (event) => {
+  async function deleteFromTurn(event) {
     const button = event.target.closest("[data-delete-turn]");
     if (!button) return;
     button.disabled = true;
     if (!(await deleteChatTurn(button.dataset.deleteTurn)))
       button.disabled = false;
-  });
+  }
+  parallelLog.addEventListener("click", deleteFromTurn);
   function agentEventHtml(turn) {
     // Owner 7 Dec: a turn cut off by a board restart is continued by itself when the board is back.
     if (turn.source === "restart") {
@@ -20109,6 +20127,17 @@ export async function mountWorkspaceLegacy({
             agentPane?.notices(notices?.unseen() ?? 0);
           },
         });
+  if (notices) {
+    const { reports } = notices;
+    reports.onclick = parallelLog.onclick;
+    reports.addEventListener("click", (event) => {
+      if (event.target.closest("a,button")) reports.closest("dialog")?.close();
+    });
+    reports.addEventListener("click", openReplyLink);
+    reports.addEventListener("click", openShownReply);
+    reports.addEventListener("click", continueFromTurn);
+    reports.addEventListener("click", deleteFromTurn);
+  }
   // The personal conversation is private: a name in it calls that teammate once the message is passed on to a chat.
   if (notices)
     mountMentions(chatBox.lines, chatText, () =>
@@ -20443,7 +20472,14 @@ export async function mountWorkspaceLegacy({
     );
   }
   mountQuoteButton(
-    [parallelLog, projectDetails, pbody, listBody, rpm],
+    [
+      parallelLog,
+      projectDetails,
+      pbody,
+      listBody,
+      rpm,
+      notices?.reports,
+    ].filter(Boolean),
     (area) =>
       // Inside the personal agent only its own messages can be selected. They stay in this chat.
       ONE_CHAT && !personalOpen

@@ -264,7 +264,7 @@ When none fits, the order makes a new requirement. One that repeats an existing 
 
 ![[../../board/src/harness/card-messages.ts#cardFor]]
 
-Every order it passed on is remembered in the person's private folder. Every 15 seconds the board looks which of them ended and gives those to the personal agent, which reports them in the conversation. While it is answering, they wait and share one report:
+Every order it passed on is remembered in the person's private folder. Every 15 seconds the board looks which of them ended and gives those to the personal agent, which reports them under Notifications, separate from the conversation. While it is answering, they wait and share one report:
 
 ![[../../board/src/harness/orders.ts#followOrders]]
 
@@ -368,7 +368,7 @@ A notification that comes while the window is closed stands above the button unt
 
 ![[../../board/src/client/notices.tsx#watchNotices]]
 
-The button above **Find**, the arrows or the bell in the window open the full personal agent. The tree stays on the left, new notifications scroll in the middle and the conversation stays on the right. **All notifications** opens earlier items and notification settings. On a phone the bell opens this list separately. No notification takes space in the message box or on the voice screen.
+The button above **Find**, the arrows or the bell in the window open the full personal agent. The tree stays on the left, new notifications and reports of finished work scroll in the middle and the conversation stays on the right. **All notifications** opens earlier items and notification settings. On a phone the bell opens this list separately. No notification takes space in the message box or on the voice screen.
 
 ![[../../board/src/personal-screen-client.ts#PERSONAL_SCREEN_CSS]]
 
