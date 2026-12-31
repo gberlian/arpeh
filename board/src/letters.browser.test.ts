@@ -102,10 +102,15 @@ test("a task reaches a teammate, who accepts, finishes and answers it in the sam
         await now.click("#pick-btn");
         await now.waitForSelector("[data-tree-personal]", { visible: true });
         const small = await personalAgent(now, "text");
-        await shows(small, "#notice-strip .notice-row", "Ann gave you a task");
-        await shows(small, "#notice-strip .notice-row", TASK);
+        await small.locator("#notice-open").click();
+        await shows(
+          small,
+          "dialog.notice-list .notice-row",
+          "Ann gave you a task",
+        );
+        await shows(small, "dialog.notice-list .notice-row", TASK);
         await shot(now, "told-390");
-        await small.click("#notice-strip .notice-row");
+        await small.click("dialog.notice-list .notice-row");
         await shows(now, "dialog.letters", TASK);
         await shot(now, "thread-390");
         await press(now, "Accept");

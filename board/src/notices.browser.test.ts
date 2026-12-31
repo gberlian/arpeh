@@ -1,6 +1,6 @@
 // Two people and a third who is not concerned: a name in a message, the count on the button, the notice in the personal agent
 // at both sizes, the way to the message, and a teammate's answer in a followed chat. The model is a stand-in.
-import { messageBox, personalAgent } from "./personal-agent-fixture.ts";
+import { messageBox } from "./personal-agent-fixture.ts";
 import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -137,12 +137,8 @@ test("a teammate's name and answer reach the person in their personal agent and 
       ).toBe("1");
       await shot(phone, "button-390");
       await phone.locator("[data-tree-personal]").click();
-      await step(phone, "notice on the voice screen", () =>
-        phone.waitForSelector("#voice-screen #notice-strip .notice-row", {
-          visible: true,
-        }),
-      );
-      await says(phone, "#notice-strip", "Owner mentioned you");
+      await phone.waitForSelector("#notice-open b", { visible: true });
+      expect(await phone.$(".chat .notice-row")).toBeNull();
       await shot(phone, "voice-390");
       expect(
         await phone.$eval(
@@ -150,13 +146,30 @@ test("a teammate's name and answer reach the person in their personal agent and 
           (e) => e.getBoundingClientRect().bottom <= innerHeight,
         ),
       ).toBe(true);
+      await phone.click("#notice-open");
+      await says(phone, "dialog.notice-list", "Owner mentioned you");
+      await phone.click("dialog.notice-list header button");
       await phone.click("[data-personal-view=text]");
-      await phone.waitForSelector("#chat-compose #notice-strip .notice-row", {
+      await phone.waitForSelector("#chat-text", { visible: true });
+      await phone.type("#chat-text", "draft");
+      await shot(phone, "text-390");
+      await phone.click("#notice-open");
+      await phone.waitForSelector("dialog.notice-list[open] .notice-row", {
         visible: true,
       });
-      await shot(phone, "text-390");
+      await shot(phone, "notices-390");
       expect(await unseen(phone)).toBe(1);
-      await phone.click("#notice-strip .notice-row");
+      await phone.click("dialog.notice-list header button");
+      expect(
+        await phone.$eval(
+          "#chat-text",
+          (e) => (e as HTMLTextAreaElement).value,
+        ),
+      ).toBe("draft");
+      await phone.focus("#chat-text");
+      for (let i = 0; i < 5; i++) await phone.keyboard.press("Backspace");
+      await phone.click("#notice-open");
+      await phone.click("dialog.notice-list .notice-row");
       await reached(phone, "look at the hull");
       expect(await unseen(phone)).toBe(0);
       console.log("told, opened and seen on a phone: ok");
@@ -185,13 +198,40 @@ test("a teammate's name and answer reach the person in their personal agent and 
         "1",
       );
       await shot(page, "news-1440");
-      const agent = await personalAgent(page);
-      await agent.waitForSelector("#voice-screen #notice-strip .notice-row", {
-        visible: true,
-      });
+      const agent = (await messageBox(page)) as unknown as Page;
+      await agent.waitForSelector("#notice-open b", { visible: true });
+      expect(await agent.$(".chat .notice-row")).toBeNull();
+      await shot(page, "corner-1440");
+      await agent.click("#notice-open");
+      await agent.locator("[data-personal-view=voice]").click();
+      await agent.waitForSelector(
+        ".personal-view > #notice-strip .notice-row",
+        {
+          visible: true,
+        },
+      );
+      const split = (selector: string) =>
+        agent.evaluate((selector) => {
+          const box = (s: string) =>
+            document.querySelector(s)!.getBoundingClientRect();
+          const middle = box("#notice-strip"),
+            right = box(selector);
+          return (
+            middle.width > 0 &&
+            middle.left === 0 &&
+            middle.right <= right.left &&
+            right.width > 0 &&
+            right.right <= innerWidth &&
+            !document.querySelector(".chat .notice-row")
+          );
+        }, selector);
+      expect(await split("#voice-screen")).toBe(true);
       await shot(page, "voice-1440");
       await agent.click("[data-personal-view=text]");
       await says(agent, "#notice-strip", " wrote");
+      expect(await split("#chat-compose")).toBe(true);
+      expect(await split("#parallel-log")).toBe(true);
+      expect(await unseen(page)).toBe(1);
       await shot(page, "text-1440");
       await agent.click(".notice-all");
       await agent.waitForSelector("dialog.notice-list[open] .notice-row", {

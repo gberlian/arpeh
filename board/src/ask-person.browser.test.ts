@@ -94,14 +94,15 @@ test("a teammate is asked by the person who wants something, answers in that dis
       await phone.click("#pick-btn");
       await phone.waitForSelector("[data-tree-personal]", { visible: true });
       const small = await personalAgent(phone, "text");
-      await small.waitForSelector("#notice-strip .notice-row", {
+      await small.locator("#notice-open").click();
+      await small.waitForSelector("dialog.notice-list .notice-row", {
         visible: true,
       });
       await shot(phone, "asked-390");
       // The whole question is readable, not only its first line.
       expect(
         await small.$eval(
-          "#notice-strip .notice-row span",
+          "dialog.notice-list .notice-row span",
           (e) =>
             e.scrollWidth <= e.clientWidth + 1 &&
             e.scrollHeight <= e.clientHeight + 1,

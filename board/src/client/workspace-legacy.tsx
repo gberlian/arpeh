@@ -20094,6 +20094,9 @@ export async function mountWorkspaceLegacy({
             FRAMED
               ? window.parent.__arpehPage?.letters(person)
               : openLetters(person),
+          enlarge: FRAMED
+            ? () => window.parent.__arpehPage?.enlarge()
+            : undefined,
           silent: FRAMED,
           post: projectAction,
           talking: () => conversation.on() || !!agentPane?.talking(),

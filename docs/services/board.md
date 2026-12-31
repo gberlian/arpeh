@@ -368,7 +368,11 @@ A notification that comes while the window is closed stands above the button unt
 
 ![[../../board/src/client/notices.tsx#watchNotices]]
 
-The button above **Find**, or the arrows in the window, enlarges it over the page; the tree stays. A page opened from there puts the window back in its corner, still open. On a narrower screen the round button opens it in place of the page. A press made before the page has finished loading is carried out as soon as it has. The address then carries `personal=1`, so Back, Forward and a reload return to it. **Voice** and **Text** only change what is shown, so a running conversation, the draft and the history stay:
+The button above **Find**, the arrows or the bell in the window open the full personal agent. The tree stays on the left, new notifications scroll in the middle and the conversation stays on the right. **All notifications** opens earlier items and notification settings. On a phone the bell opens this list separately. No notification takes space in the message box or on the voice screen.
+
+![[../../board/src/personal-screen-client.ts#PERSONAL_SCREEN_CSS]]
+
+A page opened from there puts the window back in its corner, still open. On a narrower screen the round button opens it in place of the page. A press made before the page has finished loading is carried out as soon as it has. The address then carries `personal=1`, so Back, Forward and a reload return to it. **Voice** and **Text** only change what is shown, so a running conversation, the draft and the history stay:
 
 ![[../../board/src/client/personal-screen.ts#mountPersonalScreen]]
 

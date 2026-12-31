@@ -1,4 +1,4 @@
-/** The personal agent fills both panes: a voice screen, or the text of the same conversation. Changing between them only
+/** The conversation on the right of the notifications: a voice screen, or the text of the same conversation. Changing between them only
  * changes what is shown; the conversation, the draft and the history stay where they are. */
 import type { createConversation } from "./conversation";
 import { mountVoiceShape } from "./voice-shape";
@@ -45,11 +45,7 @@ export function mountPersonalScreen(o: {
       stage.querySelector("canvas")!,
       o.conversation.levels,
     );
-  const borrowed = [
-    o.drafts,
-    o.attach,
-    document.getElementById("notice-strip")!,
-  ].map((element) => {
+  const borrowed = [o.drafts, o.attach].map((element) => {
     const home = document.createComment("");
     element.before(home);
     return { element, home };
@@ -141,7 +137,9 @@ export function mountPersonalScreen(o: {
     for (const { element, home } of borrowed)
       if (voice && element.parentElement !== box) box.append(element);
       else if (!voice && element.parentElement === box) home.after(element);
-    for (const button of head.querySelectorAll<HTMLElement>("button"))
+    for (const button of head.querySelectorAll<HTMLElement>(
+      "[data-personal-view]",
+    ))
       button.setAttribute(
         "aria-pressed",
         String(button.dataset.personalView === view),

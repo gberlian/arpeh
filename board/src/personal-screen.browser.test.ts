@@ -82,6 +82,7 @@ test("the personal agent fills both panes, follows the sound and keeps the conve
             return {
               tree: Math.max(0, Math.round(box("#board-tree").right)),
               left: Math.round(screen.left),
+              notices: Math.round(box("#notice-strip").right),
               right: Math.round(screen.right),
               bottom: Math.round(screen.bottom),
               page: Math.round(box(".main-pane").width),
@@ -118,14 +119,15 @@ test("the personal agent fills both panes, follows the sound and keeps the conve
         const page = await open(owner, 900, 900),
           wide = await layout(page);
         expect(wide).toMatchObject({
-          left: wide.tree,
+          left: wide.notices,
           right: 900,
           bottom: 900,
           page: 0,
           log: 0,
           microphones: 0,
         });
-        expect(wide.shape).toBeGreaterThan(500);
+        expect(wide.notices).toBeGreaterThan(wide.tree);
+        expect(wide.shape).toBeGreaterThan(450);
         expect(await modeNow(page)).toBe("off");
 
         await page.click("#voice-press");
@@ -153,7 +155,7 @@ test("the personal agent fills both panes, follows the sound and keeps the conve
         expect(loudest).toBeGreaterThan(silent * 1.3);
 
         await view(page, "text");
-        expect((await layout(page)).log).toBeGreaterThan(800);
+        expect((await layout(page)).log).toBe(900 - wide.notices);
         expect(await page.$eval("#chat-talk", (e) => e.textContent)).toBe(
           "End talk",
         );
@@ -204,7 +206,7 @@ test("the personal agent fills both panes, follows the sound and keeps the conve
         );
         await page.close();
 
-        // On a computer the button above Find gives the conversation all the room beside the tree.
+        // On a computer the button above Find opens notifications and the conversation beside the tree.
         const large = await browser.newPage();
         large.setDefaultTimeout(15_000);
         await large.setViewport({ width: 1199, height: 900 });
@@ -238,7 +240,7 @@ test("the personal agent fills both panes, follows the sound and keeps the conve
             ".voice-shape canvas",
             (e) => e.getBoundingClientRect().width,
           ),
-        ).toBeGreaterThan(500);
+        ).toBeGreaterThan(450);
         await large.close();
 
         const phone = await open(owner, 390, 844);

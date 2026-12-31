@@ -165,14 +165,15 @@ test(
       await phone.click("#pick-btn");
       await phone.waitForSelector("[data-tree-personal]", { visible: true });
       const small = await personalAgent(phone, "text");
+      await small.locator("#notice-open").click();
       await says(
         small,
         phone,
-        "#notice-strip .notice-row",
+        "dialog.notice-list .notice-row",
         "Owner forwarded you a decision",
       );
       await shot(phone, "told-390");
-      await small.click("#notice-strip .notice-row");
+      await small.click("dialog.notice-list .notice-row");
       await says(phone, phone, "#panel", "Which colour for the hull?");
       await phone.waitForSelector("#card-decision-form input[value=green]");
       await shot(phone, "decision-390");

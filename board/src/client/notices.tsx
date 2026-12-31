@@ -1,5 +1,5 @@
 /** @jsxImportSource tradjs/client */
-/** Notifications in the personal agent: new ones above its message box and on its voice screen, all of them in a window,
+/** Notifications in the personal agent: new ones beside the conversation, all of them in a separate window,
  * and the names offered after an @. */
 import { render } from "tradjs/client";
 import type { Notice, Notices } from "../notice-types.ts";
@@ -44,6 +44,8 @@ const when = (at: string) =>
 
 export function watchNotices(o: {
   openLink(href: string): void;
+  /** Open the full personal agent from the corner window. */
+  enlarge?(): void;
   /** Shown here, but another part of the window already makes the sounds. */
   silent?: boolean;
   openDecision(ray: string, id: string): void;
@@ -61,6 +63,8 @@ export function watchNotices(o: {
   covered?(): boolean;
 }) {
   const strip = document.getElementById("notice-strip")!,
+    bell = document.getElementById("notice-open")!,
+    count = bell.querySelector("b")!,
     menu = document.getElementById("agent-menu"),
     trigger = document.getElementById("agent-menu-trigger");
   let state: Notices | undefined,
@@ -120,15 +124,22 @@ export function watchNotices(o: {
   function paint() {
     if (!state) return;
     const fresh = state.items.filter((n) => !n.seen);
-    strip.hidden = !state.items.length && !state.people.length;
+    const total = state.unseen > 99 ? "99+" : String(state.unseen);
+    bell.hidden = strip.hidden = false;
+    count.hidden = !state.unseen;
+    count.textContent = total;
     render(
       <>
-        {fresh.slice(0, 3).map(row)}
-        <button type="button" class="notice-all" onClick={show}>
-          {fresh.length
-            ? "All notifications · " + state.unseen + " new"
-            : "Notifications"}
-        </button>
+        <header>
+          <h2>Notifications{state.unseen ? <b>{total}</b> : null}</h2>
+          <button type="button" class="notice-all" onClick={show}>
+            All notifications
+          </button>
+        </header>
+        <div class="notice-items">
+          {fresh.length ? fresh.map(row) : <p>No new notifications</p>}
+        </div>
+        {unavailable()}
       </>,
       strip,
     );
@@ -159,6 +170,13 @@ export function watchNotices(o: {
         o.news,
       );
   }
+  const unavailable = () =>
+    state!.away?.length ? (
+      <p>
+        Notifications of this board could not be read now:{" "}
+        <span data-no-translate="">{state!.away.join(", ")}</span>
+      </p>
+    ) : null;
   function paintAll(box: HTMLDialogElement) {
     const { items, people, unseen } = state!;
     render(
@@ -194,12 +212,7 @@ export function watchNotices(o: {
         <div class="notice-items">
           {items.length ? items.map(row) : <p>Nothing yet.</p>}
         </div>
-        {state!.away?.length ? (
-          <p>
-            Notifications of this board could not be read now:{" "}
-            <span data-no-translate="">{state!.away.join(", ")}</span>
-          </p>
-        ) : null}
+        {unavailable()}
         {people.length ? (
           <fieldset>
             <legend>Tell me about every message of</legend>
@@ -313,7 +326,7 @@ export function watchNotices(o: {
       if (r.ok) take(await r.json());
       else if (r.status === 403) {
         state = undefined;
-        strip.hidden = true;
+        bell.hidden = strip.hidden = true;
         if (o.news) o.news.hidden = true;
         dialog?.close();
         o.changed();
@@ -325,6 +338,7 @@ export function watchNotices(o: {
     }
   }
 
+  bell.onclick = () => (o.enlarge ? o.enlarge() : show());
   const follow = document.createElement("button");
   follow.type = "button";
   follow.id = "follow-chat";
