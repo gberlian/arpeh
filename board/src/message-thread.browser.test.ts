@@ -105,8 +105,13 @@ test("the sidebar continues the selected project message, not the last turn", as
           visible: true,
         });
         await a.waitForSelector("[data-following]", { hidden: true });
+        // The open window lies over this part of the page; its button puts it away and brings it back.
+        await p.click("#personal-open");
+        await p.waitForSelector("#personal-pane:not(.open)");
         await p.click("#turn-" + next + " [data-open-message]");
         await p.waitForSelector("[data-message-home]", { visible: true });
+        await p.click("#personal-open");
+        await p.waitForSelector("#personal-pane.open", { visible: true });
         expect(await p.$("#turn-" + old)).toBeNull();
         await a.type("#chat-text", "Already in progress");
         await p.click(row);
