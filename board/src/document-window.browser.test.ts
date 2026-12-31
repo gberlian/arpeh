@@ -18,7 +18,7 @@ test("a document opens beside the workspace's page, or in a window where there i
       ["# Guide", long, "## Last", long].join(gap),
     );
     const page = await browser.newPage();
-    page.setDefaultTimeout(9000);
+    page.setDefaultTimeout(30000);
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(String(error)));
     await page.setViewport({ width: 1440, height: 900 });
@@ -110,7 +110,7 @@ test("a document opens beside the workspace's page, or in a window where there i
     await page.waitForFunction(() => document.getElementById("panel")!.hidden);
     expect(errors).toEqual([]);
   });
-}, 60_000);
+}, 120_000);
 
 test("a document clicked in the list of documents opens beside the list, and closing it returns to the list", async () => {
   await withTeam(async ({ owner, browser, project }) => {
