@@ -117,6 +117,35 @@ test("the personal agent stays in the bottom right corner while the page under i
     await shot("project-1440");
     expect(onProject).toMatchObject(steady);
     expect(onProject.tree + onProject.page).toBe(1440);
+    // Every link of the page can be pressed while the window is open.
+    for (const width of [1000, 1440]) {
+      await page.setViewport({ width, height: 900 });
+      await Bun.sleep(400);
+      const links = await page.$$eval(".page-facts button", (all) =>
+        all.map((e) => {
+          const r = e.getBoundingClientRect(),
+            top = document.elementFromPoint(
+              r.x + r.width / 2,
+              r.y + r.height / 2,
+            );
+          return [e.textContent, !!top && e.contains(top)];
+        }),
+      );
+      expect(links.length).toBeGreaterThan(1);
+      // However many links a project has, their row ends where the window begins.
+      expect(
+        await page.evaluate(() => {
+          const row = document.querySelector(".page-facts")!;
+          return (
+            row.getBoundingClientRect().right -
+            parseFloat(getComputedStyle(row).paddingRight) -
+            document.querySelector("#personal-pane")!.getBoundingClientRect()
+              .left
+          );
+        }),
+      ).toBeLessThanOrEqual(0);
+      expect(links.filter(([, pressable]) => !pressable)).toEqual([]);
+    }
 
     await page.click("a[data-tree=team]");
     await page.waitForFunction(() => !location.search.includes("project="));
