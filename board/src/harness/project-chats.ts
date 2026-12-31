@@ -441,6 +441,40 @@ function noteChanged(dir: string, entry: Changed) {
   if (turn && busy(turn))
     appendFileSync(changedFile(dir, turn.id), JSON.stringify(entry) + "\n");
 }
+/** Owner 31 Dec: documents belong to the workspace. Notes the dated ones this turn wrote in its repository. Other chats
+ * write there at the same time, so one counts only when a step of this turn names it. */
+export function noteWorkspaceDocuments(
+  root: string,
+  ray: string,
+  dir: string,
+  turnId: string,
+  since: number,
+) {
+  const steps = eventFile(dir, turnId);
+  if (!existsSync(steps)) return;
+  const named = readFileSync(steps, "utf8")
+      .split("\n")
+      .filter((line) => line.includes('"kind":"start"'))
+      .join("\n"),
+    files: string[] = [],
+    added: string[] = [];
+  for (const folder of ["docs/reports", "docs/research"])
+    for (const name of entries(path.join(root, ray, folder))) {
+      if (!/^\d{4}-\d{2}-\d{2}-.+\.md$/.test(name) || !named.includes(name))
+        continue;
+      const st = statSync(path.join(root, ray, folder, name), {
+        throwIfNoEntry: false,
+      });
+      if (!st?.isFile() || st.mtimeMs < since) continue;
+      files.push(folder + "/" + name);
+      if (st.birthtimeMs >= since) added.push(folder + "/" + name);
+    }
+  if (files.length)
+    appendFileSync(
+      changedFile(dir, turnId),
+      JSON.stringify({ workspace: true, files, added, deleted: [] }) + "\n",
+    );
+}
 /** Notes the project's Result files written since the turn began. */
 function noteResultChanges(
   root: string,
@@ -4064,8 +4098,11 @@ export async function runProjectChatTurn(
     }
     try {
       const project = getProjectChat(root, ray, id).projectId;
-      if (project)
-        noteResultChanges(root, ray, dir, project, turnId, Date.parse(turn.at));
+      if (project) {
+        const since = Date.parse(turn.at);
+        noteResultChanges(root, ray, dir, project, turnId, since);
+        noteWorkspaceDocuments(root, ray, dir, turnId, since);
+      }
     } catch (error) {
       console.error(
         "Could not note the Result files this turn changed:",

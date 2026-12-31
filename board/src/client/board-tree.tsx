@@ -28,6 +28,8 @@ type Row = {
   /** All of a requirement's words, shown over its short name. */
   full?: string;
   place?: Place;
+  /** A document of the workspace itself, which opens over the page. */
+  doc?: string;
   open?: boolean;
   lane?: TreeCard["lane"];
   working?: boolean;
@@ -122,7 +124,14 @@ export function treeRows(
   const rows: Row[] = [],
     fresh = (key: string, item: { unread?: number }) =>
       key === reading ? 0 : (item.unread ?? 0);
-  for (const { ray, name, working, unread, projects } of list) {
+  for (const {
+    ray,
+    name,
+    working,
+    unread,
+    projects,
+    documents: written = [],
+  } of list) {
     const within = (
         project: string,
         items: (TreeCard | TreeItem | TreeChat | TreeMessage)[],
@@ -130,11 +139,13 @@ export function treeRows(
         sum(
           items.map((item) => fresh([ray, project, item.id].join("/"), item)),
         ),
+      artifacts = (project: TreeProject) =>
+        (project.items ?? []).filter((item) => item.kind === "artifact"),
       whole = (project: TreeProject) =>
         fresh(ray + "/" + project.id, project) +
         within(project.id, [
           ...project.cards,
-          ...(project.items ?? []),
+          ...artifacts(project),
           ...(project.chats ?? []),
         ]);
     const inside = projects
@@ -148,11 +159,9 @@ export function treeRows(
         chats: words
           ? (project.chats ?? []).filter((chat) => hit(chat.title))
           : (project.chats ?? []),
-        items: words
-          ? (project.items ?? []).filter(
-              (item) => hit(item.name) || hit(item.id),
-            )
-          : (project.items ?? []),
+        items: artifacts(project).filter(
+          (item) => !words || hit(item.name) || hit(item.id),
+        ),
         messages: (project.messages ?? []).filter(
           (message) => !words || hit(message.name),
         ),
@@ -167,21 +176,73 @@ export function treeRows(
           hit(project.title) ||
           hit(name),
       );
-    if (words && !hit(name) && !inside.length) continue;
-    const wide = words ? inside.length > 0 : open.has(ray);
+    /** Owner 31 Dec: documents belong to the workspace, not to the project whose repository holds them. */
+    const documents = projects.flatMap((project) =>
+        (project.items ?? [])
+          .filter(
+            (item) =>
+              item.kind === "document" &&
+              (!words || hit(item.name) || hit(item.id)),
+          )
+          .map((item) => ({ project, item })),
+      ),
+      newDocuments = sum(
+        documents.map(({ project, item }) =>
+          fresh([ray, project.id, item.id].join("/"), item),
+        ),
+      );
+    const ownDocuments = written.filter(
+        (doc) => !words || hit(doc.name) || hit(doc.id),
+      ),
+      count = ownDocuments.length + documents.length;
+    if (words && !hit(name) && !inside.length && !count) continue;
+    const wide = words ? inside.length + count > 0 : open.has(ray);
     rows.push({
       key: ray,
       level: 1,
       label: name,
       place: { ray, project: "", card: "" },
-      open: projects.length ? wide : undefined,
+      open: projects.length + count ? wide : undefined,
       working,
       unread:
         fresh(ray, { unread }) +
         sum(projects.map(whole)) -
-        (wide ? sum(inside.map(({ project }) => whole(project))) : 0),
+        (wide ? sum(inside.map(({ project }) => whole(project))) : 0) +
+        (wide ? 0 : newDocuments),
     });
     if (!wide) continue;
+    if (count) {
+      const at = ray + "/documents",
+        shown = !!words || groupOpen(open, at, count);
+      rows.push({
+        key: at,
+        level: 2,
+        label: "Documents " + count,
+        open: shown,
+        working: documents.some(({ item }) => item.working),
+        unread: shown ? 0 : newDocuments,
+      });
+      if (shown)
+        rows.push(
+          ...ownDocuments.map((doc) => ({
+            key: ray + "/" + doc.id,
+            level: 3,
+            label: doc.name,
+            full: doc.id.slice(doc.id.indexOf(":") + 1),
+            place: { ray, project: "", card: "" },
+            doc: doc.id,
+          })),
+          ...documents.map(({ project, item }) => ({
+            key: [ray, project.id, item.id].join("/"),
+            level: 3,
+            label: item.name,
+            full: project.title + ": " + item.id.slice("document:".length),
+            place: { ray, project: project.id, card: "", item: item.id },
+            working: item.working,
+            unread: fresh([ray, project.id, item.id].join("/"), item),
+          })),
+        );
+    }
     for (const { project, cards, chats, items, messages } of inside) {
       const key = ray + "/" + project.id,
         shown = words
@@ -194,7 +255,7 @@ export function treeRows(
         place: { ray, project: project.id, card: "" },
         open:
           project.cards.length +
-          (project.items ?? []).length +
+          artifacts(project).length +
           (project.messages ?? []).length +
           (project.chats?.length ?? 0)
             ? shown
@@ -245,7 +306,7 @@ export function treeRows(
           unread: fresh(key + "/" + chat.id, chat),
         })),
       );
-      /** Under the branches: the project's own pages, documents and conversations. */
+      /** Under the branches: the project's own pages and conversations. Its documents stand under the workspace. */
       const group = (
         name: string,
         label: string,
@@ -267,7 +328,6 @@ export function treeRows(
       };
       for (const [kind, name, label] of [
         ["artifact", "artifacts", "Artifacts"],
-        ["document", "documents", "Documents"],
       ] as const) {
         const own = items.filter((item) => item.kind === kind);
         if (group(name, label, own))
@@ -327,6 +387,8 @@ export function mountTree(options: {
   /** Notifications the person has not seen. */
   notices?: () => number;
   go: (place: Place) => void;
+  /** Opens a document of the workspace itself. */
+  openDocument: (ray: string, ref: string) => void;
   near: (place: Place) => void;
   /** Whether the chat of the open item is on screen. */
   reading: () => boolean;
@@ -397,8 +459,9 @@ export function mountTree(options: {
         )}
         {row.place ? (
           <a
-            href={placeUrl(row.place)}
+            href={placeUrl(row.place, row.doc ? { doc: row.doc } : {})}
             data-tree={row.key}
+            data-tree-doc={row.doc}
             title={row.full ?? row.label}
             aria-current={on ? "page" : undefined}
           >
@@ -541,9 +604,18 @@ export function mountTree(options: {
     const lane = cards?.find((card) => card.id === at.card)?.lane;
     if (lane) open.add(at.ray + "/" + at.project + "/" + lane);
     const kind = at.item?.split(":", 1)[0],
+      home = list.find((item) => item.ray === at.ray),
       count =
-        kind && project?.items?.filter((item) => item.kind === kind).length,
-      group = at.ray + "/" + at.project + "/" + kind + "s";
+        kind === "document"
+          ? (home?.documents?.length ?? 0) +
+            (home?.projects ?? []).flatMap((item) =>
+              (item.items ?? []).filter((one) => one.kind === kind),
+            ).length
+          : kind && project?.items?.filter((item) => item.kind === kind).length,
+      group =
+        kind === "document"
+          ? at.ray + "/documents"
+          : at.ray + "/" + at.project + "/" + kind + "s";
     if (count && !groupOpen(open, group, count) && !open.delete(group))
       open.add(group);
     if (at.turn) open.delete(at.ray + "/" + at.project + "/messages");
@@ -574,7 +646,10 @@ export function mountTree(options: {
       return;
     e.preventDefault();
     if (phone.matches) show(false);
-    options.go(next);
+    const doc = (e.target as Element).closest<HTMLElement>("[data-tree-doc]")
+      ?.dataset.treeDoc;
+    if (doc) options.openDocument(next.ray, doc);
+    else options.go(next);
   });
   // Resting on a row fetches what it opens, so the click itself has nothing to wait for.
   host.addEventListener("pointerover", (e) => {

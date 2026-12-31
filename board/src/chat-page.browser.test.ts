@@ -124,6 +124,15 @@ const FAKE_EVENTS = [
 ];
 
 /** Opens the board page in headless Chrome; with `running`, the open chat looks like a turn in progress. */
+/** Documents stand on the workspace page, not on a project's. */
+async function openWorkspace(page: any) {
+  await page.waitForSelector(".workspace-home-link", { timeout: 20000 });
+  await page.evaluate('document.querySelector(".workspace-home-link").click()');
+  await page.waitForFunction(
+    'document.body.classList.contains("workspace-view")',
+    { timeout: 10000 },
+  );
+}
 async function withPage(
   running: boolean,
   work: (page: any, browser: any, reopen: () => Promise<void>) => Promise<void>,
@@ -1322,7 +1331,7 @@ test("Repo is a tab of its own, Skills opens from the project menu and Settings 
             'Array.from(document.querySelectorAll(".page-facts [data-open-list]")).map(e => e.dataset.openList)',
           )) as string[]
         ).filter((tab) => !["decisions", "files", "services"].includes(tab)),
-      ).toEqual(["documents", "code", "messages"]);
+      ).toEqual(["code", "messages"]);
       await page.evaluate(
         'document.querySelector("[data-open-list=code]").click()',
       );
@@ -1589,6 +1598,7 @@ test("the Add note window imports a chosen file into its fields", async () => {
       ),
     );
     try {
+      await openWorkspace(page);
       await page.waitForSelector("[data-open-list=documents]", {
         timeout: 20000,
       });
@@ -1899,7 +1909,7 @@ test("Context shows shared access rules", async () => {
   }
 }, 20000);
 
-test("the project documents tab sorts by date by default and by size on request", async () => {
+test("the documents of a project sort by date by default and by size on request", async () => {
   // Set before the page opens, so the first project listing already carries the probe sizes.
   intercept = async (r, u) => {
     if (
@@ -1928,6 +1938,7 @@ test("the project documents tab sorts by date by default and by size on request"
   };
   await withPage(false, async (page) => {
     try {
+      await openWorkspace(page);
       await page.waitForSelector("[data-open-list=documents]", {
         timeout: 20000,
       });
@@ -1938,8 +1949,11 @@ test("the project documents tab sorts by date by default and by size on request"
         timeout: 20000,
       });
       const times = () =>
-        page.evaluate(
-          '[...document.querySelectorAll("#project-details .project-document-row time")].map(e => e.textContent)',
+        page.$$eval(
+          '#project-details [data-group-project="' +
+            PROJECT +
+            '"] .project-document-row time',
+          (all: Element[]) => all.map((e) => e.textContent),
         ) as Promise<string[]>;
       const bytes = (text: string) => {
         const m = /([\d.]+) (B|KB|MB)$/.exec(text);

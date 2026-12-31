@@ -50,10 +50,14 @@ export type TreeProject = {
   /** Left out when there are none. */
   chats?: TreeChat[];
 };
+/** A document in the workspace's own repository, by the reference that opens it. */
+export type TreeDocument = { id: string; name: string };
 export type TreeWorkspace = {
   ray: string;
   name: string;
   working?: true;
   unread?: number;
   projects: TreeProject[];
+  /** Absent in a tree from a board of an earlier version. */
+  documents?: TreeDocument[];
 };

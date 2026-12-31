@@ -41,7 +41,11 @@ function starterModel(root: string, ray: string, id: string, host: string) {
   const files = repo
     ? repositoryPreviews(repo)
         .map((file) => file.name)
-        .filter((name) => name !== OUTCOME_PAGE)
+        // Owner 31 Dec: documents belong to the workspace, not to the project.
+        .filter(
+          (name) =>
+            name !== OUTCOME_PAGE && !/[.](md|markdown|txt|csv)$/i.test(name),
+        )
     : [];
   return {
     title: project.title,

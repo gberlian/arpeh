@@ -50,17 +50,6 @@ function Facts({ status }: { status: Status }) {
           ],
         ]
       : []),
-    ...(documents
-      ? [
-          [
-            "Documents",
-            number(documents.count) +
-              " · " +
-              number(documents.words) +
-              " words",
-          ],
-        ]
-      : []),
     ...services.map((service) => [
       service.label || new URL(service.url).host,
       service.status === null

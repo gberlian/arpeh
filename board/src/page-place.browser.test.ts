@@ -5,7 +5,18 @@ import { withTeam } from "./shared-chat-fixture.ts";
 
 // Owner 27 Dec: closing a window returns to the same place, also the first time after an address was opened directly.
 test("closing a question opened from Needs you leaves the page where it was", async () => {
-  await withTeam(async ({ owner, browser, project, board }) => {
+  await withTeam(async ({ owner, browser, project, board, post }) => {
+    // Questions stand on the workspace page; these projects make it long enough to scroll.
+    for (const title of ["Bread", "Cakes", "Coffee", "Garden"])
+      expect(
+        (
+          await post("/projects", {
+            id: crypto.randomUUID(),
+            title,
+            repository: { kind: "new" },
+          })
+        ).status,
+      ).toBe(201);
     for (const title of ["Colour", "Size", "Shape", "Name"])
       askDecision(
         path.dirname(board),
@@ -28,7 +39,7 @@ test("closing a question opened from Needs you leaves the page where it was", as
         localStorage.setItem("apetown-pane:team", "board");
       } catch {}
     });
-    await page.goto(owner + "/board/p/team?project=" + project);
+    await page.goto(owner + "/board/p/team");
     await page.waitForSelector("#rpm [data-overview-decision]", {
       visible: true,
     });

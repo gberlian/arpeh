@@ -30,6 +30,8 @@ test("artifacts and documents open with their own agent's log and no message box
     ])
       // A blocking call here drops the connection to the Chrome that has just started.
       expect(await Bun.spawn(["git", "-C", repo, ...args]).exited).toBe(0);
+    mkdirSync(path.join(root, "team/docs"), { recursive: true });
+    writeFileSync(path.join(root, "team/docs/ovens.md"), "# Ovens compared\n");
     mkdirSync(result, { recursive: true });
     writeFileSync(
       path.join(result, "index.tsx"),
@@ -65,15 +67,22 @@ test("artifacts and documents open with their own agent's log and no message box
       visible: true,
       timeout: 30000,
     });
-    const groups = await page.$$eval(".tree-level-3", (rows) =>
-      rows.map((e) => e.textContent!.replace(/[▾▸]/g, "").trim()),
-    );
+    const folds = (level: number) =>
+      page.$$eval(".tree-level-" + level + " .tree-fold", (rows) =>
+        rows.map((e) => e.textContent!.trim()),
+      );
+    const groups = await folds(3);
+    // Owner 31 Dec: documents belong to the workspace, not to the project.
+    expect(await folds(2)).toEqual(["Documents 2"]);
+    expect(
+      await page.$eval("a[data-tree-doc]", (e) =>
+        e.getAttribute("data-tree-doc"),
+      ),
+    ).toBe("rays:team/docs/ovens.md");
     console.log("tree", JSON.stringify(groups));
-    expect(groups.map((name) => name.split(" ")[0])).toEqual([
-      "Door",
-      "Artifacts",
-      "Documents",
-    ]);
+    // The branch stands right under its project.
+    expect(await page.$(".tree-level-3 " + row(card))).not.toBeNull();
+    expect(groups.map((name) => name.split(" ")[0])).toEqual(["Artifacts"]);
     await shot("project");
 
     await page.click(row("document:docs/plan.md"));

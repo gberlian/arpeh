@@ -12,7 +12,7 @@ A clean installation opens the Welcome to Arpeh project on Home. The example fil
 
 ## The tree and the pane
 
-On the left, one tree lists the workspaces the signed-in person can open, their projects and, in each project, its branches with their status, then its artifacts and documents. More than ten branches in one state are one row until it is opened, and a group of many items starts folded. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its page fills the room beside the tree, and the person's own agent stays in the bottom right corner. People write there and in the chat of a branch; the other pages are for reading, quoting and pressing buttons. The edge of a branch's chat can be dragged, and the browser remembers the width. Up to 900 pixels wide the personal agent opens in place of the page. On a phone the same round button opens it, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
+On the left, one tree lists the workspaces the signed-in person can open, each workspace's documents and projects and, in each project, its branches with their status, then its artifacts. More than ten branches in one state are one row until it is opened, and a group of many items starts folded. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its page fills the room beside the tree, and the person's own agent stays in the bottom right corner. A document of the workspace's own repository opens in a window over the page. People write to their own agent and in the chat of a branch; the other pages are for reading, quoting and pressing buttons. The edge of a branch's chat can be dragged, and the browser remembers the width. Up to 900 pixels wide the personal agent opens in place of the page. On a phone the same round button opens it, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
 
 A requirement has a short name of two to four words, which the tree shows. Its page has the name first and the full words under it. The agent that adds a requirement names it, or the check writer does; a person can change the name on the page. The board names the ones without:
 
@@ -26,13 +26,15 @@ Each item has one page without tabs. Sections and links appear only when there i
 
 | On the page | Workspace | Project |
 |---|---|---|
-| Needs you | Questions of every project | Its questions |
+| Needs you | Questions of every project | |
 | Working now | The newest line of every running reply | The newest line of its running replies |
 | What changed | What replies in every project did | What its replies did, with their commits |
-| Below | Projects | Result, artifacts, documents, branches |
-| Opens in a window | Documents, decisions, repository, services and files of every project | Its own |
+| Below | Projects | Result, artifacts, branches |
+| Opens in a window | Documents, decisions, repository, services and files | Its repository, services and files |
 
-A branch is one page too: its own rendered page first, then its name, status, purpose and worktree, the latest output, what the check proves, the check, its own decisions, changes and documents, and its runs. Its chat stands beside it. **Skills** and **New decision** are in the project's ⋯ menu.
+A branch is one page too: its own rendered page first, then its name, status, purpose and worktree, the latest output, what the check proves, the check, its own changes, and its runs. Its chat stands beside it. **Skills** is in the project's ⋯ menu.
+
+Documents and decisions belong to the workspace. **Add note** and **New decision** stand in its Documents and Decisions windows. A login limited to one project has no workspace page, so it still finds the documents on the project.
 
 A full list opens over the page; closing it returns to the same place:
 
@@ -148,7 +150,7 @@ Whoever writes a check also writes what it proves in plain words. For an older c
 
 ![[../../board/src/client/workspace-legacy.tsx#workspaceGridNode]]
 
-On the workspace view, Decisions and Documents list every project's, grouped under its title. Decisions of no project, or of one that no longer exists, stand under Workspace. The folder path in the top bar is the open project's repository folder (the workspace folder on the workspace view) and opens its Repository window: remote, Pull, Push, branch and commits. Services and People are tabs of workspace Settings. The rows of the project list:
+Decisions and Documents are grouped by the project they are about. Decisions of no project, or of one that no longer exists, and the documents in the workspace's own repository stand under Workspace. The folder path in the top bar is the open project's repository folder (the workspace folder on the workspace view) and opens its Repository window: remote, Pull, Push, branch and commits. Services and People are tabs of workspace Settings. The rows of the project list:
 
 ![[../../board/src/client/page-parts.tsx#ProjectRows]]
 
@@ -1107,6 +1109,12 @@ The menu lists models only. Manage subscriptions in Settings. Existing documents
 ![[../../board/src/harness/document-reply.ts#SHORT_REPLY]]
 
 ![[../../board/src/harness/document-reply.ts#RESULT_DOCUMENT]]
+
+The agent of a project saves such a document in the repository of the workspace:
+
+![[../../board/src/harness/document-reply.ts#workspaceDocuments]]
+
+![[../../board/src/harness/project-chats.ts#noteWorkspaceDocuments]]
 
 A finished reply that is too long or holds a table goes back to its agent once. Nothing is cut off. The personal agent reports the work of the agent that wrote the document.
 

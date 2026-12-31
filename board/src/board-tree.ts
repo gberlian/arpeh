@@ -5,6 +5,7 @@ import { boardTasks } from "./board-tasks.ts";
 import type { TreeChat, TreeWorkspace } from "./board-tree-types.ts";
 import { taskLane } from "./card-lane.ts";
 import { answerBySignature } from "./conditional.ts";
+import { docsList } from "./docs-list.ts";
 import { boardProjects } from "./delivery-projects.ts";
 import {
   LIST_MAX_AGE_MS,
@@ -18,7 +19,7 @@ import {
 import { listProjects } from "./projects.ts";
 import { type ReadMarks, unseen } from "./read-marks.ts";
 
-type Branch = Pick<TreeWorkspace, "working" | "projects"> & {
+type Branch = Pick<TreeWorkspace, "working" | "projects" | "documents"> & {
   /** By row, with an empty name for the workspace: the chat it opens and when that chat's replies ended. */
   replies: Map<string, { chat: string; ended: string[] }>;
 };
@@ -64,6 +65,13 @@ function itemsOf(root: string, ray: string, project: string) {
   }
 }
 
+/** The workspace's own documents. A book is a folder, which only the document page opens. */
+const documentsOf = (root: string, ray: string) =>
+  docsList(root, ray).map((doc) => ({
+    id: (/[.]md$/i.test(doc.path) ? "rays:" : "doc:") + doc.path,
+    name: doc.title,
+  }));
+
 function buildBranch(root: string, ray: string): Branch {
   const chats = listProjectChats(root, ray, true),
     running = chats.filter((chat) => chat.running);
@@ -85,6 +93,7 @@ function buildBranch(root: string, ray: string): Branch {
   return {
     ...light(running.length > 0),
     replies,
+    documents: documentsOf(root, ray),
     projects: boardProjects(root, ray)
       .map((project) => {
         const own = chats.filter((chat) => chat.projectId === project.id);

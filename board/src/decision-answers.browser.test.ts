@@ -512,12 +512,8 @@ test("every answered decision can be answered again, keeps its earlier answers a
     });
 
     for (const [name, url, view] of [
-      [
-        "project",
-        "/board/p/team?project=" + project,
-        { ...desktop, width: 1920 },
-      ],
-      ["workspace", "/board/w/team", phone],
+      ["wide", "/board/p/team", { ...desktop, width: 1920 }],
+      ["phone", "/board/w/team", phone],
     ] as const) {
       await page.setViewport(view);
       await page.goto(owner + url, { waitUntil: "load" });
