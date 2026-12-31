@@ -156,6 +156,15 @@ test("two branches of a project each have their own page, check, chat and worktr
           ];
         }),
       );
+    // While the page loads, the round button moves to its place above the box; it must be there within a second.
+    const staysInTheWay = async () => {
+      let found = await inTheWay();
+      for (let n = 0; n < 10 && found.length; n++) {
+        await Bun.sleep(100);
+        found = await inTheWay();
+      }
+      return found;
+    };
 
     await page.setViewport({ width: 1920, height: 950 });
     await page.goto(owner + "/board/p/team?project=" + project);
@@ -225,7 +234,7 @@ test("two branches of a project each have their own page, check, chat and worktr
         (e) => e.textContent,
       ),
     ).toContain("echo 3 doors open");
-    await page.click("#pbody [data-rerun-board-task]");
+    await page.locator("#pbody [data-rerun-board-task]").click();
     await page.waitForFunction(
       () => document.querySelectorAll("#pbody [data-run-index]").length > 1,
     );
@@ -240,7 +249,7 @@ test("two branches of a project each have their own page, check, chat and worktr
     await page.waitForSelector(".branch-worktree", { visible: true });
     expect(await layout()).toBe("beside");
     await shot("branch-write");
-    expect(await inTheWay()).toEqual([]);
+    expect(await staysInTheWay()).toEqual([]);
     // A reply draws the purpose and check again, not the page.
     expect(
       await page.$eval(
@@ -355,7 +364,7 @@ test("two branches of a project each have their own page, check, chat and worktr
       );
       expect(await layout()).toBe("under");
       await shot(name);
-      expect(await inTheWay()).toEqual([]);
+      expect(await staysInTheWay()).toEqual([]);
       const words = "Is the hinge oiled on a " + name + " screen?";
       await say(words);
       // What was just sent comes into sight above the box.
@@ -376,10 +385,68 @@ test("two branches of a project each have their own page, check, chat and worktr
         {},
         words,
       );
-      expect(await inTheWay()).toEqual([]);
+      expect(await staysInTheWay()).toEqual([]);
       await shot(name + "-chat");
     }
     await page.waitForSelector("#stop-turn", { hidden: true });
+
+    // What a person may do can arrive after they opened the menu or the window: its buttons then appear in place.
+    const late = await browser.newPage();
+    late.setDefaultTimeout(8000);
+    late.on("pageerror", (e) => errors.push(String(e)));
+    await late.setViewport({ width: 1600, height: 950 });
+    await late.evaluateOnNewDocument(`(() => {
+      const real = window.fetch;
+      const gate = new Promise((go) => { window.__rights = go; });
+      window.fetch = async (...a) => {
+        if (String(a[0]?.url ?? a[0]).includes("/api/board/project/")) await gate;
+        return real(...a);
+      };
+    })()`);
+    for (const [open, there, button] of [
+      [
+        ".branch-actions .row-menu > summary",
+        ".branch-head [data-copy-task-ref]",
+        ".branch-head [data-delete-branch]",
+      ],
+      [
+        "[data-open-check]",
+        '#pbody [data-scroll-key="task-script"]',
+        "#pbody [data-rerun-board-task]",
+      ],
+    ] as const) {
+      await late.goto(
+        owner + "/board/p/team?project=" + project + "&card=" + door,
+      );
+      await late.locator(open).click();
+      await late.waitForSelector(there, { visible: true });
+      expect(await late.$(button)).toBeNull();
+      await late.evaluate("window.__rights()");
+      await late.waitForSelector(button, { visible: true });
+    }
+    await late.close();
+
+    // An answer that never comes does not leave the page without its buttons: it asks again.
+    const lost = await browser.newPage();
+    lost.setDefaultTimeout(8000);
+    lost.on("pageerror", (e) => errors.push(String(e)));
+    await lost.setViewport({ width: 1600, height: 950 });
+    await lost.evaluateOnNewDocument(`(() => {
+      const real = window.fetch;
+      let asked = 0;
+      window.fetch = (...a) =>
+        String(a[0]?.url ?? a[0]).includes("/api/board/project/") && !asked++
+          ? new Promise(() => {})
+          : real(...a);
+    })()`);
+    await lost.goto(
+      owner + "/board/p/team?project=" + project + "&card=" + door,
+    );
+    await lost.locator(".branch-actions .row-menu > summary").click();
+    await lost.waitForSelector(".branch-head [data-delete-branch]", {
+      visible: true,
+    });
+    await lost.close();
     expect(errors).toEqual([]);
   });
 }, 300000);

@@ -1278,18 +1278,53 @@ export async function mountWorkspaceLegacy({
   let loadStarted = 0;
   async function load(force) {
     if (access) return;
+    // The first read is never put off: it brings what this person may do.
     if (
       loading ||
-      panelCard ||
-      (!force && (editing() || document.activeElement?.closest("#floor-form")))
+      (P &&
+        (panelCard ||
+          (!force &&
+            (editing() || document.activeElement?.closest("#floor-form")))))
     )
       return;
     loading = true;
     loadStarted = performance.now();
     const visit = workspaceVisit;
     try {
-      const next = await (await fetch(API, { cache: "no-store" })).json();
+      const ask = async () => (await fetch(API, { cache: "no-store" })).json();
+      // The first answer brings what this person may do, and now and then it never comes: then the page asks once more
+      // beside it and takes whichever answers first. A slow answer is never cut off.
+      const next = P
+        ? await ask()
+        : await new Promise((done, failed) => {
+            let open = 2,
+              asked = false;
+            const again = () => {
+              if (asked) return;
+              asked = true;
+              clearTimeout(timer);
+              ask().then(done, lost);
+            };
+            const lost = (error) => {
+              if (--open) again();
+              else failed(error);
+            };
+            const timer = setTimeout(again, 1500);
+            ask().then((answer) => {
+              asked = true;
+              clearTimeout(timer);
+              done(answer);
+            }, lost);
+          });
       if (visit !== workspaceVisit) return;
+      // Also while a menu or a window is open, so its buttons appear there.
+      if (!P && !TASK_BOARD) {
+        P = shelf().board = next;
+        if (window.__arpehMe?.guest) P.editEnabled = false;
+        mayCreate = !!P.editEnabled;
+        const task = branchOpen() && openTask();
+        if (task && !projectDetails.hidden) drawCheckTab(task);
+      }
       const getRows = async (url, key) => {
         try {
           const r = await fetch(url, { cache: "no-store" });
