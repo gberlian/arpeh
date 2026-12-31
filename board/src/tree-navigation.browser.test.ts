@@ -414,5 +414,21 @@ test("only active work and fresh unseen answers appear, and reading one keeps it
     await page.goto(base);
     await page.waitForSelector(row(working));
     expect(await page.$(row(fresh))).toBeNull();
+    // The arrow button stands below the list, so it never covers an unread count.
+    const projects = new URL("/board/projects", page.url()).href;
+    for (const width of [1440, 390]) {
+      await page.setViewport({ width, height: 844 });
+      await page.goto(projects);
+      await page.waitForSelector(".tree-level-2 a");
+      if (width < 901) await page.click("#pick-btn");
+      await page.waitForSelector("#personal-sidebar-toggle", { visible: true });
+      const [list, button] = await page.evaluate(() => [
+        document.querySelector(".tree-list")!.getBoundingClientRect().bottom,
+        document
+          .querySelector("#personal-sidebar-toggle")!
+          .getBoundingClientRect().top,
+      ]);
+      expect(list).toBeLessThanOrEqual(button!);
+    }
   });
 }, 60000);

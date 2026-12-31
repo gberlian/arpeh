@@ -6,6 +6,8 @@ export const TREE_CSS = `
 .board-tree { display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--row); border-right:1px solid var(--rule); font-size:max(14px,calc(14px * var(--font-scale))); }
 .tree-find { flex:none; margin:10px 10px 6px; min-width:0; padding:7px 10px; font:inherit; color:var(--text); background:var(--ink); border:1px solid var(--rule); border-radius:6px; }
 .tree-list { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:2px 6px 16px; }
+/* Without New workspace below it, the list ends above the arrow button, so no unread count is covered. */
+.tree-list:last-child { margin-bottom:44px; }
 .tree-list .mute { margin:10px; }
 .tree-row { display:flex; align-items:center; border-radius:6px; }
 .tree-level-2 { padding-left:14px; } .tree-level-3 { padding-left:30px; }
