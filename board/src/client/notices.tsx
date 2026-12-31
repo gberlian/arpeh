@@ -55,6 +55,10 @@ export function watchNotices(o: {
   /** The open chat as workspace/chat, or nothing. */
   chat(): string;
   changed(): void;
+  /** Where a notification that has just come stands, above the button of the messenger. */
+  news?: HTMLElement | null;
+  /** The messenger is open and shows its notifications itself. */
+  covered?(): boolean;
 }) {
   const strip = document.getElementById("notice-strip")!,
     menu = document.getElementById("agent-menu"),
@@ -63,6 +67,7 @@ export function watchNotices(o: {
     known: Set<string> | undefined,
     held: Notice[] = [],
     dialog: HTMLDialogElement | undefined,
+    latest = "",
     busy = false;
   const opened = new Date().toISOString();
   const soundOn = () => localStorage.getItem(SOUND) === "on";
@@ -128,6 +133,31 @@ export function watchNotices(o: {
       strip,
     );
     if (dialog) paintAll(dialog);
+    paintNews();
+  }
+  function paintNews() {
+    if (!o.news || !state) return;
+    const n = state.items.find((one) => !one.seen && one.ids.includes(latest));
+    o.news.hidden = !n || !!o.covered?.();
+    if (n)
+      render(
+        <>
+          {row(n)}
+          <button
+            type="button"
+            class="news-hide"
+            aria-label="Hide"
+            title="Hide"
+            onClick={() => {
+              latest = "";
+              paintNews();
+            }}
+          >
+            ×
+          </button>
+        </>,
+        o.news,
+      );
   }
   function paintAll(box: HTMLDialogElement) {
     const { items, people, unseen } = state!;
@@ -244,6 +274,10 @@ export function watchNotices(o: {
   }
   function take(next: Notices) {
     const fresh = next.items.filter((n) => !n.seen);
+    latest =
+      (known &&
+        fresh.find((n) => n.at > opened && !known!.has(n.ids[0]!))?.ids[0]) ||
+      latest;
     if (known)
       held.push(
         ...fresh.filter((n) => n.at > opened && !known!.has(n.ids[0]!)),
@@ -280,6 +314,7 @@ export function watchNotices(o: {
       else if (r.status === 403) {
         state = undefined;
         strip.hidden = true;
+        if (o.news) o.news.hidden = true;
         dialog?.close();
         o.changed();
       }
@@ -315,7 +350,7 @@ export function watchNotices(o: {
   document.addEventListener("visibilitychange", () => void poll());
   void poll();
   setInterval(poll, EVERY);
-  return { unseen: () => state?.unseen ?? 0 };
+  return { unseen: () => state?.unseen ?? 0, paint };
 }
 
 /** Offers the people who can open this chat after an @ in the message box. */
@@ -404,7 +439,12 @@ export function mountMentions(field: HTMLTextAreaElement, ray: () => string) {
     paint();
   }
   field.addEventListener("input", () => void look());
-  field.addEventListener("blur", () => setTimeout(close, 150));
+  field.addEventListener("blur", () =>
+    setTimeout(() => {
+      // Back in the box by then: the names stay.
+      if (document.activeElement !== field) close();
+    }, 150),
+  );
   // Before the message box's own keys: Enter chooses a name here and does not send.
   field.parentElement!.addEventListener(
     "keydown",

@@ -8158,7 +8158,7 @@ export async function mountWorkspaceLegacy({
   let personalChat = "",
     personalOpen = false,
     personalOpening = false;
-  // Owner 29 Dec: on a wide screen it stands at the right of every page; enlarged it also takes the room of the page.
+  // Owner 31 Dec: a messenger in the bottom right corner of every page; enlarged it takes the room of the page.
   let agentPane = null,
     agentWide = false;
   function setAgentWide(on) {
@@ -8313,7 +8313,7 @@ export async function mountWorkspaceLegacy({
         : "overview";
   // Owner 26 Dec: on a wide screen the chat is a pane of its own beside the tabs, so no tab hides it.
   const wideLayout = matchMedia(ONE_CHAT ? "not all" : "(min-width:1200px)");
-  /** Room for a branch's page and its chat side by side; the tree and the personal agent take their part first. */
+  /** Room for a branch's page and its chat side by side; the tree takes its part first. */
   const branchWide = () => workspaceLayout.clientWidth >= 860;
   if (ONE_CHAT)
     new ResizeObserver(() => {
@@ -9787,6 +9787,10 @@ export async function mountWorkspaceLegacy({
         drawParallelChat(data);
       }
       replySeen();
+      if (FRAMED && personalOpen && !data.busy) {
+        const answer = data.turns.findLast((turn) => turn.answer);
+        if (answer) window.parent.__arpehPage?.answered(answer.id);
+      }
       if (access) {
         document
           .getElementById("pick-dot")
@@ -16389,10 +16393,6 @@ export async function mountWorkspaceLegacy({
     discussButton.onclick = () => {
       if (ONE_CHAT) {
         const title = pbody.querySelector("h2")?.textContent.trim();
-        if (agentPane?.on()) {
-          document.body.classList.add("beside");
-          placeBeside();
-        }
         return tellPersonal({ text: title ? "About " + title + ": " : "" });
       }
       const write = mention();
@@ -19780,7 +19780,12 @@ export async function mountWorkspaceLegacy({
           talking: () => conversation.on() || !!agentPane?.talking(),
           chat: () =>
             personalOpen || !activeChat ? "" : RAY + "/" + activeChat,
-          changed: () => tree?.paint(),
+          news: FRAMED ? null : document.getElementById("agent-news"),
+          covered: () => !!agentPane?.inSight(),
+          changed() {
+            tree?.paint();
+            agentPane?.notices(notices?.unseen() ?? 0);
+          },
         });
   // The personal conversation is private: a name in it calls that teammate once the message is passed on to a chat.
   if (notices)
@@ -20020,6 +20025,9 @@ export async function mountWorkspaceLegacy({
       page: pageNow,
       target: openMessageTarget,
       quoted: showOriginal,
+      enlarge: () => void openPersonal(),
+      answered: (id) => agentPane?.answered(id),
+      heard: () => agentPane?.paint(),
       decision: (ray, id) => openDecision(ray, id, false, false, true),
     };
     agentPane = mountPersonalPane({
@@ -20036,9 +20044,9 @@ export async function mountWorkspaceLegacy({
           void openPersonal({ push: false });
         }
       },
+      full: () => void openPersonal(),
+      toggled: () => notices?.paint(),
     });
-    document.getElementById("personal-open").onclick = () =>
-      void openPersonal();
     const listen = dictation.toggle;
     dictation.toggle = (...args) => {
       agentPane.quiet();
@@ -20047,6 +20055,7 @@ export async function mountWorkspaceLegacy({
   } else {
     document.getElementById("personal-pane")?.remove();
     document.getElementById("personal-open")?.remove();
+    document.getElementById("agent-news")?.remove();
   }
   if (FRAMED) {
     followPageLook();
@@ -20059,6 +20068,15 @@ export async function mountWorkspaceLegacy({
         if (conversation.on()) conversation.stop("", "press");
       },
     };
+    // The button in the corner shows a running voice conversation while the window is closed.
+    new MutationObserver(() => window.parent.__arpehPage?.heard()).observe(
+      dictationStatus,
+      { childList: true, characterData: true, subtree: true, attributes: true },
+    );
+    document.addEventListener("click", (e) => {
+      if (e.target.closest?.("[data-agent-size]"))
+        window.parent.__arpehPage?.enlarge();
+    });
     document.addEventListener(
       "click",
       (e) => {

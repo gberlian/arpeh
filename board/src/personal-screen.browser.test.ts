@@ -1,5 +1,5 @@
 // The personal agent fills both panes with one voice screen. The models, the speech service and the microphone are stand-ins.
-import { agentFrame } from "./personal-agent-fixture.ts";
+import { messageBox } from "./personal-agent-fixture.ts";
 import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -115,17 +115,16 @@ test("the personal agent fills both panes, follows the sound and keeps the conve
         const view = (page: Page, name: string) =>
           page.click("[data-personal-view=" + name + "]");
 
-        const page = await open(owner, 1199, 900),
+        const page = await open(owner, 900, 900),
           wide = await layout(page);
         expect(wide).toMatchObject({
           left: wide.tree,
-          right: 1199,
+          right: 900,
           bottom: 900,
           page: 0,
           log: 0,
           microphones: 0,
         });
-        expect(wide.tree).toBeGreaterThan(200);
         expect(wide.shape).toBeGreaterThan(500);
         expect(await modeNow(page)).toBe("off");
 
@@ -154,7 +153,7 @@ test("the personal agent fills both panes, follows the sound and keeps the conve
         expect(loudest).toBeGreaterThan(silent * 1.3);
 
         await view(page, "text");
-        expect((await layout(page)).log).toBeGreaterThan(900);
+        expect((await layout(page)).log).toBeGreaterThan(800);
         expect(await page.$eval("#chat-talk", (e) => e.textContent)).toBe(
           "End talk",
         );
@@ -205,6 +204,43 @@ test("the personal agent fills both panes, follows the sound and keeps the conve
         );
         await page.close();
 
+        // On a computer the button above Find gives the conversation all the room beside the tree.
+        const large = await browser.newPage();
+        large.setDefaultTimeout(15_000);
+        await large.setViewport({ width: 1199, height: 900 });
+        await large.evaluateOnNewDocument(simulate, true);
+        await large.goto(owner + "/board/p/team?project=" + project);
+        const inside = await messageBox(large);
+        await inside.click("[data-personal-view=voice]");
+        await large.click("[data-tree-personal]");
+        await large.waitForFunction(() =>
+          location.search.includes("personal=1"),
+        );
+        await Bun.sleep(500);
+        const around = await large.evaluate(() => {
+          const box = (s: string) =>
+            document.querySelector(s)!.getBoundingClientRect();
+          return {
+            tree: Math.round(box("#board-tree").right),
+            left: Math.round(box("#personal-pane iframe").left),
+            right: Math.round(box("#personal-pane iframe").right),
+            page: Math.round(box("#project-layout").width),
+          };
+        });
+        expect(around.tree).toBeGreaterThan(200);
+        expect(around).toMatchObject({
+          left: around.tree,
+          right: 1199,
+          page: 0,
+        });
+        expect(
+          await inside.$eval(
+            ".voice-shape canvas",
+            (e) => e.getBoundingClientRect().width,
+          ),
+        ).toBeGreaterThan(500);
+        await large.close();
+
         const phone = await open(owner, 390, 844);
         expect(await layout(phone)).toMatchObject({
           left: 0,
@@ -216,7 +252,7 @@ test("the personal agent fills both panes, follows the sound and keeps the conve
         });
         await phone.close();
 
-        const mute = await open(owner, 1199, 900, false);
+        const mute = await open(owner, 900, 900, false);
         await mute.waitForFunction(() =>
           document
             .querySelector(".voice-note")!
@@ -229,7 +265,7 @@ test("the personal agent fills both panes, follows the sound and keeps the conve
         await mute.close();
 
         loginAs(ann);
-        const hers = await open(origin, 1199, 900);
+        const hers = await open(origin, 900, 900);
         await hers.click("#voice-press");
         await mode(hers, "listening");
         await hers.click("#voice-press");
@@ -267,7 +303,7 @@ test("a voice that fails in the middle of an answer stays named on the screen un
           errors: string[] = [];
         page.setDefaultTimeout(20_000);
         page.on("pageerror", (e) => errors.push(String(e)));
-        await page.setViewport({ width: 1199, height: 900 });
+        await page.setViewport({ width: 900, height: 900 });
         await page.evaluateOnNewDocument(simulate, true);
         // The browser's own voice is a silent stand-in that reads each sentence to its end.
         await page.evaluateOnNewDocument(() => {
@@ -292,6 +328,7 @@ test("a voice that fails in the middle of an answer stays named on the screen un
         await page.goto(owner + "/board/p/team?project=" + project);
         await known;
         await page.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
+        await page.click("#pick-btn");
         await page.locator("[data-tree-personal]").click();
         await page.waitForSelector("#voice-press:not(:disabled)", {
           visible: true,
@@ -348,7 +385,7 @@ test("a voice that fails in the middle of an answer stays named on the screen un
         await page.setViewport({ width: 390, height: 844 });
         await Bun.sleep(400);
         await page.screenshot({ path: path.join(shots, "failed-phone.png") });
-        await page.setViewport({ width: 1199, height: 900 });
+        await page.setViewport({ width: 900, height: 900 });
         await page.click("[data-personal-view=text]");
         expect(
           await page.$eval("#chat-dictation-status", (e) => e.textContent),
@@ -389,7 +426,7 @@ test("a voice that fails in the middle of an answer stays named on the screen un
   }
 }, 120_000);
 
-test("a spoken conversation in the pane goes on while the page beside it changes", async () => {
+test("a spoken conversation in the corner goes on while the page under it changes", async () => {
   const fish = speechService();
   try {
     await withTeam(
@@ -407,7 +444,7 @@ test("a spoken conversation in the pane goes on while the page beside it changes
         );
         await page.goto(owner + "/board/p/team?project=" + project);
         await known;
-        const agent = agentFrame(page)!;
+        const agent = await messageBox(page);
         await agent.waitForSelector(
           "#parallel-model[data-chat]:not(:disabled)",
         );
@@ -415,7 +452,8 @@ test("a spoken conversation in the pane goes on while the page beside it changes
         const state = (text: string) =>
             agent.waitForFunction(
               (t) => document.querySelector(".voice-state")!.textContent === t,
-              {},
+              // A closed window draws no frames, so the state is read by the clock.
+              { polling: 100 },
               text,
             ),
           open = async (row: string, inProject: boolean) => {
@@ -439,11 +477,24 @@ test("a spoken conversation in the pane goes on while the page beside it changes
         await Bun.sleep(700);
         expect(await live()).toBeGreaterThan(0);
         await state("Listening");
+        // The window is closed: the conversation goes on and the button shows it.
+        await page.click("#personal-open");
+        await page.waitForSelector("#personal-pane:not(.open)");
+        await page.waitForSelector("#personal-open[data-talking]", {
+          visible: true,
+        });
+        if (process.env.SHOT_DIR)
+          await page.screenshot({
+            path: (process.env.SHOT_DIR +
+              "/talking-closed-1440.png") as `${string}.png`,
+          });
         // Asked on the workspace page, answered aloud while the project opens.
         await agent.evaluate(() => (window as any).speak([10, 11, 12]));
         await state("Thinking");
         await open("team/" + project, true);
         await state("Speaking");
+        await page.click("#personal-open");
+        await page.waitForSelector("#personal-pane.open", { visible: true });
         await agent.click("[data-personal-view=voice]");
         if (process.env.SHOT_DIR)
           await page.screenshot({

@@ -1,8 +1,9 @@
-// Owner 29 Dec: the personal agent stands at the right of every page and keeps its words and draft while the page changes.
+// Owner 31 Dec: the personal agent is a messenger in the bottom right corner and keeps its words and draft while the page changes.
 import { expect, test } from "bun:test";
+import { messageBox } from "./personal-agent-fixture.ts";
 import { withTeam } from "./shared-chat-fixture.ts";
 
-test("the personal agent stays at the right while the page beside it changes", async () => {
+test("the personal agent stays in the bottom right corner while the page under it changes", async () => {
   await withTeam(async ({ owner, browser, project, claude, post }) => {
     const page = await browser.newPage(),
       errors: string[] = [],
@@ -22,10 +23,29 @@ test("the personal agent stays at the right while the page beside it changes", a
     };
     await page.setViewport({ width: 1440, height: 900 });
     await page.goto(owner + "/board/p/team?project=" + project);
-    const agent = (await (await page.waitForSelector("#personal-pane iframe", {
-      visible: true,
-    }))!.contentFrame())!;
-    await agent.waitForSelector("#chat-text", { visible: true });
+    // Closed at first: only its button stands in the corner, and the page has all the room beside the tree.
+    await page.waitForSelector("#personal-open", { visible: true });
+    await page.waitForSelector("#personal-pane iframe");
+    await Bun.sleep(700);
+    await shot("closed-1440");
+    expect(
+      await page.evaluate(() => {
+        const button = document
+          .querySelector("#personal-open")!
+          .getBoundingClientRect();
+        return {
+          right: innerWidth - button.right,
+          bottom: innerHeight - button.bottom,
+          window: getComputedStyle(document.querySelector("#personal-pane")!)
+            .visibility,
+          page: Math.round(
+            document.querySelector("#project-layout")!.getBoundingClientRect()
+              .right,
+          ),
+        };
+      }),
+    ).toEqual({ right: 20, bottom: 20, window: "hidden", page: 1440 });
+    const agent = await messageBox(page);
     await agent.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
     await Promise.all([
       page.waitForResponse(
@@ -39,6 +59,26 @@ test("the personal agent stays at the right while the page beside it changes", a
     await agent.waitForFunction(() =>
       document.querySelector(".chat")!.textContent!.includes("answered by"),
     );
+    // An answer that comes while the window is closed is counted on the button until it is opened.
+    await agent.type("#chat-text", "and now?");
+    await page.click("#personal-open");
+    await page.waitForSelector("#personal-pane:not(.open)");
+    await agent.evaluate(() =>
+      document.querySelector<HTMLFormElement>("#chat-compose")!.requestSubmit(),
+    );
+    await page.waitForSelector("#personal-open b", { visible: true });
+    await shot("answer-closed-1440");
+    expect(
+      await page.$eval("#personal-open", (e) => [
+        e.querySelector("b")!.textContent,
+        e.getAttribute("aria-label"),
+      ]),
+    ).toEqual(["1", "Personal agent, new answer"]);
+    await page.click("#personal-open");
+    await page.waitForSelector("#personal-pane.open", { visible: true });
+    expect(
+      await page.$eval("#personal-open b", (e) => (e as HTMLElement).hidden),
+    ).toBe(true);
     await agent.type("#chat-text", "half a thought");
     await agent.evaluate(() => {
       (window as any).kept = true;
@@ -65,7 +105,7 @@ test("the personal agent stays at the right while the page beside it changes", a
       }))),
     });
     const steady = {
-      right: 1440,
+      right: 1420,
       wider: 0,
       kept: true,
       draft: "half a thought",
@@ -76,7 +116,7 @@ test("the personal agent stays at the right while the page beside it changes", a
     console.log("project", JSON.stringify(onProject));
     await shot("project-1440");
     expect(onProject).toMatchObject(steady);
-    expect(onProject.page).toBeGreaterThan(600);
+    expect(onProject.tree + onProject.page).toBe(1440);
 
     await page.click("a[data-tree=team]");
     await page.waitForFunction(() => !location.search.includes("project="));
@@ -131,6 +171,8 @@ test("the personal agent stays at the right while the page beside it changes", a
         ),
       );
     expect(await boxes()).toEqual([1, 0]);
+    await page.click("#personal-open");
+    await page.waitForSelector("#personal-pane:not(.open)");
     const words = (await (await page.waitForSelector(
       ".task-words .inline-value",
       { visible: true },
@@ -148,6 +190,8 @@ test("the personal agent stays at the right while the page beside it changes", a
     await page.waitForSelector("#quote-selection", { visible: true });
     await shot("requirement-select");
     await page.click("#quote-selection");
+    // Quoting opens the window.
+    await page.waitForSelector("#personal-pane.open", { visible: true });
     await agent.waitForFunction(() =>
       document
         .querySelector("#chat-quotes")!
@@ -206,6 +250,8 @@ test("the personal agent stays at the right while the page beside it changes", a
       });
     await shot("requirement-messages");
     expect(await boxes()).toEqual([1, 0]);
+    await page.click("#personal-open");
+    await page.waitForSelector("#personal-pane:not(.open)");
     await page.locator("#parallel-log .turn.session .quote-whole").click();
     await page.waitForFunction(() =>
       document
@@ -221,7 +267,7 @@ test("the personal agent stays at the right while the page beside it changes", a
     await followed();
     expect(await boxes()).toEqual([1, 0]);
     await shot("requirement-1920");
-    expect(await look()).toMatchObject({ ...steady, right: 1920 });
+    expect(await look()).toMatchObject({ ...steady, right: 1900 });
     await page.setViewport({ width: 1440, height: 900 });
     await page.click('a[data-tree="team/' + project + '"]');
     await page.waitForFunction((id) => !location.search.includes(id), {}, card);
@@ -233,35 +279,48 @@ test("the personal agent stays at the right while the page beside it changes", a
     const large = await look();
     console.log("large", JSON.stringify(large));
     await shot("large-1440");
-    expect(large).toMatchObject({ ...steady, left: large.tree, page: 0 });
+    expect(large).toMatchObject({
+      ...steady,
+      right: 1440,
+      left: large.tree,
+      page: 0,
+    });
     await page.goBack();
     await page.waitForFunction(() => !location.search.includes("personal=1"));
     expect((await look()).left).toBe(onProject.left);
 
-    for (const width of [1200, 1920]) {
+    // The button in the window does the same, and pressed again it returns to the corner.
+    await agent.click("[data-agent-size]");
+    await page.waitForFunction(() => location.search.includes("personal=1"));
+    expect((await look()).page).toBe(0);
+    await agent.click("[data-agent-size]");
+    await page.waitForFunction(() => !location.search.includes("personal=1"));
+    expect((await look()).left).toBe(onProject.left);
+
+    for (const width of [1000, 1200, 1920]) {
       await page.setViewport({ width, height: 900 });
       await Bun.sleep(700);
       const seen = await look();
       console.log(width, JSON.stringify(seen));
       await shot("project-" + width);
-      expect(seen).toMatchObject({ ...steady, right: width });
+      expect(seen).toMatchObject({ ...steady, right: width - 20 });
     }
     for (const key of Object.keys(asked)) delete asked[key];
     await Bun.sleep(6000);
     console.log("asked by the pane in 6 s", JSON.stringify(asked));
 
-    await page.setViewport({ width: 1100, height: 900 });
+    await page.setViewport({ width: 900, height: 900 });
     await page.waitForFunction(
       () => !document.querySelector("#personal-pane iframe"),
     );
-    await page.click("[data-tree-personal]");
+    await page.click("#personal-open");
     await page.waitForFunction(() => document.querySelector(".personal-view"));
     await page.waitForFunction(
       () =>
         document.querySelector<HTMLTextAreaElement>("#chat-text")!.value ===
         "half a thought",
     );
-    // It was open as text in the pane, so it is text here too.
+    // It was open as text in the window, so it is text here too.
     expect(await page.$(".voice-view")).toBeNull();
     // On a phone it is one press away from every page.
     const phone = await browser.newPage();

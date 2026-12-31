@@ -1,28 +1,39 @@
 /** The personal agent's own screen: its heading with the switch between voice and text, and the voice screen. */
-export const PERSONAL_SCREEN = `<div class="personal-head" id="personal-head" hidden><strong>Personal agent</strong><div class="personal-switch" role="group" aria-label="Conversation view"><button type="button" data-personal-view="voice" aria-pressed="true">Voice</button><button type="button" data-personal-view="text" aria-pressed="false">Text</button></div></div><div class="voice-screen" id="voice-screen" data-mode="off" hidden><div class="voice-shape"><canvas aria-hidden="true"></canvas><button type="button" id="voice-press" aria-label="Start talking" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><g class="voice-mic"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></g><rect class="voice-end" x="7" y="7" width="10" height="10" rx="1.5"/><path class="voice-pause" d="M9 7v10M15 7v10"/></svg></button></div><p class="voice-state" role="status"></p><p class="voice-caption" data-no-translate></p><p class="voice-note"></p><div class="voice-files"><p id="voice-files-note" role="status"></p></div></div>`;
+export const PERSONAL_SCREEN = `<div class="personal-head" id="personal-head" hidden><strong>Personal agent</strong><div class="personal-switch" role="group" aria-label="Conversation view"><button type="button" data-personal-view="voice" aria-pressed="true">Voice</button><button type="button" data-personal-view="text" aria-pressed="false">Text</button></div><button type="button" class="agent-size" data-agent-size aria-label="Enlarge or shrink" title="Enlarge or shrink"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="size-up" d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/><path class="size-down" d="M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7"/></svg></button></div><div class="voice-screen" id="voice-screen" data-mode="off" hidden><div class="voice-shape"><canvas aria-hidden="true"></canvas><button type="button" id="voice-press" aria-label="Start talking" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><g class="voice-mic"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></g><rect class="voice-end" x="7" y="7" width="10" height="10" rx="1.5"/><path class="voice-pause" d="M9 7v10M15 7v10"/></svg></button></div><p class="voice-state" role="status"></p><p class="voice-caption" data-no-translate></p><p class="voice-note"></p><div class="voice-files"><p id="voice-files-note" role="status"></p></div></div>`;
 
 export const PERSONAL_SCREEN_CSS = `
 .personal-pane { display:none; }
-.delivery-layout .project-top .personal-open { display:none; flex:none; order:9; margin-left:auto; min-height:38px; padding:5px 12px; border:1px solid var(--rule); border-radius:8px; background:none; color:var(--text); font:inherit; cursor:pointer; }
-@media (max-width:900.98px) { .delivery-layout .project-top .personal-open { display:block; } }
-@media (max-width:1199.98px) { .board-shell.tree-closed .delivery-layout .project-top .personal-open { display:block; } }
-.delivery-layout.personal-view .project-top .personal-open { display:none !important; }
+.personal-open { position:fixed; right:calc(20px + env(safe-area-inset-right)); bottom:calc(20px + env(safe-area-inset-bottom)); z-index:20; display:grid; place-items:center; width:56px; height:56px; padding:0; border:0; border-radius:50%; background:var(--done); color:var(--ink); box-shadow:0 4px 18px var(--panel-heavy-shadow); cursor:pointer; }
+.personal-open:hover { background:var(--done); color:var(--ink); filter:brightness(1.08); }
+.personal-open:focus-visible { outline:3px solid var(--text); outline-offset:3px; }
+.personal-open svg { width:28px; height:28px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+.personal-open[aria-expanded=false] .agent-close, .personal-open[aria-expanded=true] .agent-chat { display:none; }
+.personal-open b { position:absolute; top:-4px; right:-4px; box-sizing:border-box; min-width:24px; padding:0 6px; border:2px solid var(--ink); border-radius:13px; background:var(--busy); color:var(--ink); font-size:13px; line-height:20px; text-align:center; } .personal-open b[hidden] { display:none; }
+.personal-open[data-talking] { outline:4px solid var(--busy); outline-offset:3px; }
+.agent-news { position:fixed; right:calc(20px + env(safe-area-inset-right)); bottom:calc(88px + env(safe-area-inset-bottom)); z-index:20; width:min(360px,calc(100vw - 40px)); border-radius:10px; box-shadow:0 6px 24px var(--panel-heavy-shadow); } .agent-news[hidden] { display:none; }
+.agent-news .notice-row { padding:12px 44px 12px 14px; border-radius:10px; background:var(--ink); }
+.agent-news .news-hide { position:absolute; top:4px; right:4px; width:36px; height:36px; padding:0; border:0; font-size:20px; line-height:1; }
+.board-shell:has(.delivery-layout.personal-view) > :is(.personal-open,.agent-news), .agent-wide > :is(.personal-open,.agent-news) { display:none; }
+.one-chat .delivery-layout.card-page:not(.personal-view)::after { content:""; display:block; height:92px; }
+.one-chat .delivery-layout:not(.card-page,.personal-view) :is(.project-details,#parallel-log) { padding-bottom:92px; }
+/* The chat of a branch ends above the round button, so its Send is never under it. */
+.one-chat .delivery-layout.branch-beside:not(.personal-view) #parallel-log { padding-bottom:0; }
+.one-chat .delivery-layout.branch-beside:not(.personal-view) .chat-compose { margin-bottom:88px; }
+.agent-size { display:none; }
+.project-top .agent-size { flex:none; place-items:center; width:36px; height:36px; padding:0; border:0; border-radius:8px; }
+body[data-beside] .project-top .agent-size { display:grid; }
+.agent-size svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+body:not([data-wide]) .size-down, body[data-wide] .size-up { display:none; }
 body[data-beside] .project-top > :not(.personal-head) { display:none !important; }
 body[data-beside] .delivery-layout nav.top.project-top { box-sizing:border-box; min-height:50px; }
 body[data-beside] .delivery-layout .chat-compose { width:auto; }
-@media (min-width:1200px) {
-  div.board-shell:has(> .personal-pane) { --agent:clamp(340px,var(--agentw,clamp(360px,30vw,480px)),calc(100vw - 770px)); grid-template-columns:290px minmax(0,1fr) var(--agent); }
-  div.board-shell.tree-closed:has(> .personal-pane) { grid-template-columns:minmax(0,1fr) var(--agent); }
-  div.board-shell.agent-wide:has(> .personal-pane) { grid-template-columns:290px minmax(0,1fr); }
-  div.board-shell.agent-wide.tree-closed:has(> .personal-pane) { grid-template-columns:minmax(0,1fr); }
-  .board-shell.agent-wide > .project-shell.proj { display:none !important; }
-  .personal-pane { position:relative; display:flex; min-width:0; min-height:0; border-left:1px solid var(--rule); background:var(--ink); }
-  .agent-wide > .personal-pane { border-left:0; }
+@media (min-width:901px) {
+  .personal-open, .agent-news { z-index:31; }
+  .personal-pane { position:fixed; right:20px; bottom:88px; z-index:31; display:flex; box-sizing:border-box; width:400px; height:min(640px,calc(100dvh - 108px)); overflow:hidden; border:1px solid var(--rule); border-radius:14px; background:var(--ink); box-shadow:0 12px 44px var(--panel-heavy-shadow); visibility:hidden; }
+  .personal-pane.open { visibility:visible; }
   .personal-pane iframe { flex:1; min-width:0; width:100%; height:100%; border:0; }
-  .personal-grip { position:absolute; inset:0 auto 0 -5px; z-index:5; width:10px; cursor:col-resize; touch-action:none; }
-  .personal-grip::after { content:""; position:absolute; top:calc(50% - 20px); left:3px; width:3px; height:40px; border-radius:2px; background:var(--mute); opacity:.6; }
-  .personal-grip:is(:hover,:focus-visible,.on)::after { background:var(--text); opacity:1; }
-  .agent-wide .personal-grip { display:none; }
+  .board-shell.agent-wide > .project-shell.proj { display:none !important; }
+  .agent-wide > .personal-pane { position:static; width:auto; height:auto; min-width:0; min-height:0; border:0; border-radius:0; box-shadow:none; visibility:visible; }
 }
 :is(.personal-head,.voice-screen)[hidden] { display:none !important; }
 .personal-head { flex:1; display:flex; align-items:center; gap:12px; min-width:0; }

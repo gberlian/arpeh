@@ -353,7 +353,7 @@ test(
       await page.waitForSelector(".board-task-card");
       expect(cards()).toBe(1);
       for (const view of [
-        { ...desktop, width: 1000 },
+        { ...desktop, width: 900 },
         { ...desktop, width: 390 },
       ]) {
         await open(view, "agent");

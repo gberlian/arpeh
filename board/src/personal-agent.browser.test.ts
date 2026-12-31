@@ -25,9 +25,15 @@ test("the personal agent opens over the page, keeps its own words and is another
       });
       const page = await browser.newPage();
       page.setDefaultTimeout(15000);
-      await page.setViewport({ width: 1199, height: 900 });
+      await page.setViewport({ width: 900, height: 900 });
+      // Too narrow for a window in the corner: the conversation takes the place of the page, and the tree is a drawer.
+      const inTree = async (row: string) => {
+        await page.click("#pick-btn");
+        await page.locator(row).click();
+      };
       await page.goto(owner + "/board/p/team?project=" + project);
       // Typed only once the project's own chat is open; before that the box takes no words.
+      await page.click("#pick-btn");
       await page.waitForSelector("[data-tree-personal]", { visible: true });
       await page.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
       // The project's page has no message box of its own.
@@ -74,13 +80,13 @@ test("the personal agent opens over the page, keeps its own words and is another
         document.querySelector(".chat")!.textContent!.includes("answered by"),
       );
       await page.type("#chat-text", "for the personal agent");
-      await page.click("[data-tree-personal]");
+      await inTree("[data-tree-personal]");
       await titled("Personal agent", false);
       // Words for the personal agent stay with it.
       expect(await words()).toBe("");
-      await page.click('a[data-tree="team"]');
+      await inTree('a[data-tree="team"]');
       await Bun.sleep(600);
-      await page.click("[data-tree-personal]");
+      await inTree("[data-tree-personal]");
       await titled("Personal agent", true);
       await page.waitForFunction(() =>
         document
@@ -150,8 +156,8 @@ test("the personal agent opens over the page, keeps its own words and is another
           home.waitForNavigation(),
           home.click("[data-nav-personal]"),
         ]);
-        if (width >= 1200) await home.waitForSelector("#personal-pane iframe");
-        for (let i = 0; width >= 1200 && i < 100 && !agentFrame(home); i++)
+        if (width > 900) await home.waitForSelector("#personal-pane iframe");
+        for (let i = 0; width > 900 && i < 100 && !agentFrame(home); i++)
           await Bun.sleep(100);
         await (agentFrame(home) ?? home).waitForFunction(
           () =>
@@ -172,8 +178,9 @@ test("the personal agent opens over the page, keeps its own words and is another
       loginAs(ann);
       const hers = await browser.newPage();
       hers.setDefaultTimeout(15000);
-      await hers.setViewport({ width: 1199, height: 900 });
+      await hers.setViewport({ width: 900, height: 900 });
       await hers.goto(origin + "/board/p/team");
+      await hers.click("#pick-btn");
       await hers.waitForSelector("[data-tree-personal]", { visible: true });
       await hers.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
       await hers.click("[data-tree-personal]");

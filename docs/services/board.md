@@ -12,7 +12,7 @@ A clean installation opens the Welcome to Arpeh project on Home. The example fil
 
 ## The tree and the pane
 
-On the left, one tree lists the workspaces the signed-in person can open, their projects and, in each project, its branches with their status, then its artifacts and documents. More than ten branches in one state are one row until it is opened, and a group of many items starts folded. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its page stands in the middle and the person's own agent stays on the right. People write there and in the chat of a branch; the other pages are for reading, quoting and pressing buttons. The edges can be dragged, and the browser remembers the widths. Below 1200 pixels the personal agent opens in place of the page. On a phone, **Agent** in the top bar opens it, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
+On the left, one tree lists the workspaces the signed-in person can open, their projects and, in each project, its branches with their status, then its artifacts and documents. More than ten branches in one state are one row until it is opened, and a group of many items starts folded. A light marks a row whose agent is working, and a number counts its new messages. A click opens that item without loading the page again, in another workspace too: its page fills the room beside the tree, and the person's own agent stays in the bottom right corner. People write there and in the chat of a branch; the other pages are for reading, quoting and pressing buttons. The edge of a branch's chat can be dragged, and the browser remembers the width. Up to 900 pixels wide the personal agent opens in place of the page. On a phone the same round button opens it, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
 
 A requirement has a short name of two to four words, which the tree shows. Its page has the name first and the full words under it. The agent that adds a requirement names it, or the check writer does; a person can change the name on the page. The board names the ones without:
 
@@ -333,7 +333,7 @@ The owner reaches people of a connected board the same way:
 
 ![[../../board/src/remote-notices.ts#letterAway]]
 
-On a screen of 1200 pixels or more it stands at the right of every page. It is a page of its own in a frame, so its conversation, draft and voice go on while the page beside it changes, and a link in it opens on that page:
+On a screen wider than 900 pixels it is a messenger: a round button in the bottom right corner of every page opens a small window above it. The conversation is a page of its own in a frame that keeps running while the window is closed, so its draft, answers and voice go on while the page under it changes. A link in it opens on that page. The button counts new notifications and an answer that came while the window was closed, and has a ring around it while a voice conversation is on:
 
 ![[../../board/src/client/personal-pane.ts#mountPersonalPane]]
 
@@ -341,7 +341,11 @@ Each message carries the page the person was looking at. What stands there is lo
 
 ![[../../board/src/harness/page-seen.ts#pageNote]]
 
-The button above **Find** enlarges it over the page; the tree stays. On a narrower screen it takes the place of the page. The address then carries `personal=1`, so Back, Forward and a reload return to it. **Voice** and **Text** only change what is shown, so a running conversation, the draft and the history stay:
+A notification that comes while the window is closed stands above the button until it is opened or hidden:
+
+![[../../board/src/client/notices.tsx#watchNotices]]
+
+The button above **Find**, or the arrows in the window, enlarges it over the page; the tree stays. A page opened from there puts the window back in its corner, still open. On a narrower screen the round button opens it in place of the page. The address then carries `personal=1`, so Back, Forward and a reload return to it. **Voice** and **Text** only change what is shown, so a running conversation, the draft and the history stay:
 
 ![[../../board/src/client/personal-screen.ts#mountPersonalScreen]]
 
@@ -1030,7 +1034,7 @@ A login limited to one project has no personal agent. It keeps the chat and the 
 
 ![[../../board/src/message-thread.ts#threadOf]]
 
-On a wide screen **Reply in** above the personal agent’s text box names the destination. **Ask separately** uses the ordinary personal agent instead. An existing draft stays separate when a message opens. The voice conversation is unchanged.
+On a screen wider than 900 pixels **Reply in** above the personal agent’s text box names the destination. **Ask separately** uses the ordinary personal agent instead. An existing draft stays separate when a message opens. The voice conversation is unchanged.
 
 ![[../../board/src/client/workspace-legacy.tsx#showDestination]]
 

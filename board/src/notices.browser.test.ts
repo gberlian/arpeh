@@ -1,6 +1,6 @@
 // Two people and a third who is not concerned: a name in a message, the count on the button, the notice in the personal agent
 // at both sizes, the way to the message, and a teammate's answer in a followed chat. The model is a stand-in.
-import { personalAgent } from "./personal-agent-fixture.ts";
+import { messageBox, personalAgent } from "./personal-agent-fixture.ts";
 import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -93,9 +93,7 @@ test("a teammate's name and answer reach the person in their personal agent and 
           .handle as string;
       const page = await open(owner, 1440, 900);
       // People write to their personal agent; a name in it calls the teammate once the message is passed on.
-      const beside = (await (await page.waitForSelector(
-        "#personal-pane iframe",
-      ))!.contentFrame()) as unknown as Page;
+      const beside = (await messageBox(page)) as unknown as Page;
       await beside.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
       await beside.waitForSelector("#chat-text", { visible: true });
       await beside.type("#chat-text", "@");
@@ -176,6 +174,17 @@ test("a teammate's name and answer reach the person in their personal agent and 
           visible: true,
         }),
       );
+      // While the window is closed, what has just come stands above its button.
+      if (await page.$("#personal-pane.open"))
+        await page.click("#personal-open");
+      await step(page, "news above the button", () =>
+        page.waitForSelector("#agent-news .notice-row", { visible: true }),
+      );
+      await says(page, "#agent-news", " wrote");
+      expect(await page.$eval("#personal-open b", (e) => e.textContent)).toBe(
+        "1",
+      );
+      await shot(page, "news-1440");
       const agent = await personalAgent(page);
       await agent.waitForSelector("#voice-screen #notice-strip .notice-row", {
         visible: true,

@@ -1,4 +1,4 @@
-/** Opens the signed-in person's own agent as a person does. On a wide screen it is in the pane at the right, so what a test
+/** Opens the signed-in person's own agent as a person does. On a computer it is a page in a frame, so what a test
  * looks for or presses goes there; everything else, such as screenshots and the keyboard, stays with the page. */
 import type { Frame, Page } from "puppeteer-core";
 
@@ -40,12 +40,11 @@ export async function personalAgent(
   return agent;
 }
 
-/** The only message box of a wide page: the personal agent's, in the pane at the right, once its conversation is open. */
+/** The only message box of a page: the personal agent's, in its window in the corner, once its conversation is open. */
 export async function messageBox(page: Page): Promise<Frame> {
-  await page.waitForSelector("#personal-pane iframe", {
-    visible: true,
-    timeout: 20000,
-  });
+  await page.waitForSelector("#personal-pane iframe", { timeout: 20000 });
+  if (await page.$(".board-shell:not(.agent-wide) > #personal-pane:not(.open)"))
+    await page.locator("#personal-open").click();
   for (let i = 0; i < 100 && !agentFrame(page); i++) await Bun.sleep(100);
   const agent = agentFrame(page)!;
   await agent.waitForFunction(

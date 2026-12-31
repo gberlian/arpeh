@@ -2,14 +2,14 @@
 
 | Part | Does |
 |---|---|
-| Board | One server on this computer. Its page has a tree of workspaces, projects and each project's branches, artifacts and documents on the left, the page of the selected one with its chat or its agent's log in the middle, and the person's own agent |
+| Board | One server on this computer. Its page has a tree of workspaces, projects and each project's branches, artifacts and documents on the left, the page of the selected one with its chat or its agent's log in the middle, and the person's own agent as a messenger in the bottom right corner |
 | Services | The owner checks local previews and linked apps on different servers. The board can transfer a running Mac preview to bgrun. Only confirmed bgrun links offer remote controls |
 | Project agent | Works in the project's own chat. Each artifact and document also has an agent of its own: a button or a request from the personal agent starts it, and people follow its log, which has no message box. Each chat or log has its own history, queue and checkout; up to six work at once on a computer with 8 GB of memory (three with 4 GB, twelve with 16 GB or more) and merge one at a time into the project's main branch |
 | Connected apps | A teammate approves an outside app with their own login. The app then reads, through MCP, the projects that login opens, and changes nothing |
 | Branch agent | The unit of work under a project: a feature, metric or experiment with its own purpose, rendered .tsx page, requirement check, chat with a message box, and worktree |
 | Check | One command that shows whether a branch's requirement is true, run by a person or by agents. An independent reviewer must accept a changed command from an agent before it runs |
 
-With a project message open in the middle, the same personal agent box on the right names the conversation. A typed follow-up goes to that conversation, and its answer appears under the message.
+With a project message open in the middle, the personal agent in the bottom right corner names the conversation. A typed follow-up goes to that conversation, and its answer appears under the message.
 
 When one person wants something from another, the agent does what it can itself and passes the rest on as a message from the one who asked, not as a decision. It opens the discussion it came from; the answer stands there and the one who asked is told.
 

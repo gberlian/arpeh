@@ -31,7 +31,7 @@ export function mountPersonalScreen(o: {
   /** The dictation line and the message box of the chat. */
   status: HTMLElement;
   field: HTMLTextAreaElement;
-  /** In its own pane at the right the conversation starts as text, with Talk beside the message box. */
+  /** In its window in the corner the conversation starts as text, with Talk beside the message box. */
   beside?: boolean;
   /** The text has just come into sight. */
   textShown(): void;
