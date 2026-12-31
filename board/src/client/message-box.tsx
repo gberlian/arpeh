@@ -31,7 +31,7 @@ export function createMessageBox(
   const lines = last.parentElement!,
     above = document.getElementById("chat-quotes")!,
     rows: { area: HTMLTextAreaElement; item: HTMLElement }[] = [],
-    visited = new WeakSet<EventTarget>();
+    carets = new WeakMap<HTMLTextAreaElement, number>();
   let text = last.value,
     quotes: ChatQuote[] = [],
     drawn = [last.value],
@@ -90,7 +90,10 @@ export function createMessageBox(
     }
     const parts = splitParts(text, quotes);
     areas().forEach((area, i) => {
-      if (area.value !== parts[i]) area.value = parts[i]!;
+      if (area.value !== parts[i]) {
+        area.value = parts[i]!;
+        carets.delete(area);
+      }
     });
     drawn = areas().map((area) => area.value);
     rows.forEach(({ item }, i) =>
@@ -119,7 +122,7 @@ export function createMessageBox(
   function place(i: number, at: number) {
     const area = areas()[i]!;
     current = area;
-    visited.add(area);
+    carets.set(area, at);
     area.focus({ preventScroll: true });
     area.setSelectionRange(at, at);
     const box = lines.getBoundingClientRect(),
@@ -153,7 +156,7 @@ export function createMessageBox(
       i = Math.max(0, all.indexOf(current)),
       area = all[i]!,
       // A restored draft that was never focused has no cursor yet: the quote goes under it.
-      cut = visited.has(area) ? area.selectionEnd : area.value.length,
+      cut = carets.get(area) ?? area.value.length,
       prefix = area.value.slice(0, cut),
       suffix = area.value.slice(cut),
       // The boundary between fields already accounts for one newline. Keep indentation and blank lines.
@@ -176,8 +179,19 @@ export function createMessageBox(
   lines.addEventListener("focusin", (event) => {
     if (!(event.target instanceof HTMLTextAreaElement)) return;
     current = event.target;
-    visited.add(current);
+    carets.set(current, current.selectionEnd);
   });
+  // Selecting an earlier message in this very document can reset the focused
+  // textarea's selectionEnd to zero. Use the last selection *in that field*.
+  function remember(event: Event) {
+    const area = event.target;
+    if (area instanceof HTMLTextAreaElement)
+      carets.set(area, area.selectionEnd);
+  }
+  lines.addEventListener("selectionchange", remember, true);
+  lines.addEventListener("keyup", remember);
+  lines.addEventListener("pointerup", remember);
+  lines.addEventListener("input", remember);
   lines.addEventListener("input", sync);
   // Changing the width of the pane reflows the text, even without typing.
   let width = 0;

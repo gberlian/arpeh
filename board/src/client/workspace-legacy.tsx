@@ -20440,8 +20440,9 @@ export async function mountWorkspaceLegacy({
   mountQuoteButton(
     [parallelLog, projectDetails, pbody, listBody, rpm],
     (area) =>
-      ONE_CHAT
-        ? !personalOpen && canTalk()
+      // Inside the personal agent only its own messages can be selected. They stay in this chat.
+      ONE_CHAT && !personalOpen
+        ? canTalk()
         : area === parallelLog && !!activeChat && !compose.hidden,
     (quotes) =>
       addQuotes(

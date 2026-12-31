@@ -384,5 +384,31 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
       "And on the phone?",
     ]);
     await shot(phone, "phone-sent");
+    // Select a reply in the very same document, while the draft still has focus.
+    await phone.focus("#chat-text");
+    await phone.keyboard.sendCharacter("Before\nAfter");
+    await phone.$eval("#chat-text", (e) =>
+      (e as HTMLTextAreaElement).setSelectionRange(7, 7),
+    );
+    await phone.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    );
+    await phone.$eval(".ex:last-child " + REPLY_BODY + " p", (p) => {
+      const words = p.firstChild!;
+      getSelection()!.setBaseAndExtent(words, 9, words, 18);
+    });
+    await phone.waitForSelector("#quote-selection", { visible: true });
+    await phone.tap("#quote-selection");
+    await phone.waitForSelector("#chat-lines .quote-item");
+    expect(await order(phone, "#chat-lines")).toEqual([
+      "Before",
+      "by backup",
+      "After",
+    ]);
+    await phone.keyboard.press("Backspace");
+    expect(await order(phone, "#chat-lines")).toEqual(["Before\nAfter"]);
   });
 }, 210000);
