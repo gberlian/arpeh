@@ -473,22 +473,30 @@ details.earlier > summary:hover { color:var(--text); }
 /* Owner 29 Dec: people write only to their personal agent. A requirement is one scrolling page with its own messages under it;
    a project's artifact fills the page under its purpose and links. */
 body.one-chat .delivery-layout .project-detail-tabs { display:none; }
-body.one-chat .delivery-layout.card-page:not(.personal-view) { display:block !important; overflow:auto; }
+body.one-chat .delivery-layout.card-page:not(.personal-view) { display:flex !important; flex-direction:column; overflow:auto; scroll-padding-bottom:calc(var(--page-box,0px) + 12px); }
+.one-chat .card-page:not(.personal-view) > :is(.left-pane,.chat) > * { flex:none; }
 .one-chat .card-page:not(.personal-view) > .left-pane { display:contents; }
 .one-chat .card-page:not(.personal-view) .project-top { position:sticky; top:0; z-index:6; background:var(--row); }
 .one-chat .card-page:not(.personal-view) .project-details { height:auto; max-height:none; overflow:visible; }
-.one-chat .delivery-layout.card-page:not(.personal-view) > .chat { display:flex; flex-direction:column; height:auto !important; border-top:1px solid var(--rule); }
-.one-chat .card-page:not(.personal-view) .agent-bar { order:-2; } .one-chat .card-page:not(.personal-view) .chat-compose { order:-1; margin-top:12px; }
+/* Owner 31 Dec: people go on chatting with a branch, so its message box stays at the bottom of the screen while the page scrolls. */
+.one-chat .delivery-layout.card-page:not(.personal-view) > .chat { display:contents; }
+.one-chat .card-page:not(.personal-view) > .chat > * { order:1; } .one-chat .card-page:not(.personal-view) > .chat > .chat-resize { display:none; }
+.one-chat .card-page:not(.personal-view) .agent-bar { border-top:1px solid var(--rule); }
+.one-chat .card-page:not(.personal-view) > .chat > .chat-compose { order:3; position:sticky; bottom:calc(10px + env(safe-area-inset-bottom)); z-index:5; margin-top:auto; box-shadow:0 0 0 12px var(--ink); }
 .one-chat .delivery-layout.card-page.no-chat:not(.personal-view) > .chat { display:none; }
+/* The personal agent in the corner stands above that box, never on its Send. */
+.board-shell:not(.agent-wide):has(> .personal-open):has(.card-page:not(.personal-view)) > .personal-open { bottom:calc(20px + var(--page-box,0px) + env(safe-area-inset-bottom)); }
+.board-shell:not(.agent-wide):has(> .personal-open):has(.card-page:not(.personal-view)) > .agent-news { bottom:calc(88px + var(--page-box,0px) + env(safe-area-inset-bottom)); }
+.board-shell:not(.agent-wide):has(> .personal-open):has(.card-page:not(.personal-view)) > .personal-pane { bottom:calc(88px + var(--page-box,0px)); height:min(640px,calc(100dvh - 108px - var(--page-box,0px))); }
 .one-chat .card-page .ex { scroll-margin-top:60px; }
 .one-chat .card-page .artifact-page { height:auto; } .one-chat .card-page .artifact-page iframe { flex:none; height:max(420px,calc(100dvh - 170px)); }
 /* The newest message stands first, right under the requirement. */
-.one-chat .card-page:not(.personal-view) #parallel-log:not([hidden]) { display:flex; flex-direction:column-reverse; justify-content:flex-end; flex:none; height:auto; max-height:none; overflow:visible; }
+.one-chat .card-page:not(.personal-view) #parallel-log:not([hidden]) { order:2; scroll-margin-top:110px; display:flex; flex-direction:column-reverse; justify-content:flex-end; flex:none; height:auto; max-height:none; overflow:visible; }
 .one-chat .card-page:not(.personal-view) .jump-latest { display:none; }
 .one-chat .project-lead:has(> .delivery-preview:not([data-preview-key=""])) { display:flex; flex-direction:column; }
 .one-chat .project-lead > .project-brief { order:-2; } .one-chat .project-lead > .delivery-preview { order:-1; }
 .one-chat .delivery-preview :is(.delivery-site,.preview-document) { height:max(420px,calc(100dvh - 300px)); max-height:none; }
-/* Owner 31 Dec: a branch has its own chat, beside its page where there is room; otherwise under it, the message box first. */
+/* Owner 31 Dec: a branch has its own chat, beside its page where there is room; otherwise under it, with the message box always in sight. */
 .delivery-layout.branch-beside:not(.personal-view) { display:grid !important; grid-template-columns:minmax(0,1fr) clamp(340px,var(--chatw,42%),calc(100% - 400px)) !important; grid-template-rows:minmax(0,1fr); }
 .delivery-layout.branch-beside:not(.personal-view) > .chat { display:flex; min-height:0; height:auto !important; border-left:1px solid var(--rule); }
 .delivery-layout.branch-beside:not(.personal-view) .chat-resize { display:block; touch-action:none; }

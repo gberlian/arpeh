@@ -8147,6 +8147,13 @@ export async function mountWorkspaceLegacy({
   const composerStates = new Map();
   // Owner 10 Dec: the message box is as tall as its text, also when the text is put back after switching project or chat.
   let grownText = null;
+  // What stands in the corner of the page keeps above the message box.
+  new ResizeObserver(() =>
+    document.body.style.setProperty(
+      "--page-box",
+      (compose.offsetHeight ? compose.offsetHeight + 10 : 0) + "px",
+    ),
+  ).observe(compose);
   function growChatText() {
     chatText.style.height = "auto";
     if (!chatText.scrollHeight) return;
@@ -12671,6 +12678,9 @@ export async function mountWorkspaceLegacy({
     followLog = true;
     drawParallelChat(data);
     drawAgentState(data);
+    // On a page that scrolls as one, what was just sent stands under the page: it comes into sight.
+    if (workspaceLayout.classList.contains("card-page"))
+      parallelLog.scrollIntoView({ block: "start" });
   }
   function forgetSentMessage(id) {
     if (withSentMessage.sent?.chat === id) withSentMessage.sent = null;

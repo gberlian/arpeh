@@ -86,13 +86,41 @@ test("two branches of a project each have their own page, check, chat and worktr
         const at = (s: string) =>
             document.querySelector(s)!.getBoundingClientRect(),
           details = at(".task-detail"),
-          box = at("#chat-compose");
-        return box.left >= details.right - 1
+          log = at("#parallel-log");
+        return log.left >= details.right - 1
           ? "beside"
-          : box.top >= details.bottom - 1
+          : log.top >= details.bottom - 1
             ? "under"
             : "over";
       });
+
+    /** Owner 31 Dec: people go on chatting with a branch, so its box is in sight and nothing lies on it. */
+    const inTheWay = () =>
+      page.evaluate(() =>
+        ["#chat-text", "#chat-send"].flatMap((s) => {
+          const e = document.querySelector(s)!,
+            r = e.getBoundingClientRect(),
+            top = document.elementFromPoint(
+              r.x + r.width / 2,
+              r.y + r.height / 2,
+            );
+          // An empty box has a disabled Send, which lets the pointer through to the box itself.
+          if (
+            r.height &&
+            r.top >= 0 &&
+            r.bottom <= innerHeight &&
+            top?.closest("#chat-compose")
+          )
+            return [];
+          return [
+            s +
+              " at " +
+              [r.left, r.top, r.right, r.bottom].map(Math.round).join(" ") +
+              " under " +
+              (top?.outerHTML.slice(0, 200) ?? "nothing"),
+          ];
+        }),
+      );
 
     await page.setViewport({ width: 1920, height: 950 });
     await page.goto(owner + "/board/p/team?project=" + project);
@@ -119,6 +147,8 @@ test("two branches of a project each have their own page, check, chat and worktr
     await say("Which hinge do we use?");
     await page.waitForSelector(".branch-worktree code", { visible: true });
     expect(await layout()).toBe("beside");
+    await shot("branch-write");
+    expect(await inTheWay()).toEqual([]);
     // A reply draws the purpose and check again, not the page.
     expect(
       await page.$eval(
@@ -164,7 +194,7 @@ test("two branches of a project each have their own page, check, chat and worktr
     for (const chat of own)
       expect(listed).toContain("branch refs/heads/" + chat.branch);
 
-    // Without room for both, the chat stands under the page, its message box first.
+    // Without room for both, the messages stand under the page and the message box stays in sight.
     for (const [name, width, height] of [
       ["narrow", 1000, 900],
       ["phone", 390, 844],
@@ -179,9 +209,28 @@ test("two branches of a project each have their own page, check, chat and worktr
       );
       expect(await layout()).toBe("under");
       await shot(name);
-      await page.$eval("#chat-compose", (e) =>
-        e.scrollIntoView({ block: "center" }),
+      expect(await inTheWay()).toEqual([]);
+      const words = "Is the hinge oiled on a " + name + " screen?";
+      await say(words);
+      // What was just sent comes into sight above the box.
+      await page.waitForFunction(
+        (words) => {
+          const sent = [
+              ...document.querySelectorAll("#parallel-log .owner"),
+            ].find((e) => e.textContent!.includes(words)),
+            r = sent?.getBoundingClientRect();
+          return (
+            !!r &&
+            r.top >= 0 &&
+            r.top <
+              document.querySelector("#chat-compose")!.getBoundingClientRect()
+                .top
+          );
+        },
+        {},
+        words,
       );
+      expect(await inTheWay()).toEqual([]);
       await shot(name + "-chat");
     }
     expect(errors).toEqual([]);

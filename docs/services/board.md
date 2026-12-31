@@ -431,7 +431,7 @@ The page is loaded again only when its file changed, not when a check or a reply
 
 ![[../../board/src/client/workspace-legacy.tsx#branchBody]]
 
-The chat with its message box stands beside the page where both fit, otherwise under it:
+The chat stands beside the page where both fit. Otherwise the messages stand under the page, newest first, and the message box stays at the bottom of the window:
 
 ![[../../board/src/client/workspace-legacy.tsx#branchOpen]]
 
