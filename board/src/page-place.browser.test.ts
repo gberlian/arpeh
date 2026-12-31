@@ -7,7 +7,15 @@ import { withTeam } from "./shared-chat-fixture.ts";
 test("closing a question opened from Needs you leaves the page where it was", async () => {
   await withTeam(async ({ owner, browser, project, board, post }) => {
     // Questions stand on the workspace page; these projects make it long enough to scroll.
-    for (const title of ["Bread", "Cakes", "Coffee", "Garden"])
+    for (const title of [
+      "Bread",
+      "Cakes",
+      "Coffee",
+      "Garden",
+      "Flowers",
+      "Tea",
+      "Fruit",
+    ])
       expect(
         (
           await post("/projects", {

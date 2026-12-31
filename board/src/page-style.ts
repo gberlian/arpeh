@@ -3,7 +3,26 @@ export const PAGE_CSS = `
 /* A part with more than fits scrolls in place; at its end the page goes on. */
 .overview-part > h3 { display:flex; align-items:baseline; gap:6px; } .overview-part > h3 > .quiet { margin-inline-start:auto; }
 .overview-scroll { max-height:min(336px,42dvh); overflow-y:auto; overscroll-behavior:auto; }
-[data-overview=needs] .overview-scroll { max-height:min(230px,34dvh); } [data-overview=working] .overview-scroll { max-height:160px; }
+[data-overview=working] .overview-scroll { max-height:160px; }
+/* Both inventories are in view on entry. The same grid adapts when the reader takes half the page. */
+.workspace-records { display:grid; gap:20px; min-width:0; margin-bottom:24px; }
+.workspace-records:empty { display:none; }
+.workspace-records .overview-part h3 { color:var(--text); font-size:calc(16px * var(--font-scale)); margin-bottom:9px; }
+.workspace-records .overview-part h3 small { color:var(--mute); }
+.workspace-records .waiting-total { color:var(--busy); font-size:calc(13px * var(--font-scale)); margin-left:8px; }
+.workspace-records .waiting-total small { color:inherit; font-weight:600; }
+.workspace-records .overview-scroll { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,216px),1fr)); gap:9px; max-height:min(252px,31dvh); }
+.workspace-records .record-tile { display:flex; flex-direction:column; gap:6px; min-width:0; height:auto; padding:11px 13px; text-align:left; align-items:stretch; border:1px solid var(--rule); border-radius:9px; background:var(--row); color:var(--text); font:inherit; line-height:1.32; cursor:pointer; overflow-wrap:anywhere; white-space:normal; }
+.workspace-records .record-tile:is(:hover,:focus-visible,[aria-current=true]) { border-color:var(--busy); background:color-mix(in srgb,var(--busy) 7%,var(--row)); }
+.workspace-records .record-tile:focus-visible { outline:2px solid var(--busy); outline-offset:-2px; }
+.record-tile .record-byline { display:flex; align-items:baseline; justify-content:space-between; gap:8px; font-size:calc(12px * var(--font-scale)); color:var(--mute); }
+.record-byline > span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.record-byline > time { flex:none; }
+.record-tile[data-state=waiting] .record-byline > span { color:var(--busy); font-weight:600; }
+.record-tile[data-state=answered] .record-byline > span { color:var(--done); }
+.record-tile strong, .workspace-records .record-tile .overview-meta { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font-size:calc(15px * var(--font-scale)); font-weight:600; }
+.workspace-records .record-tile .overview-meta { font-size:calc(13px * var(--font-scale)); color:var(--soft); font-weight:400; -webkit-line-clamp:1; margin-top:auto; }
+.workspace-records .record-tile .overview-meta:empty { display:none; }
 .overview-scroll:focus-visible { outline:2px solid var(--busy); outline-offset:2px; }
 #list-window .overview-scroll { max-height:none; overflow:visible; } #list-window [data-overview=changed] > h3 { display:none; }
 .project-changed:empty, .project-working:empty { display:none; }
@@ -37,7 +56,7 @@ aside.panel.wide:has(.document-reader:not([hidden])) > #pdiscuss { position:abso
 aside.panel h2 { margin-right:130px; }
 body.beside #pveil { display:none; }
 body.beside aside.panel { left:var(--beside-left) !important; top:var(--beside-top) !important; width:var(--beside-width) !important; height:calc(100dvh - var(--beside-top)) !important; max-height:none !important; transform:none !important; border:0 !important; border-radius:0 !important; box-shadow:none !important; }
-/* Owner 31 Dec: a document or the details of a change stand on the right, where a branch has its chat; expanded they fill the page. */
+/* Owner 31 Dec: a document, a decision or the details of a change stand on the right, where a branch has its chat; expanded they fill the page. */
 .delivery-layout.panel-beside { padding-right:clamp(340px,var(--dockw,50%),calc(100% - 400px)); }
 body:is(.docked,.docked-full) aside.panel { left:var(--dock-left) !important; top:var(--dock-top) !important; width:var(--dock-width) !important; height:calc(100dvh - var(--dock-top)) !important; max-height:none !important; transform:none !important; border:0 !important; border-radius:0 !important; box-shadow:none !important; }
 body.docked aside.panel { border-left:1px solid var(--rule) !important; }

@@ -26,16 +26,16 @@ Each item has one page without tabs. Sections and links appear only when there i
 
 | On the page | Workspace | Project |
 |---|---|---|
-| Needs you | Questions of every project | |
+| Decisions and Documents | A grid of all decisions, with questions that need you first, and a grid of documents | |
 | Working now | The newest line of every running reply | The newest line of its running replies |
 | What changed | What replies in every project did | What its replies did, with their commits |
 | Below | Projects | Branches |
-| On the right | The open document | The details of a change |
+| On the right | The selected decision or document | The details of a change |
 | Opens in a window | Documents, decisions, repository, services and files | Its repository, services and files |
 
 A branch is one page too: its name, state, purpose and worktree with its merge status, then its check, then its own rendered page, then its own changes. The check is folded unless it fails; it holds what a pass shows, the latest output, the command and the runs. The chat stands to the right. **Skills** is in the project's ⋯ menu.
 
-A workspace and a project have no chat beside them, so a document or the details of a change opens there. Its edge can be dragged, and the browser remembers the width. **Expand** lets it fill the page: a document of a project's repository then opens as its own page with its agent's log, and any other document gets an address of its own. On a branch, or where the page has less than 860 pixels, it opens in a window over the page. Unsaved words are never dropped without asking:
+A workspace and a project have no chat beside them, so a decision, a document or the details of a change open there. Its edge can be dragged, and the browser remembers the width. **Expand** lets it fill the page: a document of a project's repository then opens as its own page with its agent's log, and any other document gets an address of its own. On a branch, or where the page has less than 860 pixels, it opens in a window over the page. Unsaved words are never dropped without asking:
 
 ![[../../board/src/client/workspace-legacy.tsx#paintDock]]
 
@@ -63,9 +63,13 @@ A full list opens over the page; closing it returns to the same place:
 
 ![[../../board/src/client/workspace-legacy.tsx#shownPane]]
 
-A page starts with what needs you, who is working and what changed:
+The workspace opens with both grids. **Needs you** counts only unanswered questions, not choices an agent already took. Each grid scrolls independently. Selecting another tile replaces the contents of the same pane.
 
-![[../../board/src/client/workspace-legacy.tsx#overviewNow]]
+![[../../board/src/client/workspace-legacy.tsx#workspaceRecords]]
+
+![[../../board/src/client/overview-parts.tsx#WorkspaceRecords]]
+
+Who is working and what changed:
 
 ![[../../board/src/client/workspace-legacy.tsx#workingNode]]
 
@@ -171,11 +175,11 @@ Whoever writes a check also writes what it proves in plain words. For an older c
 
 ## Workspace
 
-`/board/p/<workspace>` without a project opens the workspace (`/board/w/<workspace>` redirects there). Its page lists the projects under what needs you, who is working and what changed.
+`/board/p/<workspace>` without a project opens the workspace (`/board/w/<workspace>` redirects there). The decision and document grids come first, followed by running work, projects and changes.
 
 ![[../../board/src/client/workspace-legacy.tsx#workspaceGridNode]]
 
-Decisions and Documents are grouped by the project they are about. Decisions of no project, or of one that no longer exists, and the documents in the workspace's own repository stand under Workspace. The folder path in the top bar is the open project's repository folder (the workspace folder on the workspace view) and opens its Repository window: remote, Pull, Push, branch and commits. Services and People are tabs of workspace Settings. The rows of the project list:
+In their full windows, Decisions and Documents are grouped by the project they are about. Decisions of no project, or of one that no longer exists, and the documents in the workspace's own repository stand under Workspace. The folder path in the top bar is the open project's repository folder (the workspace folder on the workspace view) and opens its Repository window: remote, Pull, Push, branch and commits. Services and People are tabs of workspace Settings. The rows of the project list:
 
 ![[../../board/src/client/page-parts.tsx#ProjectRows]]
 

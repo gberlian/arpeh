@@ -90,25 +90,104 @@ function part(
   );
 }
 
-export function NeedsYou({ questions }: { questions: Question[] }) {
-  if (!questions.length) return null;
-  return part(
-    "needs",
-    "Needs you",
-    questions.map((q) => (
-      <button
-        key={q.id}
-        type="button"
-        class="overview-row"
-        data-overview-decision={q.id}
-      >
-        <strong>{q.title}</strong>
-        <small>{q.day}</small>
-        {meta([q.project, q.asks])}
-      </button>
-    )),
-    "decisions",
-    true,
+type RecordTile = {
+  id: string;
+  title: string;
+  project: string;
+  day: string;
+  info: string;
+};
+type DecisionTile = RecordTile & {
+  state: "waiting" | "taken" | "answered" | "dismissed";
+};
+const states = {
+  waiting: "Needs you",
+  taken: "Already chosen",
+  answered: "Answered",
+  dismissed: "Dismissed",
+};
+
+/** One tile per decision, not a second copy of the open questions. Only those count towards Needs you. */
+export function WorkspaceRecords({
+  decisions,
+  documents,
+}: {
+  decisions: DecisionTile[];
+  documents: RecordTile[];
+}) {
+  const waiting = decisions.filter((d) => d.state === "waiting").length;
+  return (
+    <div class="workspace-records">
+      {decisions.length ? (
+        <section class="overview-part" data-overview="decisions">
+          <div data-overview={waiting ? "needs" : undefined}>
+            <h3>
+              <span>Decisions</span>
+              {waiting ? (
+                <span class="waiting-total">
+                  <span>Needs you</span> <small>{waiting}</small>
+                </span>
+              ) : null}
+              <button
+                type="button"
+                class="quiet"
+                data-open-list="decisions"
+                hidden={true}
+              >
+                Show all
+              </button>
+            </h3>
+            <div class="overview-scroll" data-scroll-key="workspace-decisions">
+              {decisions.map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  class={
+                    d.state === "waiting"
+                      ? "record-tile overview-row"
+                      : "record-tile"
+                  }
+                  data-overview-decision={d.id}
+                  data-state={d.state}
+                  title={d.title}
+                >
+                  <span class="record-byline">
+                    <span>{states[d.state]}</span>
+                    <time>{d.day}</time>
+                  </span>
+                  <strong>{d.title}</strong>
+                  {meta([d.project, d.info])}
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+      ) : null}
+      {documents.length
+        ? part(
+            "documents",
+            "Documents",
+            documents.map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                class="record-tile"
+                data-overview-document={d.id}
+                title={d.title}
+              >
+                <span class="record-byline">
+                  <span>{d.project || "Workspace"}</span>
+                  <time>{d.day}</time>
+                </span>
+                <strong>{d.title}</strong>
+                {meta([d.info])}
+              </button>
+            )),
+            "documents",
+            true,
+          )
+        : null}
+    </div>
   );
 }
 

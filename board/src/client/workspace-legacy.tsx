@@ -1,7 +1,7 @@
 /** @jsxImportSource tradjs/client */
 // @ts-nocheck Not typed yet: parts move from here into typed modules one at a time.
 import { threadOf, messageName } from "../message-thread.ts";
-import { NeedsYou, WhatChanged, WorkingNow } from "./overview-parts";
+import { WorkspaceRecords, WhatChanged, WorkingNow } from "./overview-parts";
 import { Facts, LISTS, NeedsEverywhere, ProjectRows } from "./page-parts";
 import {
   cardTopicLabel,
@@ -2815,7 +2815,7 @@ export async function mountWorkspaceLegacy({
     if (typeof history !== "undefined" && !history.state?.boardModal)
       history.pushState({ ...history.state, boardModal: true }, "");
   }
-  // Owner 31 Dec: a page without a chat has its right side free. A document and the details of a change stand there, beside
+  // Owner 31 Dec: a page without a chat has its right side free. Documents, decisions and the details of a change stand there, beside
   // the page. On a branch, which has its chat there, and on a narrow screen they open in the window over the page.
   let dockWanted = false,
     panelFull = false;
@@ -2901,8 +2901,26 @@ export async function mountWorkspaceLegacy({
     text.defaultValue = text.value;
     return true;
   }
+  function markOpenRecord() {
+    if (!workspaceView) return;
+    const grid = rpm.querySelector(".workspace-records");
+    if (!grid) return;
+    grid.querySelector("[aria-current]")?.removeAttribute("aria-current");
+    if (panel.hidden) return;
+    const decision = panelCard?.c?.decision || panelCard?.decisionLoading;
+    const ref = panelCard?.source || (panelCard?.doc && "doc:" + panelCard.doc);
+    if (decision && (panelCard.c?.decisionRay || RAY) === RAY)
+      grid
+        .querySelector(`[data-overview-decision="${CSS.escape(decision)}"]`)
+        ?.setAttribute("aria-current", "true");
+    else if (ref)
+      grid
+        .querySelector(`[data-overview-document="${CSS.escape(ref)}"]`)
+        ?.setAttribute("aria-current", "true");
+  }
   function showPanel(dock = false) {
     panel.hidden = false;
+    markOpenRecord();
     dockWanted = dock;
     if (!dock) panelFull = false;
     paintDock();
@@ -3325,6 +3343,7 @@ export async function mountWorkspaceLegacy({
     panel.classList.toggle("card-modal", false);
     panel.hidden = true;
     document.body.classList.remove("beside");
+    markOpenRecord();
     dockWanted = panelFull = false;
     paintDock();
     panelCard = null;
@@ -3406,6 +3425,7 @@ export async function mountWorkspaceLegacy({
     fromChat = false,
   ) {
     if (!dropsEdits()) return;
+    const beside = ray === RAY && workspaceView && !fromChat && !listKind;
     const local =
       ray === RAY && P
         ? (P.decisionInbox || []).find((x) => x.id === id) ||
@@ -3442,7 +3462,7 @@ export async function mountWorkspaceLegacy({
           () => DECISION_TOKEN,
         );
       loadDecisionSharing(c, shareNow);
-      showPanel();
+      showPanel(beside);
     };
     if (local?.decision && !fromChat) return show(local);
     if (ray === RAY && P?.decisionEnabled === false) return;
@@ -3453,7 +3473,7 @@ export async function mountWorkspaceLegacy({
         <p class="mute">Loading…</p>
       </div>,
     );
-    showPanel();
+    showPanel(beside);
     let x = null,
       canAnswer = false;
     try {
@@ -14589,23 +14609,59 @@ export async function mountWorkspaceLegacy({
       if (!task.archived) lanes[access ? task.lane : taskLane(task)]++;
     return Facts({ lanes, lists: pageLists(project) });
   }
-  function overviewNow(project) {
-    const title = namedIn(project);
-    return (
-      <div class="project-now">
-        {access || project
-          ? null
-          : NeedsYou({
-              questions: waitingDecisions(project).map((item) => ({
-                id: item.id,
-                title: String(item.decision.title || ""),
-                asks: decisionAsks(item),
-                day: decisionDay(item),
-                project: title(item.decision.project),
-              })),
-            })}
-      </div>
-    );
+  // Build only the fields painted in the grids. No per-document preview requests,
+  // and a new answer or a renamed file invalidates the page even at the same count.
+  function workspaceRecords(projects) {
+    const title = namedIn(null);
+    const decisions = (P?.decisionInbox || [])
+      .filter((item) => item.decision)
+      .sort(
+        (a, b) =>
+          Number(decisionWaits(b)) - Number(decisionWaits(a)) ||
+          String(b.id).localeCompare(String(a.id)),
+      )
+      .map((item) => {
+        const state = decisionWaits(item)
+          ? "waiting"
+          : decisionOpen(item)
+            ? "taken"
+            : item.answer?.key === "dismissed"
+              ? "dismissed"
+              : "answered";
+        const info =
+          state === "waiting"
+            ? decisionAsks(item)
+            : state === "taken"
+              ? takenLabels(item.decision).join(" · ")
+              : state === "answered"
+                ? String(decisionChoice(item))
+                : "";
+        return {
+          id: item.id,
+          title: String(item.decision.title || item.id),
+          day: decisionDay(item),
+          project: title(item.decision.project),
+          state,
+          info: info.slice(0, 240),
+        };
+      });
+    const documents = [{ id: "", title: "" }, ...projects]
+      .flatMap((project) =>
+        projectDocuments(project).map((doc) => ({ project, doc })),
+      )
+      .sort((a, b) =>
+        docsSort === "size"
+          ? (b.doc.size || 0) - (a.doc.size || 0)
+          : (b.doc.mtime || 0) - (a.doc.mtime || 0),
+      )
+      .map(({ project, doc }) => ({
+        id: sidebarRef(doc, project),
+        title: documentTitle(doc),
+        day: doc.mtime ? shortDate(doc.mtime) : "",
+        project: project.title,
+        info: doc.size != null ? docSizeText(doc.size) : "",
+      }));
+    return { decisions, documents };
   }
   /** Drawn apart from the questions, because its line changes every few seconds. */
   function workingNode(project, card = "") {
@@ -14734,11 +14790,13 @@ export async function mountWorkspaceLegacy({
   watchChanges(document.getElementById("project-details"));
   rpm.addEventListener("click", (e) => {
     const target = e.target.closest?.(
-      "[data-overview-decision],[data-passing-toggle],[data-overview-requirements]",
+      "[data-overview-decision],[data-overview-document],[data-passing-toggle],[data-overview-requirements]",
     );
     if (!target) return;
-    const { overviewDecision, passingToggle } = target.dataset;
+    const { overviewDecision, overviewDocument, passingToggle } =
+      target.dataset;
     if (overviewDecision) void openDecision(RAY, overviewDecision);
+    else if (overviewDocument) void openRecordDocument(overviewDocument);
     else if (passingToggle) {
       if (!openLanes.delete(passingToggle)) openLanes.add(passingToggle);
       renderDeliveryBoard();
@@ -14809,6 +14867,7 @@ export async function mountWorkspaceLegacy({
     paintWorkspaceTarget(projects);
     // The overview is drawn when its tab is open, so moving between chats never waits for it.
     if (shownPane() !== "overview") return;
+    keepWorkspaceDocuments();
     // Editing rights come with the workspace data a moment after the projects; drawing before them would push the cards
     // down under the cursor. The next poll draws anyway when that data is slow.
     if (
@@ -14819,10 +14878,11 @@ export async function mountWorkspaceLegacy({
         openingPage(rpm);
       return;
     }
-    keepWorkspaceDocuments();
     if (workspaceView || project)
       void loadReplies(workspaceView ? "all" : project.id);
     keepNeeds();
+    const records =
+      workspaceView && !access ? workspaceRecords(projects) : null;
     const signature = JSON.stringify([
       // Don't serialize other projects' check histories on every paint.
       workspaceView
@@ -14846,7 +14906,7 @@ export async function mountWorkspaceLegacy({
       P?.editEnabled,
       P?.results,
       workspaceView,
-      waitingDecisions(workspaceView ? null : project).map((item) => item.id),
+      records,
       workingChats(workspaceView ? null : project).map((chat) => chat.working),
       keptReplies.get((workspaceView ? RAY : project?.id) + ":")?.replies,
       [...openChanges],
@@ -14865,7 +14925,7 @@ export async function mountWorkspaceLegacy({
             {String(deliveryError || "")}
           </p>
           {pageFacts(null)}
-          {overviewNow(null)}
+          {records ? WorkspaceRecords(records) : null}
           {workingNode(null)}
           {workspaceGridNode(projects)}
           {changedNode(null)}
@@ -14876,13 +14936,14 @@ export async function mountWorkspaceLegacy({
         for (const selector of [
           ".delivery-error",
           ".page-facts",
-          ".project-now",
+          ".workspace-records",
           ".project-working",
           "[data-overview=projects]",
           ".project-changed",
         ])
           swapPart(grid, selector);
       else rpm.replaceChildren(...grid.childNodes);
+      if (!panel.hidden) markOpenRecord();
       return;
     }
 
@@ -14913,7 +14974,6 @@ export async function mountWorkspaceLegacy({
             {context}
             {pageFacts(project)}
           </div>
-          {overviewNow(project)}
           {workingNode(project)}
           {access ? previewNode(preview, project) : null}
           {changedNode(project)}
@@ -14944,7 +15004,6 @@ export async function mountWorkspaceLegacy({
       for (const selector of [
         ".delivery-heading",
         ".project-context",
-        ".project-now",
         ".project-working",
         ".page-facts",
         ".project-changed",
@@ -15110,6 +15169,7 @@ export async function mountWorkspaceLegacy({
     closedResults = storedSet("board-closed-" + ray);
     SHARED = {};
     sharedBusy = {};
+    docsAsked = { ray: "", at: 0 };
     DOCS = workspaceRepo = boardServices = uploads = quotaData = null;
     workspaceRepoError = boardServicesError = serverError = quotaProvider = "";
     serverServices = [];
@@ -16595,7 +16655,7 @@ export async function mountWorkspaceLegacy({
         (item) => item.id === selectedProject,
       );
       const preview = project && projectPreview(project);
-      if (preview) void openSidebarDocument(preview);
+      if (preview) void openRecordDocument(sidebarRef(preview, project));
     } else if (taskId) {
       const task = deliveryData?.projects
         .find((project) => project.id === taskProject)
@@ -16840,25 +16900,25 @@ export async function mountWorkspaceLegacy({
     );
     return t ? shortDate(Date.UTC(+t[1], t[2] - 1, +t[3], +t[4], +t[5])) : "";
   }
+  function decisionChoice({ answer, decision }) {
+    if (answer?.key === "dismissed") return "Dismissed";
+    const label = (options, key) =>
+      options?.find((option) => option.key === key)?.label;
+    return (
+      label(decision?.options, answer?.key) ||
+      (answer?.answers
+        ? (decision?.questions || [])
+            .map((question) => {
+              const value = answer.answers[question.key];
+              return label(question.options, value?.key) || value?.note;
+            })
+            .filter(Boolean)
+            .join(" · ")
+        : answer?.note) ||
+      "Answered"
+    );
+  }
   function projectDecisionsNodes(project) {
-    const choice = ({ answer, decision }) => {
-      if (answer?.key === "dismissed") return "Dismissed";
-      const label = (options, key) =>
-        options?.find((option) => option.key === key)?.label;
-      return (
-        label(decision?.options, answer?.key) ||
-        (answer?.answers
-          ? (decision?.questions || [])
-              .map((question) => {
-                const value = answer.answers[question.key];
-                return label(question.options, value?.key) || value?.note;
-              })
-              .filter(Boolean)
-              .join(" · ")
-          : answer?.note) ||
-        "Answered"
-      );
-    };
     const row = (item) => {
       const open = decisionOpen(item),
         taken = open && choiceTaken(item.decision),
@@ -16882,7 +16942,7 @@ export async function mountWorkspaceLegacy({
                 ? "Taken: " + labels.join(" · ")
                 : open
                   ? decisionAsks(item)
-                  : String(choice(item))}
+                  : String(decisionChoice(item))}
             </span>
           </button>
           {P?.editEnabled && open && !item.answer ? (
@@ -17129,19 +17189,17 @@ export async function mountWorkspaceLegacy({
       });
     }
   }
-  async function openSidebarDocument(doc, chosen) {
-    if (doc.key.startsWith("doc:")) return openDocument(doc.name);
-    const project =
-      chosen ||
-      deliveryData?.projects.find((item) => item.id === selectedProject);
-    if (!project) return;
-    const isRepository = doc.repository || doc.key.startsWith("repo:");
-    const ref =
-      doc.source ||
-      (isRepository
-        ? "repo:" + project.id + "/" + doc.name
-        : "artifact:" + project.id + "/" + doc.key.split(":")[1]);
-    return openSourceInPanel(ref);
+  function sidebarRef(doc, project) {
+    if (doc.key.startsWith("doc:")) return doc.key;
+    if (doc.source) return doc.source;
+    return doc.repository || doc.key.startsWith("repo:")
+      ? "repo:" + project.id + "/" + doc.name
+      : "artifact:" + project.id + "/" + doc.key.split(":")[1];
+  }
+  function openRecordDocument(ref) {
+    return ref.startsWith("doc:")
+      ? openDocument(ref.slice(4))
+      : openSourceInPanel(ref);
   }
   function documentReference(ref) {
     const url = new URL("/board/p/" + encodeURIComponent(RAY), location.origin);
@@ -18340,6 +18398,7 @@ export async function mountWorkspaceLegacy({
         localStorage.setItem("board-docs-sort", docsSort);
       } catch {}
       renderProjectDetails();
+      if (workspaceView) renderDeliveryBoard();
       try {
         renderLibrary();
       } catch {}
@@ -18373,7 +18432,7 @@ export async function mountWorkspaceLegacy({
       const doc = projectDocuments(
         group && !group.dataset.groupProject ? { id: "" } : project,
       ).find((item) => item.key === projectDocument);
-      if (doc) void openSidebarDocument(doc, project);
+      if (doc) void openRecordDocument(sidebarRef(doc, project));
     } else if (openArtifact) void inspectArtifact(openArtifact);
     else if (projectSkill)
       void openProjectText(

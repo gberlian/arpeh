@@ -72,6 +72,8 @@
   "Optional note": "Комментарий (необязательно)",
   "Answer": "Ответить",
   "Dismiss": "Отклонить",
+  "Dismissed": "Отклонено",
+  "Already chosen": "Уже выбрано",
   "done without proof": "готово без доказательства",
   "failed · retry": "ошибка · повторить",
   "purpose": "зачем",
