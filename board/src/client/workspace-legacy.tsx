@@ -14700,25 +14700,23 @@ export async function mountWorkspaceLegacy({
     return { decisions, documents };
   }
   /** Drawn apart from the questions, because its line changes every few seconds. */
-  function workingNode(project, card = "") {
+  function workingNode(project) {
     const title = namedIn(project);
     return (
       <div key="working-now" class="project-working">
         {access
           ? null
           : WorkingNow({
-              work: workingChats(project)
-                .filter((chat) => !card || chat.topic?.card === card)
-                .map((chat) => ({
-                  ...chat.working,
-                  id: chat.id,
-                  href: turnLink(
-                    chat.projectId,
-                    chat.working.turn,
-                    chat.topic?.card,
-                  ),
-                  project: title(chat.projectId),
-                })),
+              work: workingChats(project).map((chat) => ({
+                ...chat.working,
+                id: chat.id,
+                href: turnLink(
+                  chat.projectId,
+                  chat.working.turn,
+                  chat.topic?.card,
+                ),
+                project: title(chat.projectId),
+              })),
             })}
       </div>
     );
@@ -16022,6 +16020,19 @@ export async function mountWorkspaceLegacy({
       .split(String.fromCharCode(10))
       .at(-1)
       .trim();
+  /** Why a check failed, in one line: its last error, otherwise its last words, never the version Bun prints after them. */
+  const failureLine = (text) => {
+    const lines = plainCheckOutput(text)
+      .split(LF)
+      .map((line) => line.trim())
+      .filter((line) => line && !/^Bun v\d/.test(line))
+      .reverse();
+    return (
+      lines.find((line) => /^(\w*Error|error)\b.*:/.test(line)) ||
+      lines[0] ||
+      ""
+    );
+  };
   const runWord = (exit) =>
     exit === 0 ? "Passed" : exit === 1 ? "Failed" : "Could not run";
   function runRowNodes(runs, selected) {
@@ -16059,36 +16070,41 @@ export async function mountWorkspaceLegacy({
     if (!reopen) showPanel();
   }
   /** Owner 26 Dec: beside a card's chat its page shows the script and the result of its runs. */
-  /** Owner 31 Dec: a branch has its own rendered page on the left, with its check above it. The page is loaded again only
-   * when its file changed, not when a check or a reply is drawn. Returns the place above it. */
+  /** Where the rendered page of a branch is; until it has one, the chart of its runs. */
+  function branchAddress(task) {
+    const version = String(
+      task.page || "history:" + (taskRuns(task).at(-1)?.at || ""),
+    );
+    return {
+      version,
+      address:
+        deliveryUrl +
+        "/" +
+        task.project +
+        (task.page
+          ? "/preview/.apetown/branches/"
+          : "/preview/.apetown/branch-history/") +
+        task.id +
+        "/index.html?v=" +
+        encodeURIComponent(version),
+    };
+  }
+  /** Owner 31 Dec: what a branch is stands on top, clearly organized, and its artifact takes the rest of the page. The
+   * artifact is loaded again only when its file changed, not when a check or a reply is drawn. Returns the place on top. */
   function branchBody(task) {
     let body = projectDetails.querySelector(":scope > .branch-body");
     if (body?.dataset.branch !== task.id) {
-      const top = document.createElement("div");
-      top.className = "branch-artifact";
+      const page = document.createElement("div");
+      page.className = "branch-artifact";
       body = document.createElement("div");
       body.className = "branch-body";
       body.dataset.branch = task.id;
-      const more = document.createElement("div");
-      more.className = "branch-more";
-      projectDetails.replaceChildren(body, top, more);
+      projectDetails.replaceChildren(body, page);
     }
     const host = body.nextElementSibling,
-      version = String(
-        task.page || "history:" + (taskRuns(task).at(-1)?.at || ""),
-      );
+      { version, address } = branchAddress(task);
     if (access || host.dataset.version === version) return body;
     host.dataset.version = version;
-    const address =
-      deliveryUrl +
-      "/" +
-      task.project +
-      (task.page
-        ? "/preview/.apetown/branches/"
-        : "/preview/.apetown/branch-history/") +
-      task.id +
-      "/index.html?v=" +
-      encodeURIComponent(version);
     host.replaceChildren(
       ...tradNodes(
         <iframe
@@ -16096,22 +16112,8 @@ export async function mountWorkspaceLegacy({
           src={address}
           sandbox={previewSandbox({ key: OUTCOME_KEY })}
         />,
-        <a href={address} target="_blank" rel="noopener noreferrer">
-          Open in new tab
-        </a>,
       ),
     );
-    const frame = host.querySelector("iframe");
-    frame.addEventListener("load", () => {
-      const page = frame.contentDocument?.documentElement;
-      if (!page) return;
-      // As tall as what it shows, up to most of the window; a longer page scrolls inside.
-      new ResizeObserver(() => {
-        const most = Math.max(420, innerHeight * 0.7);
-        frame.style.height =
-          Math.min(Math.max(page.offsetHeight + 2, 80), most) + "px";
-      }).observe(page);
-    });
     return body;
   }
   /** How the open branch is merged or not, read again every ten seconds while it is open. */
@@ -16172,31 +16174,22 @@ export async function mountWorkspaceLegacy({
     ) {
       checkSession.own = own;
       checkSession.merge = merge;
-      const body = branchBody(task);
-      drawTask(task, body, checkSession);
-      replaceScrollNodes(
-        body.parentElement.querySelector(":scope > .branch-more"),
-        ...ownNodes(task),
-      );
+      drawTask(task, branchBody(task), checkSession);
+      paintImprove();
     }
-    const now = projectDetails.querySelector(".project-working"),
-      [fresh] = tradNodes(workingNode({ id: task.project }, task.id));
-    if (now && !now.isEqualNode(fresh)) now.replaceWith(fresh);
   }
-  /** What belongs to this requirement alone: who works on it and what the replies about it changed. */
-  function ownNodes(task) {
+  /** What the replies about this branch alone changed. */
+  function branchChanges(task) {
     const project = deliveryData?.projects.find(
       (item) => item.id === task.project,
     );
-    if (!project) return [];
-    return [
-      workingNode(project, task.id),
-      WhatChanged({
-        changes: changesOf(project, task.id),
-        open: openChanges,
-        links: producedNode,
-      }),
-    ].filter(Boolean);
+    return project
+      ? WhatChanged({
+          changes: changesOf(project, task.id),
+          open: openChanges,
+          links: producedNode,
+        })
+      : null;
   }
   function drawTask(task, root, session) {
     const live = () =>
@@ -16360,77 +16353,36 @@ export async function mountWorkspaceLegacy({
         </div>
       ) : null,
     ].filter(Boolean);
-    replaceScrollNodes(
-      root,
-      <div class="pcard task-detail">
-        {project && root === pbody ? (
-          <p key="project" class="mute">
-            {String(project.title)}
-          </p>
-        ) : null}
+    const title = (
         <h2 key="title">
           {task.name ? brief("Edit name", "name", task.name) : words}
         </h2>
-        {root === pbody ? null : (
-          <div key="state" class="task-state">
-            {result}
-            {runs.at(-1)?.at ? (
-              <small key="at">
-                {(stateLane === "unknown" ? "last tried " : "checked ") +
-                  plainTime(runs.at(-1).at)}
-              </small>
-            ) : null}
-            {rerun}
-            {improveNodes()}
-            <button type="button" class="quiet" data-copy-task-ref="1">
-              Copy reference
-            </button>
-            {mayManage() ? (
-              <button type="button" class="quiet" data-delete-branch="1">
-                Delete
-              </button>
-            ) : null}
-          </div>
-        )}
-        {task.name ? (
+      ),
+      purpose = [
+        task.name ? (
           <p key="words" class="task-words">
             {words}
           </p>
-        ) : null}
-        {root !== pbody && cardTopic(task.id)?.branch ? (
-          <p key="worktree" class="mute branch-worktree">
-            <span>Worktree</span>{" "}
-            <code data-no-translate="">{cardTopic(task.id).branch}</code>
-            <strong key="merge" data-merge={merge?.state}>
-              {merge?.line || "Checking merge status…"}
-            </strong>
-          </p>
-        ) : null}
-        {task.details ? (
+        ) : null,
+        task.details ? (
           <p key="details" class="task-details">
             {String(task.details)}
           </p>
-        ) : null}
-        {stateLane === "unbuilt" && task.plan ? (
+        ) : null,
+      ].filter(Boolean),
+      plan =
+        stateLane === "unbuilt" && task.plan ? (
           <p key="plan" class="check-proves">
             <strong>How it will be tested </strong>
             {String(task.plan)}
           </p>
-        ) : null}
-        {root === pbody ? result : null}
-        {root === pbody ? (
-          <div key="rerun" class="task-detail-actions">
-            {rerun}
-            {canTalk() ? (
-              <button type="button" data-discuss-card="1">
-                {cardTopicLabel(cardTopic(task.id))}
-              </button>
-            ) : null}
-            <button type="button" class="quiet" data-copy-task-ref="1">
-              Copy reference
-            </button>
-          </div>
-        ) : null}
+        ) : null,
+      copy = (
+        <button key="copy" type="button" class="quiet" data-copy-task-ref="1">
+          Copy reference
+        </button>
+      ),
+      failure = (
         <output
           key="error"
           class={
@@ -16441,35 +16393,187 @@ export async function mountWorkspaceLegacy({
         >
           {stateLane === "unknown" && !task.checking
             ? taskWord(task)
-            : errorLine(task.error)}
+            : root !== pbody && stateLane === "failing"
+              ? failureLine(task.error || runs.at(-1)?.output || "")
+              : errorLine(task.error)}
         </output>
-        {needsDetail}
-        {root === pbody ? (
-          evidence
-        ) : evidence.length ? (
-          // Folded, so the page of the branch stays in sight; a check that fails says why at once.
-          <details
-            key="check"
-            class="branch-check"
-            open={(session.open ?? stateLane === "failing") ? true : undefined}
-          >
-            <summary>Check</summary>
-            {task.script && task.proves ? (
-              <p key="proves" class="check-proves">
-                <strong>What a pass shows </strong>
-                {String(task.proves)}
+      );
+    if (root === pbody)
+      replaceScrollNodes(
+        root,
+        <div class="pcard task-detail">
+          {project ? (
+            <p key="project" class="mute">
+              {String(project.title)}
+            </p>
+          ) : null}
+          {title}
+          {purpose}
+          {plan}
+          {result}
+          <div key="rerun" class="task-detail-actions">
+            {rerun}
+            {canTalk() ? (
+              <button type="button" data-discuss-card="1">
+                {cardTopicLabel(cardTopic(task.id))}
+              </button>
+            ) : null}
+            {copy}
+          </div>
+          {failure}
+          {needsDetail}
+          {evidence}
+        </div>,
+      );
+    else {
+      const worktree = cardTopic(task.id)?.branch,
+        changes = branchChanges(task),
+        proves =
+          task.script && task.proves ? (
+            <p key="proves" class="check-proves">
+              <strong>What a pass shows </strong>
+              {String(task.proves)}
+            </p>
+          ) : null,
+        // Folded, so the artifact keeps the page; one is open at a time.
+        panels = [
+          {
+            id: "check",
+            label: "Check",
+            nodes: [plan, proves, ...evidence].filter(Boolean),
+          },
+          {
+            id: "changes",
+            label: "Changes",
+            nodes: [changes].filter(Boolean),
+          },
+        ].filter((panel) => panel.nodes.length);
+      replaceScrollNodes(
+        root,
+        <div class="pcard task-detail branch-head">
+          <div key="top" class="branch-row">
+            {title}
+            {result}
+            {runs.at(-1)?.at ? (
+              <small key="at" class="mute">
+                {(stateLane === "unknown" ? "last tried " : "checked ") +
+                  plainTime(runs.at(-1).at)}
+              </small>
+            ) : null}
+            <span key="actions" class="branch-actions">
+              {rerun}
+              {improveNodes()}
+            </span>
+          </div>
+          {purpose.length ? (
+            <div
+              key="purpose"
+              class={"branch-purpose" + (session.whole ? " whole" : "")}
+            >
+              {purpose}
+            </div>
+          ) : null}
+          {purpose.length ? (
+            <button
+              key="whole"
+              type="button"
+              class="branch-whole"
+              data-branch-whole="1"
+              hidden
+            >
+              {session.whole ? "Show less" : "Show all"}
+            </button>
+          ) : null}
+          {failure}
+          {needsDetail}
+          <div key="bar" class="branch-row branch-bar">
+            {panels.map((panel) => (
+              <button
+                key={panel.id}
+                type="button"
+                class="branch-toggle"
+                data-branch-toggle={panel.id}
+                aria-expanded={String(session.panel === panel.id)}
+              >
+                {panel.label}
+              </button>
+            ))}
+            {worktree ? (
+              <p key="worktree" class="mute branch-worktree">
+                <span>Worktree</span>{" "}
+                <strong key="merge" data-merge={merge?.state}>
+                  {merge?.line || "Checking merge status…"}
+                </strong>{" "}
+                <code data-no-translate="" title={worktree}>
+                  {worktree}
+                </code>
               </p>
             ) : null}
-            {evidence}
-          </details>
-        ) : null}
-      </div>,
-    );
-    root
-      .querySelector(".branch-check > summary")
-      ?.addEventListener("click", (e) => {
-        session.open = !e.currentTarget.parentElement.open;
-      });
+            <span key="links" class="branch-actions">
+              {copy}
+              {access ? null : (
+                <a
+                  key="tab"
+                  class="quiet"
+                  href={branchAddress(task).address}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open in new tab
+                </a>
+              )}
+              {mayManage() ? (
+                <button
+                  key="delete"
+                  type="button"
+                  class="quiet"
+                  data-delete-branch="1"
+                >
+                  Delete
+                </button>
+              ) : null}
+            </span>
+          </div>
+          {panels.map((panel) => (
+            <div
+              key={"panel:" + panel.id}
+              class="branch-panel"
+              data-branch-panel={panel.id}
+              data-scroll-key={"branch-" + panel.id}
+              hidden={session.panel === panel.id ? undefined : true}
+            >
+              {panel.nodes}
+            </div>
+          ))}
+        </div>,
+      );
+      for (const button of root.querySelectorAll("[data-branch-toggle]"))
+        button.addEventListener("click", () => {
+          const id = button.dataset.branchToggle;
+          session.panel = session.panel === id ? "" : id;
+          for (const other of root.querySelectorAll("[data-branch-toggle]"))
+            other.setAttribute(
+              "aria-expanded",
+              String(other.dataset.branchToggle === session.panel),
+            );
+          for (const panel of root.querySelectorAll("[data-branch-panel]"))
+            panel.hidden = panel.dataset.branchPanel !== session.panel;
+        });
+      // A long purpose shows its first two lines; the button stands there only when more follows.
+      const text = root.querySelector(".branch-purpose"),
+        whole = root.querySelector("[data-branch-whole]");
+      if (text && whole) {
+        new ResizeObserver(() => {
+          whole.hidden =
+            !session.whole && text.scrollHeight <= text.clientHeight + 2;
+        }).observe(text);
+        whole.addEventListener("click", () => {
+          session.whole = !session.whole;
+          text.classList.toggle("whole", session.whole);
+          whole.textContent = session.whole ? "Show less" : "Show all";
+        });
+      }
+    }
     root
       .querySelector("[data-discuss-card]")
       ?.addEventListener("click", (e) => {

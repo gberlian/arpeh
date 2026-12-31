@@ -462,10 +462,28 @@ body.one-chat .delivery-layout.card-page:not(.personal-view) { display:flex !imp
 .delivery-layout.branch-beside:not(.personal-view) .chat-resize { display:block; touch-action:none; }
 .branch-beside .chat-resize::after { content:""; position:absolute; top:calc(50% - 20px); left:3px; height:40px; width:3px; border-radius:2px; background:var(--mute); opacity:.6; }
 .branch-beside .chat-resize:is(:hover,:focus-visible,.on)::after { background:var(--text); opacity:1; }
-.branch-artifact:not(:empty) { margin:14px 0 18px; } .branch-artifact iframe { display:block; box-sizing:border-box; width:100%; height:320px; border:1px solid var(--rule); border-radius:8px; color-scheme:light; background:white; }
-.branch-artifact a { display:inline-block; margin-top:6px; color:var(--soft); } .branch-worktree { display:flex; flex-wrap:wrap; gap:2px 10px; } .branch-worktree code { overflow-wrap:anywhere; }
+/* Owner 31 Dec: what a branch is stands on top, clearly organized; its artifact takes the rest of the page. */
+.one-chat .delivery-layout.proj #project-details:has(> .branch-body):not([hidden]) { display:flex; flex-direction:column; gap:12px; padding:12px 14px 14px; }
+.one-chat .card-page:not(.personal-view) #project-details:has(> .branch-body):not([hidden]) { box-sizing:border-box; min-height:calc(100dvh - 50px - var(--page-box,0px) - 24px); }
+.branch-body { flex:none; min-width:0; container-type:inline-size; }
+/* Where the row has no room for all, the merge status gets a line of its own. */
+@container (max-width:760px) { .branch-head .branch-worktree { order:1; flex-basis:100%; } }
+@container (max-width:480px) { .branch-head .branch-worktree code { display:none; } }
+.branch-artifact:not(:empty) { position:relative; flex:1 1 0; min-height:280px; }
+.branch-artifact iframe { position:absolute; inset:0; display:block; box-sizing:border-box; width:100%; height:100%; border:1px solid var(--rule); border-radius:8px; color-scheme:light; background:white; }
+.branch-head { display:grid; gap:6px; min-width:0; } .branch-head [hidden] { display:none !important; } .branch-head > .delivery-error:empty { display:none; }
+.branch-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; min-width:0; }
+.branch-head :is(h2,.task-result,.task-words,.task-details,.branch-worktree) { margin:0; } .branch-row > h2 { min-width:0; }
+.branch-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; margin-inline-start:auto; } .branch-actions output:empty { display:none; }
+.branch-purpose { line-height:1.45; max-height:2.9em; overflow:hidden; } .branch-purpose:is(.whole,:has(.inline-input)) { max-height:min(34dvh,320px); overflow:auto; }
+.branch-whole { justify-self:start; font:inherit; font-size:calc(13px * var(--font-scale)); color:var(--soft); background:none; border:0; padding:0; min-height:0; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
+.branch-toggle { font:inherit; font-weight:600; color:var(--text); background:none; border:0; padding:4px 0; min-height:0; cursor:pointer; } .branch-toggle::before { content:"▸"; display:inline-block; width:1.1em; color:var(--mute); } .branch-toggle[aria-expanded=true]::before { content:"▾"; }
+.branch-panel { max-height:min(42dvh,400px); overflow:auto; overscroll-behavior:contain; padding:10px 12px; border:1px solid var(--rule); border-radius:8px; }
+.branch-toggle:hover { background:none !important; text-decoration:underline; text-underline-offset:3px; }
+.branch-panel .check-grid { margin-top:0; } .branch-panel .check-grid > :first-child > :first-child { margin-top:0; }
+.branch-head > .delivery-error { line-height:1.45; max-height:2.9em; overflow:hidden; }
+.branch-worktree { display:flex; flex:1 1 260px; align-items:baseline; gap:8px; min-width:0; } .branch-worktree > span { flex:none; } .branch-worktree strong { min-width:0; } .branch-worktree code { flex:0 99 auto; min-width:0; max-width:22ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:calc(12px * var(--font-scale)); }
 .branch-worktree [data-merge=merged] { color:var(--pass); } .branch-worktree [data-merge=conflict] { color:var(--fail); }
-.branch-check { margin-top:10px; } .branch-check > summary { cursor:pointer; font-weight:600; padding:4px 0; }
 /* An account of one project has no personal agent, so its chat stays beside the page. */
 @media (min-width:1200px) { body:is([data-project-account],.chat-beside) {
   .delivery-layout.proj { display:grid !important; grid-template-columns:minmax(0,1fr) clamp(340px,var(--chatw,42%),calc(100% - 400px)) !important; grid-template-rows:minmax(0,1fr); }

@@ -33,7 +33,7 @@ Each item has one page without tabs. Sections and links appear only when there i
 | On the right | The selected decision or document | The details of a change |
 | Opens in a window | Documents, decisions, repository, services and files | Its repository, services and files |
 
-A branch is one page too: its name, state, purpose and worktree with its merge status, then its check, then its own rendered page, then its own changes. The check is folded unless it fails; it holds what a pass shows, the latest output, the command and the runs. The chat stands to the right. **Skills** is in the project's ⋯ menu.
+A branch is one page too. On top stand its name, state and buttons, then its purpose, then a row with **Check**, **Changes**, its merge status, **Copy reference**, **Open in new tab** and **Delete**. Its artifact takes the rest of the page. **Check** opens what a pass shows, the latest output, the command and the runs; **Changes** opens what its replies did. One of them is open at a time. A purpose longer than two lines has **Show all**. The chat stands to the right. **Skills** is in the project's ⋯ menu.
 
 A workspace and a project have no chat beside them, so a decision, a document or the details of a change open there. Its edge can be dragged, and the browser remembers the width. **Expand** lets it fill the page: a document of a project's repository then opens as its own page with its agent's log, and any other document gets an address of its own. On a branch, or where the page has less than 860 pixels, it opens in a window over the page. Unsaved words are never dropped without asking:
 
@@ -167,7 +167,7 @@ The page of a requirement is drawn again when its check, runs, decisions or repl
 
 ![[../../board/src/client/workspace-legacy.tsx#drawCheckTab]]
 
-![[../../board/src/client/workspace-legacy.tsx#ownNodes]]
+![[../../board/src/client/workspace-legacy.tsx#branchChanges]]
 
 Whoever writes a check also writes what it proves in plain words. For an older check, **In plain words** asks the model once:
 

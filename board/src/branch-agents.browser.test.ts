@@ -23,7 +23,9 @@ test("two branches of a project each have their own page, check, chat and worktr
     });
     await post("/projects/" + project + "/tasks", {
       id: oven,
-      text: "The oven reaches 200 degrees",
+      text:
+        "The oven reaches 200 degrees. " +
+        "It keeps that heat for every tray. ".repeat(20).trim(),
       name: "Oven heat",
     });
     const file = path.join(
@@ -44,6 +46,21 @@ test("two branches of a project each have their own page, check, chat and worktr
       );
     };
     show("Door page");
+    const check = async (id: string, script: string) => {
+      let saved: any;
+      for (let n = 0; n < 60 && !saved?.ok; n++) {
+        if (n) await Bun.sleep(300);
+        saved = await post("/projects/" + project + "/tasks/" + id, {
+          script,
+        });
+      }
+      expect(saved.ok).toBe(true);
+    };
+    await check(door, "echo 3 doors open");
+    await check(
+      oven,
+      "echo Error: only 140 degrees; echo; echo Bun v1.5.0; exit 1",
+    );
 
     const page = await browser.newPage();
     page.setDefaultTimeout(20000);
@@ -94,6 +111,22 @@ test("two branches of a project each have their own page, check, chat and worktr
           : log.top >= details.bottom - 1
             ? "under"
             : "over";
+      });
+
+    /** Owner 31 Dec: some stuff on the top, and the rest of the left page is taken by the artifact. */
+    const room = () =>
+      page.evaluate(() => {
+        const pane = document
+            .querySelector("#project-details")!
+            .getBoundingClientRect(),
+          frame = document
+            .querySelector(".branch-artifact iframe")!
+            .getBoundingClientRect();
+        return {
+          share: frame.height / pane.height,
+          below: pane.bottom - frame.bottom,
+          beside: pane.width - frame.width,
+        };
       });
 
     /** Owner 31 Dec: people go on chatting with a branch, so its box is in sight and nothing lies on it. */
@@ -157,6 +190,22 @@ test("two branches of a project each have their own page, check, chat and worktr
             .top,
       ),
     ).toBe(true);
+    const alone = await room();
+    console.log("artifact in the left page:", JSON.stringify(alone));
+    expect(alone.share).toBeGreaterThan(0.7);
+    expect(alone.below).toBeLessThan(20);
+    expect(alone.beside).toBeLessThan(40);
+    // The check opens from the top and closes again; the artifact keeps the rest.
+    expect(await page.$("[data-branch-panel=check]:not([hidden])")).toBeNull();
+    await page.click("[data-branch-toggle=check]");
+    await page.waitForSelector("[data-branch-panel=check] .check-log", {
+      visible: true,
+    });
+    await shot("branch-check");
+    expect((await room()).below).toBeLessThan(20);
+    await page.click("[data-branch-toggle=check]");
+    await page.waitForSelector("[data-branch-panel=check]", { hidden: true });
+    expect((await room()).share).toBeCloseTo(alone.share, 1);
     await say("Which hinge do we use?");
     await page.waitForSelector(".branch-worktree code", { visible: true });
     expect(await layout()).toBe("beside");
@@ -192,7 +241,27 @@ test("two branches of a project each have their own page, check, chat and worktr
           .querySelector("#parallel-log")!
           .textContent!.includes("hinge"),
     );
+    // A long purpose and a failing check leave the artifact its room, and the page says why the check fails.
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".task-detail .task-result strong")
+          ?.textContent === "Does not work",
+    );
+    await page.waitForSelector("[data-branch-whole]", { visible: true });
     await shot("branch-empty");
+    const failing = await room(),
+      why = await page.$eval(
+        ".task-detail .task-error-line",
+        (e) => e.textContent,
+      );
+    console.log("failing branch:", JSON.stringify({ ...failing, why }));
+    expect(why).toBe("Error: only 140 degrees");
+    expect(failing.share).toBeGreaterThan(0.65);
+    await page.click("[data-branch-whole]");
+    await page.waitForSelector(".branch-purpose.whole");
+    await shot("branch-whole");
+    expect((await room()).below).toBeLessThan(20);
+    await page.click("[data-branch-whole]");
     await say("How hot is it?");
     expect(
       await page.$eval("#parallel-log", (e) => e.textContent),
