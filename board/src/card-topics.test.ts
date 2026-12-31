@@ -69,6 +69,7 @@ test(
         `Card ${oven} (Does not work): The oven reaches 200 degrees`,
       );
       expect(first).toContain("echo oven: 140 degrees; exit 1");
+      expect(first).not.toContain("Opening hours are on the site");
       expect(
         (
           await post("/projects/" + project + "/tasks/" + oven, {

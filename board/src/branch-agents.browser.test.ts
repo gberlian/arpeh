@@ -173,8 +173,8 @@ test("two branches of a project each have their own page, check, chat and worktr
     await page.click(row(oven));
     await page.waitForFunction(() =>
       document
-        .querySelector(".branch-artifact")
-        ?.textContent?.includes("no page yet"),
+        .querySelector<HTMLIFrameElement>(".branch-artifact iframe")
+        ?.contentDocument?.body.innerText.includes("Run history"),
     );
     await page.waitForFunction(
       () =>
@@ -270,6 +270,7 @@ test("two branches of a project each have their own page, check, chat and worktr
       expect(await inTheWay()).toEqual([]);
       await shot(name + "-chat");
     }
+    await page.waitForSelector("#stop-turn", { hidden: true });
     expect(errors).toEqual([]);
   });
 }, 300000);

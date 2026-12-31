@@ -1,5 +1,5 @@
 import { taskLane } from "./card-lane.ts";
-import { artifactShell } from "./outcome-starter.ts";
+import { artifactShell, starterBranchModule } from "./outcome-starter.ts";
 import { openItemTopic } from "./harness/project-chats.ts";
 import { branchPages } from "./project-items.ts";
 import { UPLOADER_HEADER } from "./harness/file-uploads.ts";
@@ -343,6 +343,17 @@ export async function handleDeliveryProjects(
           file = decodeURIComponent(artifact);
         } catch {
           throw new DeliveryError("Invalid preview path.");
+        }
+        // A reserved preview address keeps a starter separate from the agent's editable index.tsx.
+        const starter =
+          /^\.apetown\/branch-history\/([a-z0-9-]+)\/index\.(html|tsx)$/.exec(
+            file,
+          );
+        if (starter) {
+          const task = boardTask(root, ray!, id, starter[1]!);
+          return starter[2] === "html"
+            ? artifactShell()
+            : starterBranchModule(task);
         }
         // No outcome page of its own yet: the board's starter summary stands in (owner 7 Dec).
         if (

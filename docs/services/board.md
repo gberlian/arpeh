@@ -438,7 +438,13 @@ A branch is a requirement card with everything its agent needs: purpose, check, 
 
 ![[../../board/src/project-items.ts#branchPages]]
 
-The page is loaded again only when its file changed, not when a check or a reply arrives:
+Until the branch agent writes its own page, the branch shows a chart of its own run history. The board serves this starter without creating files or starting a turn. It updates after a run.
+
+![[../../board/src/outcome-starter.ts#starterBranchModule]]
+
+![[../../board/src/templates/branch.tsx#history]]
+
+A custom page reloads only when its file changes, not when a check or a reply arrives:
 
 ![[../../board/src/client/workspace-legacy.tsx#branchBody]]
 
@@ -649,6 +655,10 @@ A reply that continues after a restart is told which commands were open and whet
 ![[../../board/src/harness/command-guard.ts#openCommandsNote]]
 
 ## Context and cache between turns
+
+The branch receives its own requirement and pending decisions instead of the project’s recent requirements and all its open decisions.
+
+![[../../board/src/project-agent-context.ts#projectAgentContext]]
 
 Each chat has one context file: its working memory, a summary of earlier turns and a record of each turn. The model's provider reuses a request only up to its first difference, so what changes between turns stands after that file:
 

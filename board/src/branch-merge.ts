@@ -1,15 +1,18 @@
 /** Owner 31 Dec: each branch has its own worktree with a status of how it is merged or not. Read from Git when asked,
  * because the saved outcome of the last merge says nothing about what the agent changed since. */
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   projectCodeRepository,
   projectMainBranch,
-  projectMainRef,
 } from "./delivery-projects.ts";
 import { gitQueued } from "./git-queue.ts";
 import { readMerges } from "./harness/agent-merge.ts";
-import { checkoutPath, listProjectChats } from "./harness/project-chats.ts";
+import {
+  checkoutOfRepository,
+  checkoutPath,
+  listProjectChats,
+} from "./harness/project-chats.ts";
 
 export type BranchMerge = {
   card: string;
@@ -97,45 +100,56 @@ export async function branchMerges(
   const main =
       projectMainBranch(root, ray, project) ||
       (
-        await gitQueued(repo, ["rev-parse", "--abbrev-ref", "HEAD"])
-      ).stdout.trim() ||
-      "main",
-    ref = projectMainRef(root, ray, project),
+        await gitQueued(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"])
+      ).stdout.trim(),
     merges: BranchMerge[] = [];
   for (const chat of chats) {
+    if (!chat.branch) continue;
     const checkout = checkoutPath(root, ray, chat.id),
-      dir = path.dirname(checkout);
-    if (!chat.branch || !existsSync(path.join(checkout, ".git"))) continue;
-    const base = { card: chat.topic!.card!, branch: chat.branch };
+      dir = path.dirname(checkout),
+      base = { card: chat.topic!.card!, branch: chat.branch },
+      unknown: BranchMerge = {
+        ...base,
+        state: "unknown",
+        line: "Merge status unavailable",
+        ahead: 0,
+        behind: 0,
+        changed: 0,
+      };
+    if (!main || !checkoutOfRepository(checkout, repo)) {
+      merges.push(unknown);
+      continue;
+    }
     const commits = await gitQueued(repo, [
         "rev-list",
         "--left-right",
         "--count",
-        ref + "...refs/heads/" + chat.branch,
+        "refs/heads/" + main + "...refs/heads/" + chat.branch,
       ]),
       // Without optional locks: the agent may be using Git in this worktree now.
       files = await gitQueued(checkout, [
         "--no-optional-locks",
         "status",
-        "--porcelain",
+        "--porcelain=v2",
+        "--branch",
+        "--untracked-files=all",
       ]),
       numbers = /^([0-9]+)[^0-9]+([0-9]+)/.exec(commits.stdout.trim());
-    if (commits.status || files.status || !numbers) {
-      merges.push({
-        ...base,
-        state: "unknown",
-        line: "Git could not say whether it is merged",
-        ahead: 0,
-        behind: 0,
-        changed: 0,
-      });
+    const lines = files.stdout.split("\n");
+    if (
+      commits.status ||
+      files.status ||
+      !numbers ||
+      !lines.includes("# branch.head " + chat.branch)
+    ) {
+      merges.push(unknown);
       continue;
     }
     const last = readMerges(dir)[project],
       sizes = {
         ahead: Number(numbers[2]),
         behind: Number(numbers[1]),
-        changed: files.stdout.split("\n").filter(Boolean).length,
+        changed: lines.filter((line) => line && !line.startsWith("# ")).length,
       };
     merges.push({
       ...base,

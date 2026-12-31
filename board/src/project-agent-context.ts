@@ -20,6 +20,7 @@ export function projectAgentContext(
   root: string,
   ray: string,
   projectId: string,
+  branchChat?: string,
 ) {
   const project = boardProjects(root, ray).find(
     (item) => item.id === projectId,
@@ -62,8 +63,9 @@ export function projectAgentContext(
       projectCodeRepository(root, ray, project.id),
       projectMainRef(root, ray, project.id),
     ),
-    ...waitingDecisions(root, ray, project.id),
-    ...boardTasks(root, ray, project.id)
+    ...waitingDecisions(root, ray, project.id, branchChat),
+    // A branch gets its own requirement in topicCard, not its siblings.
+    ...(branchChat ? [] : boardTasks(root, ray, project.id))
       .slice(-24)
       .map(
         (task) =>
@@ -89,9 +91,10 @@ function waitingDecisions(
   root: string,
   ray: string,
   projectId: string,
+  branchChat?: string,
 ): string[] {
   const open = pendingDecisions(root, ray).filter(
-    (d) => d.project === projectId,
+    (d) => d.project === projectId && (!branchChat || d.chat === branchChat),
   );
   return open.length
     ? [

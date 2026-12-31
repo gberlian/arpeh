@@ -562,7 +562,7 @@ export const PLAIN_REPLY_LINE =
   "Reply in the owner's terms: what they will see, what you verified and what is still open. Leave out file, function and field names and system tools unless the owner asks how it works, and explain in a few words any term the owner has not used. Describe what the product does now, never the old code you found on the way.";
 
 export const CONTEXT_LINE =
-  "Your context file opens the user message: your working memory (after the card's brief, for a card's chat), a summary of earlier turns and a record of each previous turn (tools, durations, output sizes, tokens). For a project, the board as it is now follows under The project now, then the new message. Use checkpoint to rewrite your working memory or compact old turn records (from your next turn). A runtime meter after tool results reports this turn's usage.";
+  "Your context file opens the user message: your working memory (after the card's brief, for a card's chat), a summary of earlier turns and a record of each previous turn (tools, durations, output sizes, tokens). For a project, live facts follow under The project now, then the new message. Use checkpoint to rewrite your working memory or compact old turn records (from your next turn). A runtime meter after tool results reports this turn's usage.";
 
 /** Owner 7 Dec: where the agent works (workspace, project, repository, branch, checkout) is a fact about its setup, so it
  * belongs in the system text, not at the top of the context file (which now opens with the conversation memory). */
@@ -640,7 +640,7 @@ function topicCard(root: string, ray: string, project: string, id?: string) {
         project,
         branchPage(task.id).slice(9),
       ) +
-      ", written in JSX like the project's Result and shown at the top of the branch. It shows the feature, metric or experiment itself: the thing working, its real measurements or its variants side by side, read live where it can be (the project's status is fetch(\"../../../../status\") from there). It never repeats the purpose, the check or the chat, which stand under it. When it is missing, make it in the turn in which there is first something real to show, and bring it up to date in every turn that changes what it shows. Fetch it from the board at preview/" +
+      ", written in JSX like the project's Result and shown below the check, left of the chat where both fit. It shows the feature, metric or experiment itself: the thing working, its real measurements or its variants side by side, read live where it can be (the project's status is fetch(\"../../../../status\") from there). It never repeats the purpose, the check or the chat, shown separately. The board supplies a starter chart if the file is missing. Create the file in the turn in which there is first something real to show, and bring it up to date in every turn that changes what it shows. Fetch it from the board at preview/" +
       branchPage(task.id) +
       " to see that it compiles, and commit only that file in the workspace repository.",
   ].join("\n");
@@ -782,7 +782,12 @@ export function projectChatPrompt(
     const facts = [
       card.now,
       deliveryContext(root, ray, projectId),
-      projectAgentContext(root, ray, projectId),
+      projectAgentContext(
+        root,
+        ray,
+        projectId,
+        chat.topic?.card ? chat.id : undefined,
+      ),
       ownerAccess ? remoteServiceHint(ray, projectId) : "",
       lessonsText(path.join(root, ray, ".board", "harness", "chats", chat.id)),
     ]

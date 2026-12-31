@@ -7,6 +7,7 @@
  * The board shows summary pages as its own origin (OUTCOME_POLICY): a framed site that only allows the board as its
  * parent (frame-ancestors), such as apetown.space, then loads inside them. The starter's status line is filled on load
  * from the project's status endpoint (project-status.ts), the same way a project's own page can do it. */
+import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { boardTasks, taskColumn, type BoardTask } from "./board-tasks.ts";
 import {
@@ -87,6 +88,28 @@ export function starterOutcomeModule() {
       "Cache-Control": "private, no-store",
     },
   });
+}
+
+/** An existing branch without a custom page gets its own measurements, without creating files or starting an agent. */
+let branchModule: string | undefined;
+export function starterBranchModule(task: BoardTask) {
+  branchModule ??= compileResultModule(
+    readFileSync(new URL("./templates/branch.tsx", import.meta.url), "utf8"),
+  );
+  const runs = (task.runs ?? (task.verdict ? [task.verdict] : [])).map(
+    ({ at, exit, ms }) => ({ at, exit, ms }),
+  );
+  return new Response(
+    `const runs = ${JSON.stringify(runs)};\n` + branchModule,
+    {
+      headers: {
+        "Content-Type": "text/javascript; charset=utf-8",
+        "Content-Security-Policy": OUTCOME_POLICY,
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+      },
+    },
+  );
 }
 
 /** The page around an artifact that is only an index.tsx. */

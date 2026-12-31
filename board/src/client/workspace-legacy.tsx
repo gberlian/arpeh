@@ -12306,7 +12306,7 @@ export async function mountWorkspaceLegacy({
       </ul>
     );
   }
-  function requestPartNodes(req) {
+  function requestPartNodes(req, facts) {
     // jsx-ai adds the Claude Code line itself for that login (never for an API key or Codex); the tab shows it as sent.
     // Owner 7 Dec: JSON swaps the readable list for the raw tool schemas, all of them at once.
     return [
@@ -12324,6 +12324,14 @@ export async function mountWorkspaceLegacy({
         >
           {String(req.system ?? "")}
         </pre>
+        {facts ? (
+          <details key="facts">
+            <summary>Live project facts sent after the context</summary>
+            <pre class="request-text" tabindex="0">
+              {String(facts)}
+            </pre>
+          </details>
+        ) : null}
       </div>,
       <div key="tools" data-request-part="tools" hidden={true}>
         <label key="switch" class="sk trace-switch">
@@ -12528,7 +12536,7 @@ export async function mountWorkspaceLegacy({
               )}
             </details>
           </div>
-          {req ? requestPartNodes(req) : null}
+          {req ? requestPartNodes(req, data.facts) : null}
         </div>,
       );
       wireRequestTabs();
@@ -15790,20 +15798,18 @@ export async function mountWorkspaceLegacy({
       projectDetails.replaceChildren(body, top, more);
     }
     const host = body.nextElementSibling,
-      version = String(task.page || "");
+      version = String(
+        task.page || "history:" + (taskRuns(task).at(-1)?.at || ""),
+      );
     if (access || host.dataset.version === version) return body;
     host.dataset.version = version;
-    if (!version) {
-      host.replaceChildren(
-        ...tradNodes(<p class="mute">This branch has no page yet.</p>),
-      );
-      return body;
-    }
     const address =
       deliveryUrl +
       "/" +
       task.project +
-      "/preview/.apetown/branches/" +
+      (task.page
+        ? "/preview/.apetown/branches/"
+        : "/preview/.apetown/branch-history/") +
       task.id +
       "/index.html?v=" +
       encodeURIComponent(version);
@@ -15833,9 +15839,11 @@ export async function mountWorkspaceLegacy({
     return body;
   }
   /** How the open branch is merged or not, read again every ten seconds while it is open. */
-  const branchMerge = new Map();
+  const branchMerge = new Map(),
+    mergeKey = (task) => [RAY, task.project, task.id].join(":");
   async function loadMerge(task) {
-    const kept = branchMerge.get(task.id);
+    const key = mergeKey(task),
+      kept = branchMerge.get(key);
     if (
       access ||
       kept?.reading ||
@@ -15843,8 +15851,8 @@ export async function mountWorkspaceLegacy({
       !cardTopic(task.id)?.branch
     )
       return;
-    branchMerge.set(task.id, { ...kept, reading: true });
-    let now = kept?.now;
+    branchMerge.set(key, { ...kept, reading: true });
+    let now;
     try {
       const response = await fetch(
         deliveryUrl +
@@ -15854,11 +15862,14 @@ export async function mountWorkspaceLegacy({
           encodeURIComponent(task.id),
         { cache: "no-store", signal: AbortSignal.timeout(15000) },
       );
-      if (response.ok) now = (await response.json()).branches[0];
-    } catch {}
-    branchMerge.set(task.id, { at: Date.now(), now });
+      if (!response.ok) throw Error();
+      now = (await response.json()).branches[0];
+    } catch {
+      now = { state: "unknown", line: "Merge status unavailable" };
+    }
+    branchMerge.set(key, { at: Date.now(), now });
     const open = branchOpen() && openTask();
-    if (open && open.id === task.id && !projectDetails.hidden)
+    if (open && mergeKey(open) === key && !projectDetails.hidden)
       drawCheckTab(open);
   }
   setInterval(() => {
@@ -15874,7 +15885,7 @@ export async function mountWorkspaceLegacy({
     const own = JSON.stringify(
       keptReplies.get(task.project + ":" + task.id)?.replies ?? [],
     );
-    const merge = branchMerge.get(task.id)?.now?.line;
+    const merge = branchMerge.get(mergeKey(task))?.now?.line;
     if (
       checkSession.signature !== cardSignature(task) ||
       checkSession.own !== own ||
@@ -16051,7 +16062,7 @@ export async function mountWorkspaceLegacy({
           { "data-brief-task": task.id, "data-brief-project": task.project },
         ),
       words = brief("Edit task", "title", task.text);
-    const merge = branchMerge.get(task.id)?.now,
+    const merge = branchMerge.get(mergeKey(task))?.now,
       columns = (
         root === pbody
           ? [scriptColumn, outputColumn]
@@ -16107,11 +16118,9 @@ export async function mountWorkspaceLegacy({
           <p key="worktree" class="mute branch-worktree">
             <span>Worktree</span>{" "}
             <code data-no-translate="">{cardTopic(task.id).branch}</code>
-            {merge ? (
-              <strong key="merge" data-merge={merge.state}>
-                {merge.line}
-              </strong>
-            ) : null}
+            <strong key="merge" data-merge={merge?.state}>
+              {merge?.line || "Checking merge status…"}
+            </strong>
           </p>
         ) : null}
         {task.details ? (
