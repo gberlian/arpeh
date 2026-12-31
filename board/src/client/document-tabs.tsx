@@ -31,6 +31,12 @@ type Options = {
     url: string,
     change: { ref: string; text: string; before: string },
   ) => Promise<void>;
+  /** The sources Delete removes together (a book is all its chapters); none hides the button. */
+  removable: readonly string[];
+  remove: (
+    url: string,
+    change: { delete: true; refs: readonly string[] },
+  ) => Promise<void>;
   /** The change of a turn whose link opened the document (owner 21 Dec): History opens on it. */
   change?: Range | null;
   line?: number;
@@ -474,6 +480,25 @@ export function mountDocumentTabs(options: Options) {
     }
   }
 
+  /** Owner 31 Dec: every document has a button in it to delete it. */
+  async function remove(event: MouseEvent) {
+    const button = event.currentTarget as HTMLButtonElement,
+      refs = options.removable,
+      name = refs[0]!.startsWith("artifact:")
+        ? "this document"
+        : refs.length > 1
+          ? "this document with its " + refs.length + " chapters"
+          : refs[0]!.split("/").at(-1);
+    if (!confirm(`Delete ${name}? It is removed for everyone.`)) return;
+    button.disabled = true;
+    try {
+      await options.remove(base + "/source", { delete: true, refs });
+    } catch (error) {
+      button.disabled = false;
+      alert(errorMessage(error));
+    }
+  }
+
   function select(tab: Tab) {
     for (const [name, panel] of Object.entries(panels))
       panel.hidden = name !== tab;
@@ -537,6 +562,16 @@ export function mountDocumentTabs(options: Options) {
           >
             Download PDF
           </a>
+        )}
+        {options.removable.length > 0 && !deleted && (
+          <button
+            type="button"
+            className="quiet"
+            data-delete-document="1"
+            onClick={(event: MouseEvent) => void remove(event)}
+          >
+            Delete
+          </button>
         )}
       </>,
       actions,

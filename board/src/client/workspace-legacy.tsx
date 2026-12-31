@@ -8901,7 +8901,7 @@ export async function mountWorkspaceLegacy({
       documentBody: host.querySelector(".board-document"),
       workspace: RAY,
       parts: [{ ref }],
-      editable: P?.editEnabled !== false,
+      editable: mayEditDocuments(),
       isOpen: () =>
         projectDetails.itemSession === session && projectDetails.contains(host),
       setEditing: (editing) => {
@@ -8918,6 +8918,15 @@ export async function mountWorkspaceLegacy({
         projectDetails.itemSession = null;
         renderProjectDetails();
         void loadDeliveryBoard();
+      },
+      removable: mayEditDocuments() ? [ref] : [],
+      async remove(url, change) {
+        await projectAction(url, change);
+        if (projectDetails.itemSession === session) {
+          projectDetails.itemSession = null;
+          openPlace({ ray: RAY, project: project.id }, { push: false });
+        }
+        await documentGone();
       },
     });
   }
@@ -17294,7 +17303,13 @@ export async function mountWorkspaceLegacy({
     area,
     ref,
     reopen,
-    { parts = [], edit = false, change = null, line = 0 } = {},
+    {
+      parts = [],
+      edit = false,
+      change = null,
+      line = 0,
+      removable = parts.map((part) => part.ref),
+    } = {},
   ) {
     if (panelCard !== session) return;
     const heading = pbody.querySelector(".pcard h2");
@@ -17307,7 +17322,7 @@ export async function mountWorkspaceLegacy({
       edit,
       change,
       line,
-      editable: parts.length > 0 && P?.editEnabled !== false,
+      editable: parts.length > 0 && mayEditDocuments(),
       isOpen: () => panelCard === session,
       setEditing: (editing) => {
         session.editing = editing;
@@ -17324,7 +17339,31 @@ export async function mountWorkspaceLegacy({
         if (panelCard === session) await reopen();
         void loadDeliveryBoard();
       },
+      removable: mayEditDocuments() ? removable : [],
+      async remove(url, change) {
+        await projectAction(url, change);
+        session.editing = false;
+        if (panelCard === session) {
+          // Its unsaved words went with it, so closing does not ask about them.
+          const text = pbody.querySelector(".document-edit textarea");
+          if (text) text.defaultValue = text.value;
+          closePanel();
+        }
+        await documentGone();
+      },
     });
+  }
+  /** A document opened by its address is drawn before the board's data says who may edit; a teammate only reads. */
+  function mayEditDocuments() {
+    return P ? P.editEnabled !== false : !window.__arpehMe?.guest;
+  }
+  /** A deleted document leaves every list at once. A list already being read may still name it, so it is read again. */
+  async function documentGone() {
+    documentPreviews.clear();
+    await deliveryLoading;
+    void loadDeliveryBoard();
+    void loadDocs();
+    if (tree) void loadTree().catch(() => {});
   }
   async function openSummaryEditor(projectId, session, area, showPreview) {
     if (!P?.editEnabled) return;
@@ -17690,6 +17729,7 @@ export async function mountWorkspaceLegacy({
         {
           edit,
           parts: doc.editable ? [{ ref: source }] : [],
+          removable: doc.deletable ? [source] : [],
           change,
           line: Number(start) || 0,
         },

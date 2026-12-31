@@ -52,6 +52,8 @@ export class SourceError extends Error {
 }
 const MAX_BYTES = 2_000_000;
 const EDITABLE = /\.(md|markdown|txt)$/i;
+/** The files the board lists as documents: each has a Delete button (owner 31 Dec). */
+const DOCUMENT = /\.(md|markdown|txt|csv)$/i;
 const version = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 const posix = (p: string) => p.split(path.sep).join("/");
@@ -225,6 +227,7 @@ export function readSource(roots: Roots, ray: string, ref: string) {
       text: doc.text,
       title: firstSourceHeading(doc.text) || doc.artifact.title,
       editable: EDITABLE.test(doc.name),
+      deletable: DOCUMENT.test(doc.name),
       version: version(doc.text),
     };
   }
@@ -237,6 +240,7 @@ export function readSource(roots: Roots, ray: string, ref: string) {
       path.basename(file),
     text,
     editable: EDITABLE.test(file),
+    deletable: DOCUMENT.test(file),
     version: version(text),
   };
 }
@@ -936,7 +940,15 @@ export async function handleDocSources(
       ref?: unknown;
       text?: unknown;
       before?: unknown;
+      delete?: unknown;
+      refs?: unknown;
     } | null;
+    if (body?.delete === true)
+      return json(
+        await (
+          await import("./doc-delete.ts")
+        ).deleteDocuments(roots, ray!, body.refs),
+      );
     return json(
       saveSource(
         roots,

@@ -835,6 +835,22 @@ A source reference never opens a dot-folder (.git, .board, .env), with one excep
 
 ![[../../board/src/doc-embeds.ts#documentDownload]]
 
+## Delete a document
+
+**Delete** in the document window and on a document's own page asks first, then removes the document for everyone. It stands on every Markdown, text and CSV document, published files and notes included. It is there for whoever may edit documents on the board; teammates read them.
+
+![[../../board/src/client/document-tabs.tsx#mountDocumentTabs]]
+
+The deletion is a commit of its own, so History keeps the text. A copy also stays in the workspace's `.board/deleted-documents`, because Git may not have the last edit. A public document goes together with its source, and a book with all its chapters.
+
+![[../../board/src/doc-delete.ts#deleteDocuments]]
+
+![[../../board/src/doc-delete.ts#documentPair]]
+
+When Git refuses the commit, the document is put back:
+
+![[../../board/src/doc-delete.ts#deleteCommitted]]
+
 ## Files attached in a chat
 
 Every chat accepts up to four files of up to 200 MB each: the owner's chat, a whole-workspace teammate's chat, a project-only teammate's chat and the conversation with the personal agent. Each file is checked and saved under its own extension; a picture's bytes must match its type.
