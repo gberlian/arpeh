@@ -460,7 +460,9 @@ A custom page reloads only when its file changes, not when a check or a reply ar
 
 ![[../../board/src/client/workspace-legacy.tsx#branchBody]]
 
-The merge status beside the worktree is read from Git, again every ten seconds while the branch is open:
+The merge status beside the worktree comes from Git. Only one request per branch runs at a time. The page checks every ten seconds, allowing a slow read up to ninety seconds before reporting that the status is unavailable.
+
+![[../../board/src/client/workspace-legacy.tsx#loadMerge]]
 
 ![[../../board/src/branch-merge.ts#mergeState]]
 

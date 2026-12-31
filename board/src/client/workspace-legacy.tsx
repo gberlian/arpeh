@@ -16018,7 +16018,9 @@ export async function mountWorkspaceLegacy({
           task.project +
           "/topics?card=" +
           encodeURIComponent(task.id),
-        { cache: "no-store", signal: AbortSignal.timeout(15000) },
+        // Git reads queue behind repository scans. Keep the single request in flight
+        // rather than aborting it and repeatedly starting at the back of the queue.
+        { cache: "no-store", signal: AbortSignal.timeout(90000) },
       );
       if (!response.ok) throw Error();
       now = (await response.json()).branches[0];
