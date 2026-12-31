@@ -195,19 +195,49 @@ test("two branches of a project each have their own page, check, chat and worktr
     expect(alone.share).toBeGreaterThan(0.7);
     expect(alone.below).toBeLessThan(20);
     expect(alone.beside).toBeLessThan(40);
-    // The check opens from the top and closes again; the artifact keeps the rest.
-    expect(await page.$("[data-branch-panel=check]:not([hidden])")).toBeNull();
-    await page.click("[data-branch-toggle=check]");
-    await page.waitForSelector("[data-branch-panel=check] .check-log", {
+    // Owner 31 Dec: the goal under the branch's name, then the test, then the artifact, and nothing else.
+    const top = await page.evaluate(() => {
+      const at = (s: string) =>
+        document.querySelector(s)!.getBoundingClientRect();
+      const parts = [
+        ".branch-head h2",
+        ".branch-purpose",
+        ".branch-test",
+        ".branch-artifact",
+      ].map(at);
+      return {
+        ordered: parts.every((r, i) => !i || parts[i - 1]!.bottom <= r.top + 1),
+        script: !!document.querySelector(".branch-head .check-log"),
+        test: document.querySelector(".branch-test")!.textContent,
+      };
+    });
+    console.log("above the artifact:", JSON.stringify(top));
+    expect(top.ordered).toBe(true);
+    expect(top.script).toBe(false);
+    // The script and the run history open in a window over the page.
+    await page.locator("[data-open-check]").click();
+    await page.waitForSelector('#pbody [data-scroll-key="task-script"]', {
       visible: true,
     });
+    expect(
+      await page.$eval(
+        '#pbody [data-scroll-key="task-script"]',
+        (e) => e.textContent,
+      ),
+    ).toContain("echo 3 doors open");
+    await page.click("#pbody [data-rerun-board-task]");
+    await page.waitForFunction(
+      () => document.querySelectorAll("#pbody [data-run-index]").length > 1,
+    );
+    expect(
+      await page.$eval("#pbody [data-run-output]", (e) => e.textContent),
+    ).toContain("3 doors open");
     await shot("branch-check");
-    expect((await room()).below).toBeLessThan(20);
-    await page.click("[data-branch-toggle=check]");
-    await page.waitForSelector("[data-branch-panel=check]", { hidden: true });
+    await page.click("#pclose");
+    await page.waitForSelector("#panel", { hidden: true });
     expect((await room()).share).toBeCloseTo(alone.share, 1);
     await say("Which hinge do we use?");
-    await page.waitForSelector(".branch-worktree code", { visible: true });
+    await page.waitForSelector(".branch-worktree", { visible: true });
     expect(await layout()).toBe("beside");
     await shot("branch-write");
     expect(await inTheWay()).toEqual([]);
@@ -257,11 +287,11 @@ test("two branches of a project each have their own page, check, chat and worktr
     console.log("failing branch:", JSON.stringify({ ...failing, why }));
     expect(why).toBe("Error: only 140 degrees");
     expect(failing.share).toBeGreaterThan(0.65);
-    await page.click("[data-branch-whole]");
+    await page.locator("[data-branch-whole]").click();
     await page.waitForSelector(".branch-purpose.whole");
     await shot("branch-whole");
     expect((await room()).below).toBeLessThan(20);
-    await page.click("[data-branch-whole]");
+    await page.locator("[data-branch-whole]").click();
     await say("How hot is it?");
     expect(
       await page.$eval("#parallel-log", (e) => e.textContent),

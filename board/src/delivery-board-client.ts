@@ -466,9 +466,6 @@ body.one-chat .delivery-layout.card-page:not(.personal-view) { display:flex !imp
 .one-chat .delivery-layout.proj #project-details:has(> .branch-body):not([hidden]) { display:flex; flex-direction:column; gap:12px; padding:12px 14px 14px; }
 .one-chat .card-page:not(.personal-view) #project-details:has(> .branch-body):not([hidden]) { box-sizing:border-box; min-height:calc(100dvh - 50px - var(--page-box,0px) - 24px); }
 .branch-body { flex:none; min-width:0; container-type:inline-size; }
-/* Where the row has no room for all, the merge status gets a line of its own. */
-@container (max-width:760px) { .branch-head .branch-worktree { order:1; flex-basis:100%; } }
-@container (max-width:480px) { .branch-head .branch-worktree code { display:none; } .branch-head .branch-worktree strong { flex-shrink:1; max-width:none; } }
 .branch-artifact:not(:empty) { position:relative; flex:1 1 0; min-height:280px; }
 .branch-artifact iframe { position:absolute; inset:0; display:block; box-sizing:border-box; width:100%; height:100%; border:1px solid var(--rule); border-radius:8px; color-scheme:light; background:white; }
 .branch-head { display:grid; gap:6px; min-width:0; } .branch-head [hidden] { display:none !important; } .branch-head > .delivery-error:empty { display:none; }
@@ -477,13 +474,12 @@ body.one-chat .delivery-layout.card-page:not(.personal-view) { display:flex !imp
 .branch-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; margin-inline-start:auto; } .branch-actions output:empty { display:none; }
 .branch-purpose { line-height:1.45; max-height:2.9em; overflow:hidden; } .branch-purpose:is(.whole,:has(.inline-input)) { max-height:min(34dvh,320px); overflow:auto; }
 .branch-whole { justify-self:start; font:inherit; font-size:calc(13px * var(--font-scale)); color:var(--soft); background:none; border:0; padding:0; min-height:0; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
-.branch-toggle { font:inherit; font-weight:600; color:var(--text); background:none; border:0; padding:4px 0; min-height:0; cursor:pointer; } .branch-toggle::before { content:"▸"; display:inline-block; width:1.1em; color:var(--mute); } .branch-toggle[aria-expanded=true]::before { content:"▾"; }
-.branch-panel { max-height:min(42dvh,400px); overflow:auto; overscroll-behavior:contain; padding:10px 12px; border:1px solid var(--rule); border-radius:8px; }
-.branch-toggle:hover { background:none !important; text-decoration:underline; text-underline-offset:3px; }
-.branch-panel .check-grid { margin-top:0; } .branch-panel .check-grid > :first-child > :first-child { margin-top:0; }
 .branch-head > .delivery-error { line-height:1.45; max-height:2.9em; overflow:hidden; }
-.branch-worktree { display:flex; flex:1 1 260px; align-items:baseline; gap:8px; min-width:0; } .branch-worktree > span { flex:none; } .branch-worktree strong { flex:0 0 auto; min-width:0; max-width:calc(100% - 120px); } .branch-worktree code { flex:0 1 22ch; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:calc(12px * var(--font-scale)); }
-.branch-worktree [data-merge=merged] { color:var(--pass); } .branch-worktree [data-merge=conflict] { color:var(--fail); }
+.branch-test { margin:0; line-height:1.45; overflow-wrap:anywhere; } .branch-test > strong { font-weight:600; margin-inline-end:4px; } .branch-test > button { margin-inline-start:4px; white-space:nowrap; }
+.window-worktree { margin:16px 0 0; overflow-wrap:anywhere; }
+/* On a phone the buttons stay beside the name and the merge status goes under it. */
+@container (max-width:480px) { .branch-head .branch-worktree { order:1; flex-basis:100%; } }
+:is(.branch-worktree,.window-worktree) [data-merge=conflict] { color:var(--fail); }
 /* An account of one project has no personal agent, so its chat stays beside the page. */
 @media (min-width:1200px) { body:is([data-project-account],.chat-beside) {
   .delivery-layout.proj { display:grid !important; grid-template-columns:minmax(0,1fr) clamp(340px,var(--chatw,42%),calc(100% - 400px)) !important; grid-template-rows:minmax(0,1fr); }

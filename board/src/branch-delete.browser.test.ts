@@ -51,19 +51,23 @@ test("a branch is deleted with the button on its page or in its menu, after a qu
       await page.goto(owner + "/board/p/team?project=" + project);
       await page.waitForSelector(".board-task-card", { visible: true });
     };
-    const button = "[data-delete-branch]";
+    const actions = ".branch-actions .row-menu > summary";
+    const remove = async () => {
+      await page.locator(actions).click();
+      await page.locator("[data-delete-branch]").click();
+    };
     await page.setViewport({ width: 1600, height: 950 });
     const open = async (id: string) => {
       await page.goto(
         owner + "/board/p/team?project=" + project + "&card=" + id,
       );
-      await page.waitForSelector(button, { visible: true });
+      await page.waitForSelector(actions, { visible: true });
     };
 
     // Saying no keeps the branch.
     await open(door);
     await shot("delete-page");
-    await page.locator(button).click();
+    await remove();
     expect(asked.at(-1)).toContain("Door opens");
     await list();
     expect(await listed()).toEqual([door, oven, sign].sort());
@@ -96,7 +100,7 @@ test("a branch is deleted with the button on its page or in its menu, after a qu
       running = { id: turn, at, pid: process.pid, text: "Oil the hinge" };
     writeFileSync(file, JSON.stringify(running));
     answer = true;
-    await page.locator(button).click();
+    await remove();
     await page.waitForFunction(() =>
       document
         .querySelector(".task-error-line")
@@ -110,7 +114,7 @@ test("a branch is deleted with the button on its page or in its menu, after a qu
       JSON.stringify({ ...running, endedAt: at, answer: "Oiled" }),
     );
     await open(door);
-    await page.locator(button).click();
+    await remove();
     await gone(door);
     expect(new URL(page.url()).searchParams.get("card")).toBeNull();
     expect(await listed()).toEqual([oven, sign].sort());

@@ -442,7 +442,7 @@ export const REAL_CHECK =
   "A check is one bash command, usually one line, run with bash (Git Bash on Windows) in the project's repository: exit 0 passes, any other exit fails, and its output is shown as is. It must show on its face what it proves, readable on the card: run the real behaviour inline, such as the project's CLI, curl -s <url> piped into an assertion on its output (jq is not installed: pipe into bun -e or grep the response, never the source), or a short bun -e '...' that imports the package's public API and asserts one thing (exit 1 when it does not hold). It prints what it found, on a pass and on a failure. The board refuses a check that runs a test file, a test runner (also with a name filter), a package test script or a script file; only a requirement that is itself about the tests passing runs the whole suite (bun test). Tests stay in the repository and in CI, never on a feature card. No child_process, no keyword grep of the source. It must finish within 40 seconds.";
 
 const PROVES =
-  "What a passing run shows, in one or two plain sentences for an owner who does not read code. The card shows it above the command.";
+  "What a passing run shows, in one or two plain sentences for an owner who does not read code. It stands on the branch page as its test, under the goal.";
 const SHORT_NAME =
   'Its short name for the tree on the left: 2 to 4 words, at most 28 characters, such as "Chat beside the page". Always give one.';
 /** board_requirement_add: the board's New requirement box, for the agent (owner 7 Dec). */
@@ -642,9 +642,17 @@ function topicCard(root: string, ray: string, project: string, id?: string) {
         project,
         branchPage(task.id).slice(9),
       ) +
-      ", written in JSX like the project's Result and shown below the check, left of the chat where both fit. It shows the feature, metric or experiment itself: the thing working, its real measurements or its variants side by side, read live where it can be (the project's status is fetch(\"../../../../status\") from there). It never repeats the purpose, the check or the chat, shown separately. The board supplies a starter chart if the file is missing. Create the file in the turn in which there is first something real to show, and bring it up to date in every turn that changes what it shows. Fetch it from the board at preview/" +
+      ", written in JSX like the project's Result and shown under the goal and the test, left of the chat where both fit. It shows the feature, metric or experiment itself: the thing working, its real measurements or its variants side by side, read live where it can be (the project's status is fetch(\"../../../../status\") from there). It never repeats the purpose, the check or the chat, shown separately. The board supplies a starter chart if the file is missing. Create the file in the turn in which there is first something real to show, and bring it up to date in every turn that changes what it shows. Fetch it from the board at preview/" +
       branchPage(task.id) +
       " to see that it compiles, and commit only that file in the workspace repository.",
+    "The check verifies the state of that page: that it loads and shows data, and that the data is correct and below our limits. It opens $APETOWN_BOARD_URL" +
+      "/api/rays/" +
+      ray +
+      "/projects/" +
+      project +
+      "/preview/" +
+      branchPage(task.id).replace(/index[.]tsx$/, "index.html") +
+      " in headless Chrome (the browser skill's chrome.ts, where it is installed), waits for the data, compares it with its source read separately, and compares it with the limit; it prints the value, the source's value and the limit. The limits are those the purpose or the owner names: when none is named, say so and record the one you propose with ask_decision, never invent one silently. When a check you find here does not look at the page yet, replace it in the turn in which you next change this branch. Above the page people read only the goal and the test, so give check_save its plain words (proves) every time: one or two short sentences that name what the page must show and the limit.",
     ...(task.branch ? [NEW_BRANCH_LINES] : []),
   ].join("\n");
   const now = [

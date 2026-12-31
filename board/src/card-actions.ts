@@ -12,6 +12,7 @@ import {
   archiveBoardTask,
   boardTask,
   deleteBoardTask,
+  describedTest,
   findBoardTask,
   runBoardValidation,
   saveBoardTask,
@@ -86,10 +87,14 @@ export async function saveTaskCheck(
           ...task,
           script: text,
           // The first plain words of its test stay the measure for every later check.
-          plan: task.plan ?? task.proves ?? provesLine(proves),
+          plan: describedTest(task) ?? provesLine(proves),
           proves:
             provesLine(proves) ??
             (task.script === text ? task.proves : undefined),
+          explained:
+            !provesLine(proves) && task.script === text
+              ? task.explained
+              : undefined,
           reason: undefined,
           question: undefined,
           verdict: undefined,
@@ -111,9 +116,10 @@ export async function regenerateTaskCheck(
   await withTaskCheck(root, ray, project, id, async (task) =>
     saveBoardTask(root, ray, {
       ...task,
-      plan: task.plan ?? task.proves,
+      plan: describedTest(task),
       script: undefined,
       proves: undefined,
+      explained: undefined,
       reason: undefined,
       question: undefined,
       verdict: undefined,

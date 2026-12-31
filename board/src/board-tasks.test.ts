@@ -20,6 +20,7 @@ import {
   boardTask,
   reviseInboxTask,
   taskColumn,
+  describedTest,
   provesLine,
 } from "./board-tasks.ts";
 import { prepareBoardTask } from "./board-validator.ts";
@@ -436,4 +437,18 @@ test("a later failure counts in every checkout that has the work that passed, an
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("words the board read from an older check never measure a later check", () => {
+  expect(describedTest({ proves: "It heats." })).toBe("It heats.");
+  expect(
+    describedTest({ proves: "It heats.", explained: true }),
+  ).toBeUndefined();
+  expect(
+    describedTest({
+      plan: "It reaches 200 degrees.",
+      proves: "It heats.",
+      explained: true,
+    }),
+  ).toBe("It reaches 200 degrees.");
 });

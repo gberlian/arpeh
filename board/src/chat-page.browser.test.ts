@@ -595,6 +595,8 @@ test("the requirement board draws its lanes and cards, and a card opens its wind
       menu: document.querySelectorAll("#board-tree a[data-tree]").length,
     }));
     await page.click(".task-lane.passing .board-task-card .task-card-title");
+    // Owner 31 Dec: the script and the run history open in a window from the branch's page.
+    await page.locator(".branch-head [data-open-check]").click();
     await page.waitForSelector(".task-detail [data-run-output] .check-log", {
       timeout: 8000,
     });
@@ -618,8 +620,11 @@ test("the requirement board draws its lanes and cards, and a card opens its wind
           )
           ?.getAttribute("data-card-ref") || "",
     }));
-    // Copy reference in the card window: the button answers the click (the clipboard itself may be closed to a headless page).
-    await page.click(".task-detail [data-copy-task-ref]");
+    // Copy reference in the page's menu: the button answers the click (the clipboard itself may be closed to a headless page).
+    await page.click("#pclose");
+    await page.waitForSelector("#panel", { hidden: true });
+    await page.locator(".branch-actions .row-menu > summary").click();
+    await page.locator(".branch-head [data-copy-task-ref]").click();
     await page.waitForFunction(
       '/^Cop/.test(document.querySelector(".task-detail [data-copy-task-ref]")?.textContent || "") && document.querySelector(".task-detail [data-copy-task-ref]").textContent !== "Copy reference"',
       { timeout: 5000 },

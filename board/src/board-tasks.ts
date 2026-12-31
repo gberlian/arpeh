@@ -40,6 +40,8 @@ export type BoardTask = {
   script?: string;
   /** What a passing run shows, in plain words, for an owner who does not read commands. */
   proves?: string;
+  /** The board read these words from an older check afterwards, so no later check is measured by them. */
+  explained?: boolean;
   /** How it will be tested once it is built, in plain words. The check written later has to show at least this. */
   plan?: string;
   /** When its check last passed. It outlives the kept runs, so what worked once is never called not built. */
@@ -71,6 +73,10 @@ export function requirementName(value: unknown) {
       : "";
   return name && name.length <= NAME_MOST ? name : undefined;
 }
+/** The words a later check is compared with: the test described before the work, else what the check's writer said. */
+export const describedTest = (
+  task: Pick<BoardTask, "plan" | "proves" | "explained">,
+) => task.plan ?? (task.explained ? undefined : task.proves);
 /** The plain words of a check as one line, or nothing when nobody gave any. */
 export function provesLine(value: unknown) {
   const line =

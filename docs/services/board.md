@@ -33,7 +33,7 @@ Each item has one page without tabs. Sections and links appear only when there i
 | On the right | The selected decision or document | What changed: its newest 40 replies that did something |
 | Opens in a window | Documents, decisions, repository, services and files | Each item of What changed, its repository, services and files |
 
-A branch is one page too. On top stand its name, state and buttons, then its purpose, then a row with **Check**, **Changes**, its merge status, **Copy reference**, **Open in new tab** and **Delete**. Its artifact takes the rest of the page. **Check** opens what a pass shows, the latest output, the command and the runs; **Changes** opens what its replies did. One of them is open at a time. A purpose longer than two lines has **Show all**. The chat stands to the right. **Skills** is in the project's ⋯ menu.
+A branch is one page too. Its name, state and merge status stand on top, with **Improve** and a ⋯ menu that holds **Copy reference**, **Open in new tab** and **Delete**. Under the name stands its goal, then its test in plain words, then its artifact, which takes the rest of the page. **Script and runs** opens a window with the command, its output, the run history, **Run check** and the worktree. A failing check shows its reason under the test. A goal longer than two lines has **Show all**. The chat stands to the right and shows what each reply changed. **Skills** is in the project's ⋯ menu.
 
 A project has its branches on the left and What changed on the right, each scrolling on its own. Where the page has less than 720 pixels, What changed stands above the branches:
 
@@ -79,7 +79,7 @@ Who is working and what changed:
 
 ![[../../board/src/harness/project-chats.ts#projectReplies]]
 
-What changed lists only replies that brought commits or have links under them in the chat; merge commits are left out. A workspace's or a branch's page holds the four newest and the window all of them; a project's pane holds all of them. A row shows three commit messages and six links and folds the rest:
+What changed lists only replies that brought commits or have links under them in the chat; merge commits are left out. A workspace's page holds the four newest and the window all of them; a project's pane holds all of them. A row shows three commit messages and six links and folds the rest:
 
 ![[../../board/src/client/overview-parts.tsx#changeRow]]
 
@@ -171,11 +171,13 @@ The page of a requirement is drawn again when its check, runs, decisions or repl
 
 ![[../../board/src/client/workspace-legacy.tsx#drawCheckTab]]
 
-![[../../board/src/client/workspace-legacy.tsx#branchChanges]]
+Whoever writes a check also writes what it proves in plain words. For an older check the model is asked once, when someone who may edit opens its branch. Those words are shown but never used to judge a later check:
 
-Whoever writes a check also writes what it proves in plain words. For an older check, **In plain words** asks the model once:
+![[../../board/src/client/workspace-legacy.tsx#readTest]]
 
 ![[../../board/src/board-validator.ts#explainBoardCheck]]
+
+![[../../board/src/board-tasks.ts#describedTest]]
 
 ## Workspace
 

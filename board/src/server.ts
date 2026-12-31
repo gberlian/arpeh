@@ -212,6 +212,8 @@ import {
 } from "./workspace-admin.ts";
 const s = settings();
 process.env.APETOWN_WORKSPACE_ROOT = s.root;
+// Checks open the pages this board serves.
+process.env.APETOWN_BOARD_URL = "http://127.0.0.1:" + s.port;
 await startWelcome(installDir(), s.root);
 // Owner 7 Dec: GOALS.md plan lines are requirement cards, synced whenever GOALS.md changes (a backup is kept first).
 {
