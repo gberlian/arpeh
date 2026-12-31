@@ -209,3 +209,35 @@ test("a document the workspace agent wrote is linked as a document of the worksp
     { kind: "document", ref: "rays:ws/" + file, name: file, change: "added" },
   ]);
 });
+
+test("a reply lists only the branch pages its own steps named", () => {
+  const own = "7f50e033-1aaf-4b6d-a898-e8aed8728113",
+    short = "9892bada-8fc1-48a2-bec8-13ebaa17cca0",
+    other = "7837557d-b9ba-4fcc-a5c2-cfa4bee544c0",
+    page = (id: string) => "branches/" + id + "/index.tsx";
+  const events: ChatEvent[] = [
+    {
+      kind: "start",
+      id: "w",
+      name: "run",
+      input: { command: "cp page.tsx " + page(own) },
+    },
+    {
+      kind: "start",
+      id: "s",
+      name: "run",
+      input: { command: "cp page.tsx branches/9892bada-*/index.tsx" },
+    },
+    // Seeing another branch's page in an output is not writing it.
+    { kind: "end", id: "s", output: page(other), failed: false },
+  ];
+  expect(
+    turnProduced(
+      events,
+      [{ result: ["index.tsx", page(own), page(short), page(other)] }],
+      "ws",
+      "p1",
+      () => [],
+    ).map((item) => item.kind === "document" && item.name),
+  ).toEqual(["index.tsx", page(own), page(short)]);
+});

@@ -793,7 +793,7 @@ A picture a tool returns (view_image) is kept with its step and shows in turn de
 
 ![[../../board/src/harness/chat-images.ts#keepToolImages]]
 
-Under a reply, links name what its turn produced: decisions asked or read, documents and Result files changed, requests sent to other projects' agents or other workspaces (a click opens the turn the request started in the same tab, and Back returns).
+Under a reply, links name what its turn produced: decisions asked or read, documents and Result files changed (a branch's page only when a step of the turn names that branch, because other branches write theirs at the same time), requests sent to other projects' agents or other workspaces (a click opens the turn the request started in the same tab, and Back returns).
 
 ![[../../board/src/harness/turn-produced.ts#turnProduced]]
 

@@ -194,6 +194,17 @@ export function turnProduced(
       docs.push(item);
     }
   };
+  /** Branches write their pages at the same time: another branch's page counts only when a step of this turn names it. */
+  let named: string | undefined;
+  const touched = (file: string) => {
+    const branch = /^branches\/([^/]+)\//.exec(file)?.[1];
+    if (!branch) return true;
+    named ??= events
+      .map((e) => (e.kind === "start" ? JSON.stringify(e.input) : ""))
+      .join("\n");
+    // A command may name the page by the start of its ID: branches/7f50e033-*/index.tsx.
+    return named.includes(branch.slice(0, 8));
+  };
   for (const c of changed) {
     for (const file of c.files ?? [])
       if (
@@ -220,7 +231,7 @@ export function turnProduced(
         });
       }
     for (const file of c.result ?? [])
-      if (projectId && !outsideOwnFiles(file))
+      if (projectId && !outsideOwnFiles(file) && touched(file))
         addDoc("r:" + file, {
           kind: "document",
           ref: "rays:" + ray + "/.apetown/results/" + projectId + "/" + file,
