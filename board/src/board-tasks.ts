@@ -63,6 +63,8 @@ export type BoardTask = {
   /** A new branch until its first merge (branch-stage.ts): the step it is at, its chat, and the message after which the
    * agent asked for the next yes. */
   branch?: { stage: "goal" | "build" | "merge"; chat: string; asked?: string };
+  /** The person's message that said yes to merging a new branch: they agreed to its goal and test, so the test stays. */
+  agreed?: string;
 };
 /** Owner 27 Dec: a requirement has a short name, so its whole row fits in the tree. Anything longer is not a name. */
 export const NAME_MOST = 40;

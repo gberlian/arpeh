@@ -137,7 +137,12 @@ import { askDecision, decisionAnswerRead } from "./board-tools.ts";
 import { readDecision } from "../decisions.ts";
 import { boardStatus } from "./board-status.ts";
 import { HISTORY_TOOLS, historyTool } from "./history-search.ts";
-import { confirmStep, newBranch, waitsForYes } from "../branch-stage.ts";
+import {
+  confirmStep,
+  newBranch,
+  prepareAgain,
+  waitsForYes,
+} from "../branch-stage.ts";
 import {
   answeredMessage,
   syncProjectChatTitle,
@@ -833,16 +838,20 @@ export function projectChatTools(
           project.id,
           String(call.args.card ?? ""),
         );
+        let restarted = false;
         const revised = await withTaskCheck(
           root,
           ray,
           project.id,
           card.id,
-          async (task) => {
+          async (now) => {
             const name = requirementName(call.args.name),
               test = provesLine(call.args.test),
+              again = test ? prepareAgain(now, chat) : undefined,
+              task = again ?? now,
               preparing =
                 task.branch?.stage === "goal" ? task.branch : undefined;
+            restarted = !!again;
             if (test && !preparing)
               throw Error(
                 "Nothing was changed: the test was agreed together with the goal, before the work, and stays the measure.",
@@ -895,6 +904,12 @@ export function projectChatTools(
               : "") +
             (revised.script
               ? "\nIts check is unchanged; regenerate it with board_card if the meaning changed."
+              : "") +
+            (restarted
+              ? "\nThis branch is now at its first step: its old check and results are removed, and nothing is built or merged until the person says yes. " +
+                (revised.branch?.asked
+                  ? "Show them this goal and test in your reply, ask whether to build it, and end your reply."
+                  : "Give it a short name too, then show them the goal and the test and ask.")
               : ""),
         };
       } catch (error) {

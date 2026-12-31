@@ -960,7 +960,7 @@ export const requirementEditTool = (project = NAMED_PROJECT) =>
               name: "test",
               type: "string",
               children:
-                "Only for a new branch whose goal is not confirmed yet: how the person will see that the goal is met, in one or two plain sentences: what is done and what must then happen. No commands, file names or code words. The check saved after the build has to show at least this.",
+                "Only for a new branch whose goal is not confirmed yet: how the person will see that the goal is met, in one or two plain sentences: what is done and what must then happen. No commands, file names or code words. The check saved after the build has to show at least this. In a branch's own chat it also works when no person ever agreed to its goal and test: it then removes the old check and its results, puts the branch at its first step and holds its merges until the person says yes. Do that only when the person wants the goal and the test prepared with them.",
             }),
           ]),
       jsx("param", { name: "name", type: "string", children: SHORT_NAME }),

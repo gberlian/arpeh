@@ -520,6 +520,10 @@ Until the second yes the work is committed on the branch only, and its check run
 
 After its first merge a branch merges at the end of every turn, like any other. Requirements added by an agent do not go through these steps.
 
+A branch whose goal and test no person agreed to, such as one made before these steps existed, goes to the first step when its own agent writes the test:
+
+![[../../board/src/branch-stage.ts#prepareAgain]]
+
 ![[../../board/src/branch-stage.ts#branchMerged]]
 
 ### Delete a branch

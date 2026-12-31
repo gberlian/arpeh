@@ -140,6 +140,30 @@ export async function confirmStep(
   );
 }
 
+/** A branch whose goal and test no person agreed to, such as one made before these steps, starts at the first step when
+ * its own agent writes the test. The check that was written without them goes, with its runs. */
+export function prepareAgain(
+  task: BoardTask,
+  chat?: BranchChat,
+): BoardTask | undefined {
+  if (task.branch || task.agreed || !chat || chat.topic?.card !== task.id)
+    return;
+  return {
+    ...task,
+    branch: { stage: "goal", chat: chat.id },
+    script: undefined,
+    planCheck: undefined,
+    proves: undefined,
+    explained: undefined,
+    reason: undefined,
+    question: undefined,
+    verdict: undefined,
+    error: undefined,
+    runs: undefined,
+    worked: undefined,
+  };
+}
+
 /** After its first merge a branch is like any other. A check that runs at that moment holds the requirement for a while. */
 export async function branchMerged(
   root: string,
@@ -151,7 +175,11 @@ export async function branchMerged(
   for (let n = 0; ; n++)
     try {
       await withTaskCheck(root, ray, task.project, task.id, async (now) =>
-        saveBoardTask(root, ray, { ...now, branch: undefined }),
+        saveBoardTask(root, ray, {
+          ...now,
+          branch: undefined,
+          agreed: now.branch?.asked,
+        }),
       );
       return;
     } catch (error) {
