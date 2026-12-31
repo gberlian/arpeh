@@ -160,19 +160,15 @@ test.skipIf(!existsSync(CHROME))(
       ).toBe(200);
       const openSettings = async () => {
         await tab.goto(board.origin + "/board/p/fresh");
-        await tab.waitForSelector("#open-workspace-settings");
-        await tab.click("#open-workspace-settings");
-        await tab.waitForSelector("#settings-subscriptions-tab", {
-          visible: true,
-        });
-        await tab.click("#settings-subscriptions-tab");
+        await tab.waitForSelector("#subscription-quota", { visible: true });
+        await tab.click("#subscription-quota");
         await says("Home server");
       };
 
       // Workspace settings on a desktop: add a second one, wrong key first, then use it here.
       await tab.setViewport(DESKTOP);
       await openSettings();
-      await press("Add subscription", "#workspace-settings-dialog");
+      await press("Add subscription", "#subscription-window");
       await tab.waitForSelector("[data-add-provider=custom]", {
         visible: true,
       });
@@ -189,9 +185,9 @@ test.skipIf(!existsSync(CHROME))(
       await says("Office relay is connected");
       const label = await tab.waitForFunction(
         () =>
-          [
-            ...document.querySelectorAll("#workspace-settings-dialog label"),
-          ].find((l) => l.textContent!.includes("Office relay")),
+          [...document.querySelectorAll("#subscription-window label")].find(
+            (l) => l.textContent!.includes("Office relay"),
+          ),
         { timeout: 10_000 },
       );
       await (
@@ -216,7 +212,7 @@ test.skipIf(!existsSync(CHROME))(
       await openSettings();
       expect(await tooWide()).toEqual([]);
       await shot("phone-settings");
-      await press("Change key", "#workspace-settings-dialog");
+      await press("Change key", "#subscription-window");
       await fill("key", "wrong");
       await press("Save key", ".custom-url-form");
       await says("The key is wrong.");
@@ -224,17 +220,17 @@ test.skipIf(!existsSync(CHROME))(
       await press("Save key", ".custom-url-form");
       await says("The new key works");
       const removes = await tab.$$(
-        "#workspace-settings-dialog .subscription-tools button",
+        "#subscription-window .subscription-tools button",
       );
       await removes.at(-1)!.click();
       await tab.waitForFunction(
         () =>
           !document
-            .querySelector("#workspace-settings-dialog")!
+            .querySelector("#subscription-window")!
             .textContent!.includes(" models · usage") ||
-          ![
-            ...document.querySelectorAll("#workspace-settings-dialog label"),
-          ].some((l) => l.textContent!.includes("Office relay")),
+          ![...document.querySelectorAll("#subscription-window label")].some(
+            (l) => l.textContent!.includes("Office relay"),
+          ),
         { timeout: 10_000 },
       );
       expect((await rows()).map((r) => [r.label, r.usedFor])).toEqual([

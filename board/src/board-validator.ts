@@ -316,7 +316,7 @@ export async function easierCheck(
   const cfg = readConfig(root, ray);
   if (!cfg)
     throw new DeliveryError(
-      "The check was not saved. Connect a reviewer in workspace Settings.",
+      "The check was not saved. Connect a reviewer in Subscriptions.",
       502,
     );
   const { jsx } = await import("jsx-ai/jsx-runtime");

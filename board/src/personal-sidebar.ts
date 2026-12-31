@@ -26,7 +26,7 @@ const CSS = [
   "#personal-sidebar button:not(.ps-out){margin:4px 4px 4px 0;padding:6px 9px}#personal-sidebar [data-theme-save]{background:var(--text);color:var(--ink)}#personal-sidebar nav{display:grid;margin-top:6px;border-top:1px solid var(--rule);padding-top:8px}#personal-sidebar nav a{color:var(--text);text-decoration:none;padding:6px 0}#personal-sidebar nav a:hover{text-decoration:underline}",
   "#personal-sidebar .ps-out{margin-top:auto;align-self:flex-start}",
   "@media print{#personal-sidebar,#personal-sidebar-toggle{display:none}}",
-  "html[data-arpeh-guest] :is(#workspace-location,#reset-project-chat,#project-connect),html[data-arpeh-guest]:not([data-full-access]) :is(#open-workspace-settings,[data-delete-turn],#stop-turn),html[data-full-access] :is(#settings-sharing-tab,.settings-danger,.people-permissions,#workspace-settings-location){display:none!important}",
+  "html[data-arpeh-guest] :is(#workspace-location,#reset-project-chat,#project-connect),html[data-arpeh-guest]:not([data-full-access]) :is(#open-workspace-settings,[data-delete-turn],#stop-turn),html[data-full-access] :is(#settings-sharing-tab,#settings-models-tab,.settings-danger,.people-permissions,#workspace-settings-location){display:none!important}",
 ].join("");
 function client() {
   if (

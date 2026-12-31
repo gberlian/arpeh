@@ -1341,7 +1341,7 @@ async function serveBoard(
         r = Response.json(
           quota ?? {
             error:
-              "Claude did not report the subscription quota. Check its sign-in in Settings, Subscriptions.",
+              "Claude did not report the subscription quota. Check its sign-in in Subscriptions.",
           },
           { headers: { "cache-control": "no-store" } },
         );

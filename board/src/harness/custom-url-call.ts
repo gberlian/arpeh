@@ -92,7 +92,7 @@ function explain(error: unknown, target: Target): Error {
       target.name +
         ": " +
         (status === 401
-          ? "the key was refused. Change it in Settings, Subscriptions."
+          ? "the key was refused. Change it in Subscriptions."
           : message),
     ),
     { unavailable },
@@ -272,7 +272,7 @@ export async function callCustomUrl(
   if (!row)
     throw Object.assign(
       new ModelCallError(
-        "This custom URL was removed. Choose another subscription in Settings.",
+        "This custom URL was removed. Choose another one in Subscriptions.",
       ),
       { unavailable: true },
     );

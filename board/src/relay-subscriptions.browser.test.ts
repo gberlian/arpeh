@@ -108,7 +108,7 @@ test("with the board ChatGPT out of quota a GPT chat turn is answered through th
   }
 }, 38_000);
 
-test("the model menu lists models only and Settings keeps subscriptions", async () => {
+test("the model menu lists models only and the quota meter opens subscriptions", async () => {
   const r = relays();
   try {
     await withTeam(
@@ -177,11 +177,11 @@ test("the model menu lists models only and Settings keeps subscriptions", async 
         await page.keyboard.press("Escape");
         await page.setViewport({ width: 1280, height: 860 });
         await rows();
-        await page.click("#open-workspace-settings");
-        await page.click("#settings-subscriptions-tab");
+        await page.waitForSelector("#subscription-quota", { visible: true });
+        await page.click("#subscription-quota");
         await page.waitForFunction(() =>
           document
-            .querySelector("#settings-subscriptions")
+            .querySelector("#subscription-window")
             ?.textContent?.includes("Relay ChatGPT"),
         );
         const token = JSON.parse(
@@ -291,8 +291,8 @@ test("a signed-in Claude subscription works together with a custom URL for GPT",
           waitUntil: "domcontentloaded",
         });
         await page.waitForSelector("#parallel-model:not(:disabled)");
-        await page.click("#open-workspace-settings");
-        await page.click("#settings-subscriptions-tab");
+        await page.waitForSelector("#subscription-quota", { visible: true });
+        await page.click("#subscription-quota");
         const pick = async (id: string) => {
           await page.waitForSelector(
             'input[value="claude:' + id + '"]:not(:disabled)',
@@ -326,7 +326,7 @@ test("a signed-in Claude subscription works together with a custom URL for GPT",
         await shot("settings-phone");
         expect(
           await page.$eval(
-            "#workspace-settings-dialog",
+            "#subscription-window",
             (e) => e.scrollWidth <= e.clientWidth + 1,
           ),
         ).toBe(true);

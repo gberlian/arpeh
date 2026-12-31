@@ -519,9 +519,17 @@ The Subscriptions window reads each signed-in subscription's 5-hour and weekly u
 
 ![[../../board/src/harness/subscription-usage.ts#subscriptionUsage]]
 
-## Subscriptions in workspace Settings
+## The usage label and its subscriptions window
 
-The Subscriptions tab lists every subscription with its own 5-hour and weekly use; **+ Add subscription** signs in another one in place, **Remove** drops one.
+The label (such as "5h 0% · week 100%") stands next to Context where a chat is open and in the top bar on every other page. Without a reading it says "Subscriptions". Teammates without Full access do not see it.
+
+![[../../board/src/client/workspace-legacy.tsx#drawQuotaButton]]
+
+![[../../board/src/client/workspace-legacy.tsx#placeQuota]]
+
+A click opens one window: the limits of the subscription in use, then every subscription with its own 5-hour and weekly use. **+ Add subscription** signs in another one in place, **Remove** drops one.
+
+![[../../board/src/client/workspace-legacy.tsx#openSubscriptionWindow]]
 
 ![[../../board/src/client/subscription-usage.tsx#WorkspaceSubscriptionList]]
 
@@ -970,7 +978,7 @@ A requirement that is not built yet gets a test plan. When an agent submits a ne
 
 ## Custom URL subscriptions
 
-**Custom URL** is a subscription made of an address and a key: the models run on the subscriptions signed in behind that address. It is offered in workspace Settings, in Board settings and on the Connect account page. Claude models use Anthropic Messages, GPT models use OpenAI Responses.
+**Custom URL** is a subscription made of an address and a key: the models run on the subscriptions signed in behind that address. It is offered in the subscriptions window, in Board settings and on the Connect account page. Claude models use Anthropic Messages, GPT models use OpenAI Responses.
 
 Nothing is saved before the address lists its models and answers one short request:
 
@@ -1101,7 +1109,7 @@ The chat shows the reason and code of a request ChatGPT refuses. The same turn n
 
 ![[../../board/src/client/model-menu.ts#fillModelMenu]]
 
-The menu lists models only. Manage subscriptions in Settings. Existing documents linked under replies open in Read; History selects the turn’s changes. Deleted documents open directly in History.
+The menu lists models only. Subscriptions are managed in the window under the usage label. Existing documents linked under replies open in Read; History selects the turn’s changes. Deleted documents open directly in History.
 
 ![[../../board/src/harness/answering.ts#answeringSubscriptions]]
 ![[../../board/src/harness/project-chats.ts#startQueuedTurn]]
@@ -1204,7 +1212,7 @@ Partial tool calls of an interrupted response are discarded and completed steps 
 
 ## Waiting for quota
 
-A Claude sign-in selected in workspace Settings gets the first call of each new turn, including requests sent by another agent. If it reaches its quota, the turn tries the other signed-in Claude accounts authorized for this workspace at the same model and thinking level. It stays on the working account for the rest of the turn, without changing Settings. With no workspace choice Claude prefers the last eligible account in the chat. A selected custom URL or GPT login stays exclusive for its provider. Choosing a Claude sign-in never sends prompts to an unselected custom URL.
+A Claude sign-in selected in the subscriptions window gets the first call of each new turn, including requests sent by another agent. If it reaches its quota, the turn tries the other signed-in Claude accounts authorized for this workspace at the same model and thinking level. It stays on the working account for the rest of the turn, without changing the selection. With no workspace choice Claude prefers the last eligible account in the chat. A selected custom URL or GPT login stays exclusive for its provider. Choosing a Claude sign-in never sends prompts to an unselected custom URL.
 
 A host can restrict the pool in its private `subscriptions/routing.json`: `{"*":{"codex":["own"],"claude":[]},"velenie":{"claude":["own","profile-id"]}}`. Use only profile IDs from owner Settings. With this file present, only listed board accounts are allowed. Accounts added inside a workspace stay available there and nowhere else.
 
@@ -1319,7 +1327,7 @@ The check writer ends every check with a readable line, on a pass and on a failu
 
 ## Models for new workspaces
 
-Settings › Subscriptions has Refresh models and, under it, the model and thinking level new workspaces start on: one for Claude, one for GPT. They are kept for the whole board; existing workspaces keep their own model.
+Settings › Models has Refresh models and, under it, the model and thinking level new workspaces start on: one for Claude, one for GPT. They are kept for the whole board; existing workspaces keep their own model.
 
 ![[../../board/src/harness/model-defaults.ts#BUILT_IN_DEFAULTS]]
 
@@ -1547,7 +1555,7 @@ The browser's own recognition takes over without a key, when Fish Audio refuses,
 
 ![[../../board/src/dictation-routes.ts#creditOf]]
 
-The owner saves the key in Settings › Subscriptions › Dictation. It is kept in `speech.json` in the board's installation folder. A key without the permission to read the balance is saved once it has spoken one word.
+The owner saves the key in Settings › Models › Dictation. It is kept in `speech.json` in the board's installation folder. A key without the permission to read the balance is saved once it has spoken one word.
 
 ![[../../board/src/dictation-routes.ts#handleSpeechService]]
 

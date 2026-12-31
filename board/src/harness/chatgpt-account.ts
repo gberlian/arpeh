@@ -16,9 +16,7 @@ export const accountHome = (id: string) =>
   (subscriptionEnv("codex", "own").CODEX_HOME || path.join(home(), ".codex"));
 const reconnect = () =>
   Object.assign(
-    new ModelCallError(
-      "Reconnect this ChatGPT subscription in workspace Settings.",
-    ),
+    new ModelCallError("Reconnect this ChatGPT subscription in Subscriptions."),
     { unavailable: true },
   );
 function claims(token?: string) {

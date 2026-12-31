@@ -542,11 +542,13 @@ test("the turn details, context and subscription usage windows open with their c
     );
     if (quota) {
       await page.waitForFunction(
-        '!!document.querySelector("#pbody .pcard.usage [data-quota-refresh]")',
+        'document.getElementById("subscription-window").open && !!document.querySelector("#subscription-limits .big") && !!document.querySelector("#workspace-subscriptions .subscription-row")',
         { timeout: 20000 },
       );
       expect(
-        await page.evaluate('document.getElementById("pbody").textContent'),
+        await page.evaluate(
+          'document.getElementById("subscription-limits").textContent',
+        ),
       ).toContain("% used");
     }
     console.log("windows:", JSON.stringify({ trace, context, quota }));
@@ -749,6 +751,12 @@ async function openWorkspaceSettings(page: any) {
   );
   await waitOpen(page, "workspace-settings-dialog");
 }
+/** Owner 31 Dec: the usage label opens the subscriptions, on a page with a chat and on one without. */
+async function openSubscriptionWindow(page: any) {
+  await page.waitForSelector("#subscription-quota", { visible: true });
+  await page.click("#subscription-quota");
+  await waitOpen(page, "subscription-window");
+}
 async function openSubscriptions(page: any, from: string) {
   await page.evaluate(
     'document.querySelector("#' + from + ' [data-open-subscriptions]").click()',
@@ -898,7 +906,7 @@ test("switching the subscription clears the quota above the chat, then shows the
   }
 }, 120000);
 
-test("settings has tabs, and the Subscriptions tab lists each subscription with its own usage and an Add button", async () => {
+test("settings has tabs, and the window under the usage label lists each subscription with its own usage and an Add button", async () => {
   let own = "",
     provider = "claude";
   const sent: any[] = [];
@@ -979,10 +987,10 @@ test("settings has tabs, and the Subscriptions tab lists each subscription with 
         await page.evaluate(
           `Array.from(document.querySelectorAll("#workspace-settings-dialog [data-settings-tab]"), b => b.textContent)`,
         ),
-      ).toEqual(["General", "Subscriptions", "Chat", "Sharing", "People"]);
+      ).toEqual(["General", "Models", "Chat", "Sharing", "People"]);
       expect(
         await page.evaluate(
-          `["settings-general", "settings-subscriptions", "settings-chat"].map(id => document.getElementById(id).hidden)`,
+          `["settings-general", "settings-models", "settings-chat"].map(id => document.getElementById(id).hidden)`,
         ),
       ).toEqual([false, true, true]);
       expect(
@@ -991,13 +999,22 @@ test("settings has tabs, and the Subscriptions tab lists each subscription with 
         ),
       ).toBe("INPUT1");
       await page.evaluate(
-        `document.querySelector("[data-settings-tab=subscriptions]").click()`,
+        `document.querySelector("[data-settings-tab=models]").click()`,
       );
       expect(
         await page.evaluate(
-          `["settings-general", "settings-subscriptions", "settings-chat"].map(id => document.getElementById(id).hidden)`,
+          `["settings-general", "settings-models", "settings-chat"].map(id => document.getElementById(id).hidden)`,
         ),
       ).toEqual([true, false, true]);
+      await page.evaluate(
+        `document.querySelector("#workspace-settings-dialog [data-close]").click()`,
+      );
+      await openSubscriptionWindow(page);
+      expect(
+        await page.evaluate(
+          `document.querySelectorAll("#workspace-settings-dialog #workspace-subscriptions").length`,
+        ),
+      ).toBe(0);
       const rows = `Array.from(document.querySelectorAll("#workspace-subscriptions input[name=workspace-subscription]"), i => i.value + (i.checked ? "*" : "")).join(" ")`;
       await page.waitForFunction(
         rows + ` === "claude:own* claude:second chatgpt"`,
@@ -1041,7 +1058,7 @@ test("settings has tabs, and the Subscriptions tab lists each subscription with 
       );
       expect(
         await page.evaluate(
-          `!!document.querySelector("#settings-subscriptions [data-open-subscriptions]")`,
+          `!!document.querySelector("#subscription-window [data-open-subscriptions]")`,
         ),
       ).toBe(false);
       await page.evaluate(
@@ -1052,7 +1069,7 @@ test("settings has tabs, and the Subscriptions tab lists each subscription with 
         { timeout: 8000 },
       );
       console.log(
-        "Subscriptions tab: " +
+        "Subscriptions window: " +
           String(await page.evaluate(tabText))
             .replace(/ +/g, " ")
             .slice(0, 300),
@@ -1228,8 +1245,7 @@ test("switches subscription in place and keeps the draft and explicit thinking c
       const agent = await messageBox(page);
       await agent.type("#chat-text", "keep this draft");
       await page.evaluate("window.switchProbe = true");
-      await openWorkspaceSettings(page);
-      await page.click('[data-settings-tab="subscriptions"]');
+      await openSubscriptionWindow(page);
       await page.waitForSelector(
         '#workspace-subscriptions input[value="claude:own"]',
       );
@@ -1257,7 +1273,7 @@ test("switches subscription in place and keeps the draft and explicit thinking c
           'document.getElementById("workspace-settings-dialog").contains(document.getElementById("chat-dictation-language"))',
         ),
       ).toBe(true);
-      await page.click("#workspace-settings-dialog [data-close]");
+      await page.click("#subscription-window [data-close]");
       await page.evaluate(
         'new MutationObserver(() => { if (document.querySelector("#chat-status").textContent.includes("Saving model")) window.savingBlink = true; }).observe(document.querySelector("#chat-status"), {subtree:true,childList:true,characterData:true})',
       );
@@ -1389,7 +1405,7 @@ test("Repo is a tab of its own, Skills opens from the project menu and Settings 
         await page.evaluate(
           'Array.from(document.querySelectorAll("#workspace-settings-dialog [role=tab]"), e => e.textContent)',
         ),
-      ).toEqual(["General", "Subscriptions", "Chat", "Sharing", "People"]);
+      ).toEqual(["General", "Models", "Chat", "Sharing", "People"]);
       await page.evaluate(
         'document.querySelector("#workspace-settings-dialog [data-close]").click()',
       );
@@ -1816,7 +1832,7 @@ test("Connect AI opens the workspace ChatGPT choice without a previous provider"
       });
       connected = true;
       await page.evaluate(
-        'document.getElementById("workspace-settings-dialog").close()',
+        'document.getElementById("subscription-window").close()',
       );
       await open();
       await page.waitForSelector(

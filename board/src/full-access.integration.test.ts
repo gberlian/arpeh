@@ -134,7 +134,7 @@ test(
           tab.waitForFunction(
             (t) =>
               document
-                .querySelector("#workspace-settings-dialog")!
+                .querySelector("#subscription-window")!
                 .textContent!.includes(t),
             {},
             text,
@@ -218,8 +218,8 @@ test(
         await open(tab);
         expect(await settingsShown()).toBe(true);
         await shot("desktop-board");
-        await tab.click("#open-workspace-settings");
-        await tab.click("#settings-subscriptions-tab");
+        await tab.waitForSelector("#subscription-quota", { visible: true });
+        await tab.click("#subscription-quota");
         await tab.waitForSelector(
           "#workspace-add-subscription:not(:disabled)",
           { visible: true },
@@ -242,13 +242,12 @@ test(
           await tab.click("[data-add-provider=" + provider + "]");
         };
         await add("claude");
-        await tab.waitForSelector(
-          "#workspace-settings-dialog input[name=code]",
-          { visible: true },
-        );
+        await tab.waitForSelector("#subscription-window input[name=code]", {
+          visible: true,
+        });
         expect(
           await tab.$eval(
-            "#workspace-settings-dialog .subscription-signin a",
+            "#subscription-window .subscription-signin a",
             (el) => (el as HTMLAnchorElement).href,
           ),
         ).toContain("https://claude.example.test/sign-in");
@@ -260,10 +259,7 @@ test(
           workspace: "team",
         });
         await shot("desktop-claude-code");
-        await tab.type(
-          "#workspace-settings-dialog input[name=code]",
-          "good-code",
-        );
+        await tab.type("#subscription-window input[name=code]", "good-code");
         await tab.keyboard.press("Enter");
         await says("ann@example.test");
         const claudeId = state().accounts.at(-1).id as string;
@@ -317,7 +313,7 @@ test(
         await shot("phone-subscriptions");
         expect(
           await tab.$eval(
-            "#workspace-settings-dialog",
+            "#subscription-window",
             (el) => el.scrollWidth <= el.clientWidth + 1,
           ),
         ).toBe(true);

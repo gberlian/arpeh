@@ -57,7 +57,7 @@ test(
         await page.$eval("#open-workspace-settings", (e) =>
           (e as HTMLElement).click(),
         );
-        await page.$eval("#settings-subscriptions-tab", (e) =>
+        await page.$eval("#settings-models-tab", (e) =>
           (e as HTMLElement).click(),
         );
         await page.waitForSelector("#workspace-refresh-models", {
@@ -80,7 +80,7 @@ test(
           ),
         ).toContain("7 models");
         expect(
-          await page.$eval("#settings-subscriptions", (e) => e.textContent),
+          await page.$eval("#settings-models", (e) => e.textContent),
         ).not.toMatch(/claude code/i);
         if (process.env.MODEL_SHOTS) {
           await page.$eval("#workspace-model-lists", (e) =>

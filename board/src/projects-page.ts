@@ -737,7 +737,7 @@ ${
 <section class="home-section"><button id="manage-connections">${starter ? "Subscriptions" : "Connect a subscription"}</button></section>
 <details class="home-section" id="home-settings"><summary>Board settings</summary><p class="home-note">These apply to every workspace on this computer.</p>
 <section id="settings" class="settings-page"><form id="floor-form"><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label hidden>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label hidden>Workspaces folder <input type="text" name="raysRoot" spellcheck="false" required><output id="workspace-folder-status" aria-live="polite"></output></label><label hidden>New project repositories <input type="text" name="codeRoot" spellcheck="false" required></label></div></form></section></details>
-<dialog class="home-section" id="home-subscriptions"><button style="float:right" id="close-connect">Close</button><h2>Connect a subscription</h2><p>ChatGPT · Claude · Custom URL</p><p class="home-note">Every workspace sends its requests through the one marked Board default, unless it picked its own in its settings.</p>
+<dialog class="home-section" id="home-subscriptions"><button style="float:right" id="close-connect">Close</button><h2>Connect a subscription</h2><p>ChatGPT · Claude · Custom URL</p><p class="home-note">Every workspace sends its requests through the one marked Board default, unless it has its own selection.</p>
 <div id="board-subscriptions"></div>
 <output id="board-subscriptions-status" role="status"></output></dialog>
 <section class="new-workspace-inline" id="onb" hidden></section>

@@ -35,7 +35,7 @@ export const DELIVERY_BOARD_CSS = `
 .agent-bar #stop-turn:not([hidden]) ~ #parallel-context { margin-inline-start:0; }
 .agent-bar #subscription-quota { margin-inline-start:auto; flex:none; font-size:13px; }
 .agent-bar #stop-turn:not([hidden]) + #subscription-quota, .agent-bar #subscription-quota:not([hidden]) + #parallel-context { margin-inline-start:0; }
-.agent-bar #subscription-quota.warn { color:var(--busy); }
+#subscription-quota.warn { color:var(--busy); }
 .delivery-layout .chat.has-project-details .agent-bar { order:99; padding:6px 14px; border-top:1px solid var(--rule); }
 .delivery-artifact-caption { padding:8px 12px; border-bottom:1px solid var(--rule); font-size:14px; color:var(--mute); overflow-wrap:anywhere; display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .delivery-artifact-caption :is(a,button) { flex:none; }

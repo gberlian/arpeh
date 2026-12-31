@@ -7858,9 +7858,14 @@ export async function mountWorkspaceLegacy({
     className: "chat-usage",
     id: "subscription-quota",
     hidden: true,
-    title: "Subscription usage",
+    title: "Subscriptions and usage",
   });
-  let quotaData = null,
+  // The label is the way to the subscriptions, so whoever may manage them always sees it, also without a reading.
+  const seesQuota = !access && !window.__arpehMe?.guest,
+    seesSubscriptions =
+      seesQuota || (!access && !!window.__arpehMe?.fullAccess);
+  let quotaRequest = 0,
+    quotaData = null,
     quotaProvider = "";
   // A window whose reset time has passed starts again from zero.
   const quotaNow = (w) =>
@@ -7890,17 +7895,16 @@ export async function mountWorkspaceLegacy({
     );
   }
   function drawQuotaButton() {
+    drawSubscriptionLimits();
+    quotaButton.hidden = !seesSubscriptions;
     // Owner 11 Dec: a chat running on ChatGPT shows the ChatGPT subscription's limits (one weekly window on most plans).
-    if (quotaData && quotaData.pending) {
-      quotaButton.hidden = false;
-      quotaButton.textContent = "5h … · week …";
+    const q = quotaData;
+    if (!q || q.pending || q.error || !(q.fiveHour || q.weekly)) {
+      quotaButton.textContent =
+        seesQuota && (!q || q.pending) ? "5h … · week …" : "Subscriptions";
       quotaButton.classList.remove("warn");
       return;
     }
-    const q = quotaData,
-      ok = !!q && !q.error && !!(q.fiveHour || q.weekly);
-    quotaButton.hidden = !ok;
-    if (!ok) return;
     const label =
       quotaProvider === "codex"
         ? [
@@ -7917,10 +7921,12 @@ export async function mountWorkspaceLegacy({
     );
   }
   async function loadQuota(refresh) {
-    if (access || window.__arpehMe?.guest) return;
+    if (!seesQuota) return drawQuotaButton();
+    if (!quotaData) drawQuotaButton();
+    const request = ++quotaRequest,
+      asked = quotaProvider === "codex" ? "codex" : "claude",
+      at = RAY;
     try {
-      const asked = quotaProvider,
-        at = RAY;
       const response = await fetch(
         "/api/board/subscription-usage?workspace=" +
           encodeURIComponent(RAY) +
@@ -7929,11 +7935,12 @@ export async function mountWorkspaceLegacy({
         { cache: "no-store" },
       );
       const data = await response.json();
-      if (asked !== quotaProvider || at !== RAY) return quotaData;
+      if (request !== quotaRequest || at !== RAY) return;
       quotaData = data;
     } catch {
-      if (quotaData && quotaData.pending) {
-        quotaData = null;
+      if (request !== quotaRequest || at !== RAY) return;
+      if (!quotaData || quotaData.pending) {
+        quotaData = { error: "Could not read the subscription usage." };
         drawQuotaButton();
       }
       return quotaData;
@@ -7947,52 +7954,49 @@ export async function mountWorkspaceLegacy({
     drawQuotaButton();
     return loadQuota(true);
   }
-  function quotaNode(q, loading, busy, refresh) {
-    const title = <h2 key="title">Subscription usage</h2>;
-    if (loading && (!q || q.pending))
+  function quotaNode(q) {
+    if (!q || q.pending || q.error)
       return (
-        <div class="pcard usage">
-          {title}
-          <p key="loading" class="mute">
-            Loading…
+        <div class="usage">
+          <p key="state" class="mute">
+            {q?.error || "Reading usage…"}
           </p>
         </div>
       );
-    if (!q || q.error || q.pending)
-      return (
-        <div class="pcard usage">
-          {title}
-          <p key="error">
-            {q?.error || "Could not read the subscription usage."}
-          </p>
-        </div>
-      );
-    const rows = (q.windows || []).flatMap((w, i) => {
+    const used =
+      q.provider === "codex"
+        ? null
+        : (workspaceSubscriptionData?.accounts || []).find(
+            (a) => a.provider === "claude" && a.inUse,
+          );
+    const rows = (q.windows || []).map((w, i) => {
       const p = quotaNow(w);
-      return [
-        <h3 key={"name:" + i}>{w.label}</h3>,
-        <div key={"used:" + i} class="big">
-          {p + "% used"}
-        </div>,
-        <div key={"bar:" + i} class="ctxbar">
-          <i
-            key="fill"
-            style={
-              "width:" +
-              Math.min(100, p) +
-              "%;background:var(" +
-              (p >= 80 ? "--busy" : "--done") +
-              ")"
-            }
-          />
-        </div>,
-        <p key={"reset:" + i} class="mute">
-          {quotaReset(w.resetsAt) +
-            (w.status && w.status !== "allowed"
-              ? " · " + w.status.replace(/_/g, " ")
-              : "")}
-        </p>,
-      ];
+      return (
+        <div key={"window:" + i}>
+          <h3 key="name">{w.label}</h3>
+          <div key="used" class="big">
+            {p + "% used"}
+          </div>
+          <div key="bar" class="ctxbar">
+            <i
+              key="fill"
+              style={
+                "width:" +
+                Math.min(100, p) +
+                "%;background:var(" +
+                (p >= 80 ? "--busy" : "--done") +
+                ")"
+              }
+            />
+          </div>
+          <p key="reset" class="mute">
+            {quotaReset(w.resetsAt) +
+              (w.status && w.status !== "allowed"
+                ? " · " + w.status.replace(/_/g, " ")
+                : "")}
+          </p>
+        </div>
+      );
     });
     const extra = q.extraUsage?.inUse
       ? "Extra usage beyond the plan is being used."
@@ -8007,57 +8011,28 @@ export async function mountWorkspaceLegacy({
       minute: "2-digit",
     });
     return (
-      <div class="pcard usage">
-        {title}
-        <p key="about" class="mute">
+      <div class="usage">
+        <strong key="name" data-no-translate="">
           {q.provider === "codex"
-            ? "The ChatGPT subscription this chat uses" +
-              (q.plan ? " (" + q.plan + " plan)." : ".")
-            : "The Claude subscription the agents use now. Every workspace and agent on this board shares these limits."}
-        </p>
-        {rows}
-        {q.provider === "codex" ? null : <p key="extra">{extra}</p>}
-        <p key="at" class="mute">
-          {q.provider === "codex"
-            ? "Reported by ChatGPT at " + at + "."
-            : "Reported by Claude at " +
-              at +
-              ". It updates with every agent reply."}
-        </p>
-        <p key="refresh">
-          <button
-            key="button"
-            type="button"
-            data-quota-refresh="1"
-            disabled={busy}
-            onClick={refresh}
-          >
-            {busy ? "Refreshing…" : "Refresh"}
-          </button>
+            ? "ChatGPT" + (q.plan ? " · " + q.plan : "")
+            : used?.label || "Claude"}
+        </strong>
+        <div key="windows" class="limit-windows">
+          {rows}
+        </div>
+        <p key="extra" class="mute">
+          {(q.provider === "codex" ? "" : extra + " ") + "Read at " + at + "."}
         </p>
       </div>
     );
   }
-  quotaButton.onclick = async () => {
-    const request = { quota: true };
-    beginPanel(request);
-    let busy = false;
-    const draw = (q, loading) => {
-      if (panelCard !== request) return;
-      panelRender(
-        quotaNode(q, loading, busy, async () => {
-          busy = true;
-          draw(q);
-          const next = await loadQuota(true);
-          busy = false;
-          draw(next);
-        }),
-      );
-    };
-    draw(quotaData, true);
-    showPanel();
-    draw(await loadQuota(true));
-  };
+  /** The limits of the subscription in use, above the list in the window the label opens. */
+  function drawSubscriptionLimits() {
+    const host = document.getElementById("subscription-limits");
+    if (!host?.closest("dialog[open]")) return;
+    tradRender(seesQuota ? quotaNode(quotaData) : null, host);
+  }
+  quotaButton.onclick = () => openSubscriptionWindow();
   setInterval(() => {
     if (document.visibilityState === "visible") loadQuota();
   }, 60000);
@@ -8169,7 +8144,7 @@ export async function mountWorkspaceLegacy({
   const projectConnect = document.getElementById("project-connect");
   projectConnect.onclick = (event) => {
     event.preventDefault();
-    openWorkspaceSettings("choose");
+    openSubscriptionWindow();
   };
   const agentMenuTrigger = document.getElementById("agent-menu-trigger");
   const composerStates = new Map();
@@ -8334,6 +8309,21 @@ export async function mountWorkspaceLegacy({
     stateEl.hidden = true;
     agentBar.append(stateEl, stopTurnButton, quotaButton, contextButton);
     compose.before(agentBar);
+  }
+  // Owner 31 Dec: the settings button was hard to find, so the label leads to the subscriptions on every page: next to
+  // Context where a chat is open, in the top bar where there is none.
+  {
+    const bar = document.getElementById("agent-bar"),
+      gear = document.getElementById("open-workspace-settings");
+    const placeQuota = () => {
+      if (bar?.getClientRects().length) {
+        if (quotaButton.parentElement !== bar)
+          stopTurnButton.after(quotaButton);
+      } else if (gear && quotaButton.nextElementSibling !== gear)
+        gear.before(quotaButton);
+    };
+    if (bar) new ResizeObserver(placeQuota).observe(bar);
+    placeQuota();
   }
   // Phone width: the board or the chat side fills the screen; the last one chosen comes back on the next visit.
   let MOBILE_PANE_KEY = "apetown-pane:" + RAY;
@@ -18572,7 +18562,7 @@ export async function mountWorkspaceLegacy({
   const workspaceSettingsDialog = document.getElementById(
     "workspace-settings-dialog",
   );
-  const workspaceProvider = document.getElementById("workspace-provider");
+  const subscriptionWindow = document.getElementById("subscription-window");
   const workspaceProviderStatus = document.getElementById(
     "workspace-provider-status",
   );
@@ -18690,9 +18680,6 @@ export async function mountWorkspaceLegacy({
   }
   function drawWorkspaceConnection(connection) {
     workspaceConnection = connection;
-    workspaceModelTools.hidden = !connection.provider;
-    if (connection.provider) void loadModelDefaults();
-    void loadSpeechService();
     drawWorkspaceSubscriptions();
   }
   // Owner 11 Dec: one shared list of every connected subscription, Claude and ChatGPT together; adding one asks the provider.
@@ -18712,7 +18699,7 @@ export async function mountWorkspaceLegacy({
   let workspaceSubscriptionBusy = false,
     workspaceAddOpen = false,
     workspaceHadSignIn = false;
-  // Owner 19 Dec: the Subscriptions tab shows each subscription's own usage and adds subscriptions itself, without a separate window.
+  // Each row shows its own limits. Adding a subscription stays in this window.
   const workspaceUsage = new Map();
   let workspaceUsageBusy = false,
     workspaceUsageAsked = false;
@@ -18750,6 +18737,7 @@ export async function mountWorkspaceLegacy({
     drawWorkspaceSubscriptions();
   }
   function drawWorkspaceSubscriptions() {
+    drawSubscriptionLimits();
     const d = workspaceSubscriptionData,
       c = workspaceConnection;
     if (!d || !c) {
@@ -18776,7 +18764,10 @@ export async function mountWorkspaceLegacy({
         customForm: subscriptionManager.customView(RAY),
         onCustomKey: (row) => subscriptionManager.openCustom(row),
         onUse: (row, on) => void useCustomFor(row, on),
-        onRefresh: () => void loadWorkspaceUsage(true),
+        onRefresh: () => {
+          void loadWorkspaceUsage(true);
+          void loadQuota(true);
+        },
         onRemove: (a) => void removeWorkspaceSubscription(a),
       }),
       workspaceSubscriptions,
@@ -18788,6 +18779,7 @@ export async function mountWorkspaceLegacy({
     void loadWorkspaceUsage(false);
   }
   async function loadWorkspaceSubscriptions() {
+    const at = RAY;
     workspaceUsageAsked = false;
     try {
       const r = await fetch(
@@ -18795,7 +18787,9 @@ export async function mountWorkspaceLegacy({
         { cache: "no-store" },
       );
       if (!r.ok) throw Error("Could not load the subscriptions.");
-      workspaceSubscriptionData = await r.json();
+      const data = await r.json();
+      if (at !== RAY || !subscriptionWindow.open) return;
+      workspaceSubscriptionData = data;
       if (teamSettings)
         workspaceConnection = { provider: workspaceSubscriptionData.provider };
       drawWorkspaceSubscriptions();
@@ -18817,14 +18811,13 @@ export async function mountWorkspaceLegacy({
       return null;
     }
     workspaceConnection = data;
-    workspaceModelTools.hidden = !data.provider;
     return data;
   }
   async function reloadWorkspaceConnection() {
-    const r = await fetch(workspaceApi + "/chatgpt-plan", {
-      cache: "no-store",
-    });
-    if (r.ok) drawWorkspaceConnection(await r.json());
+    const at = RAY,
+      connection = await loadWorkspaceConnection();
+    if (at === RAY && subscriptionWindow.open)
+      drawWorkspaceConnection(connection);
   }
   async function pickWorkspaceSubscription(value) {
     const at = value.indexOf(":"),
@@ -18941,7 +18934,7 @@ export async function mountWorkspaceLegacy({
         workspace: RAY,
       });
       workspaceSubscriptionsNote("Removed " + a.label + ".");
-      if (a.url) refreshWorkspaceConnectionControls();
+      refreshWorkspaceConnectionControls();
     } catch (error) {
       workspaceSubscriptionsNote(error.message, true);
     } finally {
@@ -18988,24 +18981,28 @@ export async function mountWorkspaceLegacy({
     }
   });
   function afterSubscriptionsDraw(now) {
-    if (!workspaceSettingsDialog.open) return;
+    if (!subscriptionWindow.open) return;
     if (workspaceHadSignIn && !now) {
       workspaceAddOpen = false;
       void loadWorkspaceSubscriptions();
+      refreshWorkspaceConnectionControls();
     }
     workspaceHadSignIn = now;
     drawWorkspaceSubscriptions();
   }
   function mirrorSubscriptionsNote(text, error) {
     if (
-      workspaceSettingsDialog.open &&
+      subscriptionWindow.open &&
       !document.getElementById("subscriptions-dialog").open
     )
       workspaceSubscriptionsNote(text, error);
   }
   const settingsTabs = [
     ...workspaceSettingsDialog.querySelectorAll("[data-settings-tab]"),
-  ].filter((tab) => !teamSettings || tab.dataset.settingsTab !== "sharing");
+  ].filter(
+    (tab) =>
+      !teamSettings || !["sharing", "models"].includes(tab.dataset.settingsTab),
+  );
   function openSettingsTab(name, focus = false) {
     for (const tab of settingsTabs) {
       const on = tab.dataset.settingsTab === name;
@@ -19073,7 +19070,56 @@ export async function mountWorkspaceLegacy({
       }
     };
   }
-  function openWorkspaceSettings(outcome) {
+  /** Which provider this workspace starts on: the pick in the subscriptions window and the Models tab both need it. */
+  async function loadWorkspaceConnection() {
+    const r = await fetch(workspaceApi + "/chatgpt-plan", {
+      cache: "no-store",
+    });
+    if (!r.ok)
+      throw Error(
+        r.status === 403
+          ? "Open the board on the computer running Apetown to change the model connection."
+          : "Could not load the model connection.",
+      );
+    return r.json();
+  }
+  // Owner 31 Dec: the subscriptions stand in the window the usage label opens, not in Settings.
+  function openSubscriptionWindow(outcome) {
+    if (!seesSubscriptions || subscriptionWindow.open) return;
+    subscriptionManager.closeCustom();
+    workspaceAddOpen = false;
+    workspaceConnection = null;
+    workspaceSubscriptionData = null;
+    workspaceStatus("");
+    workspaceSubscriptionsNote("");
+    subscriptionWindow.showModal();
+    drawWorkspaceSubscriptions();
+    void loadQuota(true);
+    void loadWorkspaceSubscriptions();
+    if (teamSettings) return;
+    reloadWorkspaceConnection().then(
+      () => {
+        if (outcome === "connected")
+          workspaceSubscriptionsNote(
+            "ChatGPT sign-in succeeded. Select ChatGPT to retry activation.",
+            true,
+          );
+        else if (outcome === "direct")
+          workspaceStatus("ChatGPT is active in this workspace.");
+        else if (outcome === "codex")
+          workspaceStatus("This workspace is using the Codex sign-in.");
+        else if (outcome === "claude")
+          workspaceStatus("Claude is active in this workspace.");
+      },
+      (error) => {
+        tradRender(null, workspaceSubscriptions);
+        workspaceStatus(error.message, true);
+      },
+    );
+  }
+  subscriptionWindow.querySelector("[data-close]").onclick = () =>
+    subscriptionWindow.close();
+  function openWorkspaceSettings() {
     if (workspaceSettingsDialog.open) return;
     workspaceNameInput.value =
       document.getElementById("pick-name").textContent || RAY;
@@ -19085,8 +19131,6 @@ export async function mountWorkspaceLegacy({
     }
 
     workspaceGeneralNote("");
-    workspaceConnection = null;
-    workspaceStatus("");
     workspaceModelTools.hidden = true;
     const controls = workspaceChatSettings.querySelectorAll("input");
     for (const input of controls) input.disabled = true;
@@ -19094,40 +19138,23 @@ export async function mountWorkspaceLegacy({
     feedback.textContent = "";
     feedback.classList.remove("bad");
     workspaceSettingsDialog.showModal();
-    openSettingsTab(outcome ? "subscriptions" : "general");
+    openSettingsTab("general");
     if (!teamSettings) void loadTeamAddress();
-    subscriptionManager.closeCustom();
-    workspaceSubscriptionData = null;
-    drawWorkspaceSubscriptions();
-    workspaceSubscriptionsNote("");
-    void loadWorkspaceSubscriptions();
-    if (!teamSettings)
-      fetch(workspaceApi + "/chatgpt-plan", { cache: "no-store" })
-        .then(async (r) => {
-          if (!r.ok)
-            throw Error(
-              r.status === 403
-                ? "Open the board on the computer running Apetown to change the model connection."
-                : "Could not load the model connection.",
-            );
-          if (!workspaceSettingsDialog.open) return;
-          drawWorkspaceConnection(await r.json());
-          if (outcome === "connected") {
-            workspaceSubscriptionsNote(
-              "ChatGPT sign-in succeeded. Select ChatGPT to retry activation.",
-              true,
-            );
-          } else if (outcome === "direct")
-            workspaceStatus("ChatGPT is active in this workspace.");
-          else if (outcome === "codex")
-            workspaceStatus("This workspace is using the Codex sign-in.");
-          else if (outcome === "claude")
-            workspaceStatus("Claude is active in this workspace.");
-        })
-        .catch((error) => {
-          tradRender(null, workspaceProvider);
-          workspaceStatus(error.message, true);
-        });
+    const modelsStatus = document.getElementById("settings-models-status");
+    modelsStatus.textContent = "";
+    if (!teamSettings) {
+      void loadSpeechService();
+      loadWorkspaceConnection().then(
+        (connection) => {
+          workspaceModelTools.hidden = !connection.provider;
+          if (connection.provider) void loadModelDefaults();
+        },
+        (error) => {
+          modelsStatus.textContent = error.message;
+          modelsStatus.classList.add("bad");
+        },
+      );
+    }
     fetch(workspaceApi + "/settings", { cache: "no-store" })
       .then(async (r) => {
         const data = await r.json();
@@ -19150,22 +19177,24 @@ export async function mountWorkspaceLegacy({
     url.searchParams.delete("workspaceSettings");
     url.searchParams.delete("gpt");
     history.replaceState(history.state, "", url);
-    openWorkspaceSettings(outcome);
+    if (outcome) openSubscriptionWindow(outcome);
+    else openWorkspaceSettings();
   }
 
   const subscriptionManager = mountSubscriptions({
     workspace: teamSettings ? RAY : undefined,
     withPageToken,
     onCustom: () => {
-      if (!workspaceSettingsDialog.open) return;
+      if (!subscriptionWindow.open) return;
       void loadWorkspaceSubscriptions();
-      if (teamSettings) return;
-      void reloadWorkspaceConnection().catch(() => {});
+      if (!teamSettings) void reloadWorkspaceConnection().catch(() => {});
       refreshWorkspaceConnectionControls();
     },
     onDraw: afterSubscriptionsDraw,
     onNote: mirrorSubscriptionsNote,
-    onChange: refreshSubscriptionQuota,
+    onChange: () => {
+      if (!subscriptionWindow.open) void refreshSubscriptionQuota();
+    },
   });
 
   function refreshWorkspaceConnectionControls() {
@@ -19456,7 +19485,7 @@ export async function mountWorkspaceLegacy({
   subscriptionsDialog.querySelector("[data-close]").onclick = () =>
     subscriptionsDialog.close();
   subscriptionsDialog.addEventListener("close", () => {
-    if (workspaceSettingsDialog.open) void loadWorkspaceSubscriptions();
+    if (subscriptionWindow.open) void loadWorkspaceSubscriptions();
   });
   document.addEventListener("click", (e) => {
     if (e.target.closest && e.target.closest("[data-open-subscriptions]")) {

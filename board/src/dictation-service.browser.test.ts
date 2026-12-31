@@ -345,7 +345,7 @@ test("dictation keeps every word through faults, falls back to the browser and n
         await page.$eval("#open-workspace-settings", (e) =>
           (e as HTMLElement).click(),
         );
-        await page.locator("#settings-subscriptions-tab").click();
+        await page.locator("#settings-models-tab").click();
         await page.waitForSelector("#speech-service", { visible: true });
         const says = (selector: string, text: string) =>
           page.waitForFunction(

@@ -1,7 +1,7 @@
 /** @jsxImportSource tradjs/client */
 import type { JSX } from "tradjs/client/jsx-runtime";
 
-/** Owner 18-19 Dec: each subscription's own 5-hour and weekly use and when each resets, in workspace Settings and in the Subscriptions window. */
+/** Owner 18-19 Dec: each subscription's own 5-hour and weekly use and when each resets, in the workspace and board subscription lists. */
 export type UsageWindow = { percent: number; resetsAt: number | null };
 export type UsageReading = {
   loading?: boolean;
@@ -116,7 +116,7 @@ export const loadingSubscriptions = () => (
   <p class="mute">Loading subscriptions…</p>
 );
 
-/** The Subscriptions tab of workspace Settings: pick the one this workspace uses, see each one's usage, add or remove one. */
+/** The workspace subscriptions window: pick the one this workspace uses, see each one's usage, add or remove one. */
 export function WorkspaceSubscriptionList(p: {
   team?: boolean;
   accounts: SubAccount[];

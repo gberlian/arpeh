@@ -422,7 +422,7 @@ export async function callClaudeCode(
   if (!result && outOfMemory) throw new MemoryOut();
   if (!result)
     throw Error(
-      "Claude stopped before returning a reply. Check its sign-in in Settings, Subscriptions.",
+      "Claude stopped before returning a reply. Check its sign-in in Subscriptions.",
     );
   const raw = JSON.parse(result);
   if (status || raw.is_error) {
@@ -438,7 +438,7 @@ export async function callClaudeCode(
     )
       throw Error("The Claude subscription reached its usage limit.");
     throw Error(
-      "Claude could not reply. Check its local login in Settings, Subscriptions, its model access, or its remaining usage.",
+      "Claude could not reply. Check its local login in Subscriptions, its model access, or its remaining usage.",
     );
   }
 

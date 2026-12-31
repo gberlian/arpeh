@@ -17,7 +17,7 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 <header class="workspace-settings-header"><div><h2 id="workspace-settings-heading">Workspace settings</h2><small>Shared with everyone in this workspace</small><code id="workspace-settings-location" aria-label="Workspace folder" data-no-translate hidden></code></div><button type="button" data-close aria-label="Close workspace settings">×</button></header>
 <div class="workspace-folder-tabs" role="tablist" aria-label="Workspace settings">
 <button id="settings-general-tab" type="button" role="tab" data-settings-tab="general" aria-controls="settings-general" aria-selected="true">General</button>
-<button id="settings-subscriptions-tab" type="button" role="tab" data-settings-tab="subscriptions" aria-controls="settings-subscriptions" aria-selected="false" tabindex="-1">Subscriptions</button>
+<button id="settings-models-tab" type="button" role="tab" data-settings-tab="models" aria-controls="settings-models" aria-selected="false" tabindex="-1">Models</button>
 <button id="settings-chat-tab" type="button" role="tab" data-settings-tab="chat" aria-controls="settings-chat" aria-selected="false" tabindex="-1">Chat</button>
 <button id="settings-sharing-tab" type="button" role="tab" data-settings-tab="sharing" aria-controls="settings-sharing" aria-selected="false" tabindex="-1">Sharing</button>
 <button id="settings-people-tab" type="button" role="tab" data-settings-tab="people" aria-controls="workspace-people-body" aria-selected="false" tabindex="-1">People</button>
@@ -34,12 +34,8 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
   <output id="workspace-general-status" role="status"></output>
   <div class="settings-danger"><label class="settings-field"><span>Delete workspace<small>Its folder moves to .deleted-workspaces in the workspaces folder; moving it back restores it. Type its name to confirm.</small></span><input id="delete-workspace-confirm" autocomplete="off" data-no-translate></label><button type="button" id="delete-workspace" class="danger" disabled>Delete workspace</button></div>
 </section>
-<section id="settings-subscriptions" role="tabpanel" aria-labelledby="settings-subscriptions-tab" hidden>
-  <p class="mute">Pick the subscription this workspace's agents use. It applies from their next reply.</p>
-  <div id="workspace-provider" hidden></div>
-  <div id="workspace-subscriptions"></div>
-  <output id="workspace-subscriptions-status" role="status"></output>
-  <output id="workspace-provider-status" role="status"></output>
+<section id="settings-models" role="tabpanel" aria-labelledby="settings-models-tab" hidden>
+  <output id="settings-models-status" role="status"></output>
   <div id="workspace-model-tools" hidden><button type="button" class="quiet" id="workspace-refresh-models">Refresh models</button><output role="status"></output><dl id="workspace-model-lists" hidden></dl></div>
   <form id="model-defaults" hidden><p>New workspaces start on</p>
     <div class="model-default-row"><span>Claude</span><select name="claude-model" aria-label="Claude model for new workspaces" data-no-translate></select><select name="claude-effort" aria-label="Claude thinking level for new workspaces"></select></div>
@@ -75,8 +71,16 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 <div id="people-list"></div>
 </section>
 </dialog>
+<dialog id="subscription-window" aria-labelledby="subscription-window-heading">
+<header class="workspace-settings-header"><h2 id="subscription-window-heading">Subscriptions</h2><button type="button" data-close aria-label="Close subscriptions">\u00D7</button></header>
+<div id="subscription-limits"></div>
+<p class="mute">Choose which subscription to try first. If Claude runs out of quota, agents can switch to another authorized Claude account.</p>
+<div id="workspace-subscriptions"></div>
+<output id="workspace-subscriptions-status" role="status"></output>
+<output id="workspace-provider-status" role="status"></output>
+</dialog>
 <dialog id="subscriptions-dialog" aria-labelledby="subscriptions-heading">
-<header class="workspace-settings-header"><div><h2 id="subscriptions-heading">Subscriptions</h2><p>Every workspace uses the one marked Board default, unless it picked its own in its settings.</p></div><button type="button" data-close aria-label="Close subscriptions">\u00D7</button></header>
+<header class="workspace-settings-header"><div><h2 id="subscriptions-heading">Subscriptions</h2><p>Every workspace uses the one marked Board default, unless it has its own selection.</p></div><button type="button" data-close aria-label="Close subscriptions">\u00D7</button></header>
 <div id="board-subscriptions"></div>
 <output id="board-subscriptions-status" role="status"></output>
 </dialog>`;
@@ -185,8 +189,20 @@ ${SUBSCRIPTIONS_CSS}.workspace-subscription-list { display:grid; gap:8px; margin
 #workspace-settings-dialog { width:min(560px,calc(100vw - 24px)); min-height:min(420px,75dvh); }
 #workspace-settings-dialog .workspace-folder-tabs { margin-top:14px; }
 @media (max-width:560px) { #workspace-settings-dialog .workspace-folder-tabs { flex-wrap:wrap; gap:0 8px; } }
-#settings-subscriptions > button, #workspace-model-tools { margin-top:12px; }
-:is(#workspace-settings-dialog,#subscriptions-dialog) button:not([role=tab]):not([data-close]) { padding:5px 11px; border-radius:6px; }
+#workspace-model-tools { margin-top:12px; }
+#subscription-window { width:min(560px,calc(100vw - 24px)); max-height:calc(100dvh - 30px); box-sizing:border-box; padding:22px; overflow:auto; }
+#subscription-window > p { margin:16px 0 0; }
+#subscription-window output { display:block; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
+#subscription-window output.bad { color:var(--hot); }
+#subscription-window output:not(:empty) { margin-top:6px; }
+#subscription-limits .usage { margin-top:14px; }
+#subscription-limits .usage > strong { overflow-wrap:anywhere; }
+#subscription-limits .limit-windows { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px 22px; margin-top:8px; }
+#subscription-limits .limit-windows h3 { margin:0; font-size:calc(13px * var(--font-scale)); color:var(--mute); font-weight:500; }
+#subscription-limits p { margin:4px 0 0; }
+nav.top #subscription-quota { flex:none; font-size:13px; }
+@media (max-width:480px) { #subscription-window { padding:16px; } }
+:is(#workspace-settings-dialog,#subscription-window,#subscriptions-dialog) button:not([role=tab]):not([data-close]) { padding:5px 11px; border-radius:6px; }
 .primary-action { background:var(--done); border-color:var(--done); color:var(--ink); font-weight:600; }
 .settings-manage { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; margin-top:16px; padding-top:14px; border-top:1px solid var(--rule); }
 .settings-manage span { flex:1; min-width:180px; font-size:calc(12px * var(--font-scale)); }
