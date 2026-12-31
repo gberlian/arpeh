@@ -488,6 +488,18 @@ Words quoted from a branch's own messages go into its message box; words from it
 
 ![[../../board/src/client/workspace-legacy.tsx#addQuotes]]
 
+### Delete a branch
+
+**Delete** stands on a branch's page and in its ⋯ menu in the project's list, for whoever may manage the board. It asks first, then removes the requirement with its check and runs for everyone. The branch's messages and worktree stay on disk; unmerged changes stay out of the project.
+
+![[../../board/src/client/workspace-legacy.tsx#deleteBranch]]
+
+![[../../board/src/board-tasks.ts#deleteBoardTask]]
+
+While the branch's agent works or has a message waiting, the board refuses:
+
+![[../../board/src/delivery-project-routes.ts#refuseWorkingBranch]]
+
 ## Documents of a project
 
 A document is a text file in the project's repository; it opens from a link or the workspace’s Documents. Projects have no artifacts. Older Result links still work, but only branches show their own rendered pages.

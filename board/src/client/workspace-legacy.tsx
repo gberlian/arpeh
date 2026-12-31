@@ -14158,6 +14158,39 @@ export async function mountWorkspaceLegacy({
       </details>
     );
   }
+  /** Owner 31 Dec: branches have a delete button. It asks first, because the check and its runs cannot be brought back. */
+  function confirmBranchDelete(task) {
+    return confirm(
+      "Delete the branch “" +
+        String(task.name || task.text).slice(0, 80) +
+        "”? Its requirement, check and run history are deleted for everyone and cannot be restored. Changes it has not merged stay out of the project.",
+    );
+  }
+  async function deleteBranch(projectId, id) {
+    await projectAction(deliveryUrl + "/" + projectId + "/tasks/" + id, {
+      delete: true,
+    });
+    const drop = () => {
+      const project = deliveryData?.projects.find(
+        (item) => item.id === projectId,
+      );
+      if (project)
+        project.tasks = project.tasks.filter((item) => item.id !== id);
+    };
+    drop();
+    if (selectedCard === id && !workspaceView)
+      openPlace({ ray: RAY, project: projectId }, { push: false });
+    renderDeliveryBoard();
+    // A list already being read may still name the branch, so it is read again.
+    const reading = deliveryLoading;
+    if (reading) {
+      await reading;
+      drop();
+      renderDeliveryBoard();
+    }
+    void loadDeliveryBoard();
+    if (tree) void loadTree().catch(() => {});
+  }
   async function cardAction(button) {
     if (button.dataset.cardAction === "copy") {
       await copyCardReference(button, button.dataset.cardRef);
@@ -14168,22 +14201,16 @@ export async function mountWorkspaceLegacy({
       await discussCard(button, taskRef, taskProject);
       return;
     }
-    const card = button.closest(".board-task-card");
+    const card = button.closest(".board-task-card"),
+      task = deliveryData?.projects
+        .find((item) => item.id === taskProject)
+        ?.tasks.find((item) => item.id === taskRef);
+    if (!task || !confirmBranchDelete(task)) return;
     // The card leaves its lane at once; it comes back with the error if the delete fails.
     if (card) card.hidden = true;
     try {
-      await projectAction(
-        deliveryUrl + "/" + taskProject + "/tasks/" + taskRef,
-        { delete: true },
-      );
-      const project = deliveryData?.projects.find(
-        (item) => item.id === taskProject,
-      );
-      if (project)
-        project.tasks = project.tasks.filter((item) => item.id !== taskRef);
+      await deleteBranch(taskProject, taskRef);
       card?.remove();
-      renderDeliveryBoard();
-      void loadDeliveryBoard();
     } catch (error) {
       if (!card) return;
       card.hidden = false;
@@ -16358,6 +16385,11 @@ export async function mountWorkspaceLegacy({
             <button type="button" class="quiet" data-copy-task-ref="1">
               Copy reference
             </button>
+            {mayManage() ? (
+              <button type="button" class="quiet" data-delete-branch="1">
+                Delete
+              </button>
+            ) : null}
           </div>
         )}
         {task.name ? (
@@ -16451,6 +16483,21 @@ export async function mountWorkspaceLegacy({
           e.currentTarget,
           cardReference(task.id, task.text),
         );
+      });
+    root
+      .querySelector("[data-delete-branch]")
+      ?.addEventListener("click", async (e) => {
+        const button = e.currentTarget;
+        if (!confirmBranchDelete(task)) return;
+        button.disabled = true;
+        try {
+          await deleteBranch(task.project, task.id);
+        } catch (error) {
+          button.disabled = false;
+          if (live())
+            root.querySelector("output.task-error-line").textContent =
+              error.message;
+        }
       });
     for (const row of root.querySelectorAll("[data-run-index]"))
       row.addEventListener("click", () => {
