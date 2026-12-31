@@ -41,6 +41,11 @@ const selectPart = (page: Page) =>
   });
 const words = (page: Pick<Frame, "$$eval">, where: string) =>
   page.$$eval(where + " .quote-words", (all) => all.map((e) => e.textContent));
+/** Words and quotes in the order they stand in. */
+const order = (page: Pick<Frame, "$$eval">, where: string) =>
+  page.$$eval(where + " :is(textarea,.quote-words,.msg-part)", (all) =>
+    all.map((e) => (e as any).value ?? e.textContent!.trim()),
+  );
 const ready = (page: Page) =>
   page.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
 
@@ -153,11 +158,29 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
     // Messages that were open before a reload are open after it.
     await page.waitForSelector(REPLY_BODY, { visible: true });
     expect(await words(agent, "#chat-quotes")).toEqual(all);
-    expect(await agent.$eval("#chat-text", (e: any) => e.value)).toBe(
+    // Each quote went in at the cursor: under the draft, then under the quote before it.
+    expect(await order(agent, "#chat-lines")).toEqual([
       "Why the second?",
-    );
+      all[0],
+      "",
+      all[1],
+      "",
+      all[2],
+      "",
+    ]);
     await agent.click('#chat-quotes [aria-label="Remove quote 1"]');
     expect(await words(agent, "#chat-quotes")).toEqual(all.slice(1));
+    await agent.type("#chat-quotes textarea:nth-of-type(2)", "Too dear.");
+    await agent.type("#chat-text", "And this?");
+    const placed = [
+      "Why the second?",
+      SHOWN,
+      "Too dear.",
+      "Compare the plans",
+      "And this?",
+    ];
+    expect(await order(agent, "#chat-lines")).toEqual(placed);
+    await shot(page, "wide-inline");
     await agent.waitForSelector("#parallel-model:not(:disabled)");
     await agent.click("#chat-send");
     await agent.waitForSelector(".turn.owner .quote-item");
@@ -182,7 +205,7 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
       await Bun.sleep(100);
     }
     const sent = await finished(second, mine);
-    expect(sent.text).toBe("Why the second?");
+    expect(sent.text).toBe("Why the second?\nToo dear.\nAnd this?");
     expect(sent.quotes[0].text).toBe(PART);
     expect(sent.quotes.map((q: any) => [q.by, q.turn, q.unmatched])).toEqual([
       ["Agent", first, undefined],
@@ -202,7 +225,7 @@ test("parts of earlier messages are quoted, kept, sent and found again", async (
     ])
       expect(read).toContain(line);
     await agent.waitForSelector(REPLY_BODY);
-    expect(await words(agent, ".turn.owner")).toEqual(all.slice(1));
+    expect(await order(agent, ".turn.owner")).toEqual(placed);
     await shot(page, "wide-sent");
     expect(
       await page.evaluate(() =>

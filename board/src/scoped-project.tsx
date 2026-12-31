@@ -1,6 +1,6 @@
 // @jsxImportSource jsx-ai
 import { workspaceRules } from "./workspace-rules.ts";
-import { withQuotes, type ChatQuote } from "./chat-quote-text.ts";
+import { settleParts, withQuotes, type ChatQuote } from "./chat-quote-text.ts";
 import { QuoteError, settleQuotes } from "./harness/chat-quotes.ts";
 import { SourceSession, sourceTools } from "./staging-source.tsx";
 import { mkdirSync, readFileSync, readdirSync } from "node:fs";
@@ -248,7 +248,8 @@ export class ScopedProject {
       const said = (item: Turn) =>
         withQuotes(
           item.quotes,
-          several && item.by ? `${item.by}: ${written(item)}` : written(item),
+          written(item),
+          several && item.by ? `${item.by}: ` : "",
         );
       const conversation: ExtractedMessage[] = history
         .filter((item) => item.reply)
@@ -687,6 +688,7 @@ export class ScopedProject {
       if (error instanceof QuoteError) return failure(error.message, 400);
       throw error;
     }
+    if (!retry) quotes = settleParts(String(input.text ?? ""), quotes).quotes;
     if (!active()) return forbidden();
     if (!config || !answers(config, grant.workspace))
       return failure(

@@ -23,11 +23,18 @@ import {
   forgetQuoted,
   mountQuoteButton,
   plainWords,
+  QuoteItem,
   QuoteList,
   showQuoted,
   quotedAt,
 } from "./chat-quotes";
-import { quoteProblem } from "../chat-quote-text.ts";
+import {
+  joinParts,
+  quoteProblem,
+  settleParts,
+  splitParts,
+} from "../chat-quote-text.ts";
+import { createMessageBox } from "./message-box";
 import { currentModels, fillModelMenu } from "./model-menu";
 import { mountTeamPeople } from "./team-people";
 import { mountSubscriptions } from "./subscriptions";
@@ -3537,6 +3544,12 @@ export async function mountWorkspaceLegacy({
   let chatLoading = false;
   const compose = document.getElementById("chat-compose"),
     chatText = document.getElementById("chat-text"),
+    // The whole message box: its text fields and the quotes between them. chatText is the last of those fields.
+    chatBox = createMessageBox(chatText, {
+      shown: (quote) => quoteShown(quote),
+      open: (quote) => openQuoted(quote),
+      changed: () => boxChanged(),
+    }),
     sendBtn = document.getElementById("chat-send"),
     chatStatus = document.getElementById("chat-status");
   compose.onsubmit = async (e) => {
@@ -3547,10 +3560,10 @@ export async function mountWorkspaceLegacy({
       !TASK_BOARD &&
       !workspaceAgentChat &&
       !workspaceTarget &&
-      chatText.value.trim() &&
+      chatBox.value.trim() &&
       !compose.dataset.routing
     ) {
-      const text = chatText.value;
+      const text = chatBox.value;
       compose.dataset.routing = "1";
       sendBtn.disabled = true;
       chatStatus.classList.remove("err");
@@ -3577,17 +3590,17 @@ export async function mountWorkspaceLegacy({
       delete compose.dataset.routing;
       lastRouted = picked.project.id;
       if (picked.project.id !== selectedProject) {
-        chatText.value = "";
+        chatBox.value = "";
         selectBoardProject(picked.project.id);
         if (activeChat) await loadParallelChat();
-        chatText.value = text;
+        chatBox.value = text;
         renderDeliveryBoard();
       }
       paintComposer();
     }
     const id = activeChat,
       project = selectedProject,
-      text = chatText.value,
+      text = chatBox.value,
       state = composerState(),
       images = state.images;
     if (sendBtn.disabled || (!text.trim() && !images?.length)) return;
@@ -3597,7 +3610,7 @@ export async function mountWorkspaceLegacy({
     state.text = text;
     const quotes = (state.sendingQuotes = state.quotes);
     // Owner 19 Dec: sending is instant: the box empties at once and gets the text back if the send fails.
-    if (id && chatText.value === text) chatText.value = "";
+    if (id && chatBox.value === text) chatBox.value = "";
     paintComposer();
     try {
       if (id) {
@@ -3681,10 +3694,15 @@ export async function mountWorkspaceLegacy({
       keepQuotes(state);
       if (state.text === text) state.text = "";
       keepDraft(state.id, state.text, state.ray);
-      if (activeChat === id && chatText.value === text) chatText.value = "";
+      if (activeChat === id && chatBox.value === text) chatBox.value = "";
     } catch (err) {
-      if (id && activeChat === id && !chatText.value.trim())
-        chatText.value = text;
+      if (id && activeChat === id && !chatBox.value.trim())
+        chatBox.value = text;
+      else if (id && quotes && state.text !== text)
+        // Other words were written meanwhile: the quotes stand above them.
+        state.quotes = state.quotes?.map((quote) =>
+          quotes.includes(quote) ? { ...quote, pos: 0 } : quote,
+        );
       state.status = err.message;
       state.error = true;
     } finally {
@@ -7399,8 +7417,9 @@ export async function mountWorkspaceLegacy({
       openDocument(a.dataset.doc);
     }
   });
-  chatText.addEventListener("keydown", (e) => {
+  chatBox.lines.addEventListener("keydown", (e) => {
     if (
+      e.target.matches("textarea") &&
       e.key === "Enter" &&
       !e.shiftKey &&
       !e.isComposing &&
@@ -7410,13 +7429,36 @@ export async function mountWorkspaceLegacy({
       compose.requestSubmit();
     }
   });
-  chatText.addEventListener("input", () => {
+  chatBox.lines.addEventListener("input", () => {
     growChatText();
-    const draft = composerState();
-    draft.text = chatText.value;
-    keepDraft(draft.id, draft.text);
+    readBox();
     paintComposer();
   });
+  /** The draft whose quotes stand in the message box now. */
+  let boxShows = null;
+  /** Keeps what stands in the message box: the text, and the line of each quote in it. */
+  function readBox() {
+    const state = composerState();
+    state.text = chatBox.value;
+    keepDraft(state.id, state.text);
+    if (boxShows !== state) return;
+    const own = chatBox.quotes;
+    state.quotes = state.sendingQuotes?.length
+      ? [...state.sendingQuotes, ...own]
+      : own.length
+        ? own
+        : undefined;
+    keepQuotes(state);
+  }
+  function boxChanged() {
+    readBox();
+    const state = composerState();
+    state.retry = null;
+    state.status = "";
+    state.error = false;
+    growChatText();
+    paintComposer();
+  }
   // The shared places switch in place (no reload); the address follows, so Back and a pasted link work.
   const placeHref = (v) =>
     v === "project"
@@ -7607,7 +7649,7 @@ export async function mountWorkspaceLegacy({
           if (composerState() === state) paintComposer();
         });
       state.retry = null;
-      chatText.focus();
+      chatBox.focus();
     }
     state.error = !!error;
     state.status = error;
@@ -7652,7 +7694,8 @@ export async function mountWorkspaceLegacy({
     if (
       state.retry?.message.text === text &&
       state.retry.images === images &&
-      state.retry.quotes === state.sendingQuotes &&
+      JSON.stringify(state.retry.quotes) ===
+        JSON.stringify(state.sendingQuotes) &&
       state.retry.message.seen?.turn === seen?.turn &&
       state.retry.message.resumeTurnId === settings.resumeTurnId
     )
@@ -7799,7 +7842,8 @@ export async function mountWorkspaceLegacy({
   const dictationTarget = () => {
     const owner = composerState();
     return {
-      field: chatText,
+      // Spoken words go where the cursor is; a conversation keeps to one field.
+      field: conversation.on() ? chatText : chatBox.at(),
       button: dictateButton,
       status: dictationStatus,
       idle: "Dictate message",
@@ -7807,7 +7851,7 @@ export async function mountWorkspaceLegacy({
       owner,
       current: () => composerState() === owner,
       written: () => {
-        owner.text = chatText.value;
+        owner.text = chatBox.value;
         owner.retry = null;
       },
     };
@@ -7860,7 +7904,7 @@ export async function mountWorkspaceLegacy({
         textShown() {
           growChatText();
           requestAnimationFrame(followLatest);
-          chatText.focus();
+          chatBox.focus();
         },
       });
   dictateButton.onclick = () => {
@@ -7889,7 +7933,7 @@ export async function mountWorkspaceLegacy({
       const owner = dictation.target().owner;
       void dictation.finish().then((whole) => {
         sendAfterDictation = false;
-        if (whole && composerState() === owner && chatText.value.trim())
+        if (whole && composerState() === owner && chatBox.value.trim())
           compose.requestSubmit();
       });
     },
@@ -8269,10 +8313,8 @@ export async function mountWorkspaceLegacy({
     ),
   ).observe(compose);
   function growChatText() {
-    chatText.style.height = "auto";
-    if (!chatText.scrollHeight) return;
-    chatText.style.height = chatText.scrollHeight + "px";
-    grownText = chatText.value;
+    chatBox.grow();
+    if (chatText.scrollHeight) grownText = chatBox.value;
   }
   const parallelTools = new Map();
   // Owner 28 Dec: the signed-in person's own agent, above every workspace, fills both panes. The item under it stays chosen.
@@ -8551,7 +8593,7 @@ export async function mountWorkspaceLegacy({
         selectWorkspaceChat(workspaceAgentChat || "");
       else {
         // What was typed elsewhere stays there: this chat starts with its own draft.
-        if (composerKept && !activeChat) chatText.value = composerState().text;
+        if (composerKept && !activeChat) chatBox.value = composerState().text;
         paintComposer();
       }
       return;
@@ -8595,8 +8637,8 @@ export async function mountWorkspaceLegacy({
     pendingStart = start;
     if (changed && !activeChat) {
       // Words typed while the page was still opening are kept.
-      if (composerKept || access || !chatText.value)
-        chatText.value = composerState().text;
+      if (composerKept || access || !chatBox.value)
+        chatBox.value = composerState().text;
       chatText.placeholder = "Message";
       chatText.setAttribute("aria-label", chatText.placeholder);
       if (!selected) {
@@ -8871,7 +8913,7 @@ export async function mountWorkspaceLegacy({
   function discussCard(button, card, project) {
     button.closest("details")?.removeAttribute("open");
     openPlace({ ray: RAY, project, card });
-    chatText.focus();
+    chatBox.focus();
   }
   const canTalk = () =>
     !access && (!!P?.editEnabled || !!window.__arpehMe?.guest);
@@ -9073,7 +9115,7 @@ export async function mountWorkspaceLegacy({
       return null;
     }
   }
-  // Quotes above the message box are kept beside its draft and leave with the message that took them.
+  // The quotes in the message box are kept beside its draft and leave with the message that took them.
   function quotesKey(id, ray) {
     return "apetown-draft-quotes:" + ray + ":" + id;
   }
@@ -9088,8 +9130,10 @@ export async function mountWorkspaceLegacy({
     }
   }
   function withoutQuotes(list, gone) {
-    const left = new Set((gone || []).map((quote) => JSON.stringify(quote))),
-      rest = (list || []).filter((quote) => !left.has(JSON.stringify(quote)));
+    // The same quote may have moved to another line since.
+    const key = (quote) => JSON.stringify({ ...quote, pos: undefined }),
+      left = new Set((gone || []).map(key)),
+      rest = (list || []).filter((quote) => !left.has(key(quote)));
     return rest.length ? rest : undefined;
   }
   function keepQuotes({ id, ray, quotes }) {
@@ -9110,14 +9154,6 @@ export async function mountWorkspaceLegacy({
         return withoutQuotes(stored, sent.quotes);
     } catch {}
     return stored;
-  }
-  function setQuotes(state, quotes) {
-    state.quotes = quotes?.length ? quotes : undefined;
-    state.retry = null;
-    state.status = "";
-    state.error = false;
-    keepQuotes(state);
-    paintComposer();
   }
   /** The page in front of the person: the place, and what is open over it. */
   function pageNow() {
@@ -9171,7 +9207,7 @@ export async function mountWorkspaceLegacy({
     if (following.dataset.following !== id) {
       // Opening someone else's message must never silently share an existing draft.
       privateInstead = !!(
-        chatText.value ||
+        chatBox.value ||
         composerState().images?.length ||
         composerState().quotes?.length
       );
@@ -9193,7 +9229,7 @@ export async function mountWorkspaceLegacy({
             onClick={() => {
               privateInstead = !privateInstead;
               showDestination();
-              chatText.focus();
+              chatBox.focus();
             }}
           >
             {privateInstead ? "Reply in project" : "Ask separately"}
@@ -9210,7 +9246,7 @@ export async function mountWorkspaceLegacy({
         ?.contentWindow?.__arpehPersonal?.destination();
   }
   let wordsWaiting = null;
-  /** Puts words and quotes from a page into the personal agent, above what is already typed there. */
+  /** Puts words and quotes from a page into the personal agent, at the cursor of its message box. */
   function takeWords(words) {
     if (!personalOpen) {
       wordsWaiting = words;
@@ -9218,12 +9254,12 @@ export async function mountWorkspaceLegacy({
     }
     wordsWaiting = null;
     document.querySelector("[data-personal-view=text]")?.click();
-    if (words.text && !chatText.value.trim()) {
-      chatText.value = words.text;
+    if (words.text && !chatBox.value.trim()) {
+      chatBox.value = words.text;
       chatText.dispatchEvent(new Event("input", { bubbles: true }));
     }
     if (words.quotes?.length) addQuotes(words.quotes);
-    chatText.focus({ preventScroll: true });
+    chatBox.focus({ preventScroll: true });
   }
   function tellPersonal(words) {
     if (agentPane?.on()) return agentPane.add(words);
@@ -9256,14 +9292,17 @@ export async function mountWorkspaceLegacy({
     const state = composerState(),
       have = state.quotes || [];
     if (!activeChat || !added.length) return;
-    const next = [...have, ...(withoutQuotes(added, have) || [])],
-      problem = quoteProblem(next);
+    const fresh = withoutQuotes(added, have) || [],
+      problem = quoteProblem([...have, ...fresh]);
     if (problem) {
       state.status = problem;
       state.error = true;
       paintComposer();
-    } else setQuotes(state, next);
-    chatText.focus({ preventScroll: true });
+    } else if (fresh.length) {
+      paintQuotes(state);
+      chatBox.add(fresh);
+    }
+    chatBox.focus({ preventScroll: true });
   }
   /** A conversation with a personal agent stays private, so nothing of it is offered to other chats. */
   const showsElsewhere = () =>
@@ -9285,17 +9324,17 @@ export async function mountWorkspaceLegacy({
     if (personalOpen || now.ray !== next.ray || now.project !== next.project)
       return;
     const gap = String.fromCharCode(10, 10);
-    chatText.value =
-      [chatText.value.trimEnd(), ...lines].filter(Boolean).join(gap) + gap;
+    chatBox.value =
+      [chatBox.value.trimEnd(), ...lines].filter(Boolean).join(gap) + gap;
     chatText.dispatchEvent(new Event("input", { bubbles: true }));
-    chatText.focus({ preventScroll: true });
+    chatBox.focus({ preventScroll: true });
   }
   const composedReplies = document.getElementById("chat-replies");
   let composedShown = "";
   /** The replies that the message being written will show, as its readers will see them. */
   function paintReplies() {
     if (!composedReplies) return;
-    const text = chatText.value,
+    const text = chatBox.value,
       lines =
         access || !text.includes("#turn-")
           ? []
@@ -9342,27 +9381,37 @@ export async function mountWorkspaceLegacy({
         open={openQuoted}
       />
     ) : null;
+  const quoteItem = (quote) => (
+    <QuoteItem quote={quote} shown={quoteShown} open={openQuoted} />
+  );
+  /** Messages sent before quotes had a line of their own show them above the text. */
+  const hasPlaces = ({ source, quotes }) =>
+    !source && !!quotes?.some((quote) => quote.pos !== undefined);
+  /** A message with each quote at the line where the person put it. */
+  const placedNodes = (key, { text, quotes, images }) =>
+    splitParts(text || "", quotes).flatMap((part, i) => {
+      const files = i === quotes.length && images?.length ? images : null,
+        html = cachedChatHtml(
+          key + ":" + i,
+          part + "|" + (files?.length || 0),
+          () =>
+            (part.trim() ? chatMd(part) : "") +
+            (files ? chatImagesHtml(files) : ""),
+        );
+      return [
+        i ? (
+          <div key={"quote" + i} class="quote-list">
+            {quoteItem(quotes[i - 1])}
+          </div>
+        ) : null,
+        html ? (
+          <div key={"part" + i} class="msg-part" ref={rawHtml(html)} />
+        ) : null,
+      ];
+    });
   function paintQuotes(state) {
-    const box = document.getElementById("chat-quotes"),
-      quotes = withoutQuotes(state.quotes, state.sendingQuotes);
-    box.hidden = !quotes;
-    tradRender(
-      quotes ? (
-        <QuoteList
-          quotes={quotes}
-          shown={quoteShown}
-          open={openQuoted}
-          remove={(quote) => {
-            setQuotes(
-              state,
-              state.quotes.filter((other) => other !== quote),
-            );
-            chatText.focus({ preventScroll: true });
-          }}
-        />
-      ) : null,
-      box,
-    );
+    boxShows = state;
+    chatBox.show(withoutQuotes(state.quotes, state.sendingQuotes));
   }
   function draftSending(state, { images, ...message }) {
     if (!message.text?.trim() || message.resumeTurnId) return;
@@ -9405,11 +9454,11 @@ export async function mountWorkspaceLegacy({
       state.quotes = withoutQuotes(state.quotes, sent.message.quotes);
       if (activeChat === id) paintQuotes(state);
       if (state.text === text) state.text = state.status = "";
-      if (activeChat === id && chatText.value === text) chatText.value = "";
+      if (activeChat === id && chatBox.value === text) chatBox.value = "";
     } else if (
       sent !== state.unconfirmed &&
       !state.text &&
-      !(activeChat === id && chatText.value)
+      !(activeChat === id && chatBox.value)
     ) {
       state.text = text;
       const own = sent.message.quotes,
@@ -9423,7 +9472,7 @@ export async function mountWorkspaceLegacy({
           images: state.images,
           quotes: own,
         };
-      if (activeChat === id) chatText.value = text;
+      if (activeChat === id) chatBox.value = text;
     }
   }
   function composerState(
@@ -9454,7 +9503,7 @@ export async function mountWorkspaceLegacy({
     const state = composerState();
     if (personalOpen) showDestination();
     paintReplies();
-    if (grownText !== chatText.value) requestAnimationFrame(growChatText);
+    if (grownText !== chatBox.value) requestAnimationFrame(growChatText);
     chatStatus.textContent =
       state.status || (TASK_BOARD && activeChatData?.busy ? "Working…" : "");
     chatStatus.classList.toggle("err", state.error);
@@ -9501,7 +9550,7 @@ export async function mountWorkspaceLegacy({
     paintQuotes(state);
     paintChatDictation(state);
     sendBtn.disabled =
-      (!chatText.value.trim() && !state.images?.length) ||
+      (!chatBox.value.trim() && !state.images?.length) ||
       state.sending ||
       state.resetting ||
       (!TASK_BOARD &&
@@ -9601,7 +9650,7 @@ export async function mountWorkspaceLegacy({
     if (id && id === activeChat && activeChatData) return;
     cancelChatDictation();
     const left = composerState();
-    if (!composerKept) left.text = chatText.value;
+    if (!composerKept) left.text = chatBox.value;
     // Typed before the chat list arrived: those words belong to the chat that opens now.
     const carry =
       !TASK_BOARD &&
@@ -9650,7 +9699,7 @@ export async function mountWorkspaceLegacy({
     document
       .querySelector(".chat")
       .classList.toggle("parallel-active", isParallel || !TASK_BOARD);
-    chatText.value = composerState().text;
+    chatBox.value = composerState().text;
     chatText.placeholder =
       TASK_BOARD && !isParallel ? "Message the planner" : "Message";
     chatText.setAttribute("aria-label", chatText.placeholder);
@@ -10429,8 +10478,20 @@ export async function mountWorkspaceLegacy({
                 </button>
               )}
             </div>
-            {quotesNode(turn.quotes)}
-            {message("owner", incoming())}
+            {hasPlaces(turn) ? null : quotesNode(turn.quotes)}
+            {hasPlaces(turn) ? (
+              <div
+                key="placed"
+                class="msg open"
+                data-scroll-key={"message:owner:" + turn.id}
+                data-quote-turn={turn.id}
+                data-quote-part={data.feed ? undefined : "message"}
+              >
+                {placedNodes("owner:" + turn.id, turn)}
+              </div>
+            ) : (
+              message("owner", incoming())
+            )}
           </div>
         )}
         <div key="session" class="turn session">
@@ -10643,13 +10704,17 @@ export async function mountWorkspaceLegacy({
       drawParallelChat(data);
     }
     async function save() {
-      const chat = activeChat;
+      const chat = activeChat,
+        whole = hasPlaces(item) ? joinParts(edit.parts, item.quotes) : null;
       try {
         const r = await withPageToken(
           thisChatUrl(chat) + "/turns/" + encodeURIComponent(item.id),
           JSON.stringify({
             editQueued: true,
-            text: edit.text,
+            text: whole ? whole.text : edit.parts[0],
+            ...(whole
+              ? { places: whole.quotes.map((quote) => quote.pos) }
+              : {}),
             previous: edit.previous,
           }),
           AbortSignal.timeout(15000),
@@ -10721,7 +10786,9 @@ export async function mountWorkspaceLegacy({
                 data-edit-queued=""
                 onClick={() => {
                   queuedEdits.set(item.id, {
-                    text: item.text,
+                    parts: hasPlaces(item)
+                      ? splitParts(item.text, item.quotes)
+                      : [item.text],
                     previous: item.text,
                   });
                   drawParallelChat(data);
@@ -10757,23 +10824,35 @@ export async function mountWorkspaceLegacy({
               </button>
             ) : null}
           </small>
-          {quotesNode(item.quotes)}
+          {hasPlaces(item) ? null : quotesNode(item.quotes)}
           {edit ? (
             <div key="edit" class="msg open" style="opacity:1">
-              <textarea
-                aria-label="Edit queued message"
-                data-queue-text=""
-                rows="4"
-                style="display:block;box-sizing:border-box;width:100%;font:inherit;color:inherit;background:transparent;border:1px solid var(--rule);padding:8px"
-                value={edit.text}
-                onInput={(e) => (edit.text = e.target.value)}
-              />
+              {edit.parts.flatMap((_, i) => [
+                i ? (
+                  <div key={"quote" + i} class="quote-list">
+                    {quoteItem(item.quotes[i - 1])}
+                  </div>
+                ) : null,
+                <textarea
+                  key={"part" + i}
+                  aria-label="Edit queued message"
+                  data-queue-text=""
+                  rows={edit.parts.length > 1 ? 2 : 4}
+                  style="display:block;box-sizing:border-box;width:100%;font:inherit;color:inherit;background:transparent;border:1px solid var(--rule);padding:8px"
+                  value={edit.parts[i]}
+                  onInput={(e) => (edit.parts[i] = e.target.value)}
+                />,
+              ])}
               <button data-save-queued="" type="button" onClick={save}>
                 Save
               </button>{" "}
               <button type="button" onClick={close}>
                 Cancel
               </button>
+            </div>
+          ) : hasPlaces(item) ? (
+            <div key="placed" class="msg open">
+              {placedNodes("waiting:" + item.id, item)}
             </div>
           ) : (
             <div key="msg" class="msg" ref={rawHtml(html)} />
@@ -11031,9 +11110,9 @@ export async function mountWorkspaceLegacy({
       const ask = "Resolve the merge conflict and keep both changes.";
       if (ONE_CHAT && !personalOpen && !branchOpen())
         return tellPersonal({ text: ask });
-      chatText.value = ask;
+      chatBox.value = ask;
       chatText.dispatchEvent(new Event("input", { bubbles: true }));
-      chatText.focus();
+      chatBox.focus();
     });
     tradRender(
       <>
@@ -12597,7 +12676,7 @@ export async function mountWorkspaceLegacy({
       state.error = false;
       state.retry = null;
       if (activeChat === id) {
-        chatText.value = "";
+        chatBox.value = "";
         await loadParallelChat();
       }
     } catch (error) {
@@ -12635,7 +12714,7 @@ export async function mountWorkspaceLegacy({
           button.onclick = () => {
             closePanel();
             selectWorkspaceChat(chat.id);
-            chatText.focus();
+            chatBox.focus();
           };
           return button;
         }),
@@ -12694,7 +12773,7 @@ export async function mountWorkspaceLegacy({
       if (TASK_BOARD) chatPicker.add(new Option(data.title, data.id));
       else setMobilePane("agents");
       selectWorkspaceChat(data.id);
-      chatText.focus();
+      chatBox.focus();
       void loadParallelChats();
       void loadDeliveryBoard();
     } catch (error) {
@@ -12720,6 +12799,17 @@ export async function mountWorkspaceLegacy({
     if (data.busy)
       return { ...data, waiting: [...(data.waiting || []), sent.turn] };
     return { ...data, busy: true, turns: [...data.turns, sent.turn] };
+  }
+  /** A message as the board will store it: its text without the space around it, or the names of its files. */
+  function sentWords(text, quotes, images) {
+    if (text.trim()) return settleParts(text, quotes || []);
+    return {
+      quotes,
+      text: (images || [])
+        .map((image) => image.file?.name)
+        .filter(Boolean)
+        .join(", "),
+    };
   }
   function showSentMessage(id, turn) {
     withSentMessage.sent = {
@@ -12761,13 +12851,7 @@ export async function mountWorkspaceLegacy({
         : null;
       showSentMessage(id, {
         id: "sending-" + Date.now(),
-        quotes: state.sendingQuotes,
-        text:
-          text.trim() ||
-          (images || [])
-            .map((image) => image.file?.name)
-            .filter(Boolean)
-            .join(", "),
+        ...sentWords(text, state.sendingQuotes, images),
       });
       try {
         await access.send(text, message?.images, state.sendingQuotes);
@@ -12784,14 +12868,9 @@ export async function mountWorkspaceLegacy({
     draftSending(to, message);
     showSentMessage(id, {
       id: message.id,
-      quotes: message.quotes,
-      text: settings?.resumeTurnId
-        ? "Continue"
-        : text.trim() ||
-          (images || [])
-            .map((image) => image.file?.name)
-            .filter(Boolean)
-            .join(", "),
+      ...(settings?.resumeTurnId
+        ? { quotes: message.quotes, text: "Continue" }
+        : sentWords(text, message.quotes, images)),
     });
     let response, data;
     try {
@@ -12857,8 +12936,8 @@ export async function mountWorkspaceLegacy({
         if (!set.ok) throw Error("Could not set the model. Nothing was sent.");
       }
       clearPendingChoice(state, project);
-      if (selectedCard === card && !activeChat && chatText.value === text)
-        chatText.value = "";
+      if (selectedCard === card && !activeChat && chatBox.value === text)
+        chatBox.value = "";
       if (chats === chatListUrl) await loadParallelChats();
       await sendParallelMessage(topic.id, text, state, images, undefined, url);
     } catch (error) {
@@ -12871,7 +12950,7 @@ export async function mountWorkspaceLegacy({
         sending: false,
       });
       if (activeChat !== topic.id) throw error;
-      chatText.value = text;
+      chatBox.value = text;
     } finally {
       next.sending = false;
       if (activeChat === topic.id) paintComposer();
@@ -12891,8 +12970,8 @@ export async function mountWorkspaceLegacy({
     state.retry = null;
     clearPendingChoice(state, project);
     state.status = sent?.probe ? "Sent · probe recorded" : "";
-    if (selectedProject === project && !activeChat && chatText.value === text)
-      chatText.value = "";
+    if (selectedProject === project && !activeChat && chatBox.value === text)
+      chatBox.value = "";
     await loadParallelChats();
     void loadDeliveryBoard();
   }
@@ -13012,7 +13091,7 @@ export async function mountWorkspaceLegacy({
   function selectBoardProject(id) {
     if (selectedProject !== id) cancelChatDictation();
     if (selectedProject !== id && !activeChat)
-      composerState().text = chatText.value;
+      composerState().text = chatBox.value;
     if (selectedProject !== id) selectedCard = selectedItem = "";
     selectedProject = id;
     try {
@@ -15106,7 +15185,7 @@ export async function mountWorkspaceLegacy({
     askedResult = "";
     closeList();
     cancelChatDictation();
-    composerState().text = chatText.value;
+    composerState().text = chatBox.value;
     composerKept = true;
     personalOpen = personalOpening = false;
     setAgentWide(false);
@@ -16489,11 +16568,11 @@ export async function mountWorkspaceLegacy({
     };
     const mention = () => {
       const title = pbody.querySelector("h2")?.textContent.trim();
-      if (title && !chatText.value.trim()) {
-        chatText.value = "About " + title + ": ";
+      if (title && !chatBox.value.trim()) {
+        chatBox.value = "About " + title + ": ";
         chatText.dispatchEvent(new Event("input", { bubbles: true }));
       }
-      return () => chatText.focus();
+      return () => chatBox.focus();
     };
     discussButton.type = "button";
     discussButton.id = "pdiscuss";
@@ -19946,7 +20025,9 @@ export async function mountWorkspaceLegacy({
         });
   // The personal conversation is private: a name in it calls that teammate once the message is passed on to a chat.
   if (notices)
-    mountMentions(chatText, () => (personalOpen ? seenNow()?.ray || "" : RAY));
+    mountMentions(chatBox.lines, chatText, () =>
+      personalOpen ? seenNow()?.ray || "" : RAY,
+    );
   // Browser notifications for turn ends and failed checks (see turn-notify-client.ts).
   const notifyBell = document.getElementById("notify-bell");
   const NOTIFY_KEY = "apetown-notify";

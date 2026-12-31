@@ -354,13 +354,18 @@ export function watchNotices(o: {
 }
 
 /** Offers the people who can open this chat after an @ in the message box. */
-export function mountMentions(field: HTMLTextAreaElement, ray: () => string) {
+export function mountMentions(
+  /** Holds every text field of the message. */ box: HTMLElement,
+  first: HTMLTextAreaElement,
+  ray: () => string,
+) {
+  let field = first;
   const list = document.createElement("div");
   list.id = "mention-list";
   list.setAttribute("role", "listbox");
   list.setAttribute("aria-label", "People in this chat");
   list.hidden = true;
-  field.before(list);
+  box.before(list);
   let names: { id: string; handle: string }[] = [],
     from = "",
     asked = 0,
@@ -438,15 +443,23 @@ export function mountMentions(field: HTMLTextAreaElement, ray: () => string) {
           .slice(0, 8);
     paint();
   }
-  field.addEventListener("input", () => void look());
-  field.addEventListener("blur", () =>
+  box.addEventListener("focusin", (e) => {
+    if (e.target === field || !(e.target instanceof HTMLTextAreaElement))
+      return;
+    close();
+    field = e.target;
+  });
+  box.addEventListener("input", (e) => {
+    if (e.target === field) void look();
+  });
+  box.addEventListener("focusout", () =>
     setTimeout(() => {
       // Back in the box by then: the names stay.
       if (document.activeElement !== field) close();
     }, 150),
   );
   // Before the message box's own keys: Enter chooses a name here and does not send.
-  field.parentElement!.addEventListener(
+  box.addEventListener(
     "keydown",
     (e) => {
       if (e.target !== field || !hits.length || e.isComposing) return;

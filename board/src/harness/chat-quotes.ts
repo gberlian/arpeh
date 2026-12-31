@@ -126,5 +126,8 @@ export function settleQuotes(
   });
   const problem = quoteProblem(quotes);
   if (problem) throw new QuoteError(problem);
-  return quotes;
+  return quotes.map((quote, i) => {
+    const pos = value[i]?.pos;
+    return Number.isSafeInteger(pos) && pos >= 0 ? { ...quote, pos } : quote;
+  });
 }

@@ -2,6 +2,7 @@
 /** Quoting earlier messages of a chat in the message box: the exact words of a selection, the Quote button beside it, the
  * quotes as they are shown, and the way back to the original place. */
 import {
+  LINE,
   quoteCore,
   type ChatQuote,
   type QuoteLink,
@@ -9,7 +10,7 @@ import {
 
 const APART = /^(?:P|H[1-6]|PRE|UL|OL|BLOCKQUOTE|TABLE)$/;
 const LEFT_OUT =
-  ".chat-image-message,.reply-embed,button:not(.inline-value),.inline-value[data-empty],script,style";
+  ".quote-list,.chat-image-message,.reply-embed,button:not(.inline-value),.inline-value[data-empty],script,style";
 
 /** The words of a range as they read: lines, list numbers, table cells and code spacing stay. */
 export function wordsIn(range: Range, root: Node) {
@@ -291,52 +292,65 @@ export function quotedAt({ from, turn }: ChatQuote) {
   if (from.item) query.set("item", from.item);
   return "/board/p/" + from.ray + (query.size ? "?" + query : "") + hash;
 }
-/** Quotes above the message box (with a way to remove each) and in a sent message. */
-export function QuoteList(props: {
-  quotes: ChatQuote[];
+type Shown = {
   shown: (quote: ChatQuote) => string;
   open: (quote: ChatQuote) => void;
-  remove?: (quote: ChatQuote) => void;
-}) {
-  const { quotes, shown, open, remove } = props;
+};
+/** One quote, in the message box (with a way to remove it) or in a sent message. */
+export function QuoteItem(
+  props: Shown & {
+    key?: number;
+    quote: ChatQuote;
+    remove?: () => void;
+    label?: string;
+  },
+) {
+  const { quote, shown, open, remove, label } = props;
+  return (
+    <div class="quote-item">
+      <a
+        key="ref"
+        class="quote-ref"
+        href={quotedAt(quote)}
+        title="Show the original"
+        data-no-translate=""
+        onClick={(event: MouseEvent) => {
+          if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+          event.preventDefault();
+          open(quote);
+        }}
+      >
+        <small key="by">
+          {(quote.place ? quote.place + (quote.turn ? " · " : "") : "") +
+            (quote.turn ? quote.by || "Owner" : "") +
+            when(quote.at) +
+            (quote.whole ? " · whole message" : "")}
+        </small>
+        <span key="words" class="quote-words">
+          {shown(quote).replace(/(?:\n){2,}/g, LINE)}
+        </span>
+      </a>
+      {remove ? (
+        <button
+          key="remove"
+          type="button"
+          aria-label={label}
+          title="Remove quote"
+          onClick={() => remove()}
+        >
+          ×
+        </button>
+      ) : null}
+    </div>
+  );
+}
+/** The quotes of a message sent before quotes had a line of their own: they stand above its text. */
+export function QuoteList(props: Shown & { quotes: ChatQuote[] }) {
+  const { quotes, shown, open } = props;
   return (
     <div class="quote-list">
       {quotes.map((quote, i) => (
-        <div key={i} class="quote-item">
-          <a
-            key="ref"
-            class="quote-ref"
-            href={quotedAt(quote)}
-            title="Show the original"
-            data-no-translate=""
-            onClick={(event: MouseEvent) => {
-              if (event.ctrlKey || event.metaKey || event.shiftKey) return;
-              event.preventDefault();
-              open(quote);
-            }}
-          >
-            <small key="by">
-              {(quote.place ? quote.place + (quote.turn ? " · " : "") : "") +
-                (quote.turn ? quote.by || "Owner" : "") +
-                when(quote.at) +
-                (quote.whole ? " · whole message" : "")}
-            </small>
-            <span key="words" class="quote-words">
-              {shown(quote).replace(/\n{2,}/g, "\n")}
-            </span>
-          </a>
-          {remove ? (
-            <button
-              key="remove"
-              type="button"
-              aria-label={"Remove quote " + (i + 1)}
-              title="Remove quote"
-              onClick={() => remove(quote)}
-            >
-              ×
-            </button>
-          ) : null}
-        </div>
+        <QuoteItem key={i} quote={quote} shown={shown} open={open} />
       ))}
     </div>
   );
@@ -346,7 +360,15 @@ export function QuoteList(props: {
 function placeIn(message: Element, quote: ChatQuote) {
   const wanted = quote.whole ? "" : quoteCore(quote.text).core;
   if (!wanted) return null;
-  const texts = document.createTreeWalker(message, NodeFilter.SHOW_TEXT),
+  const texts = document.createTreeWalker(
+      message,
+      NodeFilter.SHOW_TEXT,
+      (node) =>
+        // What the message itself quotes is not its own words.
+        node.parentElement?.closest(".quote-list")
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_ACCEPT,
+    ),
     nodes: { node: Node; from: number }[] = [];
   let all = "";
   while (texts.nextNode()) {

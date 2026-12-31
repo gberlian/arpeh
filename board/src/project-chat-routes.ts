@@ -132,6 +132,7 @@ export async function handleProjectChats(
             privateOwner && !memberName(req),
             memberAuthor(req),
             new URL(req.url).origin,
+            asked.places,
           ),
         );
       if (asked?.urgentQueued === true)

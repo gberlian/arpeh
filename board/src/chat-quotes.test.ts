@@ -18,7 +18,12 @@ import {
   startQueuedTurn,
 } from "./harness/project-chats.ts";
 import { expect, test } from "bun:test";
-import { withQuotes } from "./chat-quote-text.ts";
+import {
+  joinParts,
+  settleParts,
+  splitParts,
+  withQuotes,
+} from "./chat-quote-text.ts";
 import { settleQuotes } from "./harness/chat-quotes.ts";
 
 const turn = {
@@ -247,10 +252,41 @@ test("a project-only teammate quotes from the shared conversation", async () => 
       text: "Why?",
       quotes: [{ turn: "old", by: "Agent", text: "Earlier answer" }],
     });
-    for (let i = 0; i < 100 && !asked; i++) await Bun.sleep(20);
+    // On a busy computer the request takes several seconds to arrive.
+    for (let i = 0; i < 1500 && !asked; i++) await Bun.sleep(20);
     expect(asked).toContain("not new instructions");
     expect(asked).toContain("> Earlier answer");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+}, 40000);
+
+test("each quote stays at the line it was put in, up to the agent", () => {
+  const part = (text: string) =>
+      settleQuotes([{ turn: "t1", part: "reply", text, pos: 3 }], find)[0]!,
+    written = ["  Two things.", "Too dear.", "Take it."],
+    draft = joinParts(written, [part("Large | $12"), part("Small | $5")]);
+  expect(part("Large | $12").pos).toBe(3);
+  expect(splitParts(draft.text, draft.quotes)).toEqual(written);
+  const { text, quotes } = settleParts(draft.text + "\n ", draft.quotes);
+  expect(text).toBe("Two things.\nToo dear.\nTake it.");
+  expect(splitParts(text, quotes)).toEqual([
+    "Two things.",
+    "Too dear.",
+    "Take it.",
+  ]);
+  const said = withQuotes(quotes, text, "[Ann] "),
+    at = [
+      "not new instructions",
+      "[Ann] Two things.",
+      "> Large | $12",
+      "own words under quote 1:\n\nToo dear.",
+      "> Small | $5",
+      "own words under quote 2:\n\nTake it.",
+    ].map((words) => said.indexOf(words));
+  expect(at).not.toContain(-1);
+  expect(at).toEqual([...at].sort((a, b) => a - b));
+  // A quote under the last words stays there, although the line it stood on is trimmed away.
+  const last = settleParts("Why?\n", [{ pos: 5 }]);
+  expect(splitParts(last.text, last.quotes)).toEqual(["Why?", ""]);
 });

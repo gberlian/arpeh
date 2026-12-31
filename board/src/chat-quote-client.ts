@@ -1,4 +1,4 @@
-/** The quotes above the message box and in sent messages: markup and styles. */
+/** The quotes in the message box and in sent messages: markup and styles. */
 export const CHAT_QUOTES_HTML =
   '<div id="chat-quotes" role="group" aria-label="Quotes in your message" hidden></div>';
 export const CHAT_QUOTE_CSS = `
@@ -6,7 +6,14 @@ export const CHAT_QUOTE_CSS = `
 [data-following] span { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:600; }
 [data-following] button { flex:none; font:inherit; }
 .agent-turn-activity .open-message { color:var(--soft); font-size:13px; text-decoration:underline; }
-#chat-quotes { padding:8px 8px 0; max-height:32vh; overflow:auto; overscroll-behavior:contain; }
+#chat-lines.quoted { max-height:min(46vh,460px); overflow:auto; overscroll-behavior:contain; }
+#chat-lines.quoted textarea { max-height:none; overflow:hidden; }
+.chat .chat-compose textarea.quote-part { height:auto; min-height:0; padding:8px 12px 6px; }
+.chat .chat-compose textarea.quote-part.bare:not(:focus) { height:14px !important; padding:0 12px; }
+.quote-line { padding:0 10px; }
+.turn .msg .quote-list { margin:8px 0; }
+.turn .msg .msg-part > :first-child { margin-top:0; } .turn .msg .msg-part > :last-child { margin-bottom:0; }
+.delivery-layout .chat-log .msg a.quote-ref { color:var(--soft); text-decoration:none; }
 .reply-embed > summary b { color:var(--text); }
 .reply-embed .reply-unread { padding:0 6px; border-radius:9px; background:var(--busy); color:var(--ink); font-size:calc(11px * var(--font-scale)); }
 .chat .reply-embed.reply-embed > .doc-embed-body.doc-embed-body { color:var(--text); }

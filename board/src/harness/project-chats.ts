@@ -9,7 +9,7 @@ import { totalmem } from "node:os";
 import { findProjectItem, itemId, type ItemRef } from "../project-items.ts";
 import { serviceCommand } from "../approved-services.ts";
 import { processBirth, replyRuns } from "../process-identity.ts";
-import { withQuotes, type ChatQuote } from "../chat-quote-text.ts";
+import { settleParts, withQuotes, type ChatQuote } from "../chat-quote-text.ts";
 import { QuoteError, settleQuotes } from "./chat-quotes.ts";
 import {
   pageNote,
@@ -3004,7 +3004,15 @@ export function queueProjectChat(
     throw new ChatError(
       "Enter a message of up to 16,000 characters or attach a file.",
     );
-  text = settledText(root, ray, text, input, input.page);
+  // Trimming and settling the text must not move a quote to another line.
+  const asked: readonly { pos?: unknown }[] =
+      input.retainedQuotes ?? (Array.isArray(input.quotes) ? input.quotes : []),
+    settled = settleParts(
+      resume || typeof input.text !== "string" ? text : input.text,
+      asked.map((quote) => ({ pos: quote?.pos })),
+      (part) => settledText(root, ray, part, input, input.page),
+    );
+  text = settled.text;
   const seen = isPersonal(root) ? seenPage(input.seen) : undefined;
   const dir = directory(root, ray, id);
   const existing = read<Turn>(turnFile(dir, input.id));
@@ -3046,6 +3054,10 @@ export function queueProjectChat(
     if (error instanceof QuoteError) throw new ChatError(error.message);
     throw error;
   }
+  quotes = quotes.map((quote, i) => {
+    const pos = settled.quotes[i]?.pos;
+    return pos === undefined ? quote : { ...quote, pos };
+  });
   const parked =
     !turns.some(busy) &&
     queueState(root, ray, id).some((row) => row.mark?.model === cfg.model);
@@ -3607,6 +3619,7 @@ export function editQueuedMessage(
   owner: boolean,
   author?: string,
   page?: string,
+  /** Where its quotes stand in the new text. */ places?: unknown,
 ) {
   getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
@@ -3628,17 +3641,28 @@ export function editQueuedMessage(
       throw new ChatError("Enter 1 to 16,000 characters.");
     if (messageSender({ ...m, text }) !== messageSender(m))
       throw new ChatError("Keep the original sender prefix.");
-    const kept = settledText(root, ray, text, m, page);
-    if (kept !== m.text)
+    const kept = settleParts(
+      value as string,
+      (m.quotes ?? []).map((quote, i) => ({
+        ...quote,
+        pos: Array.isArray(places) ? (places[i] as unknown) : quote.pos,
+      })),
+      (part) => settledText(root, ray, part, m, page),
+    );
+    if (
+      kept.text !== m.text ||
+      kept.quotes.some((quote, i) => quote.pos !== m.quotes?.[i]?.pos)
+    )
       save(path.join(queuedDir(dir), row.file), {
         ...m,
-        text: kept,
+        text: kept.text,
+        ...(kept.quotes.length ? { quotes: kept.quotes } : {}),
         edited: {
           at: new Date().toISOString(),
           ...(owner && messageSender(m) ? { by: "the owner" } : {}),
         },
       } satisfies Waiting);
-    return { text: kept };
+    return { text: kept.text };
   });
 }
 /** Inside the queue lock: the message leaves the queue for good, with the files nothing else uses. */
@@ -3992,14 +4016,15 @@ export async function runProjectChatTurn(
           continuationMessage(
             withQuotes(
               original.quotes,
-              (original.by ? "[" + original.by + "] " : "") + original.text,
+              original.text,
+              original.by ? "[" + original.by + "] " : "",
             ),
             progressEvents(dir, turn.continuedFrom),
           )
         : withQuotes(
             turn.quotes,
-            (turn.by ? "[" + turn.by + "] " : "") +
-              (turn.text || "Look at the attached image."),
+            turn.text || "Look at the attached image.",
+            turn.by ? "[" + turn.by + "] " : "",
           ); // owner 11 Dec: the agent sees who wrote
     const page = isPersonal(root)
       ? pageNote(ray, (turn.continuedFrom && original ? original : turn).seen)
