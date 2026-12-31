@@ -23,7 +23,7 @@ Two people write to each other privately through their personal agents, with fil
 
 A workspace can keep its way of working in `docs/how-we-work.md`; every agent there follows it with everyone.
 
-A request: the owner writes in a branch's chat, or to their personal agent, which answers or passes the work on, or presses the button on a branch or document → that agent runs a turn (a workspace agent sends the work to the projects concerned) → the board commits, merges and runs the checks → each branch says Works, Does not work, Not built yet or Not known.
+A request: the owner writes in a branch's chat, or to their personal agent, which answers or passes the work on, or presses the button on a branch or document → that agent runs a turn (a workspace agent sends the work to the projects concerned) → the board commits, merges and runs the automatic turn checks one at a time across all chats → each branch says Works, Does not work, Not built yet or Not known.
 
 Claude tries the destination workspace’s preferred sign-in first. When it runs out of quota, other authorized Claude accounts get the same model and thinking level before the board tries a different model. GPT requests go directly through the destination workspace’s selected ChatGPT subscription or custom URL. A request the provider refuses before any work was done is asked once on another model; refused content is not. When the chosen model does not work at all, the turn goes on with the next one that answers. Chat shows which model answered and why it changed.
 

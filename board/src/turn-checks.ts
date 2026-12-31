@@ -25,11 +25,12 @@ import {
 } from "./checks.ts";
 import { projectCodeRepository } from "./delivery-projects.ts";
 import { readRayGoals } from "./goals.ts";
-import { atomicWrite } from "./harness/tasks.ts";
+import { atomicWrite, spawnAsync } from "./harness/tasks.ts";
 import {
   CHAT_ID,
   checkoutPath,
   getProjectChat,
+  gitCommonDir,
   listProjectChats,
   prepareProjectCheckout,
 } from "./harness/project-chats.ts";
@@ -181,9 +182,66 @@ export function projectRequirements(
   return out;
 }
 
+// All workspaces and chats take turns one requirement at a time. A slow project
+// cannot reserve the next hundred slots. Preparation also uses this lane: a
+// restart must not fan out into hundreds of git processes before checking.
+let tail = Promise.resolve();
+const activity = {
+  limit: 1,
+  waiting: 0,
+  active: 0,
+  peak: 0,
+  completed: 0,
+  shared: 0,
+};
+export const turnCheckActivity = () => ({ ...activity });
+function inLane<T>(work: () => Promise<T>, check = false): Promise<T> {
+  if (check) activity.waiting++;
+  const job = tail.then(async () => {
+    if (check) {
+      activity.waiting--;
+      activity.peak = Math.max(activity.peak, ++activity.active);
+    }
+    try {
+      return await work();
+    } finally {
+      if (check) {
+        activity.active--;
+        activity.completed++;
+      }
+    }
+  });
+  tail = job.then(
+    () => {},
+    () => {},
+  );
+  return job;
+}
+
+// A dirty, missing or unreadable checkout never supplies another chat's result.
+async function cleanHead(cwd: string) {
+  const common = gitCommonDir(cwd);
+  if (!common) return;
+  const r = await spawnAsync(
+    "git",
+    ["status", "--porcelain=v2", "--branch", "--untracked-files=normal"],
+    { cwd, timeout: 10000, max: 4096 },
+  );
+  if (
+    r.status !== 0 ||
+    !r.stdout
+      .trimEnd()
+      .split("\n")
+      .every((line) => line.startsWith("# "))
+  )
+    return;
+  const revision = /^# branch\.oid ([a-f0-9]+)$/m.exec(r.stdout)?.[1];
+  if (revision) return common + ":" + revision;
+}
+
 export async function runRequirements(
   requirements: Requirement[],
-  parallel = 3,
+  parallel = 1,
 ): Promise<CheckOutcome[]> {
   const out: CheckOutcome[] = new Array(requirements.length);
   let next = 0;
@@ -195,7 +253,7 @@ export async function runRequirements(
         out[i] = {
           name: req.name,
           declaration: req.declaration,
-          ...(await req.run()),
+          ...(await inLane(req.run, true)),
         };
       } catch (error) {
         out[i] = {
@@ -252,34 +310,50 @@ export function startTurnChecks(
   if (!process.versions.bun) return;
   const seen = new Map<string, number>(),
     running = new Set<string>();
+  type Batch = Map<string, Promise<CheckOutcome[] | undefined>>;
   const handle = async (
     ray: string,
     id: string,
     turn: Turn,
     prev: TurnCheckState,
+    batch: Batch,
   ) => {
     const chat = getProjectChat(root, ray, id),
-      project = chat.projectId;
-    if (!project) {
-      writeState(root, ray, id, { ...prev, checked: turn.id });
-      return;
-    }
-    // The checks run in the agent's own checkout of the project's repository (made or re-made here when it changed).
-    const checkout = await prepareProjectCheckout(root, ray, chat).catch(() =>
-      checkoutPath(root, ray, chat.id),
-    );
-    const requirements = projectRequirements(root, ray, project, checks, {
-      id,
-      checkout,
+      project = chat.projectId!;
+    const { checkout, head } = await inLane(async () => {
+      const checkout = await prepareProjectCheckout(root, ray, chat).catch(() =>
+        checkoutPath(root, ray, id),
+      );
+      return { checkout, head: await cleanHead(checkout) };
     });
-    writeState(
-      root,
-      ray,
-      id,
-      recordOutcomes(prev, turn.id, await runRequirements(requirements)),
-    );
+    const requirements = () =>
+      projectRequirements(root, ray, project, checks, { id, checkout });
+    const save = (outcomes: CheckOutcome[]) =>
+      writeState(root, ray, id, recordOutcomes(prev, turn.id, outcomes));
+    // Only turns already finished in this very scan can share one fresh run.
+    // A later reply (even at the same commit) may have changed a live service.
+    const key = JSON.stringify([ray, project, head]);
+    const pending = head && batch.get(key);
+    if (pending) {
+      const result = await pending;
+      if (result && (await inLane(() => cleanHead(checkout))) === head) {
+        activity.shared++;
+        save(result);
+        return;
+      }
+    }
+    const run = async () => {
+      const outcomes = await runRequirements(requirements());
+      save(outcomes);
+      if (head && (await inLane(() => cleanHead(checkout))) === head)
+        return outcomes;
+    };
+    const result = run();
+    if (head && !pending) batch.set(key, result);
+    await result;
   };
   const tick = () => {
+    const batch: Batch = new Map();
     for (const ray of projectNames(root)) {
       let ids: string[];
       try {
@@ -333,7 +407,7 @@ export function startTurnChecks(
           continue;
         }
         running.add(key);
-        void handle(ray, id, turn, state)
+        void handle(ray, id, turn, state, batch)
           .catch((error) => console.error("Turn checks:", ray, id, error))
           .finally(() => {
             running.delete(key);
@@ -350,5 +424,5 @@ export function startTurnChecks(
     }
   }, intervalMs);
   timer.unref?.();
-  return { tick };
+  return { tick, stop: () => clearInterval(timer) };
 }

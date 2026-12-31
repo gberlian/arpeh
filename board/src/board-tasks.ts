@@ -436,15 +436,20 @@ export async function runBoardValidation(
   const started = Date.now();
   // The whole output is read (a test run prints its summary last) and its last 8,000 characters are kept.
   const watch = await watchCommand({ title: "A requirement check" });
-  const result = await spawnAsync(CHECK_SHELL, ["-c", watch.before + script], {
-    cwd,
-    timeout: CHECK_TIMEOUT_MS,
-    env: { ...env, ...watch.env },
-    max: 4 * 1024 * 1024,
-    onStart: watch.started,
-  });
-  // Nothing a check started keeps running after it.
-  const { stopped } = await watch.ended(result.status !== 0, true);
+  let result: Awaited<ReturnType<typeof spawnAsync>> | undefined;
+  let stopped;
+  try {
+    result = await spawnAsync(CHECK_SHELL, ["-c", watch.before + script], {
+      cwd,
+      timeout: CHECK_TIMEOUT_MS,
+      env: { ...env, ...watch.env },
+      max: 4 * 1024 * 1024,
+      onStart: watch.started,
+    });
+  } finally {
+    // Do not release the worker before cleanup, even if starting the shell threw.
+    ({ stopped } = await watch.ended(result?.status !== 0, true));
+  }
   const ms = Date.now() - started;
   const why = stopped
     ? "The check " + memoryCause(stopped)

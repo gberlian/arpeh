@@ -1386,6 +1386,20 @@ Test files, test runners, package test scripts and script files are refused befo
 
 ## How a check runs
 
+Finished replies share one automatic check slot across all projects and workspaces. Each chat rejoins the queue after one check, not after its whole project. Run check still works independently. The owner can see the active count, queue and peak since startup in `turnChecks` on `/api/board/running-turns`.
+
+![[../../board/src/turn-checks.ts#inLane]]
+
+When catching up, the same scan can cover multiple replies with one fresh set of results for the same project at the same clean Git revision. No earlier pass is reused. Different revisions, uncommitted changes and later replies get their own checks. Each chat records the outcome; each card records only actual runs.
+
+![[../../board/src/turn-checks.ts#startTurnChecks]]
+
+![[../../board/src/turn-checks.ts#cleanHead]]
+
+A result command, like a card command, has its children tracked even when they leave its process group. If the service manager cannot identify protected services, cleanup waits for the next sweep rather than risk ending one.
+
+![[../../board/src/run-collect.ts#runCollect]]
+
 A check runs on the Bun that runs the board, also when another version stands first in PATH. After 40 seconds it is stopped and counts as could not run.
 
 ![[../../board/src/board-tasks.ts#runBoardValidation]]

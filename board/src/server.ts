@@ -156,7 +156,7 @@ import {
   movedProjectLocation,
   renamedWorkspaceLocation,
 } from "./workspace-admin.ts";
-import { startTurnChecks } from "./turn-checks.ts";
+import { startTurnChecks, turnCheckActivity } from "./turn-checks.ts";
 import { handleTasksApi, handleTaskRecheck } from "./harness/tasks-api.ts";
 import {
   handleThemes,
@@ -337,7 +337,7 @@ if (process.env.APETOWN_AGENTS !== "off") {
       }
     }
   }, 20_000).unref?.();
-  // Owner 6 Dec: every project's checks run after each agent turn; a failure starts the next turn.
+  // Automatic checks share one lane. A failure never starts another turn.
   startTurnChecks(s.root, checks);
   // Owner 29 Dec: the personal agent reports how the orders it passed on ended.
   let following = false;
@@ -1207,6 +1207,7 @@ async function serveBoard(
       // Turns running anywhere: restart only when this is empty (src/wait-idle.ts waits for it; owner 7 Dec).
       r = Response.json(
         {
+          turnChecks: turnCheckActivity(),
           turns: [
             ...projectNames(s.root).flatMap((ray) => {
               try {
