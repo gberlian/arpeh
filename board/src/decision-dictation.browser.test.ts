@@ -5,7 +5,7 @@ import { rayFolder } from "./decisions.ts";
 import { withTeam } from "./shared-chat-fixture.ts";
 
 test("a decision answer or note can be dictated into its own field, and the chat box still can", async () => {
-  await withTeam(async ({ owner, project, board, browser }) => {
+  await withTeam(async ({ owner, project, board, browser, post }) => {
     const pending = path.join(
       rayFolder(path.resolve(board, "../.."), "team"),
       "decisions",
@@ -191,9 +191,16 @@ test("a decision answer or note can be dictated into its own field, and the chat
     await say("and more");
     expect(await value("[name=note-q2]")).toBe("second words and more");
 
-    await page.goto(owner + "/board/p/team?project=" + project, {
-      waitUntil: "load",
+    // Chats are only in branches, so the message box is on a requirement's page.
+    const card = crypto.randomUUID();
+    await post("/projects/" + project + "/tasks", {
+      id: card,
+      text: "The oven reaches 200 degrees",
     });
+    await page.goto(
+      owner + "/board/p/team?project=" + project + "&card=" + card,
+      { waitUntil: "load" },
+    );
     await page.waitForSelector("#chat-dictate", { visible: true });
     await page.type("#chat-text", "Hello");
     await page.click("#chat-dictate");
