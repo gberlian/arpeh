@@ -8313,6 +8313,14 @@ export async function mountWorkspaceLegacy({
         : "overview";
   // Owner 26 Dec: on a wide screen the chat is a pane of its own beside the tabs, so no tab hides it.
   const wideLayout = matchMedia(ONE_CHAT ? "not all" : "(min-width:1200px)");
+  /** Room for a branch's page and its chat side by side; the tree and the personal agent take their part first. */
+  const branchWide = () => workspaceLayout.clientWidth >= 860;
+  if (ONE_CHAT)
+    new ResizeObserver(() => {
+      const other = branchWide() ? "card-page" : "branch-beside";
+      if (workspaceLayout.classList.contains(other) && branchOpen())
+        renderProjectDetails();
+    }).observe(workspaceLayout);
   /** What the tabs show. Beside an open chat that is the item's first tab: a card's check, otherwise the overview. */
   function shownPane() {
     const pane = TASK_BOARD ? paneName() : fitPane(paneName());
@@ -8456,7 +8464,9 @@ export async function mountWorkspaceLegacy({
       if (!selected) {
         tradRender(
           openTask() ? (
-            <p class="card-lead">{String(openTask().text)}</p>
+            ONE_CHAT ? null : (
+              <p class="card-lead">{String(openTask().text)}</p>
+            )
           ) : selectedItem ? (
             <p class="mute">Its agent has not worked on it yet.</p>
           ) : null,
@@ -8564,7 +8574,7 @@ export async function mountWorkspaceLegacy({
       id.slice(id.indexOf(":") + 1)
     );
   }
-  /** The artifacts and documents above the commands on a project's page; each opens as its own page. */
+  /** The artifacts and documents above the branches on a project's page; each opens as its own page. */
   function projectItemsNodes(project) {
     if (access) return [];
     return [
@@ -8637,7 +8647,7 @@ export async function mountWorkspaceLegacy({
   function paintImprove() {
     if (TASK_BOARD) return;
     const bar = improveBar(),
-      on = logOnly() && canTalk(),
+      on = itemOpen() && canTalk(),
       here = [RAY, selectedProject, selectedCard, selectedItem].join("|"),
       now = bar.started?.here === here ? bar.started : null,
       chat = selectedItem ? itemTopic(selectedItem) : cardTopic(selectedCard),
@@ -8777,8 +8787,17 @@ export async function mountWorkspaceLegacy({
       },
     });
   }
-  /** Owner 29 Dec: the agent of an artifact, document or command is followed, not written to. */
+  /** Owner 31 Dec: a branch has a chat of its own, so its page has a message box. One of its messages opened as a page
+   * is answered from the personal agent. */
+  function branchOpen() {
+    return itemOpen() && !!selectedCard && !messageOpen();
+  }
+  /** The agent of an artifact or document is followed, not written to. */
   function logOnly() {
+    return itemOpen() && !selectedCard;
+  }
+  /** A branch, an artifact or a document is open, not a project or workspace. */
+  function itemOpen() {
     return (
       !access &&
       !TASK_BOARD &&
@@ -8791,15 +8810,6 @@ export async function mountWorkspaceLegacy({
   /** Discuss on a card opens the card's own chat. */
   function discussCard(button, card, project) {
     button.closest("details")?.removeAttribute("open");
-    if (ONE_CHAT) {
-      const task = deliveryData?.projects
-        .find((item) => item.id === project)
-        ?.tasks.find((item) => item.id === card);
-      openPlace({ ray: RAY, project, card });
-      return tellPersonal({
-        text: task ? "About " + (task.name || task.text) + ": " : "",
-      });
-    }
     openPlace({ ray: RAY, project, card });
     chatText.focus();
   }
@@ -9162,7 +9172,10 @@ export async function mountWorkspaceLegacy({
     void openPersonal();
   }
   function addQuotes(added) {
-    if (ONE_CHAT && !personalOpen) {
+    // Words of a branch's own messages go into its own message box.
+    const own =
+      branchOpen() && !!activeChat && added.every((quote) => quote.turn);
+    if (ONE_CHAT && !personalOpen && !own) {
       const from = pageNow(),
         task = openTask(),
         name = [
@@ -9389,7 +9402,8 @@ export async function mountWorkspaceLegacy({
     parallelModelLabel.hidden = TASK_BOARD && !activeChat;
     if (ONE_CHAT) {
       // An agent's model stands with its messages; the personal agent's stands in its message box.
-      const inBox = personalOpen || personalOpening || !canTalk(),
+      const inBox =
+          personalOpen || personalOpening || branchOpen() || !canTalk(),
         next = inBox ? chatStatus : contextButton;
       if (parallelModelLabel.parentElement !== next.parentElement)
         next.before(
@@ -9403,7 +9417,7 @@ export async function mountWorkspaceLegacy({
           !!activeChat ||
           (!finding && !!selectedProject && !!deliveryData?.connected);
       compose.hidden =
-        (ONE_CHAT && !personalOpen && !personalOpening) ||
+        (ONE_CHAT && !personalOpen && !personalOpening && !branchOpen()) ||
         !(access || !P || P.editEnabled || window.__arpehMe?.guest) ||
         !ready ||
         logOnly();
@@ -9411,7 +9425,10 @@ export async function mountWorkspaceLegacy({
       // Owner 6 Dec: the message box stays at the bottom of an empty chat, and Context is there before the first message.
       parallelLog.hidden = !activeChat && !ready && !!deliveryData && !finding;
       contextButton.hidden = !activeChat && (ONE_CHAT || !ready);
-      workspaceLayout.classList.toggle("no-chat", ONE_CHAT && !activeChat);
+      workspaceLayout.classList.toggle(
+        "no-chat",
+        ONE_CHAT && !activeChat && !branchOpen(),
+      );
       agentMenuTrigger.hidden = !activeChatData && !paneFits("skills");
     }
     resetProjectChat.hidden = !activeChatData?.projectId || !P?.editEnabled;
@@ -10948,7 +10965,8 @@ export async function mountWorkspaceLegacy({
       ) : null;
     const topicNote = topicNotes(RAY, data, () => {
       const ask = "Resolve the merge conflict and keep both changes.";
-      if (ONE_CHAT && !personalOpen) return tellPersonal({ text: ask });
+      if (ONE_CHAT && !personalOpen && !branchOpen())
+        return tellPersonal({ text: ask });
       chatText.value = ask;
       chatText.dispatchEvent(new Event("input", { bubbles: true }));
       chatText.focus();
@@ -14016,8 +14034,8 @@ export async function mountWorkspaceLegacy({
     const error = taskErrors.get(project.id);
     return [
       ...projectItemsNodes(project),
-      <section class="task-inbox" aria-label="Commands">
-        {heading("Commands", live.length)}
+      <section class="task-inbox" aria-label="Branches">
+        {heading("Branches", live.length)}
         {mayManage() ? (
           <form class="task-add" data-add-task={project.id}>
             <textarea
@@ -14026,8 +14044,8 @@ export async function mountWorkspaceLegacy({
               enterkeyhint="enter"
               maxlength="4000"
               required={true}
-              aria-label="New command"
-              placeholder="What should a command check?"
+              aria-label="New branch"
+              placeholder="What is the branch for?"
               value={taskDrafts.get(project.id)?.text || ""}
             />
             <button type="submit" class="task-add-send">
@@ -15683,6 +15701,61 @@ export async function mountWorkspaceLegacy({
     if (!reopen) showPanel();
   }
   /** Owner 26 Dec: beside a card's chat its page shows the script and the result of its runs. */
+  /** Owner 31 Dec: a branch has its own rendered page. It stands above the purpose and the check and is loaded again only
+   * when its file changed, not when a check or a reply is drawn. Returns the place for the rest. */
+  function branchBody(task) {
+    let body = projectDetails.querySelector(":scope > .branch-body");
+    if (body?.dataset.branch !== task.id) {
+      const top = document.createElement("div");
+      top.className = "branch-artifact";
+      body = document.createElement("div");
+      body.className = "branch-body";
+      body.dataset.branch = task.id;
+      projectDetails.replaceChildren(top, body);
+    }
+    const host = body.previousElementSibling,
+      version = String(task.page || "");
+    if (access || host.dataset.version === version) return body;
+    host.dataset.version = version;
+    if (!version) {
+      host.replaceChildren(
+        ...tradNodes(<p class="mute">This branch has no page yet.</p>),
+      );
+      return body;
+    }
+    const address =
+      deliveryUrl +
+      "/" +
+      task.project +
+      "/preview/.apetown/branches/" +
+      task.id +
+      "/index.html?v=" +
+      encodeURIComponent(version);
+    host.replaceChildren(
+      ...tradNodes(
+        <iframe
+          title={String(task.name || task.text)}
+          src={address}
+          sandbox={previewSandbox({ key: OUTCOME_KEY })}
+        />,
+        <a href={address} target="_blank" rel="noopener noreferrer">
+          Open in new tab
+        </a>,
+      ),
+    );
+    const frame = host.querySelector("iframe");
+    frame.addEventListener("load", () => {
+      const page = frame.contentDocument?.documentElement;
+      if (!page) return;
+      // As tall as what it shows, up to most of the window; a longer page scrolls inside.
+      new ResizeObserver(() => {
+        const most = Math.max(420, innerHeight * 0.7);
+        frame.style.height =
+          Math.min(Math.max(page.offsetHeight + 2, 80), most) + "px";
+      }).observe(page);
+    });
+    return body;
+  }
   function drawCheckTab(task) {
     if (checkSession?.boardTask !== task.id)
       checkSession = { boardTask: task.id, project: task.project };
@@ -15702,7 +15775,7 @@ export async function mountWorkspaceLegacy({
       !projectDetails.querySelector(".task-detail")
     ) {
       checkSession.own = own;
-      drawTask(task, projectDetails, checkSession);
+      drawTask(task, branchBody(task), checkSession);
     }
     const now = projectDetails.querySelector(".project-working"),
       [fresh] = tradNodes(workingNode({ id: task.project }, task.id));
@@ -15928,6 +16001,12 @@ export async function mountWorkspaceLegacy({
         {task.name ? (
           <p key="words" class="task-words">
             {words}
+          </p>
+        ) : null}
+        {root !== pbody && cardTopic(task.id)?.branch ? (
+          <p key="worktree" class="mute branch-worktree">
+            <span>Worktree</span>{" "}
+            <code data-no-translate="">{cardTopic(task.id).branch}</code>
           </p>
         ) : null}
         {task.details ? (
@@ -17611,14 +17690,17 @@ export async function mountWorkspaceLegacy({
       show = !!project && kind !== "chat" && kind !== "overview";
     projectDetails.hidden = !show;
     // A requirement is one scrolling page, with its own messages under it.
-    const onePage = ONE_CHAT && show && !moved && kind === "check";
+    const itemPage = ONE_CHAT && show && !moved && kind === "check",
+      beside = itemPage && branchOpen() && branchWide(),
+      onePage = itemPage && !beside;
+    workspaceLayout.classList.toggle("branch-beside", beside);
     workspaceLayout.classList.toggle("details-view", show && !moved);
     workspaceLayout.classList.toggle("card-page", onePage);
     parallelLog
       .closest(".chat")
       .classList.toggle(
         "has-project-details",
-        show && !moved && !onePage && !wideLayout.matches && !personalOpen,
+        show && !moved && !itemPage && !wideLayout.matches && !personalOpen,
       );
     paintFolderButtons();
     if (kind !== "check") checkSession = null;

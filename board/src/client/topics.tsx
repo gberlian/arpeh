@@ -22,17 +22,9 @@ const topicState = (chat: TopicChat) =>
         ? "Conflict"
         : "";
 
-/** On a command: opens its agent's log and says what the agent is doing. A login limited to one project has no personal
- * agent, so it writes there itself. */
+/** On a branch: opens its chat and says what its agent is doing. */
 export const cardTopicLabel = (chat?: TopicChat) =>
-  [
-    !(globalThis as any).__arpehMe?.projectId
-      ? "Agent log"
-      : chat
-        ? "Open chat"
-        : "Discuss",
-    chat ? topicState(chat) : "",
-  ]
+  [chat ? "Open chat" : "Discuss", chat ? topicState(chat) : ""]
     .filter(Boolean)
     .join(" · ");
 export function topicHref(

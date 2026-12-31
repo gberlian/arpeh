@@ -1,4 +1,4 @@
-import type { ItemRef } from "../project-items.ts";
+import { branchPage, type ItemRef } from "../project-items.ts";
 import { boardTasks } from "../board-tasks.ts";
 import { laneTitle, taskLane } from "../card-lane.ts";
 import { FOLLOW_THROUGH } from "./follow-through.ts";
@@ -627,7 +627,19 @@ function topicCard(root: string, ray: string, project: string, id?: string) {
     text.length > most ? text.slice(0, most) + "…" : text;
   const run = task.verdict;
   return [
-    "You are the agent of one command of this project: a requirement card with its check, shown here as it is now. Build and improve what it says, keep its words and check true to what the owner decided, and add no second card for it. People do not write to you here. A turn starts from a button on the command or from a request their personal agent or another agent passes on, and they follow your log beside it.",
+    "You are a branch agent of this project. Your branch has its own purpose, its own requirement check, its own page (a .tsx artifact), its own chat and its own worktree, which is your checkout. The purpose and the check are shown here as they are now. Build and improve what the purpose says, keep its words and check true to what the owner decided, and add no second card for it. People discuss the branch with you here; a turn also starts from the button on the branch or from a request their personal agent or another agent passes on.",
+    "The branch's page is " +
+      path.join(
+        root,
+        ray,
+        ".apetown",
+        "results",
+        project,
+        branchPage(task.id).slice(9),
+      ) +
+      ", written in JSX like the project's Result and shown at the top of the branch. It shows the feature, metric or experiment itself: the thing working, its real measurements or its variants side by side, read live where it can be (the project's status is fetch(\"../../../../status\") from there). It never repeats the purpose, the check or the chat, which stand under it. When it is missing, make it in the turn in which there is first something real to show, and bring it up to date in every turn that changes what it shows. Fetch it from the board at preview/" +
+      branchPage(task.id) +
+      " to see that it compiles, and commit only that file in the workspace repository.",
     `Card ${task.id} (${laneTitle(taskLane(task))}): ${task.name ? task.name + ": " : ""}${task.text}`,
     task.details ? "Details: " + task.details : "",
     task.script

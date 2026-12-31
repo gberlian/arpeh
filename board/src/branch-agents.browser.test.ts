@@ -1,0 +1,189 @@
+// Owner 31 Dec: branches stand under their project; each has its own rendered page, check, chat and worktree.
+import { expect, test } from "bun:test";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { projectCodeRepository } from "./delivery-projects.ts";
+import { withTeam } from "./shared-chat-fixture.ts";
+
+test("two branches of a project each have their own page, check, chat and worktree", async () => {
+  await withTeam(async ({ dir, owner, browser, project, claude, post }) => {
+    const root = path.join(dir, "workspaces"),
+      repo = projectCodeRepository(root, "team", project)!,
+      door = crypto.randomUUID(),
+      oven = crypto.randomUUID(),
+      errors: string[] = [];
+    await post("/chats/" + project + "/model", {
+      model: claude,
+      effort: "high",
+    });
+    await post("/projects/" + project + "/tasks", {
+      id: door,
+      text: "The door opens for every guest",
+      name: "Door opens",
+    });
+    await post("/projects/" + project + "/tasks", {
+      id: oven,
+      text: "The oven reaches 200 degrees",
+      name: "Oven heat",
+    });
+    const file = path.join(
+      root,
+      "team/.apetown/results",
+      project,
+      "branches",
+      door,
+      "index.tsx",
+    );
+    const show = (words: string) => {
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(
+        file,
+        'import { h, render } from "/board/vendor/tradjs-render.js";\nrender(<h1>' +
+          words +
+          '</h1>, document.getElementById("app"));\n',
+      );
+    };
+    show("Door page");
+
+    const page = await browser.newPage();
+    page.setDefaultTimeout(20000);
+    page.on("pageerror", (e) => errors.push(String(e)));
+    const shot = async (name: string) => {
+      if (process.env.SHOT_DIR)
+        await page.screenshot({
+          path: (process.env.SHOT_DIR + "/" + name + ".png") as `${string}.png`,
+        });
+    };
+    const row = (id: string) =>
+      'a[data-tree="team/' + project + "/" + id + '"]';
+    const framed = async (words: string) => {
+      await page.waitForFunction(
+        (words) =>
+          document
+            .querySelector<HTMLIFrameElement>(".branch-artifact iframe")
+            ?.contentDocument?.querySelector("h1")?.textContent === words,
+        {},
+        words,
+      );
+    };
+    const say = async (words: string) => {
+      await page.waitForSelector("#chat-text", { visible: true });
+      await page.type("#chat-text", words);
+      await page.waitForSelector("#chat-send:not(:disabled)");
+      await page.click("#chat-send");
+      await page.waitForFunction(
+        (words) => {
+          const log = document.querySelector("#parallel-log")!.textContent!;
+          return log.includes(words) && log.includes("answered by");
+        },
+        { timeout: 30000 },
+        words,
+      );
+    };
+    /** Where the chat stands against the page. */
+    const layout = () =>
+      page.evaluate(() => {
+        const at = (s: string) =>
+            document.querySelector(s)!.getBoundingClientRect(),
+          details = at(".task-detail"),
+          box = at("#chat-compose");
+        return box.left >= details.right - 1
+          ? "beside"
+          : box.top >= details.bottom - 1
+            ? "under"
+            : "over";
+      });
+
+    await page.setViewport({ width: 1920, height: 950 });
+    await page.goto(owner + "/board/p/team?project=" + project);
+    await page.waitForSelector(row(oven), { visible: true, timeout: 30000 });
+    const rows = await page.$$eval(".tree-level-3", (all) =>
+      all.map((e) => e.textContent!.replace(/[▾▸]/g, "").trim()),
+    );
+    console.log("tree", JSON.stringify(rows));
+    expect(rows.sort()).toEqual(["Door opens", "Oven heat"]);
+    await shot("project");
+
+    await page.click(row(door));
+    await framed("Door page");
+    expect(await page.$eval(".task-words", (e) => e.textContent)).toContain(
+      "The door opens for every guest",
+    );
+    await page.evaluate(() => {
+      const frame = document.querySelector<HTMLIFrameElement>(
+        ".branch-artifact iframe",
+      )!;
+      (frame.contentWindow as any).kept = true;
+    });
+    await shot("branch");
+    await say("Which hinge do we use?");
+    await page.waitForSelector(".branch-worktree code", { visible: true });
+    expect(await layout()).toBe("beside");
+    // A reply draws the purpose and check again, not the page.
+    expect(
+      await page.$eval(
+        ".branch-artifact iframe",
+        (e) => (e as any).contentWindow.kept,
+      ),
+    ).toBe(true);
+    await shot("branch-chat");
+    show("New door page");
+    await framed("New door page");
+
+    await page.click(row(oven));
+    await page.waitForFunction(() =>
+      document
+        .querySelector(".branch-artifact")
+        ?.textContent?.includes("no page yet"),
+    );
+    await page.waitForFunction(
+      () =>
+        !document
+          .querySelector("#parallel-log")!
+          .textContent!.includes("hinge"),
+    );
+    await shot("branch-empty");
+    await say("How hot is it?");
+    expect(
+      await page.$eval("#parallel-log", (e) => e.textContent),
+    ).not.toContain("hinge");
+
+    const chats = path.join(root, "team/.board/harness/chats"),
+      own = readdirSync(chats)
+        .filter((id) => !id.startsWith("."))
+        .map((id) =>
+          JSON.parse(readFileSync(path.join(chats, id, "chat.json"), "utf8")),
+        )
+        .filter((chat) => [door, oven].includes(chat.topic?.card));
+    expect(own).toHaveLength(2);
+    const listed = await new Response(
+      Bun.spawn(["git", "-C", repo, "worktree", "list", "--porcelain"], {
+        stdout: "pipe",
+      }).stdout,
+    ).text();
+    for (const chat of own)
+      expect(listed).toContain("branch refs/heads/" + chat.branch);
+
+    // Without room for both, the chat stands under the page, its message box first.
+    for (const [name, width, height] of [
+      ["narrow", 1000, 900],
+      ["phone", 390, 844],
+    ] as const) {
+      await page.setViewport({ width, height });
+      await page.goto(
+        owner + "/board/p/team?project=" + project + "&card=" + door,
+      );
+      await framed("New door page");
+      await page.waitForFunction(() =>
+        document.querySelector("#parallel-log")!.textContent!.includes("hinge"),
+      );
+      expect(await layout()).toBe("under");
+      await shot(name);
+      await page.$eval("#chat-compose", (e) =>
+        e.scrollIntoView({ block: "center" }),
+      );
+      await shot(name + "-chat");
+    }
+    expect(errors).toEqual([]);
+  });
+}, 180000);

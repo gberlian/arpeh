@@ -635,7 +635,7 @@ test("the requirement board draws its lanes and cards, and a card opens its wind
     expect(errors).toEqual([]);
     expect(board.cards).toBeGreaterThan(5);
     expect(board.ownResults).toBeGreaterThan(0);
-    expect(board.lanes[0]).toBe("Commands");
+    expect(board.lanes[0]).toBe("Branches");
     // The lists keep one order; the two in the middle show only when they hold a card.
     const order = ["Does not work", "Not built yet", "Not known", "Works"];
     expect(board.lanes.slice(1)).toEqual(

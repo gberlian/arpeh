@@ -100,8 +100,7 @@ test("the personal agent stays at the right while the page beside it changes", a
     await page.waitForFunction(() => location.search.includes("project="));
     expect(await look()).toMatchObject(steady);
 
-    // A requirement is one page to read and quote from; the only message box is the personal agent's.
-    // Owner 29 Dec: a command's own agent is started by a button and has no message box; the personal agent stays.
+    // Owner 31 Dec: a branch has a chat of its own, with its message box; the personal agent stays.
     const followed = async () => {
       await page.waitForSelector(".task-detail [data-improve]", {
         visible: true,
@@ -111,7 +110,7 @@ test("the personal agent stays at the right while the page beside it changes", a
           "#chat-compose",
           (e) => (e as HTMLElement).offsetHeight,
         ),
-      ).toBe(0);
+      ).toBeGreaterThan(0);
     };
     const card = crypto.randomUUID();
     await post("/projects/" + project + "/tasks", {
@@ -131,7 +130,7 @@ test("the personal agent stays at the right while the page beside it changes", a
           (s) => document.querySelector(s)!.getClientRects().length,
         ),
       );
-    expect(await boxes()).toEqual([0, 0]);
+    expect(await boxes()).toEqual([1, 0]);
     const words = (await (await page.waitForSelector(
       ".task-words .inline-value",
       { visible: true },
@@ -162,7 +161,7 @@ test("the personal agent stays at the right while the page beside it changes", a
     console.log("requirement", JSON.stringify(onCard));
     await shot("requirement-1440");
     expect(onCard).toMatchObject(steady);
-    // Its own messages stand under it; a whole reply goes to the personal agent with one press.
+    // Its own messages stand under it; a whole reply goes into the branch's own message box with one press.
     const topic = (await (
       await post("/projects/" + project + "/topics", { card })
     ).json()) as { id: string };
@@ -206,21 +205,21 @@ test("the personal agent stays at the right while the page beside it changes", a
         throw error;
       });
     await shot("requirement-messages");
-    expect(await boxes()).toEqual([0, 0]);
+    expect(await boxes()).toEqual([1, 0]);
     await page.locator("#parallel-log .turn.session .quote-whole").click();
-    await agent.waitForFunction(() =>
+    await page.waitForFunction(() =>
       document
         .querySelector("#chat-quotes")!
         .textContent!.includes("answered by"),
     );
     console.log(
       "quoted reply",
-      await agent.$eval("#chat-quotes", (e) => e.textContent),
+      await page.$eval("#chat-quotes", (e) => e.textContent),
     );
     await shot("requirement-quoted-reply");
     await page.setViewport({ width: 1920, height: 900 });
     await followed();
-    expect(await boxes()).toEqual([0, 0]);
+    expect(await boxes()).toEqual([1, 0]);
     await shot("requirement-1920");
     expect(await look()).toMatchObject({ ...steady, right: 1920 });
     await page.setViewport({ width: 1440, height: 900 });

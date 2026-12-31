@@ -1,6 +1,7 @@
 import { taskLane } from "./card-lane.ts";
 import { artifactShell } from "./outcome-starter.ts";
 import { openItemTopic } from "./harness/project-chats.ts";
+import { branchPages } from "./project-items.ts";
 import { UPLOADER_HEADER } from "./harness/file-uploads.ts";
 import { told } from "./notices.ts";
 import { memberName, memberAuthor } from "./people.ts";
@@ -142,6 +143,11 @@ export function projectListSignature(root: string, ray: string) {
         path.join(results, id),
         path.join(results, id, "index.html"),
         path.join(results, id, "index.tsx"),
+        path.join(results, id, "branches"),
+        ...children(path.join(results, id, "branches")).flatMap((card) => [
+          path.join(results, id, "branches", card),
+          path.join(results, id, "branches", card, "index.tsx"),
+        ]),
       ]),
       path.join(root, ray, "GOALS.md"),
       path.join(board, "tasks"),
@@ -428,7 +434,8 @@ export async function handleDeliveryProjects(
                         ...files,
                       ];
                 const settings = projectPreviewSettings(root, ray!, project.id),
-                  previewUrl = projectPreviewUrl(root, ray!, project.id);
+                  previewUrl = projectPreviewUrl(root, ray!, project.id),
+                  pages = branchPages(root, ray!, project.id);
                 return {
                   ...project,
                   agent: chats.find(
@@ -455,7 +462,10 @@ export async function handleDeliveryProjects(
                     records,
                   ),
                   lastChecks: lastTurnChecks(root, ray!, project.id, chats),
-                  tasks: tasks.get(project.id)!,
+                  tasks: tasks.get(project.id)!.map((task) => {
+                    const page = pages.get(task.id);
+                    return page ? { ...task, page } : task;
+                  }),
                   artifacts,
                 };
               }),
@@ -801,12 +811,12 @@ export async function handleDeliveryProjects(
             : body.card && body.title === undefined
               ? await openCardTopic(root, ray!, board, body.card, who)
               : await createProjectTopic(root, ray!, board, body, who);
-      // The button on an artifact, document or command: its agent starts a turn, and nobody writes a message.
+      // The button on a branch, artifact or document: its agent starts a turn without a message.
       if (body.improve === true) {
         const { item, card } = topic.topic ?? {};
         if (!item && !card)
           throw new DeliveryError(
-            "Choose an artifact, a document or a command.",
+            "Choose a branch, an artifact or a document.",
           );
         const now = listProjectChats(root, ray!).find(
           (chat) => chat.id === topic.id,
@@ -819,10 +829,10 @@ export async function handleDeliveryProjects(
           text: item
             ? "Improve this " + item.kind + "."
             : lane === "failing"
-              ? "Fix what this command found."
+              ? "Fix what the check of this branch found."
               : lane === "unbuilt"
-                ? "Build what this command will test, and write the command."
-                : "Improve this command and what it tests.",
+                ? "Build what this branch is for, and write its check."
+                : "Improve this branch.",
           ...who,
           ownerAccess: privateOwner,
           queue: true,

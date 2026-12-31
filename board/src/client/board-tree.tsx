@@ -57,7 +57,13 @@ const LANE = {
   passing: "Works",
 };
 const OPEN = "arpeh-tree-open";
-/** A longer list of passing cards is folded into one row, so the cards that need work stay in sight. */
+const LANES = [
+  ["failing", "not working"],
+  ["unbuilt", "not built yet"],
+  ["unknown", "not known"],
+  ["passing", "work"],
+] as const;
+/** More rows than this are folded into one, so what comes after them stays in sight. */
 const FOLD = 10;
 
 export function placeUrl(place: Place, extra: Record<string, string> = {}) {
@@ -200,6 +206,35 @@ export function treeRows(
           (shown ? within(project.id, [...cards, ...items, ...chats]) : 0),
       });
       if (!shown) continue;
+      // Owner 31 Dec: the branches stand right under their project. A long state is one row until it is opened.
+      const row = (card: TreeCard, level: number): Row => ({
+        key: key + "/" + card.id,
+        level,
+        label: card.name || card.text,
+        full: card.text,
+        place: { ray, project: project.id, card: card.id },
+        lane: card.lane,
+        working: card.working,
+        unread: fresh(key + "/" + card.id, card),
+      });
+      for (const [lane, says] of LANES) {
+        const own = cards.filter((card) => card.lane === lane),
+          fold = key + "/" + lane,
+          wide = open.has(fold);
+        if (words || own.length <= FOLD) {
+          rows.push(...own.map((card) => row(card, 3)));
+          continue;
+        }
+        rows.push({
+          key: fold,
+          level: 3,
+          label: own.length + " " + says,
+          open: wide,
+          working: own.some((card) => card.working),
+          unread: wide ? 0 : within(project.id, own),
+        });
+        if (wide) rows.push(...own.map((card) => row(card, 4)));
+      }
       rows.push(
         ...chats.map((chat) => ({
           key: key + "/" + chat.id,
@@ -210,12 +245,11 @@ export function treeRows(
           unread: fresh(key + "/" + chat.id, chat),
         })),
       );
-      /** Owner 29 Dec: inside a project stand its artifacts, documents and commands. */
+      /** Under the branches: the project's own pages, documents and conversations. */
       const group = (
         name: string,
         label: string,
-        all: (TreeCard | TreeItem | TreeMessage)[],
-        failing = 0,
+        all: (TreeItem | TreeMessage)[],
       ) => {
         if (!all.length) return false;
         const at = key + "/" + name,
@@ -226,7 +260,6 @@ export function treeRows(
           // Only the newest conversations stand here, so their number would say nothing.
           label: name === "messages" ? label : label + " " + all.length,
           open: wide,
-          failing,
           working: all.some((item) => item.working),
           unread: wide ? 0 : within(project.id, all),
         });
@@ -260,39 +293,6 @@ export function treeRows(
             working,
           })),
         );
-      const row = (card: TreeCard): Row => ({
-        key: key + "/" + card.id,
-        level: 4,
-        label: card.name || card.text,
-        full: card.text,
-        place: { ray, project: project.id, card: card.id },
-        lane: card.lane,
-        working: card.working,
-        unread: fresh(key + "/" + card.id, card),
-      });
-      const lane = (name: TreeCard["lane"]) =>
-        cards.filter((card) => card.lane === name);
-      if (!group("commands", "Commands", cards, lane("failing").length))
-        continue;
-      rows.push(
-        ...[...lane("failing"), ...lane("unbuilt"), ...lane("unknown")].map(
-          row,
-        ),
-      );
-      const passing = lane("passing"),
-        fold = key + "/passing";
-      if (words || passing.length <= FOLD) rows.push(...passing.map(row));
-      else {
-        rows.push({
-          key: fold,
-          level: 4,
-          label: passing.length + " work",
-          open: open.has(fold),
-          working: passing.some((card) => card.working),
-          unread: open.has(fold) ? 0 : within(project.id, passing),
-        });
-        if (open.has(fold)) rows.push(...passing.map(row));
-      }
     }
   }
   return rows;
@@ -538,14 +538,12 @@ export function mountTree(options: {
       cards = project?.cards;
     open.add(at.ray);
     if (at.project) open.add(at.ray + "/" + at.project);
-    if (cards?.find((card) => card.id === at.card)?.lane === "passing")
-      open.add(at.ray + "/" + at.project + "/passing");
+    const lane = cards?.find((card) => card.id === at.card)?.lane;
+    if (lane) open.add(at.ray + "/" + at.project + "/" + lane);
     const kind = at.item?.split(":", 1)[0],
-      count = kind
-        ? project?.items?.filter((item) => item.kind === kind).length
-        : at.card && cards?.length,
-      group =
-        at.ray + "/" + at.project + "/" + (kind ? kind + "s" : "commands");
+      count =
+        kind && project?.items?.filter((item) => item.kind === kind).length,
+      group = at.ray + "/" + at.project + "/" + kind + "s";
     if (count && !groupOpen(open, group, count) && !open.delete(group))
       open.add(group);
     if (at.turn) open.delete(at.ray + "/" + at.project + "/messages");

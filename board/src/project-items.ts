@@ -1,6 +1,6 @@
-/** Owner 29 Dec: inside a project there are artifacts (its index.tsx pages), documents and commands. Commands are the saved
- * requirement cards (board-tasks.ts); this lists the other two. Each item has an agent of its own (openItemTopic). */
-import { readdirSync } from "node:fs";
+/** The artifacts (index.tsx pages) and documents of a project. Its branches are the saved requirement cards (board-tasks.ts),
+ * each with a page of its own (branchPage). Each item has an agent of its own (openItemTopic). */
+import { lstatSync, readdirSync } from "node:fs";
 import path from "node:path";
 import {
   DeliveryError,
@@ -20,6 +20,37 @@ export function itemNamed(value: unknown): ItemRef | undefined {
   const [, kind, file] =
     /^(artifact|document):(.+)$/.exec(String(value ?? "").trim()) ?? [];
   return kind && file ? { kind: kind as ItemKind, path: file } : undefined;
+}
+
+/** The page of one branch (a requirement card), beside the project's own in its Result folder. */
+export const branchPage = (card: string) =>
+  ".apetown/branches/" + card + "/index.tsx";
+
+/** The branches of a project that have a page, each with the time its file changed. */
+export function branchPages(root: string, ray: string, project: string) {
+  const folder = path.join(
+      root,
+      ray,
+      ".apetown",
+      "results",
+      project,
+      "branches",
+    ),
+    found = new Map<string, string>();
+  let children;
+  try {
+    children = readdirSync(folder, { withFileTypes: true });
+  } catch {
+    return found;
+  }
+  for (const entry of children) {
+    if (!entry.isDirectory()) continue;
+    const file = lstatSync(path.join(folder, entry.name, "index.tsx"), {
+      throwIfNoEntry: false,
+    });
+    if (file?.isFile()) found.set(entry.name, String(file.mtimeMs));
+  }
+  return found;
 }
 
 /** Every index.tsx in the project's Result folder; links to other places are not followed. */
@@ -49,9 +80,10 @@ export function projectItems(
 ): ProjectItem[] {
   const repo = projectCodeRepository(root, ray, id),
     files = repo ? repositoryPreviews(repo) : [];
-  const found = pages(path.join(root, ray, ".apetown", "results", id)).map(
-    (file) => ".apetown/" + file,
-  );
+  // A branch's page belongs to that branch, not to the project's artifacts.
+  const found = pages(path.join(root, ray, ".apetown", "results", id))
+    .filter((file) => !file.startsWith("branches/"))
+    .map((file) => ".apetown/" + file);
   // A project whose page is still in its own repository keeps it as its artifact.
   if (!found.length && files.some((file) => file.name === OUTCOME_PAGE))
     found.push(OUTCOME_PAGE);

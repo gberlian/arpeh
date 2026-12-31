@@ -1863,6 +1863,7 @@ export function listProjectChats(root: string, ray: string, replies = false) {
             : {}),
           ...(quotaWait ? { quotaWait } : {}),
           title: chat.title,
+          branch: chat.branch,
           ...(chat.topic
             ? {
                 topic: {

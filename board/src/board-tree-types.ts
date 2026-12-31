@@ -41,7 +41,7 @@ export type TreeProject = {
   title: string;
   working?: true;
   unread?: number;
-  /** Its commands: what a requirement and its check became (owner 29 Dec). */
+  /** Its branches: each a requirement with its check, page, chat and worktree (owner 31 Dec). */
   cards: TreeCard[];
   /** Absent in a tree from a board of an earlier version. */
   items?: TreeItem[];

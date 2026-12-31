@@ -1,11 +1,11 @@
-// Owner 29 Dec: a project holds artifacts, documents and commands; each has an agent that is followed, not written to.
+// An artifact and a document have an agent that is followed, not written to; a branch has a chat of its own.
 import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { projectCodeRepository } from "./delivery-projects.ts";
 import { withTeam } from "./shared-chat-fixture.ts";
 
-test("artifacts, documents and commands open with their own agent's log and no message box", async () => {
+test("artifacts and documents open with their own agent's log and no message box", async () => {
   await withTeam(async ({ dir, owner, browser, project, claude, post }) => {
     const root = path.join(dir, "workspaces"),
       repo = projectCodeRepository(root, "team", project)!,
@@ -70,9 +70,9 @@ test("artifacts, documents and commands open with their own agent's log and no m
     );
     console.log("tree", JSON.stringify(groups));
     expect(groups.map((name) => name.split(" ")[0])).toEqual([
+      "Door",
       "Artifacts",
       "Documents",
-      "Commands",
     ]);
     await shot("project");
 
@@ -133,7 +133,7 @@ test("artifacts, documents and commands open with their own agent's log and no m
     await page.waitForSelector(".task-detail [data-improve]", {
       visible: true,
     });
-    expect(await box()).toBe(false);
+    expect(await box()).toBe(true);
     await shot("command");
     await page.setViewport({ width: 1440, height: 900 });
     await page.goBack();
