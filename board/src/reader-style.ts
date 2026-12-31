@@ -49,7 +49,7 @@ aside.panel.wide:has(.document-reader:not([hidden])) #pbody { flex:1; min-height
 .reader-scroll { overflow:auto; overscroll-behavior:contain; outline:none; padding:36px 40px 72px; }
 .reader-text { max-width:var(--my-document-width, 70ch); margin:0 auto; color:var(--document-text, var(--text)); overflow-wrap:break-word;
   font:400 calc(18px * var(--font-scale, 1) * var(--my-document-scale, 1))/var(--document-line-height, 1.62) var(--my-document-font, var(--document-font, 'Source Serif 4', Charter, Georgia, serif)); font-optical-sizing:auto; font-kerning:normal; text-wrap:pretty; }
-aside.panel .document-reader .reader-scroll:focus-visible { outline:none !important; box-shadow:none !important; }
+:is(aside.panel,.item-page) .document-reader .reader-scroll:focus-visible { outline:none !important; box-shadow:none !important; }
 .reader-page + .reader-page { margin-top:2.5em; }
 .document-reader .reader-text :is(h1,h2,h3,h4,h5,h6) { font-family:inherit; color:var(--text); font-weight:600; line-height:1.2; letter-spacing:-.008em; margin:1.7em 0 .5em; text-wrap:balance; overflow-wrap:anywhere; }
 .document-reader .reader-text h1 { font-size:2em; } .document-reader .reader-text h2 { font-size:1.5em; } .document-reader .reader-text h3 { font-size:1.2em; } .document-reader .reader-text :is(h4,h5,h6) { font-size:1em; }
@@ -94,8 +94,8 @@ aside.panel .document-reader .reader-scroll:focus-visible { outline:none !import
 .document-reader.single .reader-bar { grid-column:1; } .reader-bar:empty { display:none; }
 .reader-bar button { display:inline-flex; align-items:center; gap:6px; min-width:0; } .reader-bar [data-reader=prev], .reader-bar [data-reader=next] { flex:1 1 0; } .reader-bar [data-reader=next] { justify-content:flex-end; }
 .reader-bar button > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .reader-bar output { flex:none; color:var(--mute); font-variant-numeric:tabular-nums; }
-.reader-bar button { flex:none; } aside.panel .document-reader .reader-bar button[data-reader] { border-color:transparent !important; background:transparent !important; color:var(--soft) !important; }
-aside.panel .document-reader .reader-bar button[data-reader]:is(:hover,:focus-visible) { color:var(--text) !important; background:color-mix(in srgb, var(--text) 7%, transparent) !important; } .reader-bar button:disabled { visibility:hidden; }
+.reader-bar button { flex:none; } :is(aside.panel,.item-page) .document-reader .reader-bar button[data-reader] { border-color:transparent !important; background:transparent !important; color:var(--soft) !important; }
+:is(aside.panel,.item-page) .document-reader .reader-bar button[data-reader]:is(:hover,:focus-visible) { color:var(--text) !important; background:color-mix(in srgb, var(--text) 7%, transparent) !important; } .reader-bar button:disabled { visibility:hidden; }
 .reader-contents { display:none !important; }
 .doc-version { flex:1; min-height:0; display:flex; flex-direction:column; } .doc-version[hidden] { display:none; } .doc-version[aria-busy] .reader-text { opacity:.55; }
 .doc-version-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:8px 0; font:400 calc(13.5px * var(--font-scale, 1))/1.35 var(--font, system-ui); }

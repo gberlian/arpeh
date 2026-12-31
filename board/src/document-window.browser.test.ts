@@ -140,3 +140,71 @@ test("a document clicked in the list of documents opens in the window, and closi
     await page.waitForSelector(row, { visible: true });
   });
 }, 60_000);
+
+// Owner 31 Dec: scrolling worked in the window and was broken when the document is in the page.
+test("a document in the page scrolls under the mouse wheel as it does in the window, an earlier version too", async () => {
+  await withTeam(async ({ owner, browser, project }) => {
+    const { projects } = (await (
+      await fetch(owner + "/api/rays/team/projects")
+    ).json()) as { projects: { id: string; repository: string }[] };
+    const repo = projects.find((item) => item.id === project)!.repository;
+    mkdirSync(repo + "/docs", { recursive: true });
+    writeFileSync(
+      repo + "/docs/guide.md",
+      ["# Guide", long, "## Last", long].join(gap),
+    );
+    for (const args of [
+      ["add", "docs/guide.md"],
+      [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=tests@localhost",
+        "commit",
+        "-qm",
+        "Add a guide",
+      ],
+    ])
+      expect(await Bun.spawn(["git", "-C", repo, ...args]).exited).toBe(0);
+    const page = await browser.newPage();
+    page.setDefaultTimeout(9000);
+    const wheel = async (reader: string) => {
+      const text = await page.waitForSelector(reader + " .reader-scroll", {
+        visible: true,
+      });
+      const box = (await text!.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(page.viewport()!.height);
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel({ deltaY: 300 });
+      await page.waitForFunction(
+        (selector) => document.querySelector(selector)!.scrollTop >= 300,
+        {},
+        reader + " .reader-scroll",
+      );
+    };
+    for (const [width, height] of [
+      [390, 844],
+      [1000, 800],
+      [1440, 900],
+    ] as const) {
+      await page.setViewport({ width, height });
+      await page.goto(
+        owner +
+          "/board/p/team?project=" +
+          project +
+          "&item=" +
+          encodeURIComponent("document:docs/guide.md"),
+        { waitUntil: "domcontentloaded" },
+      );
+      await wheel(".item-page > .document-reader");
+      await page.keyboard.press("ArrowRight");
+      expect(
+        await page.$eval("[data-reader=place]", (place) => place.textContent),
+      ).toBe("2 / 2");
+    }
+    await page.click("[data-doc-tab=history]");
+    await page.waitForSelector("[data-open-version]", { visible: true });
+    await page.click("[data-open-version]");
+    await wheel(".item-page > .doc-version");
+  });
+}, 60_000);

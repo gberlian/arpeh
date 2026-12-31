@@ -916,6 +916,8 @@ It is one text to scroll, with its contents beside it. The headings divide it in
 
 ![[../../board/src/client/document-reader.tsx#mountReader]]
 
+The text scrolls the same way in the window and in the page of a document: the reader keeps to the height of either. In the page, scrolling past the end of the text goes on to the log of the document's agent.
+
 The reading font, Source Serif 4, is served by the board; the person's document font, size, spacing and width override it:
 
 ![[../../board/src/reader-style.ts#READING_FONTS]]
