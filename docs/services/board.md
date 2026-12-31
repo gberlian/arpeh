@@ -372,7 +372,7 @@ A notification that comes while the window is closed stands above the button unt
 
 ![[../../board/src/client/notices.tsx#watchNotices]]
 
-The button above **Find**, the arrows or the bell in the window open the full personal agent. The tree stays on the left, new notifications and reports of finished work scroll in the middle and the conversation stays on the right. **All notifications** opens earlier items and notification settings. On a phone the bell opens this list separately. No notification takes space in the message box or on the voice screen.
+The button above **Find**, the arrows or the bell in the window open the full personal agent. If its window has not loaded yet, the heading and **Opening…** appear in its place. Text opens directly, without a microphone or the previous chat appearing first. The tree stays on the left, new notifications and reports of finished work scroll in the middle and the conversation stays on the right. **All notifications** opens earlier items and notification settings. On a phone the bell opens this list separately. No notification takes space in the message box or on the voice screen.
 
 ![[../../board/src/personal-screen-client.ts#PERSONAL_SCREEN_CSS]]
 

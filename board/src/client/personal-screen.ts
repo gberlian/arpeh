@@ -38,6 +38,7 @@ export function mountPersonalScreen(o: {
 }) {
   const layout = document.getElementById("project-layout")!,
     head = document.getElementById("personal-head")!,
+    waitLine = document.getElementById("personal-wait")!,
     stage = document.getElementById("voice-screen")!,
     press = document.getElementById("voice-press") as HTMLButtonElement,
     part = (name: string) => stage.querySelector<HTMLElement>(name)!,
@@ -124,7 +125,10 @@ export function mountPersonalScreen(o: {
     shape.mode(starting ? "off" : mode);
   }
   function arrange() {
-    const voice = open && (opening || view === "voice");
+    // Text must not flash the microphone or show the previous chat while the agent is opening.
+    const voice = open && view === "voice";
+    waitLine.hidden = !open || !opening || voice;
+    if (!waitLine.hidden) write(waitLine, failed || "Opening…");
     layout.classList.toggle("personal-view", open);
     layout.classList.toggle("voice-view", voice);
     layout.classList.toggle("personal-opening", open && opening);
@@ -148,6 +152,7 @@ export function mountPersonalScreen(o: {
     shape.visible(voice);
   }
   function focus() {
+    if (opening) return;
     if (view === "voice") press.focus({ preventScroll: true });
     else o.textShown();
   }
@@ -190,7 +195,7 @@ export function mountPersonalScreen(o: {
     },
     fail(message: string) {
       failed = message;
-      paint();
+      arrange();
     },
     focus,
   };

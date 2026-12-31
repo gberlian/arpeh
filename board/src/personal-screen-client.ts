@@ -1,5 +1,5 @@
 /** The personal agent's own screen: its heading with the switch between voice and text, and the voice screen. */
-export const PERSONAL_SCREEN = `<div class="personal-head" id="personal-head" hidden><strong>Personal agent</strong><button type="button" id="notice-open" aria-label="Notifications" title="Notifications" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 0 1 12 0c0 4 2 5 2 7H4c0-2 2-3 2-7M10 20a2.5 2.5 0 0 0 4 0"/></svg><b hidden></b></button><div class="personal-switch" role="group" aria-label="Conversation view"><button type="button" data-personal-view="voice" aria-pressed="true">Voice</button><button type="button" data-personal-view="text" aria-pressed="false">Text</button></div><button type="button" class="agent-size" data-agent-size aria-label="Enlarge or shrink" title="Enlarge or shrink"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="size-up" d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/><path class="size-down" d="M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7"/></svg></button></div><div class="voice-screen" id="voice-screen" data-mode="off" hidden><div class="voice-shape"><canvas aria-hidden="true"></canvas><button type="button" id="voice-press" aria-label="Start talking" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><g class="voice-mic"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></g><rect class="voice-end" x="7" y="7" width="10" height="10" rx="1.5"/><path class="voice-pause" d="M9 7v10M15 7v10"/></svg></button></div><p class="voice-state" role="status"></p><p class="voice-caption" data-no-translate></p><p class="voice-note"></p><div class="voice-files"><p id="voice-files-note" role="status"></p></div></div>`;
+export const PERSONAL_SCREEN = `<div class="personal-head" id="personal-head" hidden><strong>Personal agent</strong><button type="button" id="notice-open" aria-label="Notifications" title="Notifications" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 0 1 12 0c0 4 2 5 2 7H4c0-2 2-3 2-7M10 20a2.5 2.5 0 0 0 4 0"/></svg><b hidden></b></button><div class="personal-switch" role="group" aria-label="Conversation view"><button type="button" data-personal-view="voice" aria-pressed="true">Voice</button><button type="button" data-personal-view="text" aria-pressed="false">Text</button></div><button type="button" class="agent-size" data-agent-size aria-label="Enlarge or shrink" title="Enlarge or shrink"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="size-up" d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/><path class="size-down" d="M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7"/></svg></button></div><div id="personal-wait" role="status" hidden>Opening…</div><div class="voice-screen" id="voice-screen" data-mode="off" hidden><div class="voice-shape"><canvas aria-hidden="true"></canvas><button type="button" id="voice-press" aria-label="Start talking" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><g class="voice-mic"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></g><rect class="voice-end" x="7" y="7" width="10" height="10" rx="1.5"/><path class="voice-pause" d="M9 7v10M15 7v10"/></svg></button></div><p class="voice-state" role="status"></p><p class="voice-caption" data-no-translate></p><p class="voice-note"></p><div class="voice-files"><p id="voice-files-note" role="status"></p></div></div>`;
 
 export const PERSONAL_SCREEN_CSS = `
 .personal-pane { display:none; }
@@ -34,11 +34,17 @@ body[data-beside] .delivery-layout .chat-compose { width:auto; }
   .personal-open, .agent-news { z-index:31; }
   .personal-pane { position:fixed; right:20px; bottom:88px; z-index:31; display:flex; box-sizing:border-box; width:400px; height:min(640px,calc(100dvh - 108px)); overflow:hidden; border:1px solid var(--rule); border-radius:14px; background:var(--ink); box-shadow:0 12px 44px var(--panel-heavy-shadow); visibility:hidden; }
   .personal-pane.open { visibility:visible; }
+  .agent-start:not([hidden]) { position:absolute; inset:0; background:var(--row); color:var(--mute); font-size:16px; }
+  .agent-start strong { display:flex; align-items:center; min-height:50px; padding:0 16px; background:var(--row); color:var(--text); border-bottom:1px solid var(--rule); }
+  .agent-start span { display:block; padding:16px; }
+  .agent-wide .agent-start strong { min-height:56px; padding:0 18px; }
+  .agent-wide .agent-start span { box-sizing:border-box; height:100%; margin-left:clamp(248px,38%,540px); border-left:1px solid var(--rule); }
+  .agent-start:not([hidden]) + iframe { visibility:hidden; }
   .personal-pane iframe { flex:1; min-width:0; width:100%; height:100%; border:0; }
   /* The links of a page wrap beside the open window, so none of them is under it. */
   .board-shell:has(> .personal-pane.open) .page-facts { padding-right:400px; }
   .board-shell.agent-wide > #project-layout { display:none !important; }
-  .agent-wide > .personal-pane { position:static; width:auto; height:auto; min-width:0; min-height:0; border:0; border-radius:0; box-shadow:none; visibility:visible; }
+  .agent-wide > .personal-pane { position:relative; inset:auto; width:auto; height:auto; min-width:0; min-height:0; border:0; border-radius:0; box-shadow:none; visibility:visible; }
 }
 :is(.personal-head,.voice-screen)[hidden] { display:none !important; }
 .personal-head { flex:1; display:flex; align-items:center; gap:12px; min-width:0; }
@@ -50,7 +56,8 @@ body[data-beside] .delivery-layout .chat-compose { width:auto; }
 .delivery-layout.personal-view > .left-pane { flex:none; min-height:0; }
 .delivery-layout.personal-view :is(.main-pane,.project-details,.project-detail-tabs,.workspace-home-link,.project-sidebar-heading,.workspace-location,.chat-resize,.project-nav-row,.workspace-intro) { display:none !important; }
 .delivery-layout.personal-view > .chat { display:flex !important; flex:1; height:auto !important; min-height:0; border:0 !important; }
-.delivery-layout.voice-view > .chat > :not(.voice-screen), .delivery-layout.personal-opening > .chat > :not(.voice-screen) { display:none !important; }
+.delivery-layout.voice-view > .chat > :not(.voice-screen), .delivery-layout.personal-opening:not(.voice-view) > .chat > :not(#personal-wait) { display:none !important; }
+#personal-wait:not([hidden]) { display:block; padding:16px; color:var(--mute); }
 .board-tree:has(.tree-personal[aria-pressed=true]) .tree-row.on { background:none; box-shadow:none; }
 .voice-screen { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; align-items:center; padding:12px 20px 20px; background:var(--ink); text-align:center; }
 .voice-screen::before, .voice-screen::after { content:""; flex:1; }

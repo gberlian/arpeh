@@ -36,6 +36,7 @@ export function mountPersonalPane(o: {
   toggled(): void;
 }) {
   const host = document.getElementById("personal-pane")!,
+    start = host.querySelector<HTMLElement>(".agent-start")!,
     shell = host.parentElement!,
     button = document.getElementById("personal-open")!,
     count = button.querySelector("b")!,
@@ -95,7 +96,14 @@ export function mountPersonalPane(o: {
       frame.title = "Personal agent";
       frame.allow = "microphone; autoplay; clipboard-write";
       frame.src = o.address();
-      frame.addEventListener("load", tellSize);
+      // The frame can arrive well after the first click. Never expose its empty document.
+      start.hidden = false;
+      const pane = frame;
+      pane.addEventListener("load", () => {
+        if (pane !== frame) return;
+        tellSize();
+        start.hidden = true;
+      });
       host.append(frame);
     } else if (!room.matches && frame) {
       frame.remove();

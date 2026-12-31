@@ -160,3 +160,96 @@ test("the tree stays put and shows the new destination before a slow workspace a
     },
   );
 }, 120_000);
+
+test("opening Personal agent never flashes an empty frame or Voice before Text", async () => {
+  await withTeam(async ({ browser, owner }) => {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(12000);
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    await page.setViewport({ width: 1440, height: 900 });
+    let showFrame = () => {},
+      showChat = () => {};
+    const frameGate = new Promise<void>((done) => (showFrame = done)),
+      chatGate = new Promise<void>((done) => (showChat = done));
+    await page.setRequestInterception(true);
+    page.on("request", async (request) => {
+      const url = new URL(request.url());
+      if (request.isNavigationRequest() && url.searchParams.has("beside"))
+        await frameGate;
+      if (url.pathname === "/api/personal") await chatGate;
+      await request.continue().catch(() => {});
+    });
+    const shot = async (name: string) => {
+      if (process.env.SHOT_DIR)
+        await page.screenshot({ path: `${process.env.SHOT_DIR}/${name}.png` });
+    };
+    try {
+      await page.goto(owner + "/board/p/team", {
+        waitUntil: "domcontentloaded",
+      });
+      await page.waitForSelector("[data-tree-personal]");
+      await page.evaluate(() => {
+        const tree = document.getElementById("board-tree")!,
+          host = document.querySelector("#personal-pane")!,
+          iframe = host.querySelector("iframe")!;
+        const trace: string[] = [];
+        (window as any).trace = trace;
+        const tick = () => {
+          const d = iframe.contentDocument;
+          const visible = (n: Element | null | undefined) =>
+            !!n?.getBoundingClientRect().height &&
+            getComputedStyle(n).visibility === "visible";
+          const state =
+            !tree.isConnected ||
+            tree.getBoundingClientRect().right !== 290 ||
+            host.getBoundingClientRect().left !== 290
+              ? "moved"
+              : visible(host.querySelector(".agent-start"))
+                ? "frame"
+                : !visible(iframe)
+                  ? "blank"
+                  : visible(d?.querySelector("#voice-screen"))
+                    ? "voice"
+                    : visible(d?.querySelector("#personal-wait"))
+                      ? "chat"
+                      : visible(d?.querySelector("#chat-text"))
+                        ? "text"
+                        : "blank";
+          if (trace.at(-1) !== state) trace.push(state);
+          if (state !== "text") requestAnimationFrame(tick);
+        };
+        document.querySelector<HTMLElement>("[data-tree-personal]")!.click();
+        requestAnimationFrame(tick);
+      });
+      await page.waitForSelector(".agent-wide .agent-start", { visible: true });
+      await page.waitForFunction(() => (window as any).trace.includes("frame"));
+      await shot("agent-start");
+      showFrame();
+      await page.waitForFunction(() => (window as any).trace.includes("chat"));
+      await shot("agent-chat-wait");
+      showChat();
+      await page.waitForFunction(() => (window as any).trace.includes("text"));
+      const trace = await page.evaluate(() => (window as any).trace);
+      console.log("Agent frames:", trace);
+      expect(trace).toEqual(["frame", "chat", "text"]);
+      await shot("agent-text");
+      await page.evaluate(() => history.back());
+      await page.waitForSelector(".board-shell:not(.agent-wide)");
+      await page.click("[data-tree-personal]");
+      expect(
+        await page.evaluate(
+          () =>
+            !!document
+              .querySelector<HTMLIFrameElement>(".agent-wide iframe")
+              ?.contentDocument?.querySelector<HTMLElement>("#chat-text")
+              ?.offsetHeight,
+        ),
+      ).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      showFrame();
+      showChat();
+    }
+  });
+}, 60000);
