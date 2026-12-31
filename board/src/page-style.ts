@@ -60,6 +60,7 @@ body.beside aside.panel { left:var(--beside-left) !important; top:var(--beside-t
 .delivery-layout.panel-beside { padding-right:clamp(340px,var(--dockw,50%),calc(100% - 400px)); }
 body:is(.docked,.docked-full) aside.panel { left:var(--dock-left) !important; top:var(--dock-top) !important; width:var(--dock-width) !important; height:calc(100dvh - var(--dock-top)) !important; max-height:none !important; transform:none !important; border:0 !important; border-radius:0 !important; box-shadow:none !important; }
 body.docked aside.panel { border-left:1px solid var(--rule) !important; }
+body:is(.docked,.docked-full) .card-decision .dec-bar { padding-right:76px; }
 body:is(.docked,.docked-full) .commit-diff-frame { height:calc(100dvh - var(--dock-top) - 76px); }
 /* The round button of the personal agent stands in this corner. */
 body:is(.docked,.docked-full) .reader-bar { padding-right:92px; }
