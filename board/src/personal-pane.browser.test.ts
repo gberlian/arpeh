@@ -193,6 +193,29 @@ test("the personal agent stays in the bottom right corner while the page under i
     await page.waitForFunction((id) => location.search.includes(id), {}, card);
     await followed();
     await page.waitForSelector(".task-detail", { visible: true });
+    // The open window never lies on the message box of the branch, beside its page or under it.
+    for (const width of [1920, 1280, 1000, 1440]) {
+      await page.setViewport({ width, height: 900 });
+      await Bun.sleep(500);
+      expect(
+        await page.evaluate(() => {
+          const box = document.querySelector("#chat-compose")!,
+            pane = document.querySelector("#personal-pane")!;
+          return {
+            open: pane.classList.contains("open"),
+            above:
+              pane.getBoundingClientRect().bottom <=
+              box.getBoundingClientRect().top,
+            covered: ["#chat-text", "#chat-send"].filter((s) => {
+              const r = document.querySelector(s)!.getBoundingClientRect();
+              return !document
+                .elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+                ?.closest("#chat-compose");
+            }),
+          };
+        }),
+      ).toEqual({ open: true, above: true, covered: [] });
+    }
     const boxes = () =>
       page.evaluate(() =>
         ["#chat-compose", "#project-detail-tabs"].map(

@@ -327,7 +327,7 @@ The person who got a task accepts it and marks it as done; the one who gave it i
 
 ![[../../board/src/letters.ts#lettersFor]]
 
-The notification opens the thread over the page. **Reply** starts the answer in the one message box:
+The notification opens the thread over the page. **Reply** starts the answer in the personal agent's message box:
 
 ![[../../board/src/client/letters.tsx#showLetters]]
 
@@ -335,7 +335,7 @@ The owner reaches people of a connected board the same way:
 
 ![[../../board/src/remote-notices.ts#letterAway]]
 
-On a screen wider than 900 pixels it is a messenger: a round button in the bottom right corner of every page opens a small window above it. The conversation is a page of its own in a frame that keeps running while the window is closed, so its draft, answers and voice go on while the page under it changes. A link in it opens on that page. The button counts new notifications and an answer that came while the window was closed, and has a ring around it while a voice conversation is on:
+On a screen wider than 900 pixels it is a messenger: a round button in the bottom right corner of every page opens a small window above it. The conversation is a page of its own in a frame that keeps running while the window is closed, so its draft, answers and voice go on while the page under it changes. A link in it opens on that page. On a branch's page the window and the notifications stand above the branch's own message box, so people can write in both. The button counts new notifications and an answer that came while the window was closed, and has a ring around it while a voice conversation is on:
 
 ![[../../board/src/client/personal-pane.ts#mountPersonalPane]]
 

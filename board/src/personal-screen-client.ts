@@ -19,6 +19,9 @@ export const PERSONAL_SCREEN_CSS = `
 /* The chat of a branch ends above the round button, so its Send is never under it. */
 .one-chat .delivery-layout.branch-beside:not(.personal-view) #parallel-log { padding-bottom:0; }
 .one-chat .delivery-layout.branch-beside:not(.personal-view) .chat-compose { margin-bottom:88px; }
+/* The open window and the news stand above the message box of a branch, so people can write in both. */
+.board-shell:not(.agent-wide):has(.branch-beside:not(.personal-view)) > .agent-news { bottom:calc(88px + var(--page-box,0px) + env(safe-area-inset-bottom)); }
+.board-shell:not(.agent-wide):has(.branch-beside:not(.personal-view)) > .personal-pane { bottom:calc(88px + var(--page-box,0px)); height:min(640px,calc(100dvh - 108px - var(--page-box,0px))); }
 .agent-size { display:none; }
 .project-top .agent-size { flex:none; place-items:center; width:36px; height:36px; padding:0; border:0; border-radius:8px; }
 body[data-beside] .project-top .agent-size { display:grid; }

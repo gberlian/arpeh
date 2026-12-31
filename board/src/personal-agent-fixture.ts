@@ -40,7 +40,7 @@ export async function personalAgent(
   return agent;
 }
 
-/** The only message box of a page: the personal agent's, in its window in the corner, once its conversation is open. */
+/** The personal agent's message box, in its window in the corner, once its conversation is open. */
 export async function messageBox(page: Page): Promise<Frame> {
   await page.waitForSelector("#personal-pane iframe", { timeout: 20000 });
   if (await page.$(".board-shell:not(.agent-wide) > #personal-pane:not(.open)"))
