@@ -1,6 +1,7 @@
 /** Delete, archive or restore one board card (owner 7 Dec: "how do i delete it?" about an Inbox card). A new project's
  * card is a task under .board, deleted with its check and run history (a numbered project's GOALS.md plan lines were
  * moved to such cards once). The board's card menu and the agent's board_card tool share it. */
+import { checkFolder } from "./branch-stage.ts";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import {
@@ -65,8 +66,12 @@ export async function saveTaskCheck(
     throw new DeliveryError(
       "Enter a check command of up to 24,000 characters.",
     );
-  const cwd = projectCodeRepository(root, ray, project) || path.join(root, ray);
-  const card = boardTask(root, ray, project, id);
+  const card = boardTask(root, ray, project, id),
+    cwd = checkFolder(root, ray, card);
+  if (compare && card.branch?.stage === "goal")
+    throw new DeliveryError(
+      "Not saved: the person has not confirmed the goal of this branch yet.",
+    );
   if (compare && card.script !== text) {
     assertCheckAllowed(root, ray, card, text);
     await assertShowsEnough(root, ray, card, text, compare);

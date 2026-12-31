@@ -1,3 +1,4 @@
+import { checkFolder } from "./branch-stage.ts";
 import { projectNames } from "./projects.ts";
 import { boardProjects } from "./delivery-projects.ts";
 import { readdirSync, readFileSync } from "node:fs";
@@ -427,9 +428,10 @@ export async function prepareBoardTask(
         return saveBoardTask(root, ray, planned);
       }
       assertCheckAllowed(root, ray, task, script);
-      const cwd =
-        projectCodeRepository(root, ray, project) || path.join(root, ray);
-      const verdict = await runBoardValidation(script, cwd);
+      const verdict = await runBoardValidation(
+        script,
+        checkFolder(root, ray, task),
+      );
       // It looked where the feature would be and found nothing, so there is nothing to test yet.
       if (plan && !task.worked && nothingThere(verdict))
         return saveBoardTask(root, ray, planned);
@@ -480,7 +482,7 @@ export function writeMissingBoardChecks(
   draft: Draft = draftBoardValidator,
 ) {
   const missing = boardTasks(root, ray, project).filter(
-    (task) => !task.archived && !task.script && !task.plan,
+    (task) => !task.archived && !task.script && !task.plan && !task.branch,
   );
   return missing.filter((task) =>
     writeBoardCheck(root, ray, project, task.id, draft),
@@ -554,7 +556,8 @@ export async function nameRequirements(
   ask: AskNames = askNames,
 ) {
   const cards = boardTasks(root, ray, project),
-    bare = cards.filter((task) => !task.name),
+    // The agent of a new branch names it itself.
+    bare = cards.filter((task) => !task.name && !task.branch),
     taken = new Set(cards.flatMap((task) => task.name?.toLowerCase() ?? []));
   let left = bare.length;
   for (let from = 0; from < bare.length; from += 40) {
@@ -606,7 +609,7 @@ export async function nameEveryRequirement(
       if (!readConfig(root, ray)) continue;
       for (const project of boardProjects(root, ray)) {
         const bare = boardTasks(root, ray, project.id).filter(
-          (task) => !task.name && (tried.get(task.id) ?? 0) < 3,
+          (task) => !task.name && !task.branch && (tried.get(task.id) ?? 0) < 3,
         );
         if (!bare.length) continue;
         try {

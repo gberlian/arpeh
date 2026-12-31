@@ -8818,13 +8818,20 @@ export async function mountWorkspaceLegacy({
       busy = !!(now?.sending || chat?.busy || chat?.queued),
       task = openTask(),
       lane = task ? taskLane(task) : "",
+      step = task?.branch,
       label = busy
         ? "Working…"
-        : lane === "failing"
-          ? "Fix"
-          : lane === "unbuilt"
-            ? "Build"
-            : "Improve";
+        : step?.stage === "goal"
+          ? step.asked
+            ? "Confirm goal"
+            : "Prepare"
+          : step && (step.stage === "merge" || lane === "passing")
+            ? "Merge"
+            : lane === "failing"
+              ? "Fix"
+              : lane === "unbuilt"
+                ? "Build"
+                : "Improve";
     // Beside the page the button stands on the page itself.
     bar.hidden = !on || ONE_CHAT || wideLayout.matches;
     for (const button of document.querySelectorAll("[data-improve]")) {
@@ -15901,6 +15908,7 @@ export async function mountWorkspaceLegacy({
       const task = await projectAction(deliveryUrl + "/" + project + "/tasks", {
         id,
         text,
+        prepare: true,
       });
       const row = deliveryData?.projects.find((p) => p.id === project);
       if (row && !row.tasks.some((t) => t.id === task.id)) row.tasks.push(task);
@@ -15909,6 +15917,15 @@ export async function mountWorkspaceLegacy({
         taskDrafts.delete(project);
       }
       taskErrors.delete(project);
+      // Its agent is already preparing the goal: the person follows it in the branch's chat.
+      if (task.topic) {
+        await loadParallelChats().catch(() => {});
+        if (selectedProject === project && !selectedCard && !workspaceView)
+          openPlace(
+            { ray: RAY, project, card: task.id },
+            { topic: task.topic },
+          );
+      }
     } catch (error) {
       taskErrors.set(project, error.message);
     } finally {
@@ -16156,11 +16173,13 @@ export async function mountWorkspaceLegacy({
     mergeKey = (task) => [RAY, task.project, task.id].join(":");
   async function loadMerge(task) {
     const key = mergeKey(task),
-      kept = branchMerge.get(key);
+      kept = branchMerge.get(key),
+      // A new branch that went a step on, such as merged, is read again at once.
+      step = task.branch?.stage || "";
     if (
       access ||
       kept?.reading ||
-      Date.now() - (kept?.at || 0) < 9000 ||
+      (kept?.step === step && Date.now() - (kept?.at || 0) < 9000) ||
       !cardTopic(task.id)?.branch
     )
       return;
@@ -16182,7 +16201,7 @@ export async function mountWorkspaceLegacy({
     } catch {
       now = { state: "unknown", line: "Merge status unavailable" };
     }
-    branchMerge.set(key, { at: Date.now(), now });
+    branchMerge.set(key, { at: Date.now(), now, step });
     const open = branchOpen() && openTask();
     if (open && mergeKey(open) === key && !projectDetails.hidden)
       drawCheckTab(open);
@@ -16251,8 +16270,13 @@ export async function mountWorkspaceLegacy({
       session.run = runs.length - 1;
     session.runCount = runs.length;
     const stateLane = access ? task.lane : taskLane(task);
-    const status =
-      !access && task.checking && !verdict
+    // A new branch: its agent writes the goal and the test, then the person confirms them.
+    const preparing = task.branch?.stage === "goal";
+    const status = preparing
+      ? task.branch.asked
+        ? "Confirm the goal"
+        : "Preparing"
+      : !access && task.checking && !verdict
         ? task.script
           ? "Running check"
           : "Writing check"
@@ -16286,7 +16310,7 @@ export async function mountWorkspaceLegacy({
     // Owner 21 Dec: a card never asks the owner a question; a requirement whose meaning is unclear goes to Decisions.
     const needsDetail = null;
     const scriptActions =
-      P?.editEnabled && !task.checking ? (
+      P?.editEnabled && !task.checking && (task.script || !task.branch) ? (
         <span key="actions" class="task-detail-actions">
           {task.script && !task.proves ? (
             <button
@@ -16430,7 +16454,7 @@ export async function mountWorkspaceLegacy({
           }
           role="status"
         >
-          {stateLane === "unknown" && !task.checking
+          {stateLane === "unknown" && !task.checking && !preparing
             ? taskWord(task)
             : root !== pbody && stateLane === "failing"
               ? failureLine(task.error || runs.at(-1)?.output || "")
@@ -16479,7 +16503,9 @@ export async function mountWorkspaceLegacy({
           {
             id: "check",
             label: "Check",
-            nodes: [plan, proves, ...evidence].filter(Boolean),
+            nodes: [preparing ? null : plan, proves, ...evidence].filter(
+              Boolean,
+            ),
           },
           {
             id: "changes",
@@ -16523,6 +16549,7 @@ export async function mountWorkspaceLegacy({
               {session.whole ? "Show less" : "Show all"}
             </button>
           ) : null}
+          {preparing ? plan : null}
           {failure}
           {needsDetail}
           <div key="bar" class="branch-row branch-bar">

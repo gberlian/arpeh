@@ -170,6 +170,7 @@ import { taskToolTitle } from "../board-tasks.ts";
 import { turnErrorSummary } from "./model-fetch.ts";
 import { isDocument, turnProduced, type Changed } from "./turn-produced.ts";
 import { boardTask, boardTasks } from "../board-tasks.ts";
+import { branchMerged, newBranch, waitsForYes } from "../branch-stage.ts";
 
 export const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 type Card = {
@@ -913,7 +914,8 @@ export async function mergeChatProjects(
 ): Promise<MergeResult[]> {
   const chat = getProjectChat(root, ray, id),
     dir = directory(root, ray, id);
-  const results: MergeResult[] = [];
+  const results: MergeResult[] = [],
+    hold = waitsForYes(newBranch(root, ray, chat));
   for (const project of chat.projectId ? [chat.projectId] : []) {
     const repo = projectAgentRepository(root, ray, project),
       checkout = checkoutPath(root, ray, chat.id);
@@ -929,6 +931,7 @@ export async function mergeChatProjects(
       checkout,
       summary,
       project,
+      hold,
       mainBranch: projectMainBranch(root, ray, project),
       docs: {
         workspace: path.join(root, ray),
@@ -952,6 +955,11 @@ export async function mergeChatProjects(
       });
     results.push(result);
   }
+  if (
+    !hold &&
+    results.every(({ status }) => status === "merged" || status === "nothing")
+  )
+    await branchMerged(root, ray, chat);
   const repo = path.join(root, ray),
     checkout = checkoutPath(root, ray, chat.id);
   // Owner 29 Dec: findings of the workspace agent become a document of the workspace, linked under its reply.
@@ -2944,6 +2952,23 @@ export function recordProbe(root: string, ray: string, text: unknown): boolean {
     JSON.stringify({ at: new Date().toISOString(), text: text.trim() }) + "\n",
   );
   return true;
+}
+
+/** The person's message a turn answers. A continued turn still answers the first one; a turn the board started itself
+ * answers nobody. */
+export function answeredMessage(
+  root: string,
+  ray: string,
+  id: string,
+  turnId: string,
+) {
+  const dir = directory(root, ray, id),
+    turn = read<Turn>(turnFile(dir, turnId)),
+    first =
+      (turn?.originTurn && read<Turn>(turnFile(dir, turn.originTurn))) || turn;
+  return first && (!first.source || first.byOwner)
+    ? { id: first.id, text: first.text }
+    : undefined;
 }
 
 export function queueProjectChat(

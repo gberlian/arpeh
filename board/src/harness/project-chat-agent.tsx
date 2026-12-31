@@ -125,6 +125,7 @@ import {
   lacksPassedWork,
   findBoardTask,
   NAME_MOST,
+  provesLine,
   requirementName,
   reviseInboxTask,
   runBoardValidation,
@@ -136,7 +137,10 @@ import { askDecision, decisionAnswerRead } from "./board-tools.ts";
 import { readDecision } from "../decisions.ts";
 import { boardStatus } from "./board-status.ts";
 import { HISTORY_TOOLS, historyTool } from "./history-search.ts";
+import { confirmStep, newBranch, waitsForYes } from "../branch-stage.ts";
 import {
+  answeredMessage,
+  syncProjectChatTitle,
   listProjectChats,
   pruneChatTurns,
   restoreChatTurns,
@@ -835,8 +839,15 @@ export function projectChatTools(
           project.id,
           card.id,
           async (task) => {
-            const name = requirementName(call.args.name);
-            if (call.args.text == null && !name)
+            const name = requirementName(call.args.name),
+              test = provesLine(call.args.test),
+              preparing =
+                task.branch?.stage === "goal" ? task.branch : undefined;
+            if (test && !preparing)
+              throw Error(
+                "Nothing was changed: the test was agreed together with the goal, before the work, and stays the measure.",
+              );
+            if (call.args.text == null && !name && !test)
               throw Error(
                 "Give the new words, or a short name of up to " +
                   NAME_MOST +
@@ -847,11 +858,29 @@ export function projectChatTools(
                 ? task
                 : reviseInboxTask(task, call.args.text)),
               ...(name ? { name } : {}),
+              ...(test ? { plan: test } : {}),
             };
+            // The yes to this goal can only come in a later message than the one answered now.
+            if (
+              preparing &&
+              chat?.topic?.card === task.id &&
+              deps.turnId &&
+              next.name &&
+              next.plan
+            )
+              next.branch = {
+                ...preparing,
+                asked:
+                  preparing.asked ??
+                  answeredMessage(root, ray, chat.id, deps.turnId)?.id ??
+                  deps.turnId,
+              };
             saveBoardTask(root, ray, next);
             return next;
           },
         );
+        if (revised.name && chat?.topic?.card === revised.id)
+          syncProjectChatTitle(root, ray, chat.id, revised.name);
         return {
           content:
             "Card " +
@@ -861,6 +890,9 @@ export function projectChatTools(
             " now reads: " +
             (revised.name ? revised.name + ": " : "") +
             revised.text.slice(0, 300) +
+            (call.args.test && revised.plan
+              ? "\nHow it will be tested: " + revised.plan
+              : "") +
             (revised.script
               ? "\nIts check is unchanged; regenerate it with board_card if the meaning changed."
               : ""),
@@ -1085,6 +1117,48 @@ export function projectChatTools(
         };
       return { content: decisionAnswerRead(workspace, id) };
     }
+    if (call.name === "branch_confirm") {
+      try {
+        const task = await confirmStep(
+          root,
+          ray,
+          chat,
+          deps.turnId,
+          call.args.step,
+          call.args.words,
+        );
+        if (task.branch?.stage !== "merge")
+          return {
+            content:
+              "The goal is confirmed. Build it now, show it on the branch's page and save its check. It is merged only after the person says yes to that.",
+          };
+        const [result] = await mergeChatProjects(
+          root,
+          ray,
+          chat.id,
+          task.name ?? "Branch changes",
+        );
+        return {
+          content:
+            result?.line ||
+            "Nothing to merge: " +
+              (result?.main ?? "the project") +
+              " already has your work.",
+          isError:
+            !!result &&
+            result.status !== "merged" &&
+            result.status !== "nothing",
+        };
+      } catch (error) {
+        return { content: (error as Error).message, isError: true };
+      }
+    }
+    if (call.name === "merge" && waitsForYes(newBranch(root, ray, chat)))
+      return {
+        content:
+          "Not merged: the person has not said yes to merging this new branch. Show them the result, ask, and end your reply; after their yes call branch_confirm with step merge.",
+        isError: true,
+      };
     if (call.name === "merge") {
       // Owner 7 Dec: the agent merges its own branch whenever it wants; the board also merges at the end of every turn.
       const message =

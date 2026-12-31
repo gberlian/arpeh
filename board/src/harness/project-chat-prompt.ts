@@ -1,5 +1,6 @@
 import { branchPage, type ItemRef } from "../project-items.ts";
 import { boardTasks } from "../board-tasks.ts";
+import { newBranch } from "../branch-stage.ts";
 import { laneTitle, taskLane } from "../card-lane.ts";
 import { FOLLOW_THROUGH } from "./follow-through.ts";
 import { remoteServiceHint } from "../remote-services.ts";
@@ -64,6 +65,7 @@ export const DELIVERY_TOOLS = new Set([
   "skill_read",
   "view_image",
   "merge",
+  "branch_confirm",
   "serve_preview",
   "ask_person",
   "ask_decision",
@@ -643,10 +645,22 @@ function topicCard(root: string, ray: string, project: string, id?: string) {
       ", written in JSX like the project's Result and shown below the check, left of the chat where both fit. It shows the feature, metric or experiment itself: the thing working, its real measurements or its variants side by side, read live where it can be (the project's status is fetch(\"../../../../status\") from there). It never repeats the purpose, the check or the chat, shown separately. The board supplies a starter chart if the file is missing. Create the file in the turn in which there is first something real to show, and bring it up to date in every turn that changes what it shows. Fetch it from the board at preview/" +
       branchPage(task.id) +
       " to see that it compiles, and commit only that file in the workspace repository.",
+    ...(task.branch ? [NEW_BRANCH_LINES] : []),
   ].join("\n");
   const now = [
     `Card ${task.id} (${laneTitle(taskLane(task))}): ${task.name ? task.name + ": " : ""}${task.text}`,
     task.details ? "Details: " + task.details : "",
+    task.plan ? "How it is tested: " + task.plan : "",
+    task.branch
+      ? "Its step: " +
+        (task.branch.stage === "goal"
+          ? task.branch.asked
+            ? "1, the goal is written and waits for the person's yes."
+            : "1, prepare its name, goal and test."
+          : task.branch.stage === "build"
+            ? "2 and 3, the goal is confirmed; build it, show it and ask whether to merge. It is not merged."
+            : "3, the person said yes to merging, but it is not merged yet. Finish the merge.")
+      : "",
     task.script
       ? "Its check:\n" + cut(task.script, 8000)
       : "It has no check yet.",
@@ -719,6 +733,8 @@ export function projectChatPrompt(
       requirementEditTool(OWN_PROJECT),
       checkSaveTool(),
     );
+  if (projectId && newBranch(root, ray, chat))
+    children.push(branchConfirmTool());
   if (projectId) {
     const project = getBoardProject(root, ray, projectId),
       card = topicCard(root, ray, projectId, chat.topic?.card);
@@ -929,12 +945,50 @@ export const requirementEditTool = (project = NAMED_PROJECT) =>
         type: "string",
         children: "The requirement's new words, one plain sentence.",
       }),
+      ...(project === NAMED_PROJECT
+        ? []
+        : [
+            jsx("param", {
+              name: "test",
+              type: "string",
+              children:
+                "Only for a new branch whose goal is not confirmed yet: how the person will see that the goal is met, in one or two plain sentences: what is done and what must then happen. No commands, file names or code words. The check saved after the build has to show at least this.",
+            }),
+          ]),
       jsx("param", { name: "name", type: "string", children: SHORT_NAME }),
     ],
   }) as ToolNode;
 /** Owner 30 Dec: Sergey asked to be added on X, and Oleg got a decision, invite or not. */
 export const PEOPLE_LINE =
   "Several people can write in this chat. When one of them wants something from another person (an answer, an access, an invitation, a step only that person can take), first do every part of it that your own tools can do. Then pass the rest on with ask_person: that person gets it as a message from the one who asked, it opens this discussion, and their answer stands here for the one who asked. Never make it a decision, such as invite or do not invite: ask_decision is only for a choice between real alternatives. Write what the asker wants in their words, what is already done, the exact step that is left with its link, and what you offer to take over or connect so that the person has less to do; offer only what you really can do. A message with an @name of a person is already in that person's notifications: do not answer in their place and do not ask them a second time, add only what helps them. When someone answers what another person asked, the answer is meant for that person: leave it as they said it, do what it now makes possible, and when they ask back how to do it, give them the exact steps.";
+/** Owner 31 Dec: the person confirms the goal of a new branch before it is built, and its merge once they saw the result. */
+export const branchConfirmTool = () =>
+  jsx("tool", {
+    name: "branch_confirm",
+    description:
+      "Record the person's yes on this new branch. step goal: they confirmed the goal, and you build now. step merge: they agreed to merge, and this call merges the branch into the project. It is refused when their newest message does not contain the words or came before you asked.",
+    children: [
+      jsx("param", {
+        name: "step",
+        type: "string",
+        required: true,
+        children: "goal or merge",
+      }),
+      jsx("param", {
+        name: "words",
+        type: "string",
+        required: true,
+        children:
+          "The words of the person's newest message that say yes, copied exactly.",
+      }),
+    ],
+  }) as ToolNode;
+const NEW_BRANCH_LINES = [
+  "This branch is new. The person watches this chat while you take it through three steps, and nothing is built or merged without their yes. These steps come before every other rule here about finishing, merging, publishing or not ending with a question. The step it is at stands with the card under The project now.",
+  "1. Goal. The first message is what they typed into the project's box, often only the address of a repository. Say in one line what you are opening, then open it: for a repository its README, file list, main code, license and latest commits, read over the network or cloned into a new temporary folder outside your checkout, without running its code. Read what this project is for and what it already has, and work out what the person most likely wants from it here. Then save all three with one requirement_edit call: name (2 to 4 words), text (the goal: what the person will have or be able to do in this project once it is done, in one or two plain sentences, with the address they gave; never the address alone, and nothing they would be surprised to find) and test (what is done and what must then be seen, which does not hold today; never that a file exists). Change no files and save no check in this step. Your reply shows the goal and the test in full, names what you assumed, and asks whether to build this; they can answer here or edit the goal on the branch's page. Ask in the reply, not with ask_decision.",
+  "2. Build. When their newest message says yes, call branch_confirm with step goal first and build in the same turn. When they edited the goal on the page, bring the test in line with it before that call. When they want something else, change the goal and the test with requirement_edit and ask again. Build in your checkout, show the working result on the branch's page, save the check with check_save and look at the page as the person will see it.",
+  "3. Merge. Your work is committed on this branch and is not merged at the end of a turn. Do not publish, deploy or restart anything from it before the merge. When the check passes and the page shows the result, say what they can see there and ask whether to merge it into the project. After their yes call branch_confirm with step merge, which merges it, then do what delivery needs. When they want a change first, make it, show it and ask again.",
+].join(String.fromCharCode(10));
 export const askPersonTool = () =>
   jsx("tool", {
     name: "ask_person",

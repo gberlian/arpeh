@@ -492,6 +492,34 @@ Words quoted from a branch's own messages go into its message box; words from it
 
 ![[../../board/src/client/workspace-legacy.tsx#addQuotes]]
 
+### A new branch prepares itself
+
+What a person types or pastes into the box on a project page starts a branch and opens its chat. Its agent works there from the first second:
+
+| Step | What the agent does | What the person does |
+| --- | --- | --- |
+| Goal | Opens the address, writes the name, the goal and the test, changes no files | Says yes in chat, or edits the goal on the page first |
+| Build | Builds in the worktree, shows the result on the branch page, saves the check | Looks at the result, asks for changes or says yes to merging |
+| Merge | Merges into the project | |
+
+![[../../board/src/branch-stage.ts#startBranch]]
+
+The board refuses a step when the newest message of the person came before the question or does not contain the quoted yes. The button on the page sends that yes for the open step:
+
+![[../../board/src/branch-stage.ts#confirmStep]]
+
+![[../../board/src/branch-stage.ts#nextMessage]]
+
+Until the second yes the work is committed on the branch only, and its check runs in the worktree of the branch:
+
+![[../../board/src/branch-stage.ts#waitsForYes]]
+
+![[../../board/src/branch-stage.ts#checkFolder]]
+
+After its first merge a branch merges at the end of every turn, like any other. Requirements added by an agent do not go through these steps.
+
+![[../../board/src/branch-stage.ts#branchMerged]]
+
 ### Delete a branch
 
 **Delete** stands on a branch's page and in its ⋯ menu in the project's list, for whoever may manage the board. It asks first, then removes the requirement with its check and runs for everyone. The branch's messages and worktree stay on disk; unmerged changes stay out of the project.

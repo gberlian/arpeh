@@ -58,6 +58,9 @@ export type BoardTask = {
   /** The GOALS.md check line this card's script came from (plan-cards.ts); the script follows that line while unchanged. */
   planCheck?: string;
   failures: { id: string; at: string; output: string }[];
+  /** A new branch until its first merge (branch-stage.ts): the step it is at, its chat, and the message after which the
+   * agent asked for the next yes. */
+  branch?: { stage: "goal" | "build" | "merge"; chat: string; asked?: string };
 };
 /** Owner 27 Dec: a requirement has a short name, so its whole row fits in the tree. Anything longer is not a name. */
 export const NAME_MOST = 40;
@@ -238,6 +241,7 @@ export function addBoardTask(
   ray: string,
   project: string,
   body: Record<string, unknown>,
+  branch?: BoardTask["branch"],
 ) {
   getBoardProject(root, ray, project);
   const { id } = body,
@@ -256,6 +260,7 @@ export function addBoardTask(
     ...(name ? { name } : {}),
     at: new Date().toISOString(),
     failures: [],
+    ...(branch ? { branch } : {}),
   };
   mkdirSync(path.dirname(file), { recursive: true });
   try {

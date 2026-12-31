@@ -73,6 +73,7 @@ import {
 } from "./repos-tab.ts";
 import { gitQueued } from "./git-queue.ts";
 import { branchMerges } from "./branch-merge.ts";
+import { checkFolder, nextMessage, startBranch } from "./branch-stage.ts";
 import { readConfig } from "./harness/provider.ts";
 import {
   addBoardTask,
@@ -732,6 +733,16 @@ export async function handleDeliveryProjects(
             { error: "Only the owner sets shell commands." },
             { status: 403 },
           );
+        // Owner 31 Dec: a branch added on the project's page prepares itself in its own chat.
+        if (body.prepare === true && readConfig(root, ray!))
+          return Response.json(
+            await startBranch(root, ray!, id, body, {
+              by: memberName(req),
+              author: memberAuthor(req),
+              ownerAccess: privateOwner,
+            }),
+            { status: 201 },
+          );
         const task = addBoardTask(root, ray!, id, body);
         if (readConfig(root, ray!)) {
           void enableDeliveryAgent(
@@ -825,7 +836,7 @@ export async function handleDeliveryProjects(
             const agent = task.verdict?.agent;
             const cwd = agent
               ? checkoutPath(root, ray!, getProjectChat(root, ray!, agent).id)
-              : projectCodeRepository(root, ray!, id) || path.join(root, ray!);
+              : checkFolder(root, ray!, task);
             next = applyBoardVerdict(
               task,
               await runBoardValidation(task.script, cwd, agent),
@@ -875,16 +886,20 @@ export async function handleDeliveryProjects(
         );
         if (now?.busy || now?.queued)
           throw new DeliveryError("Its agent is already working.", 409);
-        const lane = card && taskLane(boardTask(root, ray!, id, card));
+        const branch = card ? boardTask(root, ray!, id, card) : undefined,
+          lane = branch && taskLane(branch),
+          next = branch && nextMessage(branch);
         const sent = queueProjectChat(root, ray!, topic.id, {
           id: crypto.randomUUID(),
           text: item
             ? "Improve this " + item.kind + "."
-            : lane === "failing"
-              ? "Fix what the check of this branch found."
-              : lane === "unbuilt"
-                ? "Build what this branch is for, and write its check."
-                : "Improve this branch.",
+            : next
+              ? next
+              : lane === "failing"
+                ? "Fix what the check of this branch found."
+                : lane === "unbuilt"
+                  ? "Build what this branch is for, and write its check."
+                  : "Improve this branch.",
           ...who,
           ownerAccess: privateOwner,
           queue: true,

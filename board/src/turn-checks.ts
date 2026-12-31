@@ -157,7 +157,9 @@ export function projectRequirements(
     // A plan line's own check line is its card's script (plan-cards.ts); the cards run below.
   }
   for (const task of boardTasks(root, ray, project)) {
-    if (!task.script) continue;
+    // A new branch is not merged yet, so only its own checkout has what its check looks for.
+    if (!task.script || (task.branch && task.branch.chat !== agent?.id))
+      continue;
     out.push({
       name: "Card: " + firstLine(task.text),
       declaration: "the card's saved validator",

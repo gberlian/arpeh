@@ -455,8 +455,13 @@ function derivedTitle(name: string, a: any): string {
         (a.project ? " " + cut(a.project) : "") +
         (a.title ? ": " + cut(a.title) : "")
       );
+    case "branch_confirm":
+      return a.step === "merge" ? "Merge the branch" : "Goal confirmed";
     case "requirement_edit":
-      return "Reword requirement" + (a.text ? ": " + cut(a.text) : "");
+      return (
+        (a.test ? "Write the goal and its test" : "Reword requirement") +
+        (a.text ? ": " + cut(a.text) : "")
+      );
     case "board_card":
       return (
         (a.action === "delete"

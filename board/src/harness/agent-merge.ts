@@ -153,6 +153,8 @@ async function mergeBranch(input: {
   mainBranch?: string;
   /** The workspace agent: only its Markdown under docs/ is committed and merged, nothing else in its checkout. */
   documentsOnly?: true;
+  /** A new branch nobody agreed to merge yet: its work is committed on the branch and goes no further. */
+  hold?: boolean;
 }): Promise<MergeResult> {
   const { repo, checkout, project } = input;
   const at = new Date().toISOString(),
@@ -168,7 +170,7 @@ async function mergeBranch(input: {
       };
     }
     let built: string[] = [];
-    if (input.docs) {
+    if (input.docs && !input.hold) {
       try {
         built = buildRepoDocs(
           input.docs.workspace,
@@ -230,6 +232,7 @@ async function mergeBranch(input: {
             ").",
         };
     }
+    if (input.hold) return { ...base, status: "nothing", line: "" };
     const checkedOut = await out(repo, [
       "symbolic-ref",
       "--quiet",
