@@ -346,7 +346,7 @@ A task takes along the files it names. The receiving chat, also one on a connect
 
 A file added on the voice screen waits there and goes with the next spoken words. The window to choose a file does not end the conversation, although it covers the page on a phone. Spoken words that come with a file go to the regular agent, because the quick one cannot open files.
 
-The personal agent also shows notifications: a decision assigned to the person, a document or decision forwarded to them, a question another person asks them, their name after an @ in a message, and messages in chats and of teammates they follow. Whoever writes in a chat follows it until they stop. A name in a message to the personal agent calls that teammate once the message is passed on. The message is sent first and the others are told afterwards, without a model:
+The personal agent also shows notifications: a decision assigned to the person, a document or decision forwarded to them, a question another person asks them, their name after an @ in a message, and messages in chats and of teammates they follow. Whoever writes in a chat follows it until they stop. A message to the personal agent that starts with a name goes to that teammate as a private message; a name inside a message for an agent calls that teammate once the message is passed on. The message is sent first and the others are told afterwards, without a model:
 
 ![[../../board/src/notices.ts#tell]]
 
@@ -395,6 +395,12 @@ The notification opens the discussion, where an answer typed beside a branch mes
 ### Private messages and tasks between two people
 
 A person writes to a teammate through their personal agent: words, files, a document or a task. Only these two can read the thread, and only while they share a whole workspace. No decision is made of it.
+
+Typing @ in the message box offers everyone the person can write to, whatever page is open. On a card it offers the people of that workspace:
+
+![[../../board/src/client/notices.tsx#mountMentions]]
+
+A message that starts with @ and a name is sent to that teammate:
 
 ![[../../board/src/letters.ts#sendLetter]]
 

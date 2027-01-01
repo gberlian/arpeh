@@ -8,7 +8,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { changeNotices, mentioned, noticesFor, tell } from "./notices.ts";
+import {
+  changeNotices,
+  handleNotices,
+  mentioned,
+  noticesFor,
+  tell,
+} from "./notices.ts";
 import { changeRemote, withRemote } from "./remote-notices.ts";
 import { TeamAccounts } from "./team-accounts.ts";
 
@@ -232,5 +238,53 @@ test("the owner's notices of a connected board are shown here and marked as seen
     ]);
   } finally {
     server.stop(true);
+  }
+});
+
+test("@ offers everyone a person can write to, whatever page is open, and nobody else", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "arpeh-tags-")),
+    root = path.join(dir, "workspaces"),
+    before = process.env.APETOWN_HOME;
+  process.env.APETOWN_HOME = dir;
+  try {
+    const accounts = new TeamAccounts(dir);
+    for (const [ray, name] of [
+      ["team", "Ann"],
+      ["team", "Bob"],
+      ["other", "Cid"],
+    ] as const) {
+      mkdirSync(path.join(root, ray, ".board"), { recursive: true });
+      writeFileSync(path.join(root, ray, "GOALS.md"), "# " + ray);
+      await accounts.add(ray, {
+        name,
+        username: name.toLowerCase(),
+        password: "a-test-password-1",
+      });
+    }
+    const offered = async (person: string, ray: string) => {
+      const answer = await handleNotices(
+        new Request(
+          "http://board.test/api/personal/notices?local=1&ray=" +
+            encodeURIComponent(ray),
+        ),
+        person,
+        true,
+        root,
+        accounts,
+        { list: () => [] } as any,
+      );
+      return (await answer.json()).here
+        ?.map((one: { handle: string }) => one.handle)
+        .sort();
+    };
+    const ann = accounts.all().find(({ name }) => name === "Ann")!.id;
+    expect(await offered("owner", "*")).toEqual(["Ann", "Bob", "Cid"]);
+    expect(await offered("owner", "team")).toEqual(["Ann", "Bob"]);
+    expect(await offered(ann, "*")).toEqual(["Bob", "Owner"]);
+    expect(await offered(ann, "other")).toBeUndefined();
+  } finally {
+    if (before === undefined) delete process.env.APETOWN_HOME;
+    else process.env.APETOWN_HOME = before;
+    rmSync(dir, { recursive: true, force: true });
   }
 });

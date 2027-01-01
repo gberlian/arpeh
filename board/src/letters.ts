@@ -52,7 +52,7 @@ const folderOf = (dir: string, a: string, b: string) =>
   path.join(home(dir), keyOf(a, b), "items");
 
 /** Everyone this person shares a workspace with, and the first workspace they share. */
-function others(o: Place, person: string, only = "") {
+export function others(o: Place, person: string, only = "") {
   const found = new Map<
     string,
     { id: string; name: string; handle: string; ray: string }

@@ -20725,11 +20725,10 @@ export async function mountWorkspaceLegacy({
     reports.addEventListener("click", continueFromTurn);
     reports.addEventListener("click", deleteFromTurn);
   }
-  // The personal conversation is private: a name in it calls that teammate once the message is passed on to a chat.
+  // The personal conversation is private: a message that starts with a name goes to that teammate, and a name inside one calls
+  // them once it is passed on to a chat. It offers everyone this person can write to.
   if (notices)
-    mountMentions(chatBox.lines, chatText, () =>
-      personalOpen ? seenNow()?.ray || "" : RAY,
-    );
+    mountMentions(chatBox.lines, chatText, () => (personalOpen ? "*" : RAY));
   // Browser notifications for turn ends and failed checks (see turn-notify-client.ts).
   const notifyBell = document.getElementById("notify-bell");
   const NOTIFY_KEY = "apetown-notify";

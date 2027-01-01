@@ -27,6 +27,7 @@ import {
   lettersText,
   markTask,
   sendLetter,
+  others,
   threadOf,
 } from "./letters.ts";
 import { authorIn, memberAuthor, memberName } from "./people.ts";
@@ -499,13 +500,27 @@ export async function handleNotices(
       { headers },
     );
   const ray = asked.get("ray") ?? "",
-    here = opens(o, person).includes(ray)
-      ? peopleOf(accounts, ray)
-          .filter(({ id }) => id !== person)
-          .map(({ id, handle }) => ({ id, handle }))
-      : undefined;
-  return Response.json(
-    { ...withRemote(noticesFor(o, person), boards), here },
-    { headers },
-  );
+    all = withRemote(noticesFor(o, person), boards),
+    // The personal agent asks for everyone this person can write to, whatever page is open.
+    here =
+      ray === "*"
+        ? [
+            ...others(o, person),
+            ...all.people
+              .filter((one) => one.board)
+              .map(({ id, name }) => ({ id, handle: name })),
+          ]
+            .filter(
+              ({ handle }, i, list) =>
+                list.findIndex(
+                  (one) => one.handle.toLowerCase() === handle.toLowerCase(),
+                ) === i,
+            )
+            .map(({ id, handle }) => ({ id, handle }))
+        : opens(o, person).includes(ray)
+          ? peopleOf(accounts, ray)
+              .filter(({ id }) => id !== person)
+              .map(({ id, handle }) => ({ id, handle }))
+          : undefined;
+  return Response.json({ ...all, here }, { headers });
 }

@@ -101,10 +101,33 @@ test("a task reaches a teammate, who accepts, finishes and answers it in the sam
       try {
         loginAs(ann);
         now = await open(1440, 900);
-        await write(
-          await personalAgent(now, "text"),
-          "Give Bob a task. " + TASK,
-        );
+        // She tags him: the list offers her teammates, Enter takes the name, and the message goes to him.
+        const tags = await personalAgent(now, "text");
+        await tags.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
+        await tags.waitForSelector("#chat-text:not(:disabled)", {
+          visible: true,
+        });
+        await tags.type("#chat-text", "@");
+        await tags.waitForSelector("#mention-list [role=option]", {
+          visible: true,
+        });
+        expect(
+          (
+            await tags.$$eval("#mention-list [role=option]", (all) =>
+              all.map((e) => e.textContent!),
+            )
+          ).sort(),
+        ).toEqual(["Bob", "Owner"]);
+        await tags.type("#chat-text", "Bo");
+        await shot(now, "tag-1440");
+        await now.keyboard.press("Enter");
+        expect(
+          await tags.$eval(
+            "#chat-text",
+            (e) => (e as HTMLTextAreaElement).value,
+          ),
+        ).toBe("@Bob ");
+        await write(tags, TASK);
         await shot(now, "given-1440");
         await now.close();
 
