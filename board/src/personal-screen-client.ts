@@ -133,7 +133,6 @@ body[data-beside] .delivery-layout .chat-compose { width:auto; }
 .letter-items { display:flex; flex-direction:column; gap:8px; margin:14px 0; } .letter { align-self:flex-start; display:flex; flex-direction:column; align-items:flex-start; gap:6px; max-width:88%; box-sizing:border-box; padding:8px 12px; border:1px solid var(--rule); border-radius:10px; overflow-wrap:anywhere; }
 .letter.mine { align-self:flex-end; background:var(--row); } .letter small { color:var(--mute); } .letter p { margin:0; white-space:pre-wrap; }
 .letter-document { height:auto; min-height:36px; text-align:start; white-space:normal; } .letter-task { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
-.tree-personal small { float:inline-end; min-width:20px; padding:0 6px; box-sizing:border-box; border-radius:10px; background:var(--busy); color:var(--ink); text-align:center; line-height:20px; }
 #mention-list { margin:6px 10px 0; border:1px solid var(--rule); border-radius:7px; background:var(--ink); overflow:auto; max-height:200px; }
 #mention-list [role=option] { padding:8px 10px; cursor:pointer; } #mention-list [aria-selected=true] { background:var(--card); font-weight:600; }
 `;

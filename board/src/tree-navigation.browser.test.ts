@@ -361,6 +361,30 @@ test("a refresh keeps the chosen workspaces and projects folded, even on the cur
       await page.click(arrow);
       await page.reload();
       await projectFolded(false);
+      // Collapse all acts on the whole tree, not just the matches, and
+      // even folds projects inside workspaces that were already closed.
+      const current = page.url();
+      await page.click(toggle);
+      await page.type(".tree-find", "Build");
+      await page.click("[data-fold-all=collapse]");
+      expect(page.url()).toBe(current);
+      expect(
+        await page.$eval(".tree-find", (e) => (e as HTMLInputElement).value),
+      ).toBe("");
+      await page.reload();
+      await folded(true);
+      expect(await page.$(row(focus))).toBeNull();
+      expect(await page.$$(".tree-row")).toHaveLength(2);
+      await page.click(toggle);
+      await projectFolded(true);
+      await page.setViewport({ width: 360, height: 750 });
+      await page.click("#pick-btn");
+      await page.locator("[data-fold-all=collapse]").click();
+      await folded(true);
+      await page.locator("[data-fold-all=expand]").click();
+      await projectFolded(false);
+      await page.waitForSelector(row(focus), { visible: true });
+      expect(page.url()).toBe(current);
       loginAs(ann);
       const hers = await browser.newPage();
       await hers.setViewport({ width: 1280, height: 840 });

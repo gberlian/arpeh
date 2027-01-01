@@ -244,6 +244,27 @@ export function mountTree(options: {
     save(folds, [...keys].join(" "));
     paint();
   }
+  function foldAll(close: boolean) {
+    // Find reveals matching rows even in closed workspaces. Leave the filter
+    // before folding, and include projects hidden by an existing fold.
+    find = "";
+    host.querySelector<HTMLInputElement>(".tree-find")!.value = "";
+    const keys = readFolds();
+    function set(key: string) {
+      for (const group of [collapsed, keys]) {
+        if (close) group.add(key);
+        else group.delete(key);
+      }
+    }
+    for (const { ray, projects } of list) {
+      if (projects.length) set(ray);
+      for (const project of projects)
+        if (project.cards.length) set(ray + "/" + project.id);
+    }
+    save(folds, [...keys].join(" "));
+    paint();
+    host.querySelector<HTMLElement>(".tree-list")!.scrollTop = 0;
+  }
   function rowNode(row: Row) {
     return (
       <div
@@ -261,9 +282,7 @@ export function mountTree(options: {
             data-tree-toggle={row.key}
             aria-expanded={String(row.open)}
             aria-label={(row.open ? "Close " : "Open ") + row.label}
-          >
-            {row.open ? "▾" : "▸"}
-          </button>
+          />
         )}
         <a
           href={placeUrl(row.place)}
@@ -304,6 +323,8 @@ export function mountTree(options: {
           ? parent
           : here.ray,
       all = find.trim() ? treeRows(list, collapsed, "", reading) : rows,
+      canFold = all.some((row) => row.open !== undefined),
+      close = !!find.trim() || all.some((row) => row.open),
       total = sum(all.map((row) => row.unread)),
       needs = options.needs?.() ?? 0,
       personal = options.personal?.() ?? null,
@@ -311,6 +332,7 @@ export function mountTree(options: {
       sign = JSON.stringify([
         rows,
         find,
+        canFold,
         total,
         options.canCreate(),
         needs,
@@ -335,53 +357,73 @@ export function mountTree(options: {
     );
     render(
       <>
-        {personal !== null ? (
-          <button
-            key="personal"
-            type="button"
-            class="tree-personal"
-            data-tree-personal=""
-            aria-pressed={String(personal)}
-          >
-            Personal agent
-            {notices ? (
-              <small
-                data-notices=""
-                aria-label={notices + " new notifications"}
+        <div class="tree-tools" key="tools">
+          <div class="tree-actions">
+            {personal !== null ? (
+              <button
+                key="personal"
+                type="button"
+                class="tree-personal"
+                data-tree-personal=""
+                aria-pressed={String(personal)}
               >
-                {short(notices)}
-              </small>
+                Personal agent
+                {notices ? (
+                  <small
+                    data-notices=""
+                    aria-label={notices + " new notifications"}
+                  >
+                    {short(notices)}
+                  </small>
+                ) : null}
+              </button>
             ) : null}
-          </button>
-        ) : null}
-        <div class="tree-search" key="find">
-          <input
-            type="search"
-            class="tree-find"
-            placeholder="Find"
-            aria-label="Find a workspace, project or worktree"
-            title="Filter the tree, or press Enter to search all workspaces"
-          />
-          <button
-            type="button"
-            data-search-all=""
-            title="Search all workspaces (⌘ K / Ctrl K)"
-            aria-label="Search all workspaces"
-          >
-            Search all
-          </button>
+            {needs ? (
+              <button
+                key="needs"
+                type="button"
+                class="tree-needs"
+                data-tree-needs=""
+              >
+                <span>Needs you</span>
+                <small>{String(needs)}</small>
+              </button>
+            ) : null}
+          </div>
+          <div class="tree-search" key="find">
+            <input
+              type="search"
+              class="tree-find"
+              placeholder="Find"
+              aria-label="Find a workspace, project or branch"
+              title="Filter the tree, or press Enter to search all workspaces"
+            />
+            <button
+              type="button"
+              data-search-all=""
+              title="Search all workspaces (⌘ K / Ctrl K)"
+              aria-label="Search all workspaces"
+            >
+              Search all
+            </button>
+          </div>
+          <div class="tree-heading">
+            <span>Workspaces</span>
+            {canFold ? (
+              <button
+                type="button"
+                data-fold-all={close ? "collapse" : "expand"}
+                title={
+                  close
+                    ? "Collapse all workspaces and projects"
+                    : "Expand all workspaces and projects"
+                }
+              >
+                {close ? "Collapse all" : "Expand all"}
+              </button>
+            ) : null}
+          </div>
         </div>
-        {needs ? (
-          <button
-            key="needs"
-            type="button"
-            class="tree-needs"
-            data-tree-needs=""
-          >
-            <span>Needs you</span>
-            <small>{String(needs)}</small>
-          </button>
-        ) : null}
         <nav key="list" class="tree-list" aria-label="Workspaces">
           {rows.map(rowNode)}
           {find && !rows.length ? <p class="mute">Nothing found</p> : null}
@@ -437,6 +479,8 @@ export function mountTree(options: {
   };
   host.addEventListener("click", (e) => {
     if ((e.target as Element).closest("[data-search-all]")) return search(find);
+    const bulk = (e.target as Element).closest<HTMLElement>("[data-fold-all]");
+    if (bulk) return foldAll(bulk.dataset.foldAll === "collapse");
     const key = (e.target as Element).closest<HTMLElement>("[data-tree-toggle]")
       ?.dataset.treeToggle;
     if (key) return flip(key);
