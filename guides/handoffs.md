@@ -1,5 +1,9 @@
 # Handoffs between models
 
+For the earlier file-based kit only. For the current board, see:
+
+![[../docs/services/board.md#Requests between projects]]
+
 Use handoffs for a substantial, isolated deliverable, not quick questions. Copy `templates/handoff.md` to the ray's `handoffs/` folder and fill every section.
 
 The handoff must contain a concrete goal, the names of **real attached files**, constraints, exact paths to return, and commands the receiving model must run. Attach a copy or archive of the relevant source, data, and tests. Remove secrets, local identifiers, and unrelated material. Never say "see the previous chat."

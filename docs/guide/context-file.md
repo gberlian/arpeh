@@ -1,5 +1,9 @@
 # Context file
 
+Replaced on 1 January 2027 by:
+
+![[../services/board.md#Context and cache between turns]]
+
 Each chat with a project's agent keeps one Markdown file, its context file. Every request to the model is made of three things: the fixed system text, the tools, and one message that holds the context file followed by the new message. Earlier turns are not replayed one by one; they are written into the file.
 
 ## Sections

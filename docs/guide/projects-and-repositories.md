@@ -1,5 +1,9 @@
 # Projects and repositories
 
+Replaced on 1 January 2027 by:
+
+![[../services/board.md#Workspace]]
+
 A workspace holds projects. Each project has one agent and one repository.
 
 ## One agent per project

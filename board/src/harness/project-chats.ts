@@ -1,11 +1,19 @@
 import { withFacts } from "./opening-blocks.ts";
 import {
+  boardFull,
+  admitReply,
+  backgroundRequest,
+  forgetReply,
+  noteReply,
+  REPLIES_AT_ONCE,
+  repliesRunning,
+} from "./reply-limit.ts";
+import {
   conversations,
   messageName,
   threadOf,
   threadText,
 } from "../message-thread.ts";
-import { totalmem } from "node:os";
 import { findProjectItem, itemId, type ItemRef } from "../project-items.ts";
 import { serviceCommand } from "../approved-services.ts";
 import { processBirth, replyRuns } from "../process-identity.ts";
@@ -1459,10 +1467,7 @@ export function attachTopic(
 /** How many chats of one project work at the same time, its own included; a message over it waits in its chat. Owner 29 Dec:
  * three was too few. A reply itself takes about 150 MB, and the builds and tests it starts wait for memory in
  * command-guard.ts, so the computer's memory decides: 3 with 4 GB, 6 with 8 GB, 12 with 16 GB or more. */
-export const TOPICS_AT_ONCE = Math.min(
-  12,
-  Math.max(3, Math.floor((totalmem() / 2 ** 30) * 0.75)),
-);
+export const TOPICS_AT_ONCE = REPLIES_AT_ONCE;
 const siblingChats = (root: string, ray: string, chat: ProjectChat) =>
   !chat.projectId
     ? []
@@ -2187,6 +2192,9 @@ export function projectChatRevision(
     stampOf(path.join(dir, "merge.json")),
     // Waiting for another topic to finish changes nothing in this chat's own folder.
     entries(queuedDir(dir)).length && topicsFull(root, ray, chat) ? "full" : "",
+    entries(queuedDir(dir)).length && repliesRunning(root) >= REPLIES_AT_ONCE
+      ? "board full"
+      : "",
   ];
   for (const file of entries(turns).sort())
     parts.push(file + "@" + stampOf(path.join(turns, file)));
@@ -2440,6 +2448,10 @@ export async function projectChatView(
       (queue.length > 0 &&
         !busy(turns.at(-1)) &&
         topicsFull(root, ray, chat)) ||
+      undefined,
+    boardWait:
+      (!busy(turns.at(-1)) &&
+        boardFull(root, queue.find((row) => !row.mark)?.item)) ||
       undefined,
     conflict: mergeConflict(dir),
     // The whole next request in estimated tokens (context file, instructions, tools), shown on the Context button
@@ -3109,7 +3121,7 @@ export function queueProjectChat(
     input.queue === true &&
     !resume &&
     !input.source &&
-    topicsFull(root, ray, chat);
+    (topicsFull(root, ray, chat) || backgroundRequest(input));
   if (turns.some(busy) || parked || held || full) {
     // Owner 20 Dec: a message sent while the agent works waits and joins the chat's next turn; the running turn goes on.
     if (!input.queue || resume || input.source)
@@ -3230,6 +3242,7 @@ export function queueProjectChat(
       },
     );
     save(file, { ...turn, ...started, birth: processBirth(started.pid) });
+    noteReply(root, turn.id, started.pid);
   } catch (error) {
     save(file, {
       ...turn,
@@ -3671,7 +3684,8 @@ function waitForTurnEnd(
     throw error;
   }
   try {
-    startQueuedTurn(root, ray, id);
+    if (startQueuedTurn(root, ray, id) && existsSync(turnFile(dir, item.id)))
+      return { id: item.id };
   } catch (error) {
     console.error("Could not start the waiting message:", error);
   }
@@ -3884,7 +3898,8 @@ export function startQueuedTurn(
     if (!files.length) return false;
     if (
       restartHold(root) ||
-      topicsFull(root, ray, getProjectChat(root, ray, id))
+      topicsFull(root, ray, getProjectChat(root, ray, id)) ||
+      boardFull(root, open[0]?.item)
     ) {
       if (!existsSync(heldFile(dir))) save(heldFile(dir), {});
       return false;
@@ -3966,7 +3981,14 @@ export function startQueuedTurn(
       ...(first.model ? { model: first.model, effort: first.effort } : {}),
     };
     try {
-      start(root, ray, id, input);
+      if (
+        !admitReply(root, first, () => {
+          start(root, ray, id, input);
+        })
+      ) {
+        if (!existsSync(heldFile(dir))) save(heldFile(dir), {});
+        return false;
+      }
     } catch (error) {
       if (error instanceof ChatError && error.status === 409) return false;
       throw error;
@@ -4028,28 +4050,58 @@ function stepAside(dir: string, turn: Turn) {
   save(heldFile(dir), { ...names, [turn.id]: name });
   rmSync(turnFile(dir, turn.id), { force: true });
 }
-/** Starts what a pending restart held back, once the restart is over (at the board's start, then every minute). */
-export function resumeHeldTurns(
+/** Starts what a pending restart or a full board held back (at the board's start, then every minute): urgent messages
+ * first, then the one that has waited longest, whichever workspace it is in. */
+export function resumeHeldEverywhere(
+  places: (readonly [root: string, ray: string])[],
+  start = queueProjectChat,
+) {
+  const held = places.flatMap(([root, ray]) => {
+    if (restartHold(root)) return [];
+    try {
+      return entries(chatRoot(root, ray))
+        .filter(
+          (id) =>
+            CHAT_ID.test(id) && existsSync(heldFile(directory(root, ray, id))),
+        )
+        .map((id) => {
+          const first = queueState(root, ray, id)[0];
+          return {
+            root,
+            ray,
+            id,
+            later: first?.item.urgent ? 0 : 1,
+            since: first?.file ?? "",
+          };
+        });
+    } catch (error) {
+      console.error("Held turns in " + ray + ":", error);
+      return [];
+    }
+  });
+  return held
+    .sort((a, b) => a.later - b.later || a.since.localeCompare(b.since))
+    .filter(({ root, ray, id }) => {
+      const file = heldFile(directory(root, ray, id));
+      try {
+        rmSync(file, { force: true });
+        return startQueuedTurn(root, ray, id, start);
+      } catch (error) {
+        try {
+          if (!existsSync(file)) save(file, {});
+        } catch (retry) {
+          console.error("Could not mark held turn:", retry);
+        }
+        console.error("Could not start the waiting message:", error);
+        return false;
+      }
+    });
+}
+export const resumeHeldTurns = (
   root: string,
   ray: string,
   start = queueProjectChat,
-) {
-  const resumed: string[] = [];
-  if (restartHold(root)) return resumed;
-  for (const id of entries(chatRoot(root, ray)).filter((id) =>
-    CHAT_ID.test(id),
-  )) {
-    const dir = directory(root, ray, id);
-    if (!existsSync(heldFile(dir))) continue;
-    rmSync(heldFile(dir), { force: true });
-    try {
-      if (startQueuedTurn(root, ray, id, start)) resumed.push(id);
-    } catch (error) {
-      console.error("Could not start the waiting message:", error);
-    }
-  }
-  return resumed;
-}
+) => resumeHeldEverywhere([[root, ray]], start).map(({ id }) => id);
 
 export async function runProjectChatTurn(
   root: string,
@@ -4294,6 +4346,7 @@ export async function runProjectChatTurn(
           : undefined;
       if (parked === null) {
         saveProgress(dir, turnId, {});
+        forgetReply(root, turnId);
         try {
           startQueuedTurn(root, ray, id);
         } catch (error) {
@@ -4322,6 +4375,7 @@ export async function runProjectChatTurn(
     console.error("Could not fold the turn into the context file:", error);
   }
   await saveWhenRoom(file, turn);
+  forgetReply(root, turnId);
   // Owner 21 Dec: a rename the workspace agent asked for happens once its turn has ended.
   let here = ray;
   try {
