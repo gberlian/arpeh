@@ -655,3 +655,30 @@ test("a ChatGPT server error goes to a backup at once, and is waited out only wh
       tries: [gpt.model, gpt.model + " patient"],
     });
   }));
+
+test("a sign-in that declines the main model still runs the backup, and one that must be renewed runs nothing", () =>
+  sandbox(async () => {
+    const run = async (refusal: () => Error) => {
+      const asked: string[] = [];
+      const said = await turnRouter("team", astra, true, undefined, () => {}, {
+        pool: plan,
+        usage: async () => 0,
+        other: toSol,
+      })(async (_, want) => {
+        asked.push(want.model!);
+        if (want.model === astra.model) throw refusal();
+        return "done";
+      }).catch((error) => (error as Error).message);
+      return { said, asked };
+    };
+    expect(
+      await run(() => Error("ChatGPT declined this model or authorization.")),
+    ).toEqual({ said: "done", asked: [astra.model, sol.model] });
+    expect(
+      await run(() =>
+        Object.assign(new ModelCallError("Reconnect this subscription."), {
+          unavailable: true,
+        }),
+      ),
+    ).toEqual({ said: "Reconnect this subscription.", asked: [astra.model] });
+  }));

@@ -441,6 +441,7 @@ export function turnRouter(
       .filter(
         (p) =>
           !refused.has(keyOf(p)) &&
+          !refused.has(keyOf(p) + want.model) &&
           !down.has(keyOf(p) + want.model) &&
           accepts(p, want),
       )
@@ -558,7 +559,12 @@ export function turnRouter(
         }
         if (!issue) throw error;
         if (!issue.quota) {
-          refused.add(key);
+          // A sign-in that must be renewed answers no model. A declined call names one: the same sign-in may run a backup.
+          refused.add(
+            (error as { unavailable?: boolean }).unavailable
+              ? key
+              : key + want.model,
+          );
           if (route === main && opts.other)
             broken = (error as Error).message || "sign-in refused";
           if (error instanceof ModelCallError) said = error;
