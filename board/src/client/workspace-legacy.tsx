@@ -108,11 +108,13 @@ export async function mountWorkspaceLegacy({
   access,
   // True inside the personal agent's own pane.
   framed: FRAMED = false,
+  branchChats = true,
 }) {
   const TASK_BOARD =
     !access && (taskBoard || location.hash.startsWith("#card"));
   /** People write in branches and to their personal agent. */
   const ONE_CHAT =
+    branchChats &&
     !TASK_BOARD &&
     !access &&
     !FRAMED &&

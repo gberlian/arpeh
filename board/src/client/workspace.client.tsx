@@ -29,6 +29,12 @@ export default function mount() {
       typeof data === "object" &&
       "taskBoard" in data &&
       data.taskBoard === true,
+    branchChats: !(
+      data &&
+      typeof data === "object" &&
+      "branchChats" in data &&
+      data.branchChats === false
+    ),
     framed,
   });
 }

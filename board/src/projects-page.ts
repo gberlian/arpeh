@@ -801,7 +801,7 @@ ${access ? "" : WORKSPACE_SETTINGS_DIALOG.replace("<!-- DICTATION -->", chatDict
 </div>
 <output class="bad" aria-live="polite"></output><div class="agent-dialog-actions"><button type="button" data-cancel>Cancel</button><button type="submit" name="create">${taskBoard ? "Create chat" : "Create agent"}</button></div></form></dialog>
 <div id="pveil" hidden></div><aside class="panel" id="panel" role="dialog" aria-modal="true" aria-label="Details" hidden><button class="close" id="pclose" aria-label="Close">×</button><div id="pbody"></div></aside>
-${clientEntry("workspace", { ray, token: decisionToken, view: place || "project", taskBoard, access, framed })}</body></html>`;
+${clientEntry("workspace", { ray, token: decisionToken, view: place || "project", taskBoard, access, framed, branchChats: process.env.ARPEH_BRANCH_CHATS !== "0" })}</body></html>`;
 }
 
 /** Owner 23 Dec: where "Connect account" leads: sign in to Claude or ChatGPT, or enter a custom URL and its key. */

@@ -1285,6 +1285,10 @@ A login limited to one project has no personal agent. It keeps the chat and the 
 
 ### Earlier messages and branch replies
 
+Branch chats are on by default. For a board-wide rollback only, start the board with `ARPEH_BRANCH_CHATS=0` and reload the page. This restores the workspace and project composers on their original histories without copying any messages. It does not let a personal agent forward new work there. Remove the setting or use `1` to return to branch chats.
+
+![[../../board/src/client/workspace.client.tsx#mount]]
+
 A project page has no link to its earlier messages. **Open** beside a message in a log and a `#turn-` link both open its conversation, oldest first. A link to a follow-up opens the same conversation and highlights that exchange.
 
 ![[../../board/src/harness/project-chats.ts#newestMessages]]
