@@ -8619,7 +8619,6 @@ export async function mountWorkspaceLegacy({
   }
   if (TASK_BOARD) {
     workspaceLayout.classList.remove("delivery-layout");
-    document.getElementById("workspace-services").hidden = true;
   } else {
     sidebarProjectHeading.append(agentMenuTrigger);
     document

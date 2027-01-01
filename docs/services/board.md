@@ -1181,6 +1181,12 @@ Download PDF prints this page:
 
 The sidebar separates the shared theme from personal language and reading preferences saved for this workspace in this browser. Workspace settings apply to everyone in that workspace.
 
+The arrow opens personal app settings. A click inside keeps them open; a click outside closes them. The planner’s **New chat** and **Manage subscriptions** windows follow the same rule as workspace settings, without needing a Services button.
+
+![[../../board/src/personal-sidebar.ts#client]]
+
+![[../../board/src/client/workspace-legacy.tsx#showNewChat]]
+
 Append `?theme=light` to open without overrides, then choose Restore Light. Preview affects only this tab.
 
 ![[../../board/src/themes.ts#safeCSS]]
