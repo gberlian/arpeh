@@ -42,8 +42,7 @@ export const PAGE_CSS = `
 .change-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 18px; align-items:baseline; padding:11px 0; border-bottom:1px solid var(--rule); }
 .change-what { display:grid; gap:5px; min-width:0; } .change-what > small { color:var(--mute); }
 .change-commit { color:var(--text); text-decoration:none; overflow-wrap:anywhere; } .change-commit:is(:hover,:focus-visible) { text-decoration:underline; text-underline-offset:3px; }
-.change-what details { display:block; } .change-what summary { width:max-content; color:var(--soft); cursor:pointer; } .change-what details .change-commit { display:block; margin-top:5px; }
-.change-what .turn-produced { margin:2px 0 0; } .change-what details .turn-produced { margin-top:6px; }
+.change-what .turn-produced { margin:2px 0 0; }
 .change-reply { color:var(--mute); text-decoration:underline dotted; text-underline-offset:4px; text-decoration-color:var(--rule); }
 .change-reply:is(:hover,:focus-visible) { color:var(--text); text-decoration-color:currentColor; }
 .commit-time { color:inherit; font-size:.83em; font-variant-numeric:tabular-nums; white-space:nowrap; }
@@ -117,8 +116,6 @@ body:is(.docked,.docked-full) aside.panel h2 { margin-right:250px; }
 }
 .history-commit { min-width:0; }
 .history-files { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; align-items:baseline; }
-.history-files details { min-width:0; max-width:100%; font-size:.85em; }
-.history-files details[open] { flex-basis:100%; }
 .history-file { display:inline-block; min-width:0; max-width:100%; overflow-wrap:anywhere; padding:3px 7px; border-radius:5px; box-sizing:border-box; font:calc(13px * var(--font-scale))/1.5 ui-monospace,monospace; color:var(--text); background:color-mix(in srgb,var(--soft) 8%,transparent); text-decoration:none; }
 .history-file:is(:hover,:focus-visible) { color:var(--text); background:color-mix(in srgb,var(--soft) 16%,transparent); outline:1px solid var(--rule); }
 @container (max-width:32rem) { .project-history .change-row { grid-template-columns:minmax(0,1fr); gap:7px; } }

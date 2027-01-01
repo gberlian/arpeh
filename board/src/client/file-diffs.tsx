@@ -12,10 +12,12 @@ export function watchFileDiffs(root: HTMLElement) {
   let badge: HTMLAnchorElement | null = null,
     timer = 0,
     leaving = 0;
+  let queuedScroll = 0;
   let pending: AbortController | undefined;
   function close() {
     clearTimeout(timer);
     clearTimeout(leaving);
+    queuedScroll = 0;
     pending?.abort();
     badge?.removeAttribute("aria-describedby");
     badge = null;
@@ -72,6 +74,7 @@ export function watchFileDiffs(root: HTMLElement) {
       box.scrollTop = 0;
       link.setAttribute("aria-describedby", box.id);
       place(link);
+      if (typeof content !== "string") box.scrollTop = queuedScroll;
     };
     paint("Loading changes…");
     try {
@@ -112,28 +115,36 @@ export function watchFileDiffs(root: HTMLElement) {
   };
   // The pointer normally stays on the file. Do not let its wheel scroll the
   // underlying history (and thereby dismiss the preview) even at either end.
-  root.addEventListener(
-    "wheel",
-    (event) => {
-      if (
-        event.ctrlKey ||
-        !badge ||
-        !box.isConnected ||
-        !(event.target instanceof Node && badge.contains(event.target)) ||
-        box.scrollHeight <= box.clientHeight
-      )
-        return;
-      event.preventDefault();
-      const unit =
-        event.deltaMode === WheelEvent.DOM_DELTA_LINE
-          ? parseFloat(getComputedStyle(box).lineHeight)
-          : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-            ? box.clientHeight
-            : 1;
-      box.scrollTop += event.deltaY * unit;
-    },
-    { passive: false },
-  );
+  const wheel = (event: WheelEvent) => {
+    if (
+      event.ctrlKey ||
+      !badge ||
+      !(event.target instanceof Node) ||
+      !(badge.contains(event.target) || box.contains(event.target))
+    )
+      return;
+    // A trackpad gesture can start before the hover delay or Git response.
+    // Start the preview immediately and apply that gesture after layout.
+    if (!box.isConnected) {
+      clearTimeout(timer);
+      void show(badge);
+    }
+    if (!box.isConnected) return;
+    const loaded = box.querySelector("pre");
+    if (loaded && box.scrollHeight <= box.clientHeight) return;
+    event.preventDefault();
+    const unit =
+      event.deltaMode === WheelEvent.DOM_DELTA_LINE
+        ? parseFloat(getComputedStyle(box).lineHeight)
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+          ? box.clientHeight
+          : 1;
+    const delta = event.deltaY * unit;
+    if (loaded) box.scrollTop += delta;
+    else queuedScroll = Math.max(0, queuedScroll + delta);
+  };
+  root.addEventListener("wheel", wheel, { passive: false });
+  box.addEventListener("wheel", wheel, { passive: false });
   root.addEventListener("pointerover", enter);
   root.addEventListener("focusin", enter);
   root.addEventListener("pointerout", (e) => {

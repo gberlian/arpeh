@@ -98,13 +98,13 @@ export function withCommits(
   return rows.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 
-type Props = Pick<Parameters<typeof WhatChanged>[0], "open" | "links"> & {
+type Props = Pick<Parameters<typeof WhatChanged>[0], "links"> & {
   ray: string;
   project: string;
   replies: Change[];
   state: ReturnType<ReturnType<typeof pageHistory>["read"]>;
 };
-export function History({ ray, project, replies, state, open, links }: Props) {
+export function History({ ray, project, replies, state, links }: Props) {
   const changes = withCommits(
     ray,
     project,
@@ -115,7 +115,7 @@ export function History({ ray, project, replies, state, open, links }: Props) {
     <section class="project-changed project-history">
       {state?.url ? <h2>{project ? "What changed" : "Commits"}</h2> : null}
       {changes.length
-        ? WhatChanged({ changes, open, links, all: true, history: true })
+        ? WhatChanged({ changes, links, all: true, history: true })
         : null}
       {state?.error ? <p role="alert">{state.error}</p> : null}
       {state?.url && !state.error && !changes.length ? (

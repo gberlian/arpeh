@@ -14770,12 +14770,11 @@ export async function mountWorkspaceLegacy({
       tree?.paint();
     } catch {}
   }
-  const openChanges = new Set(),
-    CARD_NOTES = {
-      added: "Requirement added",
-      edited: "Wording changed",
-      check: "Check changed",
-    };
+  const CARD_NOTES = {
+    added: "Requirement added",
+    edited: "Wording changed",
+    check: "Check changed",
+  };
   /** The name of a project where several stand together. */
   const namedIn = (project) => (id) =>
     project
@@ -14816,7 +14815,6 @@ export async function mountWorkspaceLegacy({
       project: project?.id || "",
       replies: project ? changesOf(project) : [],
       state,
-      open: openChanges,
       links: producedNode,
     });
   }
@@ -15031,16 +15029,6 @@ export async function mountWorkspaceLegacy({
       subtree: true,
     });
     measure();
-    root?.addEventListener(
-      "toggle",
-      (e) => {
-        const id = e.target.dataset?.changeMore;
-        if (!id) return;
-        if (e.target.open) openChanges.add(id);
-        else openChanges.delete(id);
-      },
-      true,
-    );
     root?.addEventListener("click", (e) => {
       const list = e.target.closest?.("[data-open-list]"),
         commit = e.target.closest?.(
@@ -15247,7 +15235,6 @@ export async function mountWorkspaceLegacy({
       historyState,
       workingChats(workspaceView ? null : project).map((chat) => chat.working),
       keptReplies.get((workspaceView ? RAY : project?.id) + ":")?.replies,
-      [...openChanges],
       // The times on the page go on.
       Math.floor(Date.now() / 60000),
       deliveryData ? pageLists(workspaceView ? null : project) : 0,
@@ -18982,7 +18969,6 @@ export async function mountWorkspaceLegacy({
           : WhatChanged({
               all: true,
               changes: changesOf(project, project ? selectedCard : ""),
-              open: openChanges,
               links: producedNode,
             })}
       </div>,

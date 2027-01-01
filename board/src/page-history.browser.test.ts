@@ -54,6 +54,7 @@ test("one column on desktop and phone, workspace log and project log never mixed
         })
       ).ok,
     ).toBe(true);
+    const files = Array.from({ length: 7 }, (_, i) => `tray-${i}.txt`);
     for (const [folder, subject, word] of [
       [team, "Batch 50", "Bread"],
       [dir, "Repair the oven", "Rolls"],
@@ -63,7 +64,8 @@ test("one column on desktop and phone, workspace log and project log never mixed
         word + " at 140 degrees\n" + "line\n".repeat(100),
       );
       appendFileSync(folder + "/other.txt", "Only in the other file\n");
-      git(folder, "add", "-f", "oven [1].txt", "other.txt");
+      for (const file of files) appendFileSync(folder + "/" + file, word);
+      git(folder, "add", "-f", "oven [1].txt", "other.txt", ...files);
       git(folder, "commit", "-qm", subject);
     }
     const p = await browser.newPage();
@@ -150,11 +152,15 @@ test("one column on desktop and phone, workspace log and project log never mixed
         expect(
           await p.$$eval(
             ".project-history .change-row:first-child [data-history-file]",
-            (a) => a.map((x) => x.textContent),
+            (a) =>
+              a.filter((x) => x.checkVisibility()).map((x) => x.textContent),
           ),
-        ).toEqual(["other.txt", "oven [1].txt"]);
+        ).toEqual(["other.txt", "oven [1].txt", ...files]);
         const word = ws ? "Bread" : "Rolls";
         await p.hover(badge);
+        const top = () => p.$eval(badge, (e) => e.getBoundingClientRect().top);
+        const before = await top();
+        await p.mouse.wheel({ deltaY: 95 });
         await p.waitForSelector(".history-preview .added", { visible: true });
         const diff = await p.$eval(".history-preview", (e) => e.textContent);
         expect(diff).toContain("+" + word + " at 140 degrees");
@@ -163,11 +169,13 @@ test("one column on desktop and phone, workspace log and project log never mixed
           await p.screenshot({
             path: `${process.env.SHOT_DIR}/${name}-diff.png`,
           });
-        const top = () => p.$eval(badge, (e) => e.getBoundingClientRect().top);
-        const before = await top();
+        expect(await top()).toBe(before);
+        expect(
+          await p.$eval(".history-preview", (e) => e.scrollTop),
+        ).toBeGreaterThan(0);
         await p.mouse.wheel({ deltaY: 140 });
         await p.waitForFunction(
-          () => document.querySelector(".history-preview")!.scrollTop > 0,
+          () => document.querySelector(".history-preview")!.scrollTop > 95,
         );
         expect(await top()).toBe(before);
         const scroll = await p.$eval(".history-preview", (e) => e.scrollTop);

@@ -50,7 +50,7 @@ A requirement has a short name of two to four words, which the tree shows. Its p
 
 Each item has one page without tabs. Sections and links appear only when there is something in them.
 
-A workspace shows **Vision** and **Purpose**, then commits from the workspace repository, not activity from its projects. A project's **Objective** and **Purpose** precede its own commits and recent changes. Both pages have one scrolling column, including on a phone. **Older commits** continues the same list. Selecting a commit opens its diff over the page. The file badges under it preview that file’s changes on hover or keyboard focus. Click or tap a badge for the file diff. Select an underlined time to open the activity behind a change.
+A workspace shows **Vision** and **Purpose**, then commits from the workspace repository, not activity from its projects. A project's **Objective** and **Purpose** precede its own commits and recent changes. Both pages have one scrolling column, including on a phone. **Older commits** continues the same list. Selecting a commit opens its diff over the page. The file badges under it preview that file’s changes on hover or keyboard focus. Scroll over the badge or the preview, even while the patch loads. Click or tap a badge for the file diff. Select an underlined time to open the activity behind a change.
 
 **⋯** beside the workspace name opens the workspace's decisions, documents, running work, projects and tools. **⋯** beside the project name opens the project’s branch cards, running work, counts, repository, services and files. Branches also open directly from the tree.
 
@@ -118,7 +118,7 @@ Who is working and what changed:
 
 ![[../../board/src/harness/project-chats.ts#projectReplies]]
 
-In addition to Git history, What changed shows up to 40 recent replies that brought commits or have actions under them in the chat, never the message text. A row shows three commit messages and six links and folds the rest:
+In addition to Git history, What changed shows up to 40 recent replies that brought commits or have actions under them in the chat, never the message text. Each row shows all its commits, file badges and actions inline:
 
 ![[../../board/src/client/overview-parts.tsx#changeRow]]
 

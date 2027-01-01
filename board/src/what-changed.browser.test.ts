@@ -4,8 +4,8 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { withTeam } from "./shared-chat-fixture.ts";
 
-// Owner 27 Dec: What changed lists only replies that did something. A long one folds, so it never hides the others.
-test("What changed folds a long reply and includes each commit once in one scrolling column", async () => {
+// Owner 27 Dec: What changed lists only replies that did something.
+test("What changed shows every action inline and includes each commit once in one scrolling column", async () => {
   await withTeam(async ({ owner, browser, project, post, board, claude }) => {
     await post("/chats/" + project + "/model", {
       model: claude,
@@ -124,13 +124,13 @@ test("What changed folds a long reply and includes each commit once in one scrol
       ],
     });
 
-    const cards = Array.from({ length: 9 }, () => randomUUID());
+    const cards = Array.from({ length: 21 }, () => randomUUID());
     for (const [n, id] of cards.entries())
       await post("/projects/" + project + "/tasks", {
         id,
         text: "Shelf " + (n + 1) + " holds 20 kg",
       });
-    const big = reply(
+    reply(
       3,
       "All shelves hold.",
       [1, 2, 3, 4, 5, 6].map((n) => commit("Fix shelf " + n)),
@@ -165,26 +165,14 @@ test("What changed folds a long reply and includes each commit once in one scrol
     // The page itself holds all six replies and also the initial commit.
     expect(listed.rows.length).toBe(6);
     expect(listed.rows[0]).toEqual({
-      commits: ["Fix shelf 1", "Fix shelf 2", "Fix shelf 3"],
-      actions: 6,
-      folds: ["3 more commits", "3 more actions"],
+      commits: [1, 2, 3, 4, 5, 6].map((n) => "Fix shelf " + n),
+      actions: 21,
+      folds: [],
       inSight: true,
     });
     // How many rows fit depends on the fonts of the computer, so only their order is fixed.
     expect(listed.rows[1]).toMatchObject({ commits: ["Paint the shelf"] });
 
-    await page.click("[data-change-more$=actions] summary");
-    await page.waitForFunction(
-      (id) =>
-        [
-          ...document.querySelectorAll(
-            "[data-change=" + JSON.stringify(id) + "] .turn-produced a",
-          ),
-        ].every((e) => e.checkVisibility()),
-      {},
-      big,
-    );
-    expect((await look("#rpm")).rows[0]!.actions).toBe(9);
     await page.setViewport({ width: 1440, height: 900 });
     await open();
     const layout = await page.evaluate(() => {
@@ -242,7 +230,7 @@ test("What changed folds a long reply and includes each commit once in one scrol
       await page.locator('.branch-head [data-open-list="changed"]').click();
       await page.waitForSelector("#list-window .change-row", { visible: true });
       expect(await page.$eval("#list-window h2", (e) => e.textContent)).toMatch(
-        /^What changed · Shelf \d holds 20 kg$/,
+        /^What changed · Shelf \d+ holds 20 kg$/,
       );
       if (process.env.SHOT_DIR)
         await page.screenshot({

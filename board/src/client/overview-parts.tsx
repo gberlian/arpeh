@@ -209,27 +209,8 @@ export function WorkingNow({ work }: { work: Work[] }) {
   );
 }
 
-const COMMITS = 3,
-  ACTIONS = 6;
-/** How many stand in the row itself; a single one is never folded away. */
-const fitting = (all: unknown[], limit: number) =>
-  all.length <= limit + 1 ? all.length : limit;
-/** The rest of a long row, one click away; it stays open when the page is drawn again. */
-function folded(
-  id: string,
-  label: string,
-  open: Set<string>,
-  rest: Drawn | Drawn[],
-) {
-  return (
-    <details data-change-more={id} open={open.has(id)}>
-      <summary>{label}</summary>
-      {rest}
-    </details>
-  );
-}
 /** Keep the filename easy to scan, and disambiguate siblings with the same name. */
-function commitLine(one: Change["commits"][number], open: Set<string>) {
+function commitLine(one: Change["commits"][number]) {
   const files = one.files || [];
   const names = new Map<string, number>();
   const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -246,26 +227,13 @@ function commitLine(one: Change["commits"][number], open: Set<string>) {
       {names.get(name(path)) === 1 ? name(path) : path}
     </a>
   );
-  const visible = fitting(files, 6);
   return (
     <div key={one.hash} class="history-commit">
       <a class="change-commit" data-change-commit={one.hash} href={one.href}>
         {one.subject}
       </a>
       {files.length ? (
-        <div class="history-files">
-          {files.slice(0, visible).map(badge)}
-          {files.length > visible
-            ? folded(
-                one.hash + ":files",
-                files.length - visible + " more files",
-                open,
-                <div class="history-files">
-                  {files.slice(visible).map(badge)}
-                </div>,
-              )
-            : null}
-        </div>
+        <div class="history-files">{files.map(badge)}</div>
       ) : null}
     </div>
   );
@@ -288,12 +256,8 @@ function historyTime(date: Date) {
   });
 }
 
-function changeRow(change: Change, open: Set<string>, links: Links) {
+function changeRow(change: Change, links: Links) {
   const { turn, commits, items } = change,
-    messages = fitting(commits, COMMITS),
-    actions = fitting(items, ACTIONS),
-    rest = items.slice(actions),
-    line = (one: Change["commits"][number]) => commitLine(one, open),
     date = new Date(change.at),
     stamp = (
       <time
@@ -313,25 +277,8 @@ function changeRow(change: Change, open: Set<string>, links: Links) {
       <div class="change-what">
         {change.project ? <strong>{change.project}</strong> : null}
         {change.note ? <small>{change.note}</small> : null}
-        {commits.slice(0, messages).map(line)}
-        {commits.length > messages
-          ? folded(
-              turn,
-              commits.length - messages + " more commits",
-              open,
-              commits.slice(messages).map(line),
-            )
-          : null}
-        {items.length ? links(items.slice(0, actions)) : null}
-        {rest.length
-          ? folded(
-              turn + ":actions",
-              rest.reduce((sum, item) => sum + (item.count ?? 1), 0) +
-                " more actions",
-              open,
-              links(rest),
-            )
-          : null}
+        {commits.map(commitLine)}
+        {items.length ? links(items) : null}
       </div>
       {turn ? (
         <a
@@ -353,13 +300,11 @@ function changeRow(change: Change, open: Set<string>, links: Links) {
 const NEWEST = 4;
 export function WhatChanged({
   changes,
-  open,
   links,
   all = false,
   history = false,
 }: {
   changes: Change[];
-  open: Set<string>;
   links: Links;
   all?: boolean;
   history?: boolean;
@@ -368,14 +313,14 @@ export function WhatChanged({
   if (history)
     return (
       <div data-overview="changed">
-        {changes.map((change) => changeRow(change, open, links))}
+        {changes.map((change) => changeRow(change, links))}
       </div>
     );
   const shown = all ? changes : changes.slice(0, NEWEST);
   return part(
     "changed",
     "What changed",
-    shown.map((change) => changeRow(change, open, links)),
+    shown.map((change) => changeRow(change, links)),
     "changed",
     false,
     shown.length < changes.length,
