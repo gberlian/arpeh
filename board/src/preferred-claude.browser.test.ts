@@ -197,14 +197,16 @@ test(
         for (const width of [1420, 390]) {
           await page.setViewport({ width, height: 820 });
           const key = "#turn-" + t.id;
-          await page.waitForSelector(key + " [data-model-switched]", {
+          await page.waitForSelector(key + " button[data-chat-turn]", {
             visible: true,
           });
+          expect(await page.$$(key + " [data-model-switched]")).toHaveLength(0);
           const text = await page.$eval(
             key,
             (e) => (e as HTMLElement).innerText,
           );
-          expect(text).toContain("same model");
+          expect(text).toContain(opus);
+          expect(text).not.toContain("Switched subscriptions");
           expect(text).not.toMatch(
             /Switched to |is out of quota|claude-backup|affinity/,
           );

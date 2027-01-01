@@ -772,7 +772,7 @@ The board sends Responses requests itself. Its own ChatGPT plan uses the public 
 
 ![[../../board/src/harness/chatgpt-account.ts#renew]]
 
-A delegated request confirms the requested model, not a promise about which model will answer. Chat and Turn details show the actual model, connection and reason for switching. Archived CLI turns keep their original labels.
+A delegated request confirms the requested model, not a promise about which model will answer. Chat shows the actual model and connection. Turn details explains why a switch happened. Archived CLI turns keep their original labels.
 
 ## Interrupted ChatGPT answers
 
@@ -1475,8 +1475,8 @@ A host can restrict the pool in its private `subscriptions/routing.json`: `{"*":
 
 When a provider reports that the quota is used up, only the unanswered model call is repeated, never a finished tool:
 
-1. Another subscription with the same model.
-2. The newest model of the nearest size that has quota, from the same provider. Chat and Turn details distinguish a subscription change from a model change. They count connections blocked by quota for the requested model, not distinct subscriptions: a relay may share accounts with other connections. The next request starts on the chat's own model again.
+1. Another subscription with the same model. Chat does not announce this quota switch; the reason is in Turn details.
+2. The newest model of the nearest size that has quota, from the same provider. Chat and Turn details announce the model change. The explanation counts connections blocked by quota for the requested model, not distinct subscriptions: a relay may share accounts with other connections. The next request starts on the chat's own model again.
 3. A limit that ends within two minutes is waited out inside the turn.
 4. Otherwise the turn leaves the chat and goes back to its place in the queue. Messages on the same model wait with it; messages on other models start.
 

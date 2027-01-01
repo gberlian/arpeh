@@ -10493,11 +10493,11 @@ export async function mountWorkspaceLegacy({
     const canResume = !blocked && !turn.continued;
     const direct =
       turn.auth === "chatgpt-plan" || turn.transport === "Custom URL";
+    const switchReason = turn.switchReason || "";
     const switchNotice =
       turn.switched ||
-      /Subscription changed|Resumed requested model/.test(
-        turn.switchReason || "",
-      );
+      (!/quota reached/.test(switchReason) &&
+        /Subscription changed|Resumed requested model/.test(switchReason));
     const starts = turn.events.filter(
       (event) =>
         event.kind === "start" &&
