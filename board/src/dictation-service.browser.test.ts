@@ -26,9 +26,24 @@ test("dictation keeps every word through faults, falls back to the browser and n
         claude,
         restart,
       }) => {
+        // Chats are only in branches, so the message box is on a requirement's page.
+        const card = crypto.randomUUID();
         expect(
           (
-            await post("/chats/" + project + "/model", {
+            await post("/projects/" + project + "/tasks", {
+              id: card,
+              text: "The oven reaches 200 degrees",
+            })
+          ).ok,
+        ).toBe(true);
+        const chat = (
+          await (
+            await post("/projects/" + project + "/topics", { card })
+          ).json()
+        ).id as string;
+        expect(
+          (
+            await post("/chats/" + chat + "/model", {
               model: claude,
               effort: "high",
             })
@@ -103,9 +118,10 @@ test("dictation keeps every word through faults, falls back to the browser and n
           const known = page.waitForResponse((r) =>
             r.url().endsWith("/api/board/dictation"),
           );
-          await page.goto(site + "/board/p/team?project=" + project, {
-            waitUntil: "load",
-          });
+          await page.goto(
+            site + "/board/p/team?project=" + project + "&card=" + card,
+            { waitUntil: "load" },
+          );
           await known;
           await page.waitForSelector(
             "#parallel-model[data-chat]:not(:disabled)",
@@ -317,7 +333,7 @@ test("dictation keeps every word through faults, falls back to the browser and n
         await page.keyboard.press("Tab");
         await page.locator("#chat-send").click();
         await speaking;
-        const turns = path.join(board, "harness/chats", project, "turns");
+        const turns = path.join(board, "harness/chats", chat, "turns");
         const sent = () =>
           existsSync(turns)
             ? readdirSync(turns)
@@ -416,6 +432,18 @@ test("dictation keeps every word through faults, falls back to the browser and n
         await says("[data-speech-state]", "browser's own recognition");
         expect(existsSync(saved)).toBe(false);
         console.log("key in settings: ok");
+
+        // Without a speech service the browser recognises the words, and the line says so.
+        await load(page, owner);
+        await clear(page);
+        await start(page);
+        expect(await status(page)).toMatch(
+          /^Listening · .+ · browser recognition$/,
+        );
+        await browserSays("no service here");
+        expect(await value(page)).toBe("no service here");
+        await stop(page);
+        console.log("no speech service: ok");
         expect(errors).toEqual([]);
       },
       {

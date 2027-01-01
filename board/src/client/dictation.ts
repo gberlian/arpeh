@@ -182,9 +182,9 @@ export function createDictation(
         ? "Listening"
         : "Listening · " +
           language().name +
-          (state.set
-            ? " · browser recognition, the speech service is not available"
-            : "")) + (aside ? " · " + aside : ""),
+          " · browser recognition" +
+          (state.set ? ", the speech service is not available" : "")) +
+        (aside ? " · " + aside : ""),
     );
   }
   function waitForWords(now: Session) {

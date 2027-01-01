@@ -85,7 +85,9 @@ export function mountPersonalScreen(o: {
         "This browser recognises your words, in " +
         browser[1] +
         "." +
-        (browser[2] ? " The speech service is not available." : "");
+        (browser[2]?.includes("not available")
+          ? " The speech service is not available."
+          : "");
     if (mode === "listening" && aside && !failed)
       note = [note, aside + "."].filter(Boolean).join(" ");
     const why = line.split("press to interrupt · ")[1];

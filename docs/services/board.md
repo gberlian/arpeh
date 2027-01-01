@@ -1862,7 +1862,7 @@ The board passes the audio to Fish Audio through the voice-jsx-ai package. A rec
 
 ![[../../board/src/dictation-routes.ts#finish]]
 
-The browser's own recognition takes over without a key, when Fish Audio refuses, when the key may not read the balance, when `speech.json` has `dictation: false`, or when the account has no more than the reserve left for the bots that share it.
+The browser's own recognition takes over without a key, when Fish Audio refuses, when the key may not read the balance, when `speech.json` has `dictation: false`, or when the account has no more than the reserve left for the bots that share it. The line under the field then says browser recognition, and the words already dictated stay.
 
 ![[../../board/src/dictation-routes.ts#creditOf]]
 
