@@ -8481,6 +8481,31 @@ export async function mountWorkspaceLegacy({
     openSubscriptionWindow();
   };
   const agentMenuTrigger = document.getElementById("agent-menu-trigger");
+  const agentActions = document.getElementById("agent-menu");
+  // On the workspace the existing header ellipsis expands the actions in
+  // the page, instead of adding a second menu alongside the commit log.
+  function syncWorkspaceMenu() {
+    if (
+      !agentMenuTrigger ||
+      workspaceView === agentMenuTrigger.classList.contains("workspace-lists")
+    )
+      return;
+    rowMenu.close(agentMenuTrigger);
+    agentMenuTrigger.classList.toggle("row-menu", !workspaceView);
+    agentMenuTrigger.classList.toggle("workspace-lists", workspaceView);
+    agentMenuTrigger.classList.toggle("page-tools", workspaceView);
+    const summary = agentMenuTrigger.querySelector("summary");
+    summary.title = workspaceView
+      ? "Decisions, documents, projects and repository"
+      : "Agent options";
+    summary.setAttribute("aria-label", summary.title);
+    if (workspaceView)
+      summary.setAttribute("aria-controls", "workspace-contents");
+    else {
+      summary.removeAttribute("aria-controls");
+      agentMenuTrigger.append(agentActions);
+    }
+  }
   const composerStates = new Map();
   // Owner 10 Dec: the message box is as tall as its text, also when the text is put back after switching project or chat.
   let grownText = null;
@@ -9740,7 +9765,8 @@ export async function mountWorkspaceLegacy({
         "no-chat",
         ONE_CHAT && !activeChat && !branchOpen(),
       );
-      agentMenuTrigger.hidden = !activeChatData && !paneFits("skills");
+      agentMenuTrigger.hidden =
+        !workspaceView && !activeChatData && !paneFits("skills");
     }
     resetProjectChat.hidden = !activeChatData?.projectId || !P?.editEnabled;
     resetProjectChat.disabled = !!(
@@ -9898,7 +9924,7 @@ export async function mountWorkspaceLegacy({
     const kept = id && !access ? held(thisChatUrl(id)) : null;
     activeChatData = kept ? withSentMessage(kept, id) : null;
     drawAgentState(activeChatData);
-    if (!TASK_BOARD) rowMenu.close(agentMenuTrigger);
+    if (!TASK_BOARD && !workspaceView) rowMenu.close(agentMenuTrigger);
     chatSignature = "";
     parallelRequest++;
     chatPicker.value = id;
@@ -11196,7 +11222,7 @@ export async function mountWorkspaceLegacy({
   }
   // Display only: never replace the shared chat, its busy turn, or its navigation targets.
   phoneLayout.addEventListener("change", () => {
-    rowMenu.close(agentMenuTrigger);
+    if (!workspaceView) rowMenu.close(agentMenuTrigger);
     if (!TASK_BOARD && activeChatData) drawParallelChat(activeChatData);
   });
   function chatAudience(data) {
@@ -12705,7 +12731,7 @@ export async function mountWorkspaceLegacy({
       };
   }
   contextButton.onclick = async () => {
-    if (!TASK_BOARD) rowMenu.close(agentMenuTrigger);
+    if (!TASK_BOARD && !workspaceView) rowMenu.close(agentMenuTrigger);
     let id;
     try {
       id = await contextChatId();
@@ -12873,7 +12899,7 @@ export async function mountWorkspaceLegacy({
     const id = activeChat,
       state = composerState(id);
     if (!id || !activeChatData?.projectId || resetProjectChat.disabled) return;
-    if (!TASK_BOARD) rowMenu.close(agentMenuTrigger);
+    if (!TASK_BOARD && !workspaceView) rowMenu.close(agentMenuTrigger);
     if (
       !confirm(
         "Reset this conversation? The project expectations and delivered artifacts stay.",
@@ -15013,13 +15039,14 @@ export async function mountWorkspaceLegacy({
       }
     });
   }
-  rpm.addEventListener(
-    "toggle",
-    (event) => {
-      if (event.target.matches?.(".workspace-lists")) renderDeliveryBoard();
-    },
-    true,
-  );
+  agentMenuTrigger?.addEventListener("toggle", () => {
+    if (!workspaceView) return;
+    renderDeliveryBoard();
+    if (agentMenuTrigger.open)
+      rpm
+        .querySelector(".workspace-contents")
+        ?.scrollIntoView({ block: "nearest" });
+  });
   rpm.addEventListener("click", (event) => {
     if (event.target.closest?.("[data-more-history]")) historyFeed.more();
   });
@@ -15117,10 +15144,8 @@ export async function mountWorkspaceLegacy({
     );
     if (project && !workspaceView) void loadReplies(project.id);
     keepNeeds();
-    const listsOpen =
-      workspaceView &&
-      rpm.querySelector(".ws-board")?.dataset.ray === RAY &&
-      !!rpm.querySelector(".workspace-lists[open]");
+    syncWorkspaceMenu();
+    const listsOpen = workspaceView && agentMenuTrigger.open;
     if (listsOpen && project) void loadReplies("all");
     const records = listsOpen ? workspaceRecords(projects) : null;
     const signature = JSON.stringify([
@@ -15165,17 +15190,16 @@ export async function mountWorkspaceLegacy({
           <p class="delivery-error" role="alert">
             {String(deliveryError || "")}
           </p>
-          <details class="workspace-lists page-tools" open={listsOpen}>
-            <summary title="Decisions, documents, projects and repository">
-              Workspace tools
-            </summary>
-            <div class="workspace-contents">
-              {records ? pageFacts(null) : null}
-              {records ? WorkspaceRecords(records) : null}
-              {records ? workingNode(null) : null}
-              {records ? workspaceGridNode(projects) : null}
-            </div>
-          </details>
+          <div
+            class="workspace-contents"
+            id="workspace-contents"
+            hidden={!listsOpen}
+          >
+            {records ? pageFacts(null) : null}
+            {records ? WorkspaceRecords(records) : null}
+            {records ? workingNode(null) : null}
+            {records ? workspaceGridNode(projects) : null}
+          </div>
           {changedNode(null, historyState)}
         </section>,
         grid,
@@ -15183,7 +15207,7 @@ export async function mountWorkspaceLegacy({
       if (rpm.querySelector(".ws-board")?.dataset.ray === RAY)
         for (const selector of [
           ".delivery-error",
-          ...(rpm.querySelector(".workspace-contents:empty") || !records
+          ...(rpm.querySelector(".workspace-contents[hidden]") || !records
             ? [".workspace-contents"]
             : []),
           ".page-facts",
@@ -15194,6 +15218,8 @@ export async function mountWorkspaceLegacy({
         ])
           swapPart(grid, selector);
       else rpm.replaceChildren(...grid.childNodes);
+      const contents = rpm.querySelector(".workspace-contents");
+      if (agentActions.parentNode !== contents) contents.prepend(agentActions);
       if (!panel.hidden) markOpenRecord();
       return;
     }
@@ -15635,8 +15661,10 @@ export async function mountWorkspaceLegacy({
           ? "replaceState"
           : "pushState"
       ]({ pane }, "", placeUrl({ ...next, turn }, { topic }));
+    if (workspaceView && next.ray !== RAY) rowMenu.close(agentMenuTrigger);
     if (next.ray !== RAY) changeWorkspace(next.ray);
     workspaceView = !next.project;
+    syncWorkspaceMenu();
     selectedCard = next.project ? next.card || "" : "";
     selectedItem = next.project ? next.item || "" : "";
     if (next.project) {
@@ -18660,6 +18688,7 @@ export async function mountWorkspaceLegacy({
       task = openTask();
     detailTabs.hidden = !!deliveryData && !project && !workspaceView;
     sidebarProjectHeading.hidden = false;
+    syncWorkspaceMenu();
     const title = document.getElementById("sidebar-project-title"),
       cardTitle = document.getElementById("sidebar-card-title");
     title.textContent = workspaceView ? "" : project?.title || "";
@@ -18691,7 +18720,10 @@ export async function mountWorkspaceLegacy({
       !project || !workspaceView || !P?.editEnabled || !listFits("decisions");
     newNote.hidden = newDecision.hidden;
     agentMenuTrigger.hidden =
-      !activeChatData && openSkills.hidden && newDecision.hidden;
+      !workspaceView &&
+      !activeChatData &&
+      openSkills.hidden &&
+      newDecision.hidden;
     // A requirement is one page: beside its chat there is nothing to choose between.
     if (tabs.filter((button) => !button.hidden).length < 2)
       detailTabs.hidden = true;

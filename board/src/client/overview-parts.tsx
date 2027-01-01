@@ -271,6 +271,23 @@ function commitLine(one: Change["commits"][number], open: Set<string>) {
   );
 }
 
+function historyTime(date: Date) {
+  const minutes = Math.floor((Date.now() - date.getTime()) / 60000);
+  if (minutes >= 0 && minutes < 60)
+    return minutes ? minutes + " min ago" : "just now";
+  if (minutes >= 60 && minutes < 1440)
+    return Math.floor(minutes / 60) + " hr ago";
+  return date.toLocaleString(undefined, {
+    day: "numeric",
+    month: "short",
+    ...(date.getFullYear() !== new Date().getFullYear()
+      ? { year: "numeric" }
+      : {}),
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 function changeRow(change: Change, open: Set<string>, links: Links) {
   const { turn, commits, items } = change,
     messages = fitting(commits, COMMITS),
@@ -279,16 +296,12 @@ function changeRow(change: Change, open: Set<string>, links: Links) {
     line = (one: Change["commits"][number]) => commitLine(one, open),
     date = new Date(change.at),
     stamp = (
-      <time class="commit-time" dateTime={change.at}>
-        {date.toLocaleString(undefined, {
-          day: "numeric",
-          month: "short",
-          ...(date.getFullYear() !== new Date().getFullYear()
-            ? { year: "numeric" }
-            : {}),
-          hour: "2-digit",
-          minute: "2-digit",
-        })}
+      <time
+        class="commit-time"
+        dateTime={change.at}
+        title={date.toLocaleString()}
+      >
+        {historyTime(date)}
       </time>
     );
   return (

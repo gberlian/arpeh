@@ -25,7 +25,17 @@ test("one column on desktop and phone, workspace log and project log never mixed
           "user.email=t@example.test",
           ...args,
         ],
-        { encoding: "utf8" },
+        {
+          encoding: "utf8",
+          env: args.includes("Batch 50")
+            ? {
+                ...process.env,
+                GIT_COMMITTER_DATE: new Date(
+                  Date.now() - 3700000,
+                ).toISOString(),
+              }
+            : process.env,
+        },
       ).trim();
     appendFileSync(
       team + "/GOALS.md",
@@ -48,7 +58,10 @@ test("one column on desktop and phone, workspace log and project log never mixed
       [team, "Batch 50", "Bread"],
       [dir, "Repair the oven", "Rolls"],
     ] as const) {
-      appendFileSync(folder + "/oven [1].txt", word + " at 140 degrees\n");
+      appendFileSync(
+        folder + "/oven [1].txt",
+        word + " at 140 degrees\n" + "line\n".repeat(100),
+      );
       appendFileSync(folder + "/other.txt", "Only in the other file\n");
       git(folder, "add", "-f", "oven [1].txt", "other.txt");
       git(folder, "commit", "-qm", subject);
@@ -111,9 +124,15 @@ test("one column on desktop and phone, workspace log and project log never mixed
         expect(view.text).not.toMatch(
           /Decisions|Documents|Projects|New branch|does not work/,
         );
-        expect(
-          await p.$eval(".page-tools summary", (e) => e.textContent),
-        ).not.toBe("Lists");
+        expect(view.text).not.toMatch(/Workspace tools|\bLists\b/);
+        if (ws) expect(await p.$(".ws-board summary")).toBeNull();
+        const stamp = await p.$eval(".commit-time", (e) => [
+          e.textContent,
+          e.getAttribute("title"),
+        ]);
+        if (ws) expect(stamp[0]).toBe("1 hr ago");
+        else expect(stamp[0]).toMatch(/just now|min ago/);
+        expect(stamp[1]).toBeTruthy();
         const first = ".project-history .history-commit:first-child",
           badge = first + " [data-history-file='oven [1].txt']";
         expect(
@@ -132,6 +151,22 @@ test("one column on desktop and phone, workspace log and project log never mixed
           await p.screenshot({
             path: `${process.env.SHOT_DIR}/${name}-diff.png`,
           });
+        const top = () => p.$eval(badge, (e) => e.getBoundingClientRect().top);
+        const before = await top();
+        await p.mouse.wheel({ deltaY: 140 });
+        await p.waitForFunction(
+          () => document.querySelector(".history-preview")!.scrollTop > 0,
+        );
+        expect(await top()).toBe(before);
+        const scroll = await p.$eval(".history-preview", (e) => e.scrollTop);
+        await p.hover(".history-preview");
+        await p.mouse.wheel({ deltaY: 140 });
+        await p.waitForFunction(
+          (n) => document.querySelector(".history-preview")!.scrollTop > n,
+          {},
+          scroll,
+        );
+        expect(await top()).toBe(before);
         await p.keyboard.press("Escape");
         await p.waitForSelector(".history-preview", { hidden: true });
         await p.focus(badge);

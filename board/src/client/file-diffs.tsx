@@ -29,8 +29,7 @@ export function watchFileDiffs(root: HTMLElement) {
     box.style.left =
       Math.max(8, Math.min(rect.left, innerWidth - box.offsetWidth - 8)) + "px";
     box.style.top =
-      (below >= above ? rect.bottom + 5 : rect.top - box.offsetHeight - 5) +
-      "px";
+      (below >= above ? rect.bottom : rect.top - box.offsetHeight) + "px";
   }
   async function show(link: HTMLAnchorElement) {
     if (!link.isConnected || badge !== link) return close();
@@ -111,6 +110,30 @@ export function watchFileDiffs(root: HTMLElement) {
       leaving = window.setTimeout(close, 160);
     }
   };
+  // The pointer normally stays on the file. Do not let its wheel scroll the
+  // underlying history (and thereby dismiss the preview) even at either end.
+  root.addEventListener(
+    "wheel",
+    (event) => {
+      if (
+        event.ctrlKey ||
+        !badge ||
+        !box.isConnected ||
+        !(event.target instanceof Node && badge.contains(event.target)) ||
+        box.scrollHeight <= box.clientHeight
+      )
+        return;
+      event.preventDefault();
+      const unit =
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE
+          ? parseFloat(getComputedStyle(box).lineHeight)
+          : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+            ? box.clientHeight
+            : 1;
+      box.scrollTop += event.deltaY * unit;
+    },
+    { passive: false },
+  );
   root.addEventListener("pointerover", enter);
   root.addEventListener("focusin", enter);
   root.addEventListener("pointerout", (e) => {

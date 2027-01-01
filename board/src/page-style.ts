@@ -110,11 +110,16 @@ body:is(.docked,.docked-full) aside.panel h2 { margin-right:250px; }
 .history-preview .added { background:color-mix(in srgb,#25b66e 17%,transparent); }
 .history-preview .removed { background:color-mix(in srgb,#ea4545 16%,transparent); }
 .project-history [data-more-history] { margin-top:14px; }
-.page-tools > summary { width:fit-content; margin-left:auto; color:var(--soft); font-size:.92em; cursor:pointer; line-height:1.9; }
-.page-tools:not([open]) { float:right; margin-left:8px; }
-.page-tools[open] { margin-bottom:22px; }
-.page-tools[open] > summary { color:var(--text); }
-.page-tools .page-facts, .page-tools .project-working:not(:empty) { margin:0 0 16px; }
+.workspace-lists > summary { list-style:none; cursor:pointer; padding:0 8px; border:1px solid var(--rule); border-radius:5px; color:var(--soft); line-height:20px; }
+.workspace-lists > summary::-webkit-details-marker { display:none; }
+.workspace-lists[open] > summary { color:var(--text); border-color:var(--mute); }
+.workspace-contents:not([hidden]) { margin-bottom:22px; }
+.workspace-contents #agent-menu { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+.project-lists > summary { width:fit-content; margin-left:auto; color:var(--soft); font-size:.92em; cursor:pointer; line-height:1.9; }
+.project-lists:not([open]) { float:right; margin-left:8px; }
+.project-lists[open] { margin-bottom:22px; }
+.project-lists[open] > summary { color:var(--text); }
+:is(.project-lists,.workspace-contents) .page-facts, :is(.project-lists,.workspace-contents) .project-working:not(:empty) { margin:0 0 16px; }
 .project-lists[open] .task-inbox { margin-top:16px; }
 .workspace-contents > .overview-part { margin-top:24px; }
 /* A list stays open beside the document picked from it. */

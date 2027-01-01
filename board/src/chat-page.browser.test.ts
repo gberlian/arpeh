@@ -1437,7 +1437,7 @@ test("Repo is a tab of its own, Skills opens from the project menu and Settings 
         ),
       ).not.toBe("none");
       await openOverview(page);
-      await page.waitForSelector(".workspace-lists [data-open-list=code]");
+      await page.waitForSelector(".workspace-contents [data-open-list=code]");
       await page.evaluate(
         'document.querySelector("[data-open-list=code]").click()',
       );
