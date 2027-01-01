@@ -939,7 +939,6 @@ test("settings has tabs, and the window under the usage label lists each subscri
     if (u.endsWith("/chatgpt-plan")) {
       if (r.method() === "POST") {
         sent.push(JSON.parse(r.postData() || "{}"));
-        provider = "codex";
       }
       r.respond({
         status: 200,
@@ -954,7 +953,53 @@ test("settings has tabs, and the window under the usage label lists each subscri
       });
       return true;
     }
+    if (/\/chats\/[^/?]+(\?|$)/.test(u) && r.method() === "GET") {
+      const data = await (await fetch(u)).json();
+      r.respond({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          ...data,
+          provider,
+          auth: provider === "claude" ? "oauth" : "chatgpt-plan",
+          model: provider === "claude" ? "claude-test" : "gpt-test",
+          effort: "low",
+        }),
+      });
+      return true;
+    }
+    if (/\/model$/.test(u)) {
+      if (r.method() === "POST") {
+        const { model } = JSON.parse(r.postData() || "{}");
+        sent.push({ model });
+        provider = model.startsWith("claude") ? "claude" : "codex";
+      }
+      const model = provider === "claude" ? "claude-test" : "gpt-test",
+        efforts = ["low", "high"];
+      r.respond({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          model,
+          effort: "low",
+          provider,
+          grouped: true,
+          saved: "claude-test",
+          models: [
+            { id: "claude-test", provider: "claude", efforts },
+            { id: "gpt-test", provider: "codex", efforts },
+          ],
+        }),
+      });
+      return true;
+    }
     if (u.includes("/api/board/subscription-usage")) {
+      const order = own === "second" ? ["second", "own"] : ["own", "second"],
+        asked = (provider === "claude" ? order : ["plan"]).map((id, i) => ({
+          id,
+          provider,
+          state: i ? "next" : "answers",
+        }));
       const p = new URL(u).searchParams.get("account") === "second" ? 34 : 12;
       const w = (key: string, percent: number, ms: number) => ({
         key,
@@ -972,6 +1017,8 @@ test("settings has tabs, and the window under the usage label lists each subscri
           fiveHour: w("five_hour", p, 3600000),
           weekly: w("seven_day", p + 1, 86400000),
           windows: [],
+          provider,
+          asked,
         }),
       });
       return true;
@@ -1020,7 +1067,7 @@ test("settings has tabs, and the window under the usage label lists each subscri
           `document.querySelectorAll("#workspace-settings-dialog #workspace-subscriptions").length`,
         ),
       ).toBe(0);
-      const rows = `Array.from(document.querySelectorAll("#workspace-subscriptions input[name=workspace-subscription]"), i => i.value + (i.checked ? "*" : "")).join(" ")`;
+      const rows = `Array.from(document.querySelectorAll("#workspace-subscriptions [data-subscription]"), e => e.dataset.subscription + (e.dataset.state === "answers" ? "*" : "")).join(" ")`;
       await page.waitForFunction(
         rows + ` === "claude:own* claude:second chatgpt"`,
         { timeout: 15000 },
@@ -1030,29 +1077,31 @@ test("settings has tabs, and the window under the usage label lists each subscri
           `document.getElementById("workspace-subscriptions").textContent`,
         ),
       ).toContain("gpt@example.test" + "ChatGPT");
+      const use = {
+        action: "use",
+        provider: "claude",
+        account: "second",
+        workspace: RAY,
+      };
+      await page.waitForSelector(
+        '[data-ask-first="claude:second"]:not([disabled])',
+      );
       await page.evaluate(
-        `document.querySelector('#workspace-subscriptions input[value="claude:second"]').click()`,
+        `document.querySelector('[data-ask-first="claude:second"]').click()`,
       );
       await page.waitForFunction(
-        rows + ` === "claude:own claude:second* chatgpt"`,
+        rows + ` === "claude:second* claude:own chatgpt"`,
         { timeout: 8000 },
       );
-      expect(sent).toEqual([
-        {
-          action: "use",
-          provider: "claude",
-          account: "second",
-          workspace: RAY,
-        },
-      ]);
-      await page.evaluate(
-        `document.querySelector('#workspace-subscriptions input[value="chatgpt"]').click()`,
-      );
+      expect(sent).toEqual([use]);
+      // Owner 1 Jan: only the model chosen for this chat moves it to GPT.
+      await page.waitForSelector("#subscription-model:not([disabled])");
+      await page.select("#subscription-model", "gpt-test");
       await page.waitForFunction(
-        rows + ` === "claude:own claude:second chatgpt*"`,
+        rows + ` === "chatgpt* claude:own claude:second"`,
         { timeout: 8000 },
       );
-      expect(sent[1]).toEqual({ action: "direct" });
+      expect(sent).toEqual([use, { model: "gpt-test" }]);
       const tabText = `document.getElementById("workspace-subscriptions").textContent`;
       await page.waitForFunction(
         tabText +
@@ -1224,17 +1273,24 @@ test("switches subscription in place and keeps the draft and explicit thinking c
       return true;
     }
     if (/\/model$/.test(u)) {
-      const model = provider === "claude" ? "claude-test" : "gpt-test";
       if (r.method() === "POST") {
-        ({ effort } = JSON.parse(r.postData()));
-        await json(r, { model, effort });
-      } else
+        const body = JSON.parse(r.postData());
+        effort = body.effort;
+        provider = body.model.startsWith("claude") ? "claude" : "codex";
+        await json(r, { model: body.model, effort });
+      } else {
+        const efforts = ["low", "medium", "high"];
         await json(r, {
           provider,
           auth: provider === "claude" ? "oauth" : "chatgpt-plan",
-          saved: model,
-          models: [{ id: model, provider, efforts: ["low", "medium", "high"] }],
+          grouped: true,
+          saved: "gpt-test",
+          models: [
+            { id: "claude-test", provider: "claude", efforts },
+            { id: "gpt-test", provider: "codex", efforts },
+          ],
         });
+      }
       return true;
     }
     return false;
@@ -1252,9 +1308,9 @@ test("switches subscription in place and keeps the draft and explicit thinking c
       await page.evaluate("window.switchProbe = true");
       await openSubscriptionWindow(page);
       await page.waitForSelector(
-        '#workspace-subscriptions input[value="claude:own"]',
+        '#subscription-model:not([disabled]) option[value="claude-test"]',
       );
-      await page.click('#workspace-subscriptions input[value="claude:own"]');
+      await page.select("#subscription-model", "claude-test");
       await page.waitForFunction(
         'document.querySelector("#parallel-model").value === "claude-test"',
       );
@@ -1813,18 +1869,23 @@ test("Connect AI opens the workspace ChatGPT choice without a previous provider"
   };
   try {
     await withPage(false, async (page) => {
-      const option = '#workspace-subscriptions input[value="chatgpt"]';
-      const open = async () => {
+      const row = '#workspace-subscriptions [data-subscription="chatgpt"]';
+      const press = async (text: string) => {
         await page.evaluate(
           'document.getElementById("project-connect").click()',
         );
-        await page.waitForSelector(option, { visible: true, timeout: 5000 });
-        expect(
-          await page.$eval(option, (input: HTMLInputElement) => input.checked),
-        ).toBe(false);
-        await page.click(option);
+        const button = await page.waitForFunction(
+          (row: string, text: string) =>
+            [
+              ...document.querySelectorAll<HTMLButtonElement>(row + " button"),
+            ].find((b) => b.textContent === text && !b.disabled),
+          { timeout: 5000 },
+          row,
+          text,
+        );
+        await button.click();
       };
-      await open();
+      await press("Sign in");
       await page.waitForFunction('location.hash === "#fixture-authorization"', {
         timeout: 5000,
       });
@@ -1832,9 +1893,9 @@ test("Connect AI opens the workspace ChatGPT choice without a previous provider"
       await page.evaluate(
         'document.getElementById("subscription-window").close()',
       );
-      await open();
-      await page.waitForSelector(
-        "#workspace-subscriptions .subscription-in-use",
+      await press("Start with this");
+      await page.waitForFunction(
+        'document.getElementById("workspace-subscriptions-status").textContent.includes("answers this workspace")',
         { timeout: 5000 },
       );
       expect(actions).toEqual(["connect", "direct"]);

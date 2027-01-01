@@ -51,7 +51,7 @@ A new branch: a person pastes an address or writes what it is for into the box o
 
 A periodic review: the board collects the new messages and prompts of a project's branches → the branch that keeps the review reads them → it reports what the harness can do better.
 
-Claude tries the destination workspace’s preferred sign-in first. When it runs out of quota, other authorized Claude accounts get the same model and thinking level before the board tries a different model. GPT requests go directly through the destination workspace’s selected ChatGPT subscription or custom URL. A request the provider refuses before any work was done is asked once on another model; refused content is not. When the chosen model does not work at all, the turn goes on with the next one that answers. Chat shows which model answered and why it changed. A queued message can resume on an available subscription before the original one resets, without a manual switch.
+Each branch has its own model and effort. The board tries authorized subscriptions for that model, including matching custom URLs, without switching between Claude and GPT. If none can answer, it can try a backup model from the same provider. Chat shows what changed and why. A request refused before work starts can be tried once on another model from that provider; refused content is never retried. A queued message can resume as soon as a matching subscription has quota.
 
 ![[services/board.md]]
 

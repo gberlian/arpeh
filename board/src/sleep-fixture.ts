@@ -72,6 +72,13 @@ globalThis.fetch = Object.assign(
     if (!url.endsWith("/responses")) return new Response("{}", { status: 404 });
     const body = String(init.body);
     if (body.includes("Say nothing")) {
+      // Owner 1 Jan: the backup is another GPT model, never Claude.
+      if (JSON.parse(body).model === "gpt-6.3-sol")
+        return answer({
+          type: "message",
+          role: "assistant",
+          content: [{ type: "output_text", text: "The backup answers." }],
+        });
       later(() => pass(11, false), 500);
       return silent(init.signal);
     }

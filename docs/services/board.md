@@ -697,7 +697,13 @@ The Subscriptions window reads each signed-in subscription's 5-hour and weekly u
 
 The label (such as "5h 0% · week 100%") stands next to Context where a chat is open and in the top bar on every other page. Without a reading it says "Subscriptions". Teammates without Full access do not see it.
 
-With a chat open it shows the provider of that chat, on every other page the provider the workspace runs on. After a switch it is cleared at once and waits for the new subscription's reading:
+Each branch has its own model and effort. With a chat open the label shows the subscription that answers that chat's model, on every other page the one that answers the model chosen there. The board works it out in the order the next turn asks them:
+
+![[../../board/src/harness/turn-routing.ts#askedSubscriptions]]
+
+![[../../board/src/harness/branch-usage.ts#branchUsage]]
+
+After a change of model or subscription the label is cleared at once and waits for the new reading:
 
 ![[../../board/src/client/workspace-legacy.tsx#loadQuota]]
 
@@ -707,7 +713,7 @@ With a chat open it shows the provider of that chat, on every other page the pro
 
 ![[../../board/src/client/workspace-legacy.tsx#placeQuota]]
 
-A click opens one window: the limits of the subscription in use, then every subscription with its own 5-hour and weekly use. **+ Add subscription** signs in another one in place, **Remove** drops one.
+A click opens one window. At the top stand the model and effort of this branch, the same choice as in the message box: it alone decides between Claude and GPT. Below are the limits of the subscription that answers, then those that have this model in the order they are asked, then those of the other provider. **Ask first** changes only that order for the workspace. **+ Add subscription** signs in another one in place, **Remove** drops one.
 
 ![[../../board/src/client/workspace-legacy.tsx#openSubscriptionWindow]]
 
@@ -747,7 +753,7 @@ A restart that comes anyway ends the sign-in: the window says so and offers a ne
 
 ## Which ChatGPT account answers
 
-The destination workspace chooses the account, even when another agent sent the request or Claude ran out of quota. An explicit GPT choice pins one login. Otherwise GPT starts with the board default, then tries the other authorized accounts before changing models. A custom URL selected for GPT stays separate from the Claude selection.
+The destination workspace decides the order, even when another agent sent the request. Its chosen GPT login is asked first, otherwise the board default, then the other authorized accounts, then custom URLs that have the model. A request for a Claude model never comes here.
 
 ![[../../board/src/harness/chat-models.ts#profiles]]
 
@@ -1220,7 +1226,7 @@ A workspace can use a signed-in Claude subscription together with a custom URL t
 
 ![[../../board/src/harness/subscriptions.ts#useSubscription]]
 
-When the board's own ChatGPT connection has no quota left, a GPT turn goes on through a custom URL that has the model, unless the workspace is pinned to another subscription or not granted this one:
+When the signed-in subscriptions have no quota left, a turn goes on through a custom URL that has the model, unless the workspace is not granted it:
 
 ![[../../board/src/harness/chat-models.ts#turnProfiles]]
 
@@ -1444,7 +1450,7 @@ Partial tool calls of an interrupted response are discarded and completed steps 
 
 ## Waiting for quota
 
-A Claude sign-in selected in the subscriptions window gets the first call of each new turn, including requests sent by another agent. If it reaches its quota, the turn tries the other signed-in Claude accounts authorized for this workspace at the same model and thinking level. It stays on the working account for the rest of the turn, without changing the selection. With no workspace choice Claude prefers the last eligible account in the chat. A selected custom URL or GPT login stays exclusive for its provider. Choosing a Claude sign-in never sends prompts to an unselected custom URL.
+Owner, 1 January 2027: the board chooses the subscription for the model, never the provider. The subscription asked first in this workspace gets the first call of each new turn, including requests sent by another agent. When it reaches its quota, the turn tries every other subscription authorized for this workspace that has the same model, at the same thinking level, custom URLs last. It stays on the working one for the rest of the turn, without changing the order. With no workspace choice Claude prefers the last eligible account in the chat.
 
 A host can restrict the pool in its private `subscriptions/routing.json`: `{"*":{"codex":["own"],"claude":[]},"velenie":{"claude":["own","profile-id"]}}`. Use only profile IDs from owner Settings. With this file present, only listed board accounts are allowed. Accounts added inside a workspace stay available there and nowhere else.
 
@@ -1453,11 +1459,11 @@ A host can restrict the pool in its private `subscriptions/routing.json`: `{"*":
 When a provider reports that the quota is used up, only the unanswered model call is repeated, never a finished tool:
 
 1. Another subscription with the same model.
-2. The newest model of the nearest size that has quota, the other provider's first. Chat and Turn details distinguish a subscription change from a model change. They show how many subscriptions reached their limit, not their identities. The next request starts on the chat's own model again.
+2. The newest model of the nearest size that has quota, from the same provider. Chat and Turn details distinguish a subscription change from a model change. They show how many subscriptions reached their limit, not their identities. The next request starts on the chat's own model again.
 3. A limit that ends within two minutes is waited out inside the turn.
 4. Otherwise the turn leaves the chat and goes back to its place in the queue. Messages on the same model wait with it; messages on other models start.
 
-A model that does not work (a server error, no connection, a program that ended without an answer) is replaced in the same way, by the next model that answers. A program that broke off is asked once more first, a ChatGPT server error once more after 2 seconds; only when no other model works is ChatGPT asked again with longer waits. When none answers, the turn ends with what the chosen model said.
+A model that does not work (a server error, no connection, a program that ended without an answer) is replaced in the same way, by the next model of the same provider that answers. A program that broke off is asked once more first, a ChatGPT server error once more after 2 seconds; only when no other model works is ChatGPT asked again with longer waits. When none answers, the turn ends with what the chosen model said.
 
 ![[../../board/src/harness/turn-routing.ts#notAnswering]]
 

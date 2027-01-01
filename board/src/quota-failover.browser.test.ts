@@ -34,7 +34,7 @@ echo '{"type":"result","is_error":false,"result":"ok","structured_output":{"text
 `;
 
 test(
-  "a turn out of quota goes on with another provider, and only when nothing has quota do messages wait, with Switch model and Stop",
+  "a turn out of quota never moves to the other provider: it waits with Switch model and Stop, messages for a provider with quota go on, and held ones start by themselves",
   async () =>
     withTeam(
       async ({ owner, browser, dir, project, gpt, claude, post, restart }) => {
@@ -134,42 +134,26 @@ test(
         };
         await page.setViewport({ width: 1920, height: 800 });
 
-        // ChatGPT runs out after one finished step, with a Claude message behind it.
-        const first = await send("Do the one step, then report"),
-          behind = await send("And a question for Claude", {
-            once: true,
-            model: claude,
-          });
-        const moved = (await answered(first, "opus")).turns.find(
-          (t: any) => t.id === first,
-        );
-        expect(moved.switched).toMatchObject({
-          from: { model: gpt },
-          fromName: gpt,
-          toName: claude,
-          until: resets * 1000,
+        // ChatGPT runs out after one finished step, with a Claude message behind it. Owner 1 Jan: the first one waits
+        // for GPT and never moves to Claude; the second one does not wait with it.
+        await send("Do the one step, then report");
+        const behind = await send("And a question for Claude", {
+          once: true,
+          model: claude,
         });
-        expect(moved.model).toBe(claude);
-        expect(readFileSync(steps, "utf8")).toBe("did-the-step\n");
         expect((await answered(behind, "opus")).model).toBe(gpt);
-        await page.goto(branch, {
-          waitUntil: "domcontentloaded",
-        });
-        const line = await page
-          .waitForSelector("#turn-" + first + " [data-model-switched]", {
-            visible: true,
-          })
-          .then((el) => el!.evaluate((e) => e.textContent!));
-        expect(line).toStartWith(
-          "Switched to " +
-            claude +
-            ": a subscription for " +
-            gpt +
-            " is out of quota until ",
+        const held = await until(
+          "the GPT message waits",
+          (v) => !v.busy && v.quotaWait?.count === 1,
         );
-        console.log(line);
-        expect(await page.$$("[data-model-switched]")).toHaveLength(1);
-        await shot("switched");
+        expect(held.waiting.map((w: any) => w.model)).toEqual([gpt]);
+        expect(held.quotaWait.resetsAt).toBe(resets * 1000);
+        expect(held.turns.some((t: any) => t.switched)).toBe(false);
+        expect(readFileSync(steps, "utf8")).toBe("did-the-step\n");
+        await page.goto(branch, { waitUntil: "domcontentloaded" });
+        await page.waitForSelector("[data-quota-wait]", { visible: true });
+        expect(await page.$$("[data-model-switched]")).toHaveLength(0);
+        await shot("gpt-waits");
 
         // Nothing has quota: the chat is free, both messages wait in order and the page says until when.
         claudeOut(true);
@@ -179,27 +163,29 @@ test(
             model: claude,
           });
         const waiting = await until(
-          "both wait",
-          (v) => !v.busy && v.waiting.filter((w: any) => w.quota).length === 2,
+          "all three wait",
+          (v) => !v.busy && v.waiting.filter((w: any) => w.quota).length === 3,
         );
-        expect(waiting.waiting.map((w: any) => [w.id, w.model])).toEqual([
+        expect(
+          waiting.waiting.slice(1).map((w: any) => [w.id, w.model]),
+        ).toEqual([
           [second, gpt],
           [third, claude],
         ]);
         expect(waiting.quotaWait).toMatchObject({
           resetsAt: resets * 1000,
-          count: 2,
+          count: 3,
         });
         // The page can show the first waiting message before it hears of the second.
         await page.waitForSelector("[data-quota-wait]", { visible: true });
         const both = await page.waitForFunction(() => {
           const text =
             document.querySelector("[data-quota-wait] p")?.textContent ?? "";
-          return text.includes("2 messages") && text;
+          return text.includes("3 messages") && text;
         });
         const notice = String(await both.jsonValue());
         expect(notice).toStartWith(
-          "Waiting for quota. 2 messages wait. Next reset: ",
+          "Waiting for quota. 3 messages wait. Next reset: ",
         );
         expect(notice).toContain("switch automatically");
         console.log(notice);
@@ -262,7 +248,8 @@ test(
               "Stopped by the owner while it waited for quota.",
         );
         claudeOut(false);
-        const last = await send("Go on");
+        const forClaude = { once: true, model: claude };
+        const last = await send("Go on", forClaude);
         const end = await answered(last, "opus");
         expect(end.turns.find((t: any) => t.id === fourth)).toMatchObject({
           stopped: { by: "owner" },
@@ -275,9 +262,9 @@ test(
         expect(stopped.answer).toBeUndefined();
         await page.close();
         claudeOut(true);
-        const parked = await send("Resume me automatically");
+        const parked = await send("Resume me automatically", forClaude);
         await until("parked", (v) => !v.busy && v.quotaWait?.count === 1);
-        const next = await send("Start after the parked request");
+        const next = await send("Start after the parked request", forClaude);
         await until("both held", (v) => v.quotaWait?.count === 2);
         claudeOut(false);
         await restart();
@@ -288,17 +275,14 @@ test(
         expect(replies.map((t: any) => t.id)).toEqual([parked, next]);
         for (const reply of replies) {
           expect(reply.answer).toContain("answered by opus");
-          expect(reply.switched).toMatchObject({
-            from: { model: gpt },
-            until: resets * 1000,
-          });
+          expect(reply.switched).toBeUndefined();
         }
         expect(resumed.quotaWait).toBeUndefined();
         expect(resumed.waiting).toEqual([]);
         expect(resumed.model).toBe(gpt);
         expect(readFileSync(steps, "utf8")).toBe("did-the-step\n");
         console.log(
-          "Both held messages answered in order on Claude before the GPT reset; the branch still prefers GPT.",
+          "Both held Claude messages answered in order as soon as Claude had quota again; the branch still runs on GPT.",
         );
         expect(errors).toEqual([]);
       },

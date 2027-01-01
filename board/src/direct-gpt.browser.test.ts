@@ -51,7 +51,8 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 if [ "$model" = claude-opus-5-6 ]; then echo "\${CLAUDE_CONFIG_DIR##*/}:$model:$effort" >> "$HOME/claude-asked"; fi
-echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","unifiedWindows":{"five_hour":{"utilization":1,"status":"rejected","resetsAt":${until}}}}}'
+if [ "$model" = claude-sonnet-5-6 ]; then echo '{"type":"result","is_error":false,"result":"ok","structured_output":{"text":"Slides ready.","calls":[]}}'; exit; fi
+echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","unifiedWindows":{"seven_day_opus":{"utilization":1,"status":"rejected","resetsAt":${until}}}}}'
 echo '{"type":"result","is_error":true,"result":"usage limit reached"}'
 exit 1`,
     { mode: 0o755 },
@@ -80,47 +81,47 @@ exit 1`,
   };
 };
 test(
-  "a delegated Opus turn reports the quota switch and calls the pinned GPT subscription directly, including the step after a tool",
+  "a delegated Opus turn out of quota goes on with Sonnet and never with GPT, and a delegated GPT turn calls the workspace ChatGPT subscription directly, including the step after a tool",
   () =>
     withTeam(
       async ({ owner, post, browser, project, dir, claude, gpt, board }) => {
         const chat = await post("/projects/" + project + "/enable", {}).then(
             (r) => r.json(),
           ),
-          id = crypto.randomUUID();
-        const r = await post("/chats/" + chat.id, {
-          id,
-          text: "[Workspace agent] Check the slides",
-          once: true,
-          model: claude,
-          effort: "high",
-        });
-        expect(r.ok).toBe(true);
-        let t: any;
-        for (let i = 0; i < 200; i++) {
-          const d = await fetch(owner + "/api/rays/team/chats/" + chat.id).then(
-            (r) => r.json(),
-          );
-          t = d.turns.find((v: any) => v.id === id);
-          if (t?.error || t?.answer) break;
-          await Bun.sleep(100);
-        }
-        expect(t?.error).toBeUndefined();
-        expect(t).toMatchObject({
+          SONNET = "claude-sonnet-5-6";
+        const delegate = async (model: string) => {
+          const id = crypto.randomUUID(),
+            r = await post("/chats/" + chat.id, {
+              id,
+              text: "[Workspace agent] Check the slides",
+              once: true,
+              model,
+              effort: "high",
+            });
+          expect(r.ok).toBe(true);
+          for (let i = 0; i < 200; i++) {
+            const d = await fetch(
+                owner + "/api/rays/team/chats/" + chat.id,
+              ).then((r) => r.json()),
+              t = d.turns.find((v: any) => v.id === id);
+            if (t?.error || t?.answer) return t;
+            await Bun.sleep(100);
+          }
+          throw Error("No reply from " + model);
+        };
+        const moved = await delegate(claude),
+          id = moved.id;
+        expect(moved.error).toBeUndefined();
+        expect(moved).toMatchObject({
           answer: "Slides ready.",
-          model: gpt,
+          model: SONNET,
           effort: "high",
-          transport: "ChatGPT direct",
-          auth: "chatgpt-plan",
           switched: {
             from: { model: claude, effort: "high" },
             until: until * 1000,
             limited: 2,
           },
         });
-        expect(
-          readFileSync(path.join(dir, "home/asked"), "utf8").trim().split("\n"),
-        ).toEqual([gpt + ":high", gpt + ":high"]);
         expect(
           readFileSync(path.join(dir, "home/claude-asked"), "utf8")
             .trim()
@@ -129,6 +130,21 @@ test(
           ":" + claude + ":high",
           "claude-backup:" + claude + ":high",
         ]);
+        // Owner 1 Jan: a Claude request is never taken to GPT.
+        expect(existsSync(path.join(dir, "home/asked"))).toBe(false);
+        const own = await delegate(gpt);
+        expect(own.error).toBeUndefined();
+        expect(own).toMatchObject({
+          answer: "Slides ready.",
+          model: gpt,
+          effort: "high",
+          transport: "ChatGPT direct",
+          auth: "chatgpt-plan",
+        });
+        expect(own.switched).toBeUndefined();
+        expect(
+          readFileSync(path.join(dir, "home/asked"), "utf8").trim().split("\n"),
+        ).toEqual([gpt + ":high", gpt + ":high"]);
         const p = await browser.newPage();
         p.setDefaultTimeout(12000);
         await p.setViewport({ width: 1420, height: 780 });
@@ -136,30 +152,42 @@ test(
           waitUntil: "domcontentloaded",
         });
         await openLog(p);
-        const key = "#turn-" + id;
+        const key = "#turn-" + id,
+          direct = "#turn-" + own.id;
         await p.waitForSelector(key + " [data-model-switched]", {
           visible: true,
         });
-        const text = () => p.$eval(key, (el) => (el as HTMLElement).innerText);
-        expect(await text()).toContain("ChatGPT direct");
-        expect(await text()).toContain(
+        const text = (at: string) =>
+          p.$eval(at, (el) => (el as HTMLElement).innerText);
+        expect(await text(key)).toContain(
           ": 2 subscriptions reached their quota for " +
             claude +
             ". Next reset:",
         );
-        expect(await text()).not.toContain("Codex turn");
+        expect(await text(direct)).toContain("ChatGPT direct");
+        expect(await text(direct)).not.toContain("Codex turn");
         if (process.env.DIRECT_SHOTS)
           await p.screenshot({
             path: `${process.env.DIRECT_SHOTS}/project.png`,
           });
-        await p.click(key + " button[data-chat-turn]");
+        const details = async (at: string, ready: string) => {
+          await p.$eval(at + " button[data-chat-turn]", (e) =>
+            (e as HTMLElement).click(),
+          );
+          await p.waitForFunction(
+            (ready) =>
+              document.querySelector("#pbody")?.textContent?.includes(ready),
+            {},
+            ready,
+          );
+          const said = await p.$eval("#pbody", (el) => el.textContent!);
+          expect(said).not.toMatch(/team-fixture|team-login|Bearer device/);
+        };
+        await details(direct, "ChatGPT direct");
+        await details(key, "quota");
         await p.waitForSelector("#pbody [data-switch-reason]", {
           visible: true,
         });
-        const details = await p.$eval("#pbody", (el) => el.textContent!);
-        expect(details).toContain("ChatGPT direct");
-        expect(details).toContain("quota");
-        expect(details).not.toMatch(/team-fixture|team-login|Bearer device/);
         if (process.env.DIRECT_SHOTS)
           await p.screenshot({
             path: `${process.env.DIRECT_SHOTS}/details.png`,
@@ -216,12 +244,12 @@ test(
         const textOnBadge = await p.$eval(badge, (el) => el.textContent!);
         expect(textOnBadge).toContain("Requested: " + claude);
         expect(textOnBadge).toContain("Replied");
-        expect(await p.$eval(line, (el) => el.textContent)).toBe(gpt);
+        expect(await p.$eval(line, (el) => el.textContent)).toBe(SONNET);
         if (process.env.DIRECT_SHOTS)
           await p.screenshot({ path: `${process.env.DIRECT_SHOTS}/sent.png` });
         expect(existsSync(path.join(dir, "home/unexpected-cli"))).toBe(false);
       },
-      { prepare },
+      { claude: ["claude-sonnet-5-6"], prepare },
     ),
   60000,
 );

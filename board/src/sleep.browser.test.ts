@@ -44,7 +44,8 @@ test(
         const silent = await ask("Say nothing");
         // The silence ends that model's try; another model gives the answer and the chat says why.
         expect(silent.error).toBeUndefined();
-        expect(silent.answer).toBeTruthy();
+        expect(silent.answer).toBe("The backup answers.");
+        expect(silent.model).toBe("gpt-6.3-sol");
         expect(silent.switched?.down?.why).toContain("no data");
         expect(silent.asleep).toBeUndefined();
 
@@ -92,6 +93,7 @@ test(
         expect(errors).toEqual([]);
       },
       {
+        gpt: ["gpt-6.3-sol"],
         prepare: (dir) => ({
           SLEEP_DIR: dir,
           BUN_OPTIONS:

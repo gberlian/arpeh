@@ -67,6 +67,8 @@ export async function withTeam(
   }) => Promise<void>,
   options: {
     claude?: string[];
+    /** More GPT models, such as a backup for the main one. */
+    gpt?: string[];
     prepare?: (dir: string) => Record<string, string>;
   } = {},
 ) {
@@ -140,7 +142,7 @@ export async function withTeam(
   write(path.join(board, "model-catalog.json"), {
     claude: entry(claude),
     "claude-code": entry(claude, ...(options.claude ?? [])),
-    "chatgpt-plan": entry(gpt),
+    "chatgpt-plan": entry(gpt, ...(options.gpt ?? [])),
   });
   writeFileSync(
     path.join(bin, "claude"),
