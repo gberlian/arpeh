@@ -19,7 +19,7 @@ import {
   comparableModels,
   chatConnection,
   chatModels,
-  profiles,
+  turnProfiles,
   type Profile,
 } from "./harness/chat-models.ts";
 import { workspaceModel, modelChoice } from "./harness-routes.ts";
@@ -203,7 +203,9 @@ export class ScopedProject {
       const { workspace, projectId } = member;
       const clock = activeDeadline(this.staging?.source ? 180_000 : 90_000);
       const poolOf = (want: HarnessConfig) => async () =>
-        (await profiles(workspace, want, usesChatGPTPlan(want))).filter(usable);
+        (
+          await turnProfiles(workspace, want, usesChatGPTPlan(want), this.root)
+        ).filter(usable);
       const routed = turnRouter(
         workspace,
         config,

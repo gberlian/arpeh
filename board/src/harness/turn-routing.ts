@@ -12,7 +12,7 @@ import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { installDir } from "../config.ts";
-import { comparableModels, profiles, type Profile } from "./chat-models.ts";
+import { comparableModels, turnProfiles, type Profile } from "./chat-models.ts";
 import { customModel, customUrl, isCustomId } from "./custom-urls.ts";
 import { ModelCallError, refusedRequest } from "./model-fetch.ts";
 import { accountHome } from "./chatgpt-account.ts";
@@ -44,7 +44,7 @@ export type RouteState = {
   /** ChatGPT refuses the Ultra level, so this turn ran on Maximum. "again": the turn before it already said so. */
   ultraAsMax?: "first" | "again";
 };
-/** Owner 24 Dec: the model a turn was asked to run on, kept while another provider's model answers it. */
+/** Owner 24 Dec: the model a turn was asked to run on, kept while a backup model answers it. */
 export type Switched = {
   from: Pick<HarnessConfig, "model" | "effort">;
   fromName: string;
@@ -290,13 +290,14 @@ export type Asked = {
 /** The subscriptions that can answer with this model, in the order the next turn asks them. While a reply runs, the one
  * it runs on answers. */
 export async function askedSubscriptions(
+  root: string,
   ray: string,
   cfg: HarnessConfig,
   configured: boolean,
   previous?: RouteState,
   running = false,
 ): Promise<Asked[]> {
-  const rows = (await profiles(ray, cfg, configured)).filter((p) =>
+  const rows = (await turnProfiles(ray, cfg, configured, root)).filter((p) =>
     accepts(p, cfg),
   );
   const last = previous?.affinity,
@@ -336,7 +337,7 @@ export async function availableForTurn(
   const available = async (want: HarnessConfig) => {
     const configured =
       want.provider === saved.provider && want.auth === saved.auth;
-    for (const p of await profiles(ray, want, configured))
+    for (const p of await turnProfiles(ray, want, configured, root))
       if (accepts(p, want) && !(await quotaUntil(p, want.model))) return true;
     return false;
   };
@@ -369,14 +370,28 @@ export function turnRouter(
     /** A personal order may change subscriptions, never its requested model. */
     keepModel?: boolean;
     other?: () => Promise<OtherRoute[]>;
+    /** The independent check review is not a branch task. */
+    independentReview?: boolean;
   } = {},
 ) {
   // Keep the queue and retry logic (including QuotaOut), without ever
   // looking up alternatives on failure, refusal, or a confirmed limit.
   if (opts.keepModel) opts = { ...opts, other: async () => [] };
+  // Even a stale or mixed backup list may never move a task to the other provider.
+  const backups = async () => {
+    try {
+      const routes = await opts.other!();
+      return opts.independentReview
+        ? routes
+        : routes.filter((r) => r.cfg.provider === cfg.provider);
+    } catch (error) {
+      console.error("Could not look for another model:", error);
+      return [];
+    }
+  };
   const main: Route = {
       cfg,
-      pool: opts.pool ?? (() => profiles(ray, cfg, configured)),
+      pool: opts.pool ?? (() => turnProfiles(ray, cfg, configured)),
     },
     slowdown = opts.slowdown ?? SLOWDOWN;
   const reading = async (
@@ -648,10 +663,7 @@ export function turnRouter(
       const long = () =>
         Number.isFinite(limit.until) && limit.until - Date.now() > SHORT_WAIT;
       if (opts.other && (long() || (broken && !Number.isFinite(limit.until)))) {
-        others ??= await opts.other().catch((error) => {
-          console.error("Could not look for another model:", error);
-          return [];
-        });
+        others ??= await backups();
         for (const route of others) {
           if (first.includes(route)) continue;
           const tried = await through(route, invoke, signal);
@@ -722,10 +734,7 @@ export function turnRouter(
         why: refused.why,
         ...(by === main ? {} : { by: (by as OtherRoute).toName }),
       };
-      others ??= await opts.other().catch((problem) => {
-        console.error("Could not look for another model:", problem);
-        return [];
-      });
+      others ??= await backups();
       for (const route of others) {
         if (route === by) continue;
         const tried = await through(route, invoke, signal);

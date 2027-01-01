@@ -19623,7 +19623,7 @@ export async function mountWorkspaceLegacy({
           (a.provider === "claude" || !a.own || !c.connected) && a.signedIn,
       )
       .map((a) => [a.provider + ":" + a.id, a.provider, a.id]);
-    if (c.connected || c.local) rows.push(["chatgpt", "codex", null]);
+    if (c.connected || c.local) rows.push(["chatgpt", "codex", "own"]);
     for (const url of d.customUrls || [])
       rows.push(["custom:" + url.id, url.providers[0] || "claude", url.id]);
     if (!rows.length) return;

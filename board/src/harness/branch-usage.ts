@@ -69,7 +69,14 @@ export async function branchUsage(
     () => undefined,
   );
   const now = on?.asked.find((a) => a.state === "answers") ?? on?.asked[0];
-  if (!on || !now || now.id === "apikey" || now.id === "relay") return null;
+  if (!on) return want.chat ? { error: "Branch usage unavailable." } : null;
+  if (!now)
+    return { ...on, error: "No available subscription offers this model." };
+  if (now.id === "apikey" || now.id === "relay")
+    return {
+      ...on,
+      error: "This connection does not report subscription usage.",
+    };
   if (!want.chat && want.provider && want.provider !== on.provider) return null;
   const usage = await readingOf(now, want.refresh);
   return {

@@ -203,6 +203,28 @@ export async function claudeModels(
   return models;
 }
 
+/** Use the same per-account catalog as the picker. Unknown or stale is not a refusal: let the provider decide. */
+export function offersModel(
+  file: string,
+  provider: "claude" | "codex",
+  id: string,
+  model: string,
+) {
+  const kind = provider === "claude" ? "claude-code" : "codex";
+  const key =
+    id === "plan"
+      ? "chatgpt-plan"
+      : id === OWN
+        ? kind
+        : (`${kind}:${id}` as const);
+  const list = readCache(file)[key];
+  return (
+    !list?.models.length ||
+    Date.now() - list.at >= CATALOG_TTL ||
+    list.models.some((m) => m.id === model)
+  );
+}
+
 /** What one subscription offers, as its provider lists it. Each list is kept by itself, so one that cannot be read keeps its last. */
 export function subscriptionList(
   file: string,

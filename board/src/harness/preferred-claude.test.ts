@@ -2,9 +2,9 @@ import { test, expect } from "bun:test";
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
-import { profiles } from "./chat-models";
+import { profiles, turnProfiles } from "./chat-models";
 import { useSubscription } from "./subscriptions";
-import { turnRouter } from "./turn-routing";
+import { askedSubscriptions, turnRouter } from "./turn-routing";
 
 // Use the same saved workspace choice and sign-in discovery as a Linux worker,
 // not a pool handed to the router by the test.
@@ -65,6 +65,34 @@ test("a Claude preference never widens a grant or adopts a foreign login, and an
     useSubscription("claude", "chosen", "team");
     // Owner 1 Jan: every subscription with the model can answer, the remote one too.
     expect(await ids()).toEqual(["chosen", "spare", relay]);
+    // Only the spare and the relay offer Opus. The preferred subscription is signed in but only offers Sonnet.
+    const list = (id: string) => ({
+      at: Date.now(),
+      models: [{ id, name: id }],
+    });
+    const board = path.join(dir, "team", ".board");
+    mkdirSync(board, { recursive: true });
+    writeFileSync(
+      path.join(board, "model-catalog.json"),
+      JSON.stringify({
+        "claude-code:chosen": list("claude-sonnet-5-6"),
+        "claude-code:spare": list(cfg.model),
+      }),
+    );
+    const eligible = () => turnProfiles("team", cfg, true, dir);
+    expect((await eligible()).map((p) => p.id)).toEqual(["spare", relay]);
+    const meter = await askedSubscriptions(dir, "team", cfg, true);
+    expect(meter.map((a) => [a.id, a.state])).toEqual([
+      ["spare", "answers"],
+      [relay, "next"],
+    ]);
+    const reply = turnRouter("team", cfg, true, undefined, () => {}, {
+      pool: eligible,
+      usage: async (p) => (p.id === "spare" ? Date.now() + 3600000 : 0),
+    });
+    expect(
+      await reply(async (p, want) => [p.id, want.model, want.effort]),
+    ).toEqual([relay, cfg.model, cfg.effort]);
     expect(() => useSubscription("claude", "private", "team")).toThrow();
     save("routing.json", {
       team: { claude: ["chosen", "private", "offline", relay] },

@@ -51,6 +51,7 @@ export async function reviewCall(
       );
   const route = turnRouter(ray, cfg, true, undefined, () => {}, {
     pool: pool(cfg, true),
+    independentReview: true,
     slowdown: [1500],
     other: async () =>
       custom || process.env.BOARD_CHECK_MODEL

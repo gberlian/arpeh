@@ -75,7 +75,7 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 <header class="workspace-settings-header"><h2 id="subscription-window-heading">Subscriptions</h2><button type="button" data-close aria-label="Close subscriptions">\u00D7</button></header>
 <div id="subscription-branch"><h3 id="subscription-branch-name">This branch</h3>
 <div class="subscription-choice"><label><span>Model</span><select id="subscription-model" data-no-translate></select></label><label><span>Effort</span><select id="subscription-effort"></select></label></div>
-<p class="mute">This choice decides between Claude and GPT. The board never switches between them.</p></div>
+<p class="mute">Subscriptions switch automatically for this model. Only you or your agent can switch between Claude and GPT.</p></div>
 <div id="subscription-limits"></div>
 <div id="workspace-subscriptions"></div>
 <output id="workspace-subscriptions-status" role="status"></output>

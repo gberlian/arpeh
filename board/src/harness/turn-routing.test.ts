@@ -318,19 +318,17 @@ test("a model out of quota goes on with the next model that has some, returns to
         asked.push(want.model);
         return want.model;
       });
-    expect(await ask()).toBe(gpt.model);
+    // A mixed list even puts GPT first. The turn must ignore it, also when both Claude models run out.
+    expect(await ask()).toBe(sonnet.model);
     expect(states.at(-1)).toMatchObject({
-      model: gpt.model,
+      model: sonnet.model,
       switched: {
         from: { model: cfg.model },
         fromName: "Opus",
-        toName: "Astra",
+        toName: "Sonnet",
         until: far,
       },
     });
-    out.add(gpt.model);
-    expect(await ask()).toBe(sonnet.model);
-    expect(states.at(-1).switched.toName).toBe("Sonnet");
     out.add(sonnet.model);
     const error = await ask().catch((e) => e);
     expect(error).toBeInstanceOf(QuotaOut);
@@ -339,7 +337,7 @@ test("a model out of quota goes on with the next model that has some, returns to
     out.delete(cfg.model);
     expect(await ask()).toBe(cfg.model);
     expect(states.at(-1).switched).toBeUndefined();
-    expect(asked).toEqual([gpt.model, sonnet.model, cfg.model]);
+    expect(asked).toEqual([sonnet.model, cfg.model]);
     // A workspace without a grant for the other provider is never moved onto it.
     const sub = path.join(dir, "subscriptions");
     mkdirSync(sub, { recursive: true });
@@ -355,12 +353,13 @@ const astra = {
   auth: "chatgpt-plan",
   model: "gpt-6.3-astra",
 } as const;
-const toOpus = async () => [
+const sol = { ...astra, model: "gpt-6.3-sol" };
+const toSol = async () => [
   {
-    cfg,
+    cfg: sol,
     fromName: "Astra",
-    toName: "Opus",
-    pool: async () => [{ ...cfg, id: "own" }],
+    toName: "Sol",
+    pool: async () => [{ ...sol, id: "plan" }],
   },
 ];
 const plan = async () => [{ ...astra, id: "plan" }];
@@ -397,7 +396,7 @@ test("a turn changes model only when the provider reported the quota used up, an
           pool: plan,
           usage: async (_p, _m, since) => usage(since),
           slowdown: [1, 1, 1],
-          other: toOpus,
+          other: toSol,
         },
       );
       const answer = await route(async (_p, want) => {
@@ -408,7 +407,7 @@ test("a turn changes model only when the provider reported the quota used up, an
       return { answer, asked, switched: states.at(-1)?.switched };
     };
     const A = astra.model,
-      O = cfg.model,
+      O = sol.model,
       used = "subscription_sharing_usage_limit_exceeded",
       none = () => ({ until: 0 }),
       left = () => ({ until: 0, leftAt: Date.now() });
@@ -417,7 +416,7 @@ test("a turn changes model only when the provider reported the quota used up, an
       expect(await run(used, none)).toMatchObject({
         answer: O,
         asked: [A, O],
-        switched: { toName: "Opus", guessed: true },
+        switched: { toName: "Sol", guessed: true },
       });
     expect((await run(used, none, 0)).asked).toEqual([A]);
     // Reported, and the reading names the reset time.
@@ -519,10 +518,10 @@ test("a request refused before any work is asked once on another model and never
       model: "gpt-6.3-astra",
     } as const;
     const other = (model: string) => ({
-      cfg: { ...cfg, model },
+      cfg: { ...gpt, model },
       fromName: "GPT",
       toName: model,
-      pool: async () => [{ ...cfg, id: "one" }],
+      pool: async () => [{ ...gpt, id: "one" }],
     });
     const asked: string[] = [],
       state: RouteState = {};
@@ -535,10 +534,7 @@ test("a request refused before any work is asked once on another model and never
       {
         pool: async () => [{ ...gpt, id: "plan" }],
         usage: async () => 0,
-        other: async () => [
-          other("claude-opus-5-6"),
-          other("claude-sonnet-5-6"),
-        ],
+        other: async () => [other("gpt-6.3-sol"), other("gpt-6.3-luna")],
       },
     );
     await expect(
@@ -546,8 +542,8 @@ test("a request refused before any work is asked once on another model and never
         asked.push(want.model!);
         throw new RefusedRequest("Refused by " + want.model, "bad level");
       }),
-    ).rejects.toThrow("Refused by claude-opus-5-6");
-    expect(asked).toEqual([gpt.model, "claude-opus-5-6"]);
+    ).rejects.toThrow("Refused by gpt-6.3-sol");
+    expect(asked).toEqual([gpt.model, "gpt-6.3-sol"]);
     expect(state.switched?.refused).toEqual({ by: "GPT", why: "bad level" });
   }));
 
@@ -559,19 +555,16 @@ test("a model that does not work is replaced by the next one that does, and the 
       model: "gpt-6.3-astra",
     } as const;
     const other = (model: string) => ({
-      cfg: { ...cfg, model },
+      cfg: { ...gpt, model },
       fromName: "GPT",
       toName: model,
-      pool: async () => [{ ...cfg, id: "one" }],
+      pool: async () => [{ ...gpt, id: "one" }],
     });
     const begin = (state: RouteState) =>
       turnRouter("team", gpt, true, undefined, (s) => Object.assign(state, s), {
         pool: async () => [{ ...gpt, id: "plan" }],
         usage: async () => 0,
-        other: async () => [
-          other("claude-opus-5-6"),
-          other("claude-sonnet-5-6"),
-        ],
+        other: async () => [other("gpt-6.3-sol"), other("gpt-6.3-luna")],
       });
     const down = (model: string) =>
       Object.assign(new ModelCallError("Overloaded: " + model), {
@@ -583,18 +576,18 @@ test("a model that does not work is replaced by the next one that does, and the 
       step = () =>
         route(async (_, want) => {
           asked.push(want.model!);
-          if (want.model !== "claude-sonnet-5-6") throw down(want.model!);
+          if (want.model !== "gpt-6.3-luna") throw down(want.model!);
           return "done";
         });
     expect(await step()).toBe("done");
-    expect(asked).toEqual([gpt.model, "claude-opus-5-6", "claude-sonnet-5-6"]);
+    expect(asked).toEqual([gpt.model, "gpt-6.3-sol", "gpt-6.3-luna"]);
     expect(state.switched?.down).toEqual({
       by: "GPT",
       why: "Overloaded: " + gpt.model,
     });
     // The next step stays on the one that works.
     expect(await step()).toBe("done");
-    expect(asked.slice(3)).toEqual(["claude-sonnet-5-6"]);
+    expect(asked.slice(3)).toEqual(["gpt-6.3-luna"]);
     await expect(
       begin({})(async (_, want) => {
         throw down(want.model!);
@@ -638,10 +631,10 @@ test("a ChatGPT server error goes to a backup at once, and is waited out only wh
             backups
               ? [
                   {
-                    cfg: { ...cfg, model: "claude-opus-5-6" },
+                    cfg: { ...gpt, model: "gpt-6.3-sol" },
                     fromName: "GPT",
-                    toName: "Opus",
-                    pool: async () => [{ ...cfg, id: "one" }],
+                    toName: "Sol",
+                    pool: async () => [{ ...gpt, id: "one" }],
                   },
                 ]
               : [],
@@ -655,7 +648,7 @@ test("a ChatGPT server error goes to a backup at once, and is waited out only wh
     };
     expect(await run(1, (model) => model !== gpt.model)).toEqual({
       said: "done",
-      tries: [gpt.model, "claude-opus-5-6"],
+      tries: [gpt.model, "gpt-6.3-sol"],
     });
     expect(await run(0, () => false)).toEqual({
       said: "ChatGPT Responses returned HTTP 503.",

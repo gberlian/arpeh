@@ -7,6 +7,7 @@ import {
   catalogFile,
   configForModel,
   modelCatalog,
+  offersModel,
   providerOfModel,
   subscriptionList,
   type CatalogModel,
@@ -14,6 +15,7 @@ import {
 import { updateClaudeProgram } from "./claude-program.ts";
 import { chatGPTPlanProfile } from "./chatgpt-plan.ts";
 import {
+  customModel,
   customModels,
   customProviders,
   customUrl,
@@ -153,8 +155,25 @@ export async function profiles(
   }
   return rows;
 }
-/** Chat, delegated requests, scoped sessions and the picker use the same pool. */
-export const turnProfiles = profiles;
+/** The picker needs the union of all models. A turn and its meter need only the subscriptions offering this model. */
+export async function turnProfiles(
+  ray: string,
+  cfg: HarnessConfig,
+  configured: boolean,
+  root?: string,
+) {
+  const rows = await profiles(ray, cfg, configured);
+  return rows.filter((p) => {
+    if (isCustomId(p.id))
+      return !!customModel(customUrl(p.id) ?? { models: [] }, cfg.model);
+    return (
+      !root ||
+      p.id === "apikey" ||
+      p.id === "relay" ||
+      offersModel(catalogFile(root, ray), p.provider, p.id, cfg.model)
+    );
+  });
+}
 /** Owner 23 Dec: custom URLs that serve this provider, under the same grants and pins as every other subscription. */
 const customProfiles = (
   ray: string,

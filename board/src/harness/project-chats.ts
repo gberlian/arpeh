@@ -1547,6 +1547,7 @@ export async function chatSubscriptions(
     model: cfg.model,
     effort: cfg.effort,
     asked: await askedSubscriptions(
+      root,
       ray,
       cfg,
       cfg.provider === saved.provider && cfg.auth === saved.auth,

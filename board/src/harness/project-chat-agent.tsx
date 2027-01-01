@@ -1432,7 +1432,7 @@ if (import.meta.main) {
       const isSaved = (want: HarnessConfig) =>
         want.provider === saved.provider && want.auth === saved.auth;
       const poolOf = (want: HarnessConfig) => () =>
-        turnProfiles(ray, want, isSaved(want));
+        turnProfiles(ray, want, isSaved(want), root);
       const routed = turnRouter(ray, cfg, isSaved(cfg), previous, route, {
         pause: clock.pause,
         pool: poolOf(cfg),
