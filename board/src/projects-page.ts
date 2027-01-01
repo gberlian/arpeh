@@ -5,6 +5,7 @@ import {
 import { CHAT_QUOTES_HTML, CHAT_QUOTE_CSS } from "./chat-quote-client.ts";
 import type { ProjectAccess } from "./client/project-access";
 import { clientEntry } from "./client-entry.ts";
+import { DIRECTORY_CSS } from "./directory-style.ts";
 import { boardNav } from "./board-nav.ts";
 import type { ReplyLanguage } from "./harness/reply-language.ts";
 import { DOC_STYLE } from "./docs-page.ts";
@@ -682,6 +683,13 @@ aside.panel:has(.dec-bar) { scroll-padding-bottom:90px; }
 /* Owner 17 Dec: the left side scrolls as one page, so every list shows all its cards. */
 .delivery-layout .main-pane { container:mainpane / inline-size; }
 `;
+
+export function workspacesPage(member: boolean): string {
+  return `${HEAD("All workspaces", "", true)}<body>
+<style>${DIRECTORY_CSS}</style>${boardNav("", "", member)}
+<main id="workspace-directory"><p role="status">Loading workspaces…</p></main>
+</div></div></body></html>`;
+}
 
 export function projectsPage(
   token = "",

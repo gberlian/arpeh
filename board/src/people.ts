@@ -34,6 +34,8 @@ export function memberMay(
     board = `/api/board/project/${workspace}`;
   // Their own personal agent; whose conversation it is comes from who is signed in, never from the address.
   if (p === "/board/personal") return method === "GET";
+  // Only the shell. The same scoped tree request supplies both views.
+  if (p === "/board/workspaces") return method === "GET";
   if (p === "/api/personal" || p.startsWith("/api/personal/"))
     return method === "GET" || method === "POST";
   if (p === "/api/board/dictation")

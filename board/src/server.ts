@@ -83,7 +83,7 @@ import { historyDiff } from "./history-diff.ts";
 import { renderBranchDiff } from "./branch-diff.ts";
 import { renderDiffPage, renderRangeDiff, serveBlob } from "./diff-page.ts";
 import { clearFolderMemo, listProjects, projectNames } from "./projects.ts";
-import { projectsPage, projectPage } from "./projects-page.ts";
+import { projectsPage, projectPage, workspacesPage } from "./projects-page.ts";
 import { renderDoc, serveDocAsset, safeUnder } from "./docs-page.ts";
 import { handleHarnessRoutes, isHarnessProject } from "./harness-routes.ts";
 import { readConfig } from "./harness/provider.ts";
@@ -2004,6 +2004,7 @@ async function serveBoard(
           ))!;
     } else if (req.method !== "GET")
       r = new Response("read only", { status: 405 });
+    else if (p === "/board/workspaces") r = html(workspacesPage(!!member));
     else if (p === "/board/personal") {
       // The conversation opens beside the workspace this person can open that was active last.
       const [latest] = listProjects(s.root, [])

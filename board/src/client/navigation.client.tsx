@@ -1,4 +1,8 @@
 import { mountTree, placeUrl } from "./board-tree";
+import { mountDirectory } from "./workspace-directory";
+
+const host = document.getElementById("workspace-directory");
+const directory = host && mountDirectory(host);
 
 // Board-wide tools have no selected workspace. Their first choice opens the
 // workspace client, which then handles subsequent choices in place.
@@ -30,13 +34,21 @@ async function refresh() {
       cache: "no-store",
       headers: tag ? { "If-None-Match": tag } : {},
     });
-    if (!response.ok) return;
+    if (response.status === 304) return;
+    if (!response.ok) {
+      tag = "";
+      directory?.failed();
+      return;
+    }
     const { workspaces } = await response.json();
     some = workspaces.length > 0;
     tree.data(workspaces);
+    directory?.data(workspaces);
     tag = response.headers.get("etag") || "";
   } catch {
     // Keep the current tree on screen through a board restart.
+    tag = "";
+    directory?.failed();
   } finally {
     setTimeout(refresh, 5000);
   }

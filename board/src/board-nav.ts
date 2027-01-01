@@ -5,6 +5,7 @@ export const PERSONAL_LINK =
 export function boardNav(
   current: "workspaces" | "stats" | "sharing" | "",
   extra = "",
+  member = false,
 ): string {
   const link = (href: string, key: string, label: string) =>
     '<a href="' +
@@ -30,9 +31,11 @@ export function boardNav(
     <script type="module" src="/board/client/navigation.js"></script>
     <div class="board-wide"><nav class="top"><button id="pick-btn" type="button" aria-controls="board-tree" aria-label="Workspaces and projects">☰</button>` +
     PERSONAL_LINK +
-    link("/board/projects", "workspaces", "Home") +
-    link("/board/stats", "stats", "Stats") +
-    link("/board/sharing", "sharing", "Sharing") +
+    (member
+      ? ""
+      : link("/board/projects", "workspaces", "Home") +
+        link("/board/stats", "stats", "Stats") +
+        link("/board/sharing", "sharing", "Sharing")) +
     '<span class="grow"></span>' +
     extra +
     "</nav>"

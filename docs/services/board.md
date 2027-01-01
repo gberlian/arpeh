@@ -32,6 +32,12 @@ Recent workspaces shows “now” for the first minute, then the nearest minute 
 
 ## The tree and the pane
 
+**Workspaces** above the tree opens [All workspaces](/board/workspaces). It lists every workspace, project and unarchived task the reader can open, including projects with no tasks and workspaces with no projects. Filter by name or task text, or hide tasks for a shorter project list. The page and the sidebar share one permission-filtered request. Filtering the page leaves sidebar folds alone.
+
+![[../../board/src/projects-page.ts#workspacesPage]]
+
+![[../../board/src/client/workspace-directory.tsx#mountDirectory]]
+
 **Collapse all** beside Workspaces closes every workspace and project without leaving the current page. It clears Find and turns into **Expand all**. Workspaces and projects start expanded. The sidebar remembers which ones you collapse or reopen in this browser, even after a refresh. A direct link still shows its project or branch without changing that choice. **Find** can show matching projects without changing that choice. Under each project it shows every branch except archived ones, including branches with no messages. No status groups, document folders, message lists or other chats appear there. A light means work is in progress; a number counts new replies. Reading a reply clears its badge, not the branch. Returning to the same branch opens its chat again. A click opens that item without loading the page again, in another workspace too: its page fills the room beside the tree, and the person's own agent stays in the bottom right corner. A document opens beside the workspace's page. People write to their own agent and in the chat of a branch; the other pages are for reading, quoting and pressing buttons. The edge of a branch's chat can be dragged, and the browser remembers the width. Up to 900 pixels wide the personal agent opens in place of the page. On a phone the same round button opens it, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
 
 **Search all** beside Find, or ⌘ K / Ctrl K, searches this board. Type in Find to filter the tree, then press Enter to search that phrase across the workspaces you can open. Results name the workspace and project. Each link opens the original in a new tab, keeping the list and anything you were writing in the first tab. On a phone, open ☰ first.

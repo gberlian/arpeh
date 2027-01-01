@@ -385,6 +385,37 @@ test("a refresh keeps the chosen workspaces and projects folded, even on the cur
       await projectFolded(false);
       await page.waitForSelector(row(focus), { visible: true });
       expect(page.url()).toBe(current);
+      // The drawer links to the full directory, independently of its saved folds.
+      await page.click("[data-fold-all=collapse]");
+      const directory = '.tree-heading a[href="/board/workspaces"]';
+      await page.click(directory);
+      await page.waitForSelector("#workspace-directory .directory-task", {
+        visible: true,
+      });
+      expect(await page.$$("#workspace-directory h2 a")).toHaveLength(2);
+      expect(await page.$$("#workspace-directory h3 a")).toHaveLength(2);
+      expect(await page.$$(".tree-level-2")).toHaveLength(0);
+      expect(
+        await page.evaluate(() => {
+          const main = document.querySelector(".board-wide")!;
+          return (
+            main.scrollWidth <= main.clientWidth &&
+            document.documentElement.scrollWidth <= innerWidth
+          );
+        }),
+      ).toBe(true);
+      await page.type("#workspace-directory input", "build");
+      expect(
+        await page.$eval("#workspace-directory h3 a", (a) => a.textContent),
+      ).toBe("Build");
+      expect(await page.$$("#workspace-directory h2 a")).toHaveLength(1);
+      await page.keyboard.press("Escape");
+      await page.type("#workspace-directory input", "team");
+      expect(
+        await page.$eval("#workspace-directory h2 a", (a) => a.textContent),
+      ).toBe("Team");
+      await page.click("#workspace-directory .directory-task");
+      await page.waitForSelector(".tree-row.on " + row(demo + "/" + card));
       loginAs(ann);
       const hers = await browser.newPage();
       await hers.setViewport({ width: 1280, height: 840 });
@@ -394,6 +425,23 @@ test("a refresh keeps the chosen workspaces and projects folded, even on the cur
       await hers.reload();
       await hers.waitForSelector(toggle);
       expect(await hers.$(row(demo))).toBeNull();
+      await hers.click(directory);
+      await hers.waitForSelector("#workspace-directory .directory-task");
+      expect(
+        await hers.$$eval("#workspace-directory h2 a", (a) =>
+          a.map((x) => x.textContent),
+        ),
+      ).toEqual(["Team"]);
+      expect(await hers.$(row(focus))).toBeNull();
+      await hers.click("#workspace-directory button");
+      expect(
+        await hers.$$("#workspace-directory .directory-task"),
+      ).toHaveLength(0);
+      expect(await hers.$$("#workspace-directory h3 a")).toHaveLength(1);
+      await hers.click("#workspace-directory button");
+      expect(
+        await hers.$$("#workspace-directory .directory-task"),
+      ).toHaveLength(1);
       loginAs(bob);
       const his = await browser.newPage();
       await his.goto(origin + "/board/p/team");

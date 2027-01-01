@@ -48,7 +48,7 @@ const newMark = (count?: number) =>
       {short(count)}
     </small>
   ) : null;
-const LANE = {
+export const LANE = {
   failing: "Does not work",
   unbuilt: "Not built yet",
   unknown: "Not known",
@@ -515,7 +515,28 @@ export function mountTree(options: {
             </button>
           </div>
           <div class="tree-heading">
-            <span>Workspaces</span>
+            <a
+              href="/board/workspaces"
+              title="Open all workspaces, projects and tasks"
+              aria-current={
+                location.pathname === "/board/workspaces" ? "page" : undefined
+              }
+            >
+              Workspaces
+              <svg
+                aria-hidden="true"
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M9 2h5v5M14 2 9 7M7 14H2V9m0 5 5-5" />
+              </svg>
+            </a>
             {canFold ? (
               <button
                 type="button"

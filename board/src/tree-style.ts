@@ -19,7 +19,9 @@ export const TREE_CSS = `
 .tree-search button::before { content:""; position:absolute; left:0; height:1.2em; border-left:1px solid var(--rule); }
 .tree-search .tree-find { flex:1; margin:0; min-width:0; height:auto; padding:7px 10px; font:inherit; color:var(--text); background:none; border:0; border-radius:7px; }
 .tree-heading { margin-top:5px; padding-left:6px; color:var(--soft); }
-.tree-heading > span { font-size:.83em; font-weight:600; letter-spacing:.08em; text-transform:uppercase; }
+.tree-heading > a { display:flex; align-items:center; gap:6px; min-height:34px; font-size:.86em; font-weight:600; letter-spacing:.065em; text-transform:uppercase; text-decoration:none; color:inherit; overflow-wrap:anywhere; }
+.tree-heading > a:is(:hover,:focus-visible,[aria-current]) { color:var(--text); text-decoration:underline; text-underline-offset:4px; }
+.tree-heading svg { flex:none; }
 .tree-heading button { font-size:.93em; }
 .tree-heading button::before { content:""; width:6px; height:6px; margin-right:2px; border:solid currentColor; border-width:1.5px 1.5px 0 0; transform:rotate(-45deg) translate(-1px,1px); }
 .tree-heading [data-fold-all=expand]::before { transform:rotate(135deg) translate(-1px,1px); }

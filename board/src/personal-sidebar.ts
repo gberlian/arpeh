@@ -301,7 +301,7 @@ function client() {
     }
   } else {
     nav.appendChild(mk("a", { href: "/board/stats" }, "Your stats"));
-    nav.appendChild(mk("a", { href: "/board/projects" }, "All workspaces"));
+    nav.appendChild(mk("a", { href: "/board/workspaces" }, "All workspaces"));
   }
   side.appendChild(nav);
   if (me.guest) {
