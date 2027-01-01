@@ -6,33 +6,14 @@
 
 **Agentic Results-driven Purpose-oriented Execution Harness: a local board where you describe what a project must deliver and lead Claude or ChatGPT agents to it.**
 
-Add a task in your own words. ARPEH writes and runs a validation. Each project has one repository and one agent: you talk to the agent in its chat, and after every turn the board runs the project's checks again.
+Describe a goal in a project. Open its branch to talk to the agent, see the result and inspect the check that tests it. For example, a release branch can show the version in the repository beside the one people can install, and fail if they differ.
 
 ## How it works
 
-```mermaid
-flowchart LR
-    Owner[You] --> Inbox[Project inbox]
-    Inbox --> Check[Board writes and runs validation]
-    Check -->|Missing or incorrect| Failing[Failing]
-    Owner -->|Message| Agent[Project agent]
-    Agent -->|Turn ends: branch merged, checks run| Check
-    Check -->|Evidence passes| Passing[Passing]
-```
-
-A **workspace** is the local folder you open on the board. Its vision, purpose, and settings apply across its projects. Select a project beneath the workspace description to see its objective, preview, and requirements. Open a requirement to read its last check output, inspect the validation script, or run the check again.
-
-Click the workspace or project text to edit it in place. Every project gets its own Git repository and, when the workspace has an AI account, its own agent. The sidebar follows the selected project. The project's page shows what needs you, who is working and what changed. Links on it open its documents, decisions, repository, services and files in a window. **Skills** and **New decision** are in the ⋯ menu beside the project's name.
-
-The project preview identifies its source. A live service can supply the preview for an app. A document can render from a published Markdown path in the repository, so changes to that file show up after delivery. The agent works in its own checkout, on its own branch, and merges that branch itself: at the end of every turn the board commits the work, rebases it onto the main branch and fast-forwards main, so the change shows up in your folder at once. If your own uncommitted edits touch the same files, or main cannot fast-forward, it says so in one line and tries again after the next turn.
-
-An **agent** is the project's chat in the sidebar, one per project. At creation you can set a role, custom system prompt, opening message, model, and which documents and skills load into its context. That context is one Markdown file per chat: open it from the chat to read or edit it, and the agent receives it as a single message at the start of each turn.
-
-The agent works only when you send it a message; the board never starts a turn by itself. When a turn ends, the board runs every check of the project and shows the results on each card and in the project's last-turn line. A failing check is there for you to read, not a reason to spend another turn.
-
-**Skills** add abilities to an agent and are switched on per project from **Skills** in the project's ⋯ menu. Handing long research or side jobs to ChatGPT is one such skill: install it when you want it. The board itself never hands work off.
-
-A **task** starts in Inbox. A missing deliverable moves to Failing once the board has a runnable validation and evidence of what failed. When the project has a repository, the board commits the requirement as Markdown under `.apetown/requirements/` and the agent can use `git show` to read that change and open the saved validator before working. If the board needs more detail to write a check, it shows the problem in Inbox. Passing identifies the commit where the check succeeded.
+- A **workspace** groups projects, decisions and documents. The personal agent in the corner can discuss work across the workspaces you can open.
+- A **project** has its own repository and lists its branches and recent changes. Its agent coordinates the work. The project menu controls which **skills** are available.
+- A **branch** is one requirement with its own chat and working copy. For a new branch, confirm the goal and test before work begins. Review the result before approving the merge.
+- A **check** shows the action, expected result and evidence. Open **Script and runs** to see the command and earlier results. An older branch may show only a history chart until its own page is built.
 
 ## Quick start
 
@@ -124,9 +105,9 @@ Open a new terminal for the `apetown` command. `arpe` is also available as an al
 
 1. Open the [local board](http://localhost:5195/board) or run `apetown board`.
 2. Choose **New workspace** and describe what you want to build. The purpose and reply language are under **More options**.
-3. Select **+** next to the projects to create one. Add tasks as short text in its Inbox.
-4. Open **Chat** for the project's agent and send it a message. When its turn ends, its branch is merged and the project's checks run again.
-5. Open a card to read its validator and the last output. Open the corresponding chat if you need to see its model steps, tool calls, or branch changes.
+3. Create a project and type a requirement or paste a repository URL into its branch box.
+4. In the branch chat, confirm or correct the proposed goal and test. Look at the result and check before agreeing to merge.
+5. Return to the branch from the sidebar to see the saved conversation. Use the workspace page for decisions and documents.
 
 Resetting a chat clears its conversation. Its context file, project cards, and saved evidence stay available.
 
