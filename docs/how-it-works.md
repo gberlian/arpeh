@@ -33,7 +33,7 @@ The board checks delegated requests even when the personal agent is busy. A dela
 
 ![[../board/src/harness/order-watch.ts#watchView]]
 
-When a direct link opens an earlier project message, the personal agent in the bottom right corner names the conversation. A typed follow-up goes to that conversation, and its answer appears under the message.
+When you open a branch message, the personal agent names the conversation before sending a follow-up there. Links to earlier workspace and project messages are for reading and quoting. Typing beside one keeps your message with your personal agent.
 
 When one person wants something from another, the agent does what it can itself and passes the rest on as a message from the one who asked, not as a decision. It opens the discussion it came from; the answer stands there and the one who asked is told.
 

@@ -5186,6 +5186,7 @@ export function linkedChat(root: string, ray: string, turn: string) {
       return {
         chat: id,
         projectId: chat.projectId,
+        ...(chat.topic?.card ? { card: chat.topic.card } : {}),
         ...(waiting ? { waiting: true as const } : {}),
       };
   }

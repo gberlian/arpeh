@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "puppeteer-core";
-import { showMessages, withTeam } from "./shared-chat-fixture.ts";
+import { withTeam } from "./shared-chat-fixture.ts";
 import { KEY, speechService } from "./speech-service-fixture.ts";
 
 const ORDER = "Give this plan to Demo.";
@@ -26,7 +26,7 @@ globalThis.fetch = Object.assign(async (input, init) => {
     else if (!outputs.length) call = ["file_read", { name }];
     else if (!name.endsWith("plan.md")) text = "The spoken file says: " + paint(outputs[0]) + ".";
     else if (outputs.length === 1) call = ["task_models", { workspace: "team" }];
-    else if (outputs.length === 2) call = ["workspace_message", { workspace: "team", model:"gpt-6.3-astra", thinking:"low", project: "Demo", words: "${ORDER}", text: "Follow the plan.", files: name }];
+    else if (outputs.length === 2) call = ["workspace_message", { workspace: "team", model:"gpt-6.3-astra", thinking:"low", project: "Demo", card: "Repairs", words: "${ORDER}", text: "Follow the plan.", files: name }];
     else text = outputs[2].includes("Sent to") ? "Passed on: " + paint(outputs[0]) + "." : "Not sent: " + outputs[2];
   } else {
     const said = body.input.flatMap((x) => typeof x.content === "string" ? [x.content] : (x.content ?? []).map((c) => c.text ?? "")).join(end);
@@ -69,7 +69,23 @@ test("files attached to the personal agent are read, stay private and go with a 
   const fish = speechService();
   try {
     await withTeam(
-      async ({ owner, origin, project, browser, ann, bob, loginAs, dir }) => {
+      async ({
+        owner,
+        origin,
+        project,
+        post,
+        browser,
+        ann,
+        bob,
+        loginAs,
+        dir,
+      }) => {
+        const card = crypto.randomUUID();
+        await post(`/projects/${project}/tasks`, {
+          id: card,
+          name: "Repairs",
+          text: "Make the repairs.",
+        });
         const errors: string[] = [],
           file = (name: string, text: string) => {
             const target = path.join(dir, name);
@@ -289,11 +305,12 @@ test("files attached to the personal agent are read, stay private and go with a 
         const chat = await browser.newPage();
         chat.setDefaultTimeout(20_000);
         await chat.setViewport({ width: 1440, height: 900 });
-        await chat.goto(owner + "/board/p/team?project=" + project);
+        await chat.goto(
+          owner + "/board/p/team?project=" + project + "&card=" + card,
+        );
         await chat.waitForSelector("#parallel-model[data-chat]:not(:disabled)");
         await says(chat, "The project read: Paint the hull blue.");
-        // The chat opens on the person's own messages; the other request is a teammate's.
-        await showMessages(chat, "all");
+        // A branch shows both senders.
         await says(chat, "The project read: Paint the door green.");
         const copy = await link(chat, "plan.md");
         expect(copy).toStartWith("/api/rays/team/chat-images/");

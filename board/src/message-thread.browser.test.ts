@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { messageBox } from "./personal-agent-fixture.ts";
 import { withTeam } from "./shared-chat-fixture.ts";
 
-test("the personal agent continues the selected project message, not the last turn", async () => {
+test("the personal agent continues the selected branch message, not the last turn", async () => {
   await withTeam(
     async ({ owner, board, browser, project, post, claude, dir }) => {
       const card = crypto.randomUUID();

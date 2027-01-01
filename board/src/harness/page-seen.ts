@@ -13,7 +13,7 @@ import { messageSender } from "./message-sender.ts";
 
 export type SeenPage = {
   ray: string;
-  /** The project message selected for a typed reply in the personal pane. */ turn?: string;
+  /** The branch message selected for a typed reply in the personal pane. */ turn?: string;
   project?: string;
   card?: string;
   /** A document, by its path (document:docs/plan.md). */ item?: string;

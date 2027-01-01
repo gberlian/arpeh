@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { addBoardTask } from "../board-tasks.ts";
 import { createDeliveryProject } from "../delivery-projects.ts";
 import { createNewProject } from "../new-project.ts";
 import { handleProjectChats } from "../project-chat-routes.ts";
@@ -21,13 +22,14 @@ import {
   ChatError,
   enableDeliveryAgent,
   ensureWorkspaceAgent,
+  openCardTopic,
   projectChatFolder,
   projectChatView,
   queueProjectChat,
   sendToChat,
   startQueuedTurn,
 } from "./project-chats.ts";
-import { personalTool } from "./personal-agent.ts";
+import { passFollowUp, personalTool } from "./personal-agent.ts";
 import { rememberSent, sentTool } from "./sent-requests.ts";
 import { sendToWorkspace } from "./workspace-messages.ts";
 
@@ -423,7 +425,13 @@ test("the personal agent edits a waiting order with the person's own words, take
         "Paint the door blue instead.",
         "Order new chairs.",
       ],
-      busy = randomUUID();
+      busy = randomUUID(),
+      card = randomUUID();
+    addBoardTask(root, "team", site.id, {
+      id: card,
+      text: "Furnish the house",
+    });
+    const branch = await openCardTopic(root, "team", site, card);
     said.forEach((text) =>
       turn(site.chat.id, randomUUID(), {
         text,
@@ -431,7 +439,9 @@ test("the personal agent edits a waiting order with the person's own words, take
         answer: "ok",
       }),
     );
-    turn(site.chat.id, busy, { pid: process.pid });
+    const original = randomUUID();
+    turn(site.chat.id, original, { text: "Earlier question", answer: "ok" });
+    turn(branch.id, busy, { pid: process.pid });
     const checked = new Set<string>();
     const use = async (name: string, args: Record<string, unknown> = {}) =>
       (await personalTool("owner", { name, args }, checked)) as {
@@ -456,6 +466,7 @@ test("the personal agent edits a waiting order with the person's own words, take
     const args = {
       workspace: "team",
       project: site.id,
+      card,
       words: said[0],
       text: said[0],
       model,
@@ -474,6 +485,26 @@ test("the personal agent edits a waiting order with the person's own words, take
     );
     const choices = await use("task_models", { workspace: "team" });
     expect(choices.content).toContain(model);
+    for (const missing of [{ project: "" }, { project: site.id }]) {
+      const rejected = await use("workspace_message", {
+        ...args,
+        ...missing,
+        card: "  ",
+      });
+      expect(rejected.isError).toBe(true);
+      expect(rejected.content).toContain("choose a branch");
+    }
+    // Trust the stored message, not a card ID supplied by an old tab.
+    expect(() =>
+      passFollowUp(
+        "owner",
+        { ray: "team", project: site.id, turn: original, card },
+        { id: randomUUID(), text: "Try again" },
+      ),
+    ).toThrow("read-only");
+    expect(
+      (await projectChatView(root, "team", site.chat.id)).waiting,
+    ).toHaveLength(0);
     for (const bad of [
       { model: "claude-none" },
       { thinking: "nonsense" },
@@ -484,7 +515,7 @@ test("the personal agent edits a waiting order with the person's own words, take
         (await use("workspace_message", { ...args, ...bad })).isError,
       ).toBe(true);
     expect(
-      (await projectChatView(root, "team", site.chat.id)).waiting,
+      (await projectChatView(root, "team", branch.id)).waiting,
     ).toHaveLength(0);
     const send = async (words: string) =>
       idOf(
@@ -492,6 +523,7 @@ test("the personal agent edits a waiting order with the person's own words, take
           await use("workspace_message", {
             workspace: "team",
             project: site.id,
+            card,
             model,
             thinking,
             words,
@@ -503,9 +535,13 @@ test("the personal agent edits a waiting order with the person's own words, take
     await Bun.sleep(3);
     const chairs = await send(said[2]!);
     const waiting = async () =>
-      (await projectChatView(root, "team", site.chat.id)).waiting;
+      (await projectChatView(root, "team", branch.id)).waiting;
     const old = await waiting();
     expect(old.map((m) => m.id)).toEqual([door, chairs]);
+    const move = await use("order_move", { turn: door, project: site.id });
+    expect(move.isError).toBe(true);
+    expect(move.content).toContain("choose a branch");
+    expect(await waiting()).toEqual(old);
     // Words the person never said change nothing.
     const invented = await use("order_edit", {
       turn: door,
@@ -532,11 +568,11 @@ test("the personal agent edits a waiting order with the person's own words, take
     expect(list).toContain("WAITING");
     expect(list).toContain(model + " high");
     expect(list).toContain("taken back");
-    turn(site.chat.id, busy, { answer: "done" });
-    const ran = started(site.chat.id);
+    turn(branch.id, busy, { answer: "done" });
+    const ran = started(branch.id);
     expect(ran.map((m) => m.id)).toEqual([door]);
     expect(ran[0]).toMatchObject({ model, effort: thinking, keepModel: true });
-    turn(site.chat.id, door, { text: ran[0].text, pid: process.pid });
+    turn(branch.id, door, { text: ran[0].text, pid: process.pid });
     const late = await use("order_take_back", { turn: door });
     expect(late.isError).toBe(true);
     expect(late.content).toContain("has already started");

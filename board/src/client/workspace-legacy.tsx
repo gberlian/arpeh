@@ -9377,6 +9377,7 @@ export async function mountWorkspaceLegacy({
       !id ||
       workspaceView ||
       agentWide ||
+      !activeChatData?.topic?.card ||
       id !== messageThread.id ||
       !messageThread.ids.has(id)
     )

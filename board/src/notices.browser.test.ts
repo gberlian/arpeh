@@ -16,7 +16,7 @@ globalThis.fetch = Object.assign(async (input, init) => {
   const order = all.includes("I am on it") ? "I am on it" : /@[^ "]+ look at the hull/.exec(all)?.[0];
   const sent = body.input.filter((x) => x.type === "function_call_output").length;
   if (personal && order && sent < 2 && !all.includes("Passed on.")) {
-    const output = [{ type: "function_call", id: "fc"+sent, call_id: "c"+sent, name: sent ? "workspace_message" : "task_models", arguments: JSON.stringify(!sent ? {workspace:"team"} : { workspace: "team", model:"gpt-6.3-astra", thinking:"low", project: "Demo", words: order, text: "Please do." }), status: "completed" }];
+    const output = [{ type: "function_call", id: "fc"+sent, call_id: "c"+sent, name: sent ? "workspace_message" : "task_models", arguments: JSON.stringify(!sent ? {workspace:"team"} : { workspace: "team", model:"gpt-6.3-astra", thinking:"low", project: "Demo", card: "Repairs", words: order, text: "Please do." }), status: "completed" }];
     return new Response("data: " + JSON.stringify({ type: "response.completed", response: { status: "completed", output, usage: { input_tokens: 1, output_tokens: 1 } } }) + end + end, { headers: { "content-type": "text/event-stream" } });
   }
   const text = personal ? "Passed on." : "Noted.";
@@ -26,7 +26,13 @@ globalThis.fetch = Object.assign(async (input, init) => {
 
 test("a teammate's name and answer reach the person in their personal agent and nobody else", async () => {
   await withTeam(
-    async ({ owner, origin, project, browser, ann, bob, loginAs }) => {
+    async ({ owner, origin, project, post, browser, ann, bob, loginAs }) => {
+      const card = crypto.randomUUID();
+      await post(`/projects/${project}/tasks`, {
+        id: card,
+        name: "Repairs",
+        text: "Make the repairs.",
+      });
       const errors: string[] = [];
       const shot = async (page: Page, name: string) => {
         const to = process.env.NOTICE_SHOTS;

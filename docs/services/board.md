@@ -271,9 +271,11 @@ Each order quotes the person’s own words for that part. Asked whether it was d
 
 ![[../../board/src/harness/own-words.ts#notTheirs]]
 
-Each topic of a message goes to the agent of the branch or document it belongs to. The personal agent finds that item by its words, in every workspace the person can open:
+The personal agent answers questions it can resolve here. For work, including follow-ups, it must name a branch or a document to edit, or create a branch. A workspace or project alone is never enough, even on a move. The personal agent finds that item by its words, in every workspace the person can open:
 
 ![[../../board/src/harness/card-messages.ts#findCards]]
+
+A direct reply from the personal pane requires a branch message. The board looks up the original turn again at pickup, so even a stale window cannot post to an earlier project conversation. Earlier turns remain available for search and quoting, and work already accepted keeps its queue.
 
 Before sending work, the personal agent checks the destination workspace’s current models, thinking levels and remaining usage. The owner sees the reported limits without account names. Teammates see whether a model is blocked, never the owner’s usage figures. A missing or expired reading is unknown; this lookup sends no model prompt.
 
@@ -369,7 +371,7 @@ Who asks is read from the saved message that started the reply. A person already
 
 ![[../../board/src/forwards.ts#askPerson]]
 
-The notification opens the discussion, where an answer typed beside it stands under the question. By voice or from another page the personal agent finds the question in its live state and puts the person's own words there:
+The notification opens the discussion, where an answer typed beside a branch message stands under the question. By voice or from another page the personal agent finds the question in its live state and puts the person's own words there:
 
 ![[../../board/src/harness/personal-agent.ts#askedOf]]
 
@@ -1281,7 +1283,7 @@ A login limited to one project has no personal agent. It keeps the chat and the 
 
 ![[../../board/src/client/workspace-legacy.tsx#chatAudience]]
 
-### Messages under a project
+### Earlier messages and branch replies
 
 A project page has no link to its earlier messages. **Open** beside a message in a log and a `#turn-` link both open its conversation, oldest first. A link to a follow-up opens the same conversation and highlights that exchange.
 
@@ -1289,13 +1291,13 @@ A project page has no link to its earlier messages. **Open** beside a message in
 
 ![[../../board/src/message-thread.ts#threadOf]]
 
-On a screen wider than 900 pixels **Reply in** above the personal agent’s text box names the destination. **Ask separately** uses the ordinary personal agent instead. An existing draft stays separate when a message opens. The voice conversation is unchanged.
+Only a branch message can be a reply destination. On a screen wider than 900 pixels **Reply in** above the personal agent’s text box names that branch. **Ask separately** uses the ordinary personal agent instead. An existing draft stays separate when a message opens. The voice conversation is unchanged.
 
 ![[../../board/src/client/workspace-legacy.tsx#showDestination]]
 
 ![[../../board/src/client/workspace-legacy.tsx#chatMessageFor]]
 
-The personal agent passes the typed message to the original chat without asking a model to guess where it belongs. The board checks workspace access and the stored project again. A teammate keeps their own identity. The queue keeps follow-ups separate. The original agent gets the selected exchange and recent replies before the new question.
+The personal agent passes the typed reply to the original branch without asking a model to guess where it belongs. The board checks workspace access, the stored project and the actual branch again. A teammate keeps their own identity. The queue keeps follow-ups separate. The original agent gets the selected exchange and recent replies before the new question.
 
 ![[../../board/src/harness/personal-agent.ts#passFollowUp]]
 
