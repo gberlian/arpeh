@@ -8100,7 +8100,9 @@ export async function mountWorkspaceLegacy({
     quotaData = null,
     quotaProvider = "",
     quotaChat = "",
-    quotaModel = "";
+    quotaModel = "",
+    // Until the page knows which chat is open it reads nothing: the workspace's own figures can be the other provider's.
+    quotaKnown = TASK_BOARD;
   // A window whose reset time has passed starts again from zero.
   const quotaNow = (w) =>
     !w ? null : w.resetsAt && w.resetsAt <= Date.now() ? 0 : w.percent;
@@ -8164,6 +8166,7 @@ export async function mountWorkspaceLegacy({
   async function loadQuota(refresh) {
     if (!seesQuota) return drawQuotaButton();
     if (!quotaData) drawQuotaButton();
+    if (!quotaKnown) return quotaData;
     const request = ++quotaRequest,
       // Empty without an open chat: the board then answers for the provider this workspace uses.
       asked = quotaProvider,
@@ -8198,11 +8201,13 @@ export async function mountWorkspaceLegacy({
   // Owner 1 Jan: each branch has its own model, so the label follows the open branch and the model chosen for it.
   function followBranch(chat, provider, model) {
     if (
+      quotaKnown &&
       quotaChat === chat &&
       quotaProvider === provider &&
       quotaModel === model
     )
       return;
+    quotaKnown = true;
     quotaChat = chat;
     quotaProvider = provider;
     quotaModel = model;
@@ -9789,6 +9794,14 @@ export async function mountWorkspaceLegacy({
         P?.editEnabled === false ||
         !!P?.deliveryWorkflow;
       syncProjectChat();
+      // The list is read and no chat opens here, so the workspace's figures are the right ones.
+      if (
+        !activeChat &&
+        !personalOpening &&
+        (selectedProject || deliveryData) &&
+        !(workspaceView && workspaceAgentChat === null)
+      )
+        followBranch("", "", quotaModel);
       const signature = JSON.stringify(parallelChats);
       if (signature === chatPickerSignature) return;
       chatPickerSignature = signature;
@@ -9840,11 +9853,11 @@ export async function mountWorkspaceLegacy({
             parallelModel.value,
             state.effort || general?.effort,
           );
-          followBranch(
-            "",
-            "",
-            parallelModel.value === inheritedModel ? "" : parallelModel.value,
-          );
+          const model =
+            parallelModel.value === inheritedModel ? "" : parallelModel.value;
+          // Before the chat list is read this page may still open a chat: the model only waits.
+          if (quotaKnown) followBranch("", "", model);
+          else quotaModel = model;
           drawBranchChoice();
         }
       })
@@ -15427,6 +15440,7 @@ export async function mountWorkspaceLegacy({
     DOCS = workspaceRepo = boardServices = uploads = quotaData = null;
     workspaceRepoError = boardServicesError = serverError = "";
     quotaProvider = quotaChat = quotaModel = "";
+    quotaKnown = TASK_BOARD;
     serverServices = [];
     publicApps = [];
     servicesCheckedAt = uploadsCheckedAt = 0;

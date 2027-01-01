@@ -180,6 +180,35 @@ test(
           ),
         ).toBe(true);
         await page.setViewport({ width: 1280, height: 900 });
+        // A page opened on this Claude branch never shows the workspace's GPT figures before the branch is read.
+        const fresh = await browser.newPage();
+        await fresh.evaluateOnNewDocument(() => {
+          const seen: string[] = ((window as any).seen = []);
+          new MutationObserver(() => {
+            const text =
+              document.getElementById("subscription-quota")?.textContent;
+            if (text && seen.at(-1) !== text) seen.push(text);
+          }).observe(document, {
+            childList: true,
+            characterData: true,
+            subtree: true,
+          });
+        });
+        await fresh.goto(owner + "/board/p/team?project=" + project, {
+          waitUntil: "domcontentloaded",
+        });
+        await fresh.waitForFunction(
+          (want) =>
+            document.getElementById("subscription-quota")?.textContent === want,
+          { timeout: 20_000 },
+          CLAUDE,
+        );
+        expect(
+          await fresh.evaluate(() =>
+            ((window as any).seen as string[]).filter((t) => t.includes("%")),
+          ),
+        ).toEqual([CLAUDE]);
+        await fresh.close();
         expect(await change(() => choose("GPT"), GPT)).toEqual([cleared, GPT]);
         // Neither the order nor a branch's model moves the workspace to the other provider.
         expect(settings()).toEqual(before);

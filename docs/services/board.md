@@ -697,7 +697,7 @@ The Subscriptions window reads each signed-in subscription's 5-hour and weekly u
 
 The label (such as "5h 0% · week 100%") stands next to Context where a chat is open and in the top bar on every other page. Without a reading it says "Subscriptions". Teammates without Full access do not see it.
 
-Each branch has its own model and effort. With a chat open the label shows the subscription that answers that chat's model, on every other page the one that answers the model chosen there. The board works it out in the order the next turn asks them:
+Each branch has its own model and effort. With a chat open the label shows the subscription that answers that chat's model, on every other page the one that answers the model chosen there. While a page is opening it says "5h … · week …" until it knows which chat is open, so it never shows the other provider's figures first. The board works it out in the order the next turn asks them:
 
 The same list drives the meter, a turn and the queue. A current per-account model list rules out a subscription that lacks the model. When the provider has not supplied a current list, it can still answer. A custom URL must list the model explicitly.
 
