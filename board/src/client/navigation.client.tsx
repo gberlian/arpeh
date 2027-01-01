@@ -24,7 +24,8 @@ const tree = mountTree({
 let tag = "";
 async function refresh() {
   try {
-    if (document.hidden) return;
+    // A page opened in a background tab has its list ready when the person turns to it.
+    if (document.hidden && tag) return;
     const response = await fetch("/api/board/tree", {
       cache: "no-store",
       headers: tag ? { "If-None-Match": tag } : {},

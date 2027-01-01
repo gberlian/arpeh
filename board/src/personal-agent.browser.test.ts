@@ -189,6 +189,15 @@ test("the personal agent opens over the page, keeps its own words and is another
         expect(home.url()).toContain("personal=1");
         await home.close();
       }
+      // Home opened in a background tab has its list and the button ready when the person turns to it.
+      const behind = await browser.newPage(),
+        front = await browser.newPage();
+      await front.bringToFront();
+      await behind.goto(owner + "/board/projects");
+      expect(await behind.evaluate(() => document.hidden)).toBe(true);
+      await behind.waitForSelector("[data-tree-personal]", { timeout: 15000 });
+      await behind.close();
+      await front.close();
       const his = prompts("how is it going?");
       expect(his.length).toBeGreaterThan(0);
       for (const text of his) expect(text).toContain("## hidden");
