@@ -141,9 +141,15 @@ const stateWords: Record<RequestState["state"], string> = {
 };
 /** A request that has started and pauses, for quota or after a break, is never called unstarted. */
 export const stateLine = (now: RequestState) =>
-  now.state === "waiting" && now.turn
-    ? "STARTED, paused now; it goes on by itself"
-    : stateWords[now.state];
+  now.hold
+    ? (now.turn ? "STARTED, paused" : "WAITING") +
+      (now.hold === "quota" ? " for quota" : " for the provider")
+    : now.state === "working" && now.activityAt
+      ? "STARTED, last visible activity " +
+        new Date(now.activityAt).toISOString()
+      : now.state === "waiting" && now.turn
+        ? "STARTED, paused now; it goes on by itself"
+        : stateWords[now.state];
 
 const CHANGES: RequestChange["change"][] = [
   "edited",

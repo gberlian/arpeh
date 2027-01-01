@@ -180,11 +180,13 @@ export async function followAllOrders() {
 
 export async function ordersText(folder: string, root = settings().root) {
   // Keep the receipt for a move without naming its archived origin or showing its message.
+  const may = folder === "owner" ? undefined : opens(folder);
   const recent = orders(folder)
+    .filter((o) => !may || (!o.board && may.includes(o.ray)))
     .flatMap((order): (Order | null)[] =>
       !archivedTarget(root, order) ? [order] : order.moved ? [null] : [],
     )
-    .slice(0, 15);
+    .filter((o, i) => i < 15 || (o && !o.told && !o.moved && !o.back));
   if (!recent.length) return "No orders were passed on in the last 30 days.";
   return (
     await Promise.all(

@@ -47,7 +47,10 @@ export function withRemote(local: Notices, boards: RemoteBoard[]): Notices {
       ...out.items,
       ...entry.data.items.map((item) => ({
         ...item,
-        href: item.href.startsWith("/") ? board.url + item.href : item.href,
+        href:
+          item.kind === "delay" && /^https?:\/\//i.test(item.href)
+            ? item.href
+            : board.url + item.href,
         board: board.name,
       })),
     ];

@@ -29,7 +29,9 @@ export function readWatch(dir: string): Snapshot {
   try {
     return JSON.parse(readFileSync(path.join(dir, "watch.json"), "utf8"));
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    // A damaged cache must not prevent other notifications or the next scan.
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error("Reading delegation watch:", e);
     return { at: 0, pending: {} };
   }
 }

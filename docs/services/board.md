@@ -282,11 +282,25 @@ When none fits, the order makes a new requirement. One that repeats an existing 
 
 ![[../../board/src/harness/card-messages.ts#cardFor]]
 
-Every order it passed on is remembered in the person's private folder. Every 15 seconds the board looks which of them ended and gives those to the personal agent, which reports them under Notifications, separate from the conversation. While it is answering, they wait and share one report:
+Every 15 seconds the board checks all open orders in each person’s private folder. It rechecks a connected board at most once a minute. Completed orders return in groups of up to four when the personal conversation is free. A full group does not stop the scan:
 
 ![[../../board/src/harness/orders.ts#followOrders]]
 
+A queued request, a paused one and a running reply with no visible progress are different. The latest turn, including a continuation, supplies the last step or streamed output and any provider hold:
+
 ![[../../board/src/harness/project-chats.ts#requestState]]
+
+The delay threshold and the last observation survive a busy personal conversation. Loss of contact is not evidence of a stalled reply:
+
+![[../../board/src/harness/order-watch.ts#delayMinutes]]
+
+![[../../board/src/harness/order-watch.ts#observe]]
+
+The sender sees one notice per delay without a model call. It opens the original order, respects current access, and disappears when progress resumes. The personal agent sees the same warnings; a warning never cancels or resends a request:
+
+![[../../board/src/harness/order-watch.ts#watchView]]
+
+![[../../board/src/harness/personal-agent.ts#liveState]]
 
 An order in the wrong place is sent to the right one first and then taken back from the wrong one:
 
