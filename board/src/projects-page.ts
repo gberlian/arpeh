@@ -688,10 +688,13 @@ export function projectsPage(
   starter: ReturnType<typeof import("./welcome").welcomeState> = null,
 ): string {
   return `${HEAD("Home")}<body>
-${boardNav("workspaces", '<button id="new" hidden>New workspace</button>')}
+${boardNav("workspaces", '<a href="#home-workspaces" id="home-manage" hidden>Workspaces &amp; settings</a><button id="new" hidden>New workspace</button>')}
 <style>${SUBSCRIPTIONS_CSS}
 .home-section{max-width:960px;margin:22px auto;padding:0 18px;box-sizing:border-box}
 .home-section h2,.home-section summary{font-size:16px;font-weight:600;cursor:pointer;margin:12px 0}
+#home-manage[hidden],#home-agent[hidden]{display:none}
+#home-agent{display:block;width:100%;height:calc(100dvh - var(--home-nav,56px));border:none;border-bottom:1px solid var(--rule);box-sizing:border-box}
+.board-wide:has(#home-agent) nav.top{height:auto;flex-wrap:wrap;gap:6px 10px}
 #home-workspaces .list{max-height:42vh;overflow:auto}
 #home-workspaces .prow{padding:10px 0;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto}
 #home-workspaces .name{font-size:15px}
@@ -726,6 +729,7 @@ ${
 <a id="welcome-open" href="/board/p/personal?project=${esc(starter.id)}&amp;pane=chat" ${starter.tried ? "" : "hidden"}>Continue chat →</a></div></section>`
     : ""
 }
+<iframe id="home-agent" title="Notifications and personal agent" allow="microphone; autoplay; clipboard-write" hidden></iframe>
 <section class="home-section" id="home-workspaces"><h2>Recent workspaces</h2>
 <main class="list" id="list"></main>
 <div style="padding:0 18px" id="connected-companies"></div></section>

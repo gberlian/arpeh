@@ -122,6 +122,9 @@ export async function mountWorkspaceLegacy({
   framed: FRAMED = false,
   branchChats = true,
 }) {
+  const HOME =
+    FRAMED && new URL(location.href).searchParams.get("home") === "1";
+  document.body.toggleAttribute("data-home", HOME);
   const TASK_BOARD =
     !access && (taskBoard || location.hash.startsWith("#card"));
   /** People write in branches and to their personal agent. */
@@ -9430,7 +9433,11 @@ export async function mountWorkspaceLegacy({
     };
   }
   const seenNow = () =>
-    FRAMED ? window.parent.__arpehPage?.page() : pageNow();
+    HOME
+      ? { home: true }
+      : FRAMED
+        ? window.parent.__arpehPage?.page()
+        : pageNow();
   /** The open message as last drawn: the conversation it belongs to, and which of its messages were opened for reading. */
   let messageThread = { id: "", root: "", ids: new Set(), keys: new Set() },
     messageMissing = "";
@@ -20967,6 +20974,7 @@ export async function mountWorkspaceLegacy({
     access || TASK_BOARD || window.__arpehMe?.projectId
       ? null
       : watchNotices({
+          home: HOME,
           openLink: (href) =>
             FRAMED ? window.parent.__arpehPage?.go(href) : goTo(href),
           openDecision: (ray, id) =>
@@ -20984,7 +20992,7 @@ export async function mountWorkspaceLegacy({
           enlarge: FRAMED
             ? () => window.parent.__arpehPage?.enlarge()
             : undefined,
-          silent: FRAMED,
+          silent: FRAMED && !HOME,
           post: projectAction,
           talking: () => conversation.on() || !!agentPane?.talking(),
           chat: () =>
@@ -21324,7 +21332,9 @@ export async function mountWorkspaceLegacy({
         if (url.pathname.includes("/chat-images/")) return;
         e.preventDefault();
         e.stopImmediatePropagation();
-        window.parent.__arpehPage?.open(link);
+        if (HOME && ["http:", "https:"].includes(url.protocol))
+          window.parent.location.assign(link.href);
+        else window.parent.__arpehPage?.open(link);
       },
       true,
     );

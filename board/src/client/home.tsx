@@ -19,12 +19,36 @@ type Defaults = {
 
 export function mountHome({ token }: { token: string }) {
   const list = byId("list");
+  const agent = byId<HTMLIFrameElement>("home-agent"),
+    setup = byId("home-setup"),
+    bar = document.querySelector<HTMLElement>(".board-wide nav.top")!;
+  // Do not replace a conversation when work moves a different workspace to the top.
+  let latest = "";
+  function showAgent() {
+    if (!agent) return;
+    const show = !!latest && (!setup || setup.hidden);
+    byId("home-manage").hidden = agent.hidden = !show;
+    if (!show || agent.hasAttribute("src")) return;
+    new ResizeObserver(() =>
+      agent.style.setProperty("--home-nav", bar.offsetHeight + "px"),
+    ).observe(bar);
+    agent.src =
+      "/board/p/" + encodeURIComponent(latest) + "?personal=1&beside=1&home=1";
+  }
+  if (setup)
+    new MutationObserver(showAgent).observe(setup, {
+      attributes: true,
+      attributeFilter: ["hidden"],
+    });
   // Owner 10 Dec: this page draws its lists with the TradJS renderer too.
 
   async function load() {
     const d: BoardList = await (
       await fetch("/api/board/projects", { cache: "no-store" })
     ).json();
+    d.projects.sort((a, b) => Number(b.lastActivity) - Number(a.lastActivity));
+    latest = d.projects[0]?.ray || "";
+    showAgent();
     byId("new").hidden = !d.editEnabled;
     homeBoard(d);
     document.querySelector<HTMLElement>("[data-nav-personal]")!.hidden =
@@ -41,21 +65,19 @@ export function mountHome({ token }: { token: string }) {
     onb.hidden = true;
     tradRender(
       <>
-        {d.projects
-          .sort((a, b) => Number(b.lastActivity) - Number(a.lastActivity))
-          .map((p) => (
-            <a
-              class="prow"
-              key={p.ray}
-              href={"/board/w/" + encodeURIComponent(p.ray)}
-            >
-              <span class="name">{p.ray}</span>
-              <span class="vision" title={p.vision}>
-                {p.vision}
-              </span>
-              <span class="ago">{ago(p.lastActivity)}</span>
-            </a>
-          ))}
+        {d.projects.map((p) => (
+          <a
+            class="prow"
+            key={p.ray}
+            href={"/board/w/" + encodeURIComponent(p.ray)}
+          >
+            <span class="name">{p.ray}</span>
+            <span class="vision" title={p.vision}>
+              {p.vision}
+            </span>
+            <span class="ago">{ago(p.lastActivity)}</span>
+          </a>
+        ))}
       </>,
       list,
     );

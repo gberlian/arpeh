@@ -12,6 +12,7 @@ import { linkedChat, projectChatFolder } from "./project-chats.ts";
 import { messageSender } from "./message-sender.ts";
 
 export type SeenPage = {
+  home?: boolean;
   ray: string;
   /** The branch message selected for a typed reply in the personal pane. */ turn?: string;
   project?: string;
@@ -39,6 +40,7 @@ export function seenPage(value: unknown): SeenPage | undefined {
         ? sent.item
         : "",
     open = typeof sent.open === "string" ? sent.open.trim().slice(0, 200) : "";
+  if (sent.home === true) return { ray: "", home: true };
   if (!ray) return undefined;
   return {
     ray,
@@ -52,6 +54,8 @@ export function seenPage(value: unknown): SeenPage | undefined {
 
 /** What the personal agent reads about that page; empty when this person cannot open it. */
 export function pageNote(folder: string, page?: SeenPage) {
+  if (page?.home)
+    return "# The page the person was looking at when they wrote this\nHome: notifications and personal conversation across workspaces. No workspace or branch is selected.";
   if (!page || !opens(folder).includes(page.ray)) return "";
   const root = settings().root,
     project =

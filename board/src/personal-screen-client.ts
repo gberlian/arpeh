@@ -100,6 +100,32 @@ body[data-beside] .delivery-layout .chat-compose { width:auto; }
   .personal-view > .chat { min-width:0; }
   .personal-view #notice-open { display:none; }
 }
+/* Home puts the column headings over their own content. The phone switches views without replacing either. */
+body[data-home] .agent-size, .stream-chat {display:none !important}
+body[data-home] #notice-strip {background:var(--row);padding:0 18px 18px;min-height:0;overflow:auto}
+body[data-home] #notice-strip header {padding:14px 0;gap:12px}
+body[data-home] #notice-strip .notice-items {gap:10px}
+body[data-home] #notice-strip .notice-row {position:relative;padding:14px 16px;gap:7px;border-radius:10px}
+body[data-home] #notice-strip .notice-row[data-kind=decision],body[data-home] #notice-strip .notice-row[data-kind=assigned]{border-left:3px solid var(--busy)}
+body[data-home] #notice-strip .notice-row strong{font-size:.9em;color:var(--soft)}
+body[data-home] #notice-strip .notice-row.new strong{color:var(--text)}
+body[data-home] #notice-strip .notice-row span {font-size:1.04em;line-height:1.45;color:var(--text)}
+body[data-home] #notice-strip .notice-row small{order:1;font-size:.84em}
+.stream-filter {display:flex;flex-basis:100%;gap:4px;flex-wrap:wrap}
+.stream-filter button, .stream-chat {height:auto;color:var(--soft);font:inherit;border:1px solid transparent;border-radius:7px;padding:5px 9px;background:none;cursor:pointer}
+.stream-filter button:is(:hover,[aria-pressed=true]),.stream-chat {background:var(--ink);border-color:var(--rule);color:var(--text)}
+@media (min-width:600px) {
+  body[data-home] .delivery-layout.proj.personal-view:has(> #notice-strip:not([hidden])) {grid-template-columns:minmax(248px,44%) minmax(0,1fr)}
+  body[data-home] .personal-view > .left-pane {grid-column:2;grid-row:1}
+  body[data-home] .personal-view > #notice-strip {grid-column:1;grid-row:1 / 3}
+  body[data-home] .personal-view > .chat {grid-column:2;grid-row:2}
+}
+@media (max-width:599px) {
+  body[data-home]:not(.stream-chat-open) .personal-view:has(> #notice-strip:not([hidden])) > :is(.left-pane,.chat) {display:none !important}
+  body[data-home]:not(.stream-chat-open) .personal-view > #notice-strip:not([hidden]) {display:block !important;flex:1}
+  body[data-home] .stream-chat {display:block !important;position:sticky;top:10px;float:right;z-index:2;background:var(--text);color:var(--ink)}
+  body[data-home] #notice-strip .notice-all {margin-right:62px}
+}
 #notice-strip > div { flex:none; min-width:0; }
 #notice-strip > div:has(> header) { display:contents; }
 #notice-reports .ex { margin-top:10px; padding:12px; border:1px solid var(--rule); border-radius:7px; background:var(--ink); }

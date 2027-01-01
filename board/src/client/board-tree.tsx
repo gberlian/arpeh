@@ -477,6 +477,14 @@ export function mountTree(options: {
                 ) : null}
               </button>
             ) : null}
+            {personal !== null &&
+            options.openNeeds &&
+            !(window as Window & { __arpehMe?: { guest?: boolean } }).__arpehMe
+              ?.guest ? (
+              <a class="tree-home" href="/board/projects">
+                Home
+              </a>
+            ) : null}
             {needs ? (
               <button
                 key="needs"

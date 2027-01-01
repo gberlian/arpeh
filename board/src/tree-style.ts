@@ -10,6 +10,8 @@ export const TREE_CSS = `
 .tree-actions, .tree-heading { display:flex; align-items:center; justify-content:space-between; gap:4px; }
 .tree-actions:not(:empty) { margin-bottom:6px; }
 .tree-actions button { font-weight:600; }
+.tree-actions .tree-home { color:var(--soft); text-decoration:none; padding:6px; border-radius:6px; }
+.tree-actions .tree-home:hover { color:var(--text); background:var(--hover); }
 .tree-actions small { flex:none; min-width:19px; padding:0 5px; box-sizing:border-box; border-radius:12px; color:var(--busy); background:color-mix(in srgb,var(--busy) 12%,transparent); font-size:.83em; line-height:19px; text-align:center; }
 .tree-search { display:flex; align-items:center; border-radius:8px; border:1px solid var(--rule); background:var(--ink); }
 .tree-search:focus-within { border-color:var(--soft); }

@@ -9,23 +9,27 @@ const ADDRESS = "/api/personal/notices",
   SOUND = "notice-sound",
   EVERY = 5000;
 const title = (n: Notice) =>
-  n.kind === "delay"
-    ? "Request may have stopped: " + n.who
-    : PRIVATE[n.kind]
-      ? n.who + PRIVATE[n.kind]
-      : n.kind === "assigned"
-        ? (n.who || "Someone") + " assigned you a decision"
-        : n.kind === "asked"
-          ? (n.who || "An agent") + " asks you"
-          : n.kind === "forward"
-            ? (n.who || "Someone") +
-              " forwarded you a " +
-              (n.decision ? "decision" : "document")
-            : n.kind === "mention"
-              ? n.who + " mentioned you"
-              : n.ids.length > 1
-                ? n.who + ": " + n.ids.length + " messages"
-                : n.who + " wrote";
+  n.kind === "reply"
+    ? "Chat reply"
+    : n.kind === "decision"
+      ? "Decision"
+      : n.kind === "delay"
+        ? "Request may have stopped: " + n.who
+        : PRIVATE[n.kind]
+          ? n.who + PRIVATE[n.kind]
+          : n.kind === "assigned"
+            ? (n.who || "Someone") + " assigned you a decision"
+            : n.kind === "asked"
+              ? (n.who || "An agent") + " asks you"
+              : n.kind === "forward"
+                ? (n.who || "Someone") +
+                  " forwarded you a " +
+                  (n.decision ? "decision" : "document")
+                : n.kind === "mention"
+                  ? n.who + " mentioned you"
+                  : n.ids.length > 1
+                    ? n.who + ": " + n.ids.length + " messages"
+                    : n.who + " wrote";
 const PRIVATE: Partial<Record<Notice["kind"], string>> = {
   letter: " wrote to you",
   task: " gave you a task",
@@ -44,6 +48,7 @@ const when = (at: string) =>
     : "";
 
 export function watchNotices(o: {
+  home?: boolean;
   openLink(href: string): void;
   /** Open the full personal agent from the corner window. */
   enlarge?(): void;
@@ -63,6 +68,8 @@ export function watchNotices(o: {
   /** The messenger is open and shows its notifications itself. */
   covered?(): boolean;
 }) {
+  // Only Home requests the broader feed. Never make a badge or a sound for a history row.
+  const address = ADDRESS + (o.home ? "?home=1" : "");
   const strip = document.getElementById("notice-strip")!,
     bell = document.getElementById("notice-open")!,
     count = bell.querySelector("b")!,
@@ -81,15 +88,29 @@ export function watchNotices(o: {
   reports.id = "notice-reports";
   strip.append(feed, reports);
   const opened = new Date().toISOString();
+  if (o.home) {
+    strip.hidden = false;
+    render(<p role="status">Opening…</p>, feed);
+  }
   const soundOn = () => localStorage.getItem(SOUND) === "on";
 
   async function change(body: object) {
-    take(await o.post(ADDRESS, body));
+    take(await o.post(address, body));
   }
   const see = (ids: string[]) => void change({ seen: ids }).catch(() => {});
   function go(e: MouseEvent, n: Notice) {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
+    if (o.home) {
+      // Leave the Home frame only after recording a personal alert as read.
+      void Promise.race([
+        n.seen || n.kind === "decision" || n.kind === "reply"
+          ? null
+          : change({ seen: n.ids }).catch(() => {}),
+        new Promise((done) => setTimeout(done, 2000)),
+      ]).then(() => window.top!.location.assign(n.href));
+      return;
+    }
     // The thread shows all of its messages at once.
     const ids = (n.letters ? state!.items : [n])
       .filter((one) => !one.seen && one.letters === n.letters)
@@ -103,7 +124,9 @@ export function watchNotices(o: {
   }
   const row = (n: Notice) => (
     <a
-      key={n.ids[0]}
+      key={n.kind + ":" + n.ids[0]}
+      data-kind={n.kind}
+      data-at={n.at}
       class={
         "notice-row" +
         (n.seen ? "" : " new") +
@@ -112,17 +135,41 @@ export function watchNotices(o: {
       href={n.href}
       onClick={(e: MouseEvent) => go(e, n)}
     >
-      <strong data-no-translate="">{title(n)}</strong>
+      <strong
+        data-no-translate={
+          n.kind === "decision" || n.kind === "reply" ? undefined : ""
+        }
+      >
+        {title(n)}
+      </strong>
       <small data-no-translate="">
-        {[where(n), when(n.at)].filter(Boolean).join(" · ")}
+        {[
+          where(n),
+          n.kind === "reply" && n.who !== n.project ? n.who : "",
+          when(n.at),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       </small>
       <span data-no-translate="">{n.text}</span>
       {n.note ? <span data-no-translate="">{"“" + n.note + "”"}</span> : null}
     </a>
   );
+  let filter = "all";
   function paint() {
     if (!state) return;
     const fresh = state.items.filter((n) => !n.seen);
+    const updates = o.home
+      ? [...state.items, ...(state.activity ?? [])].sort(
+          (a, b) => Date.parse(b.at) - Date.parse(a.at),
+        )
+      : [];
+    const shown =
+      filter === "all"
+        ? updates
+        : updates.filter((n) =>
+            filter === "decision" ? !!n.decision : n.kind === filter,
+          );
     const total = state.unseen > 99 ? "99+" : String(state.unseen);
     bell.hidden = strip.hidden = false;
     count.hidden = !state.unseen;
@@ -134,13 +181,45 @@ export function watchNotices(o: {
           <button type="button" class="notice-all" onClick={show}>
             All notifications
           </button>
+          {o.home ? (
+            <div class="stream-filter">
+              {[
+                ["all", "All"],
+                ["decision", "Decisions"],
+                ["reply", "Chat replies"],
+              ].map(([key, label]) => (
+                <button
+                  type="button"
+                  key={key}
+                  aria-pressed={String(filter === key)}
+                  onClick={() => {
+                    filter = key!;
+                    paint();
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </header>
         <div class="notice-items">
-          {fresh.length ? fresh.map(row) : <p>No new notifications</p>}
+          {o.home ? (
+            shown.length ? (
+              shown.map(row)
+            ) : (
+              <p>No updates yet.</p>
+            )
+          ) : fresh.length ? (
+            fresh.map(row)
+          ) : (
+            <p>No new notifications</p>
+          )}
         </div>
       </>,
       feed,
     );
+    if (o.home) reports.hidden = !dialog && filter !== "all";
     if (dialog) paintAll(dialog);
     paintNews();
   }
@@ -240,10 +319,12 @@ export function watchNotices(o: {
     };
     box.onclose = () => {
       if (box.contains(reports)) strip.append(reports);
+      if (o.home) reports.hidden = filter !== "all";
       dialog = undefined;
       box.remove();
     };
     dialog = box;
+    if (o.home) reports.hidden = false;
     paintAll(box);
     if (matchMedia("(max-width:599px)").matches)
       box.querySelector(".notice-reports-slot")!.append(reports);
@@ -307,10 +388,10 @@ export function watchNotices(o: {
     if (ids.length) see(ids);
   }
   async function poll() {
-    if (busy || document.hidden) return;
+    if (busy || (document.hidden && (!o.home || state))) return;
     busy = true;
     try {
-      const r = await fetch(ADDRESS, {
+      const r = await fetch(address, {
         cache: "no-store",
         signal: AbortSignal.timeout(8000),
       });
@@ -321,15 +402,26 @@ export function watchNotices(o: {
         if (o.news) o.news.hidden = true;
         dialog?.close();
         o.changed();
-      }
+      } else if (o.home && !state)
+        render(<p role="status">Notifications unavailable</p>, feed);
       seenOnPage();
     } catch {
+      if (o.home && !state)
+        render(<p role="status">Notifications unavailable</p>, feed);
     } finally {
       busy = false;
     }
   }
 
-  bell.onclick = () => (o.enlarge ? o.enlarge() : show());
+  if (o.home) {
+    const chat = document.createElement("button");
+    chat.className = "stream-chat";
+    chat.type = "button";
+    chat.textContent = "Chat";
+    chat.onclick = () => document.body.classList.add("stream-chat-open");
+    strip.prepend(chat);
+    bell.onclick = () => document.body.classList.remove("stream-chat-open");
+  } else bell.onclick = () => (o.enlarge ? o.enlarge() : show());
   const follow = document.createElement("button");
   follow.type = "button";
   follow.id = "follow-chat";
@@ -389,6 +481,7 @@ export function mountMentions(
     field.focus();
     field.dispatchEvent(new Event("input", { bubbles: true }));
   }
+  let filter = "all";
   function paint() {
     list.hidden = !hits.length;
     if (!hits.length) return close();

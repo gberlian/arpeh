@@ -1,3 +1,6 @@
+import { homeReplies } from "./board-tree";
+import { readMarks } from "./read-marks";
+import { choiceTaken } from "./decision-kind";
 import { watchView } from "./harness/order-watch.ts";
 import { personFolder } from "./harness/personal-login.ts";
 import { archivedTopic } from "./board-tasks.ts";
@@ -423,6 +426,56 @@ export function changeNotices(o: Place, person: string, body: unknown) {
   keep(o.dir, person, book);
 }
 
+/** Home shares the inbox's waiting rule and the tree's visible workspaces. Do not count history as new alerts. */
+export function homeActivity(
+  o: Place & { decisions: Pick<DecisionService, "list"> },
+  person: string,
+  notices: Notice[],
+) {
+  const mine = opens(o, person);
+  const activity = homeReplies(o.root, mine, readMarks(o.dir, person));
+  const assigned = new Map(
+    mine.map((ray) => [
+      ray,
+      read<Assigned>(path.join(o.root, ray, ".board", "assignments.json")) ??
+        {},
+    ]),
+  );
+  for (const { ray, id, decision, state, answer } of o.decisions.list(
+    person === "owner" ? undefined : mine,
+  )) {
+    if (
+      !decision ||
+      state !== "pending" ||
+      answer ||
+      choiceTaken(decision) ||
+      !assigned.has(ray)
+    )
+      continue;
+    const given = assigned.get(ray)?.[id];
+    if (given && given.to !== person) continue;
+    if (notices.some((n) => n.ray === ray && n.decision === id))
+      continue;
+    activity.push({
+      kind: "decision",
+      ids: [ray + ":" + id],
+      ray,
+      who: "",
+      project: titleOf(o.root, ray, decision.project),
+      decision: id,
+      text: decision.title,
+      at: given?.at || decision.createdAt,
+      seen: false,
+      href:
+        "/board/p/" +
+        encodeURIComponent(ray) +
+        "?decision=" +
+        encodeURIComponent(id),
+    });
+  }
+  return activity;
+}
+
 export async function handleNotices(
   req: Request,
   person: string,
@@ -521,8 +574,9 @@ export async function handleNotices(
               .filter(({ id }) => id !== person)
               .map(({ id, handle }) => ({ id, handle }))
           : undefined;
-  return Response.json(
-    contacts ? { here } : { ...noticesFor(o, person), here },
-    { headers },
-  );
+  if (contacts) return Response.json({ here }, { headers });
+  const all = noticesFor(o, person);
+  const activity =
+    asked.get("home") === "1" ? homeActivity(o, person, all.items) : undefined;
+  return Response.json({ ...all, here, activity }, { headers });
 }

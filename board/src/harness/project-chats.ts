@@ -1932,6 +1932,8 @@ const replyTimes = (turns: Turn[]) =>
     .map((turn) => turn.endedAt ?? turn.at);
 /** How many conversations of a project stand in the tree. */
 export const TREE_MESSAGES = 5;
+/** As many recent answers on Home as personal notices. */
+export const HOME_REPLIES = 60;
 function newestMessages(turns: Turn[], project?: string) {
   return conversations(linkedTurns(turns))
     .filter(({ first }) => !first.source && first.id !== project)
@@ -1959,6 +1961,17 @@ export function listProjectChats(root: string, ray: string, replies = false) {
           ...(replies
             ? {
                 replies: replyTimes(turns),
+                // The tree already reads these turns. Save references, not the full answers, for Home.
+                recent: turns
+                  .filter(
+                    (t) => t.answer && !t.resumedBy && t.source !== "event",
+                  )
+                  .slice(-HOME_REPLIES)
+                  .map((t) => ({
+                    turn: t.id,
+                    at: t.endedAt ?? t.at,
+                    line: () => firstLine(t.answer!),
+                  })),
                 messages: newestMessages(turns, chat.projectId),
               }
             : {}),

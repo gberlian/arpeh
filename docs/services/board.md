@@ -2,7 +2,17 @@
 
 ## Home
 
-A clean installation opens the Welcome to Arpeh project on Home. The example fills the draft without sending it. Connect a subscription, review the message and choose Send to continue in the project. Existing installations go straight to recent workspaces.
+A clean installation opens the Welcome to Arpeh project on Home. The example fills the draft without sending it. Connect a subscription, review the message and choose Send to continue in the project. Once setup is complete, Home opens with the notification stream on the left and the personal conversation on the right. **Workspaces & settings** jumps to recent workspaces and board controls below them. On a phone the stream opens first. **Chat** and the bell switch views without dropping a draft.
+
+![[../../board/src/client/home.tsx#mountHome]]
+
+**All** puts pending questions, recent chat replies and personal notices in time order. **Decisions** and **Chat replies** narrow the stream. Decisions already answered, assigned elsewhere or left for review after a choice was made do not appear as new questions. The sidebar and Home use the same chat snapshot and read marks. Opening a reply takes the reader to that turn. Looking at the stream does not mark a chat read or send an alert for an old reply.
+
+![[../../board/src/notices.ts#homeActivity]]
+
+![[../../board/src/board-tree.ts#homeReplies]]
+
+![[../../board/src/client/notices.tsx#watchNotices]]
 
 ![[../../board/src/welcome.ts#startWelcome]]
 

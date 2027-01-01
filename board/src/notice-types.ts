@@ -4,6 +4,8 @@ export type Notice = {
   ids: string[];
   /** asked: a question or request another person has for them. */
   kind:
+    | "decision"
+    | "reply"
     | "delay"
     | "assigned"
     | "mention"
@@ -69,6 +71,8 @@ export type Notices = {
   };
   unseen: number;
   items: Notice[];
+  /** Home only. Decisions close at the source; replies follow the chat read marks, not Mark all as seen. */
+  activity?: Notice[];
   people: { id: string; name: string; follows: boolean }[];
   /** Chats followed or left by this person. */
   chats: Record<string, boolean>;

@@ -1,3 +1,4 @@
+import type { Notice } from "./notice-types";
 import { resultNames } from "./result-paths.ts";
 import { projectParts } from "./project-parts.ts";
 /** Owner 26 Dec: the board's left side is one tree of every workspace the person can open, its projects and their
@@ -16,6 +17,7 @@ import {
 import {
   listProjectChats,
   TREE_MESSAGES,
+  HOME_REPLIES,
   workspaceAgentId,
 } from "./harness/project-chats.ts";
 import { workspaceRows } from "./projects.ts";
@@ -23,6 +25,7 @@ import { type ReadMarks, unseen } from "./read-marks.ts";
 
 type Branch = Pick<TreeWorkspace, "working" | "projects" | "documents"> & {
   /** By row, with an empty name for the workspace: the chat it opens and when that chat's replies ended. */
+  recent: Notice[];
   replies: Map<string, { chat: string; ended: string[] }>;
 };
 type Snapshot = {
@@ -101,6 +104,34 @@ function buildBranch(root: string, ray: string): Branch {
   return {
     ...light(running.length > 0),
     replies,
+    recent: chats
+      .flatMap((chat) => (chat.recent ?? []).map((reply) => ({ chat, reply })))
+      .sort((a, b) => b.reply.at.localeCompare(a.reply.at))
+      .slice(0, HOME_REPLIES)
+      .map(({ chat, reply }) => {
+        const query = new URLSearchParams();
+        if (chat.projectId) query.set("project", chat.projectId);
+        if (chat.topic?.card) query.set("card", chat.topic.card);
+        else if (chat.topic?.item) query.set("item", itemId(chat.topic.item));
+        else if (chat.topic) query.set("topic", chat.id);
+        return {
+          kind: "reply",
+          ids: [reply.turn],
+          who: chat.title,
+          ray,
+          project: chat.projectId ?? "",
+          text: reply.line(),
+          at: reply.at,
+          seen: false,
+          chat: chat.id,
+          href:
+            "/board/p/" +
+            encodeURIComponent(ray) +
+            (query.size ? "?" + query : "") +
+            "#turn-" +
+            reply.turn,
+        };
+      }),
     documents: documentsOf(root, ray),
     projects: boardProjects(root, ray)
       .map((project) => {
@@ -225,7 +256,7 @@ function readBranch(
   ray: string,
   signature: string,
 ): Branch {
-  let branch: Branch = { projects: [], replies: new Map() };
+  let branch: Branch = { projects: [], replies: new Map(), recent: [] };
   try {
     branch = buildBranch(root, ray);
   } catch (error) {
@@ -235,8 +266,33 @@ function readBranch(
   return branch;
 }
 
+/** The chat snapshots used by the sidebar, without giving anyone else's read marks to the browser. */
+export function homeReplies(root: string, mine: string[], marks: ReadMarks) {
+  return mine
+    .flatMap((ray) => {
+      const { recent, projects } = branchOf(
+        root,
+        ray,
+        projectListSignature(root, ray),
+      );
+      return recent.flatMap((n) => {
+        const project = projects.find((p) => p.id === n.project);
+        if (n.project && !project) return [];
+        return [
+          {
+            ...n,
+            project: project?.title ?? "",
+            seen: !unseen(marks, n.chat!, [n.at]),
+          },
+        ];
+      });
+    })
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, HOME_REPLIES);
+}
+
 /** The same branch for everyone, with the number of replies this person has not seen on each row. */
-function forPerson({ replies, ...branch }: Branch, marks: ReadMarks) {
+function forPerson({ replies, recent, ...branch }: Branch, marks: ReadMarks) {
   const news = (row: string) => {
     const opened = replies.get(row),
       count = opened ? unseen(marks, opened.chat, opened.ended) : 0;
