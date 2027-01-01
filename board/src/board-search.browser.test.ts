@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, writeFileSync, symlinkSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, symlinkSync } from "node:fs";
 import { createDeliveryProject } from "./delivery-projects.ts";
 import { withTeam } from "./shared-chat-fixture.ts";
 
@@ -50,6 +50,19 @@ test("Search opens matching originals across workspaces, never another team's re
         "Travel dates",
       ]);
       expect((await fetch(owner + "/api/board/search?q=%20")).status).toBe(400);
+      // Text is kept between searches: the next search must find an edit and drop removed words.
+      const count = async (q: string) =>
+        (
+          await (
+            await fetch(owner + "/api/board/search?q=" + encodeURIComponent(q))
+          ).json()
+        ).hits.length;
+      const original = readFileSync(repo + "/" + file, "utf8");
+      expect(await count("reindeer sledge")).toBe(0);
+      writeFileSync(repo + "/" + file, original + "\n\nReindeer   sledge.");
+      expect(await count("reindeer sledge")).toBe(1);
+      writeFileSync(repo + "/" + file, original);
+      expect(await count("reindeer sledge")).toBe(0);
       const page = await browser.newPage();
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(String(e)));

@@ -30,6 +30,10 @@ Workspaces and projects start expanded. The sidebar remembers which ones you col
 
 The board searches on submission, not on every keystroke. It matches a literal phrase ignoring case and differences in whitespace. It reads the current workspace list, active branches, decision questions, options and latest answers, workspace documents, project text files and notes. It returns an excerpt per item. A workspace item has no project label. This does not search chats or other boards.
 
+The text of repository and workspace documents stays in memory, ready to match. Each search checks access to every file again and reads only the files that changed. The board prepares this text shortly after it starts.
+
+![[../../board/src/board-search.ts#searchSource]]
+
 ![[../../board/src/board-search.ts#searchBoard]]
 
 ![[../../board/src/board-search.ts#searchCollector]]

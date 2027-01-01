@@ -395,6 +395,14 @@ if (process.env.NODE_ENV !== "test") {
   if (config.integrations.handoffQueues.enabled)
     startJobScanStore(installDir());
   setInterval(() => void routeCache.warm(2 * 60_000), 20_000).unref?.();
+  // Owner 1 Jan: the first search took 3 s. One search after the start reads the documents into memory.
+  setTimeout(
+    () =>
+      void searchBoard(s.root, null, decisions, "warm-up").catch((error) =>
+        console.error("Preparing search:", error),
+      ),
+    10_000,
+  ).unref?.();
 }
 const companies = new Companies({
   root: s.root,

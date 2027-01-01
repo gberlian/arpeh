@@ -1,15 +1,69 @@
+import { statSync } from "node:fs";
 import type { SearchHit, SearchResults } from "./board-search-types.ts";
 import { measure } from "measure-fn";
 import { boardTasks } from "./board-tasks.ts";
 import type { DecisionService, InboxItem } from "./decisions.ts";
 import { boardProjects, listArtifacts } from "./delivery-projects.ts";
-import { readSource } from "./doc-embeds.ts";
+import { readSource, sourceFile } from "./doc-embeds.ts";
 import { docsList, bookChapters } from "./docs-list.ts";
 import { projectItems } from "./project-items.ts";
 import { workspaceRows } from "./projects.ts";
 
 type Place = { ray: string; workspace: string; id?: string; title?: string };
 const compact = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** Text ready to search: whitespace collapsed, with a lowercase copy to match against. */
+type Prepared = { text: string; lower: string };
+const prepare = (s: string): Prepared => {
+  const text = compact(s);
+  return { text, lower: text.toLowerCase() };
+};
+
+type PreparedFile = Prepared & {
+  title: string;
+  mtimeMs: number;
+  ctimeMs: number;
+  size: number;
+};
+const MAX_KEPT_CHARS = 40_000_000;
+const kept = new Map<string, PreparedFile>();
+let keptChars = 0;
+function forget(file: string) {
+  const old = kept.get(file);
+  if (!old) return;
+  kept.delete(file);
+  keptChars -= old.text.length;
+}
+
+/** A document ready to search. Its text is kept in memory and read again only when the file changed.
+ * sourceFile runs every time, so what a workspace may open is never answered from memory. */
+function searchSource(root: string, ray: string, ref: string) {
+  const roots = { rays: root, team: true };
+  if (ref.startsWith("artifact:")) {
+    const { title, text } = readSource(roots, ray, ref);
+    return { title, ...prepare(text) };
+  }
+  const file = sourceFile(roots, ray, ref),
+    { mtimeMs, ctimeMs, size } = statSync(file),
+    old = kept.get(file);
+  if (
+    old &&
+    old.mtimeMs === mtimeMs &&
+    old.ctimeMs === ctimeMs &&
+    old.size === size
+  )
+    return old;
+  forget(file);
+  const { title, text } = readSource(roots, ray, ref),
+    entry = { title, ...prepare(text), mtimeMs, ctimeMs, size };
+  kept.set(file, entry);
+  keptChars += entry.text.length;
+  for (const oldest of kept.keys()) {
+    if (keptChars <= MAX_KEPT_CHARS) break;
+    forget(oldest);
+  }
+  return entry;
+}
 
 /** A literal phrase, once per destination. Return just the surrounding text, not entire files. */
 export function searchCollector(query: string) {
@@ -20,14 +74,14 @@ export function searchCollector(query: string) {
     kind: SearchHit["kind"],
     title: string,
     link: Record<string, string>,
-    parts: (string | undefined)[],
+    parts: (string | Prepared | undefined)[],
   ) => {
     const heading = compact(title);
     let excerpt = "";
     for (const part of parts) {
       if (!part) continue;
-      const text = compact(part),
-        at = text.toLowerCase().indexOf(needle);
+      const { text, lower } = typeof part === "string" ? prepare(part) : part,
+        at = lower.indexOf(needle);
       if (at < 0) continue;
       const start = Math.max(0, at - 64),
         end = at + needle.length + 100;
@@ -144,10 +198,10 @@ export async function searchBoard(
           slice = performance.now();
         }
         try {
-          const doc = readSource({ rays: root, team: true }, ray, source);
+          const doc = searchSource(root, ray, source);
           if (
             add(place, "Document", title || doc.title, { doc: ref }, [
-              doc.text,
+              doc,
               source.slice(source.indexOf("/") + 1),
             ])
           )
