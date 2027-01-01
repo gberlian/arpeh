@@ -60,7 +60,8 @@ test("the personal agent opens over the page, keeps its own words and is another
           return top("[data-tree-personal]") < top(".tree-find");
         }),
       ).toBe(true);
-      await page.click("[data-tree-personal]");
+      // The drawer slides in: the button is pressed once it stands still.
+      await page.locator("[data-tree-personal]").click();
       await titled("Personal agent", true);
       expect(await words()).toBe("");
       expect(page.url()).toBe(address + "&personal=1");
