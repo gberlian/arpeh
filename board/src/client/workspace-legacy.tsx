@@ -8194,6 +8194,7 @@ export async function mountWorkspaceLegacy({
     return loadQuota(true);
   }
   function quotaNode(q) {
+    if (q?.custom) return null;
     if (!q || q.pending || q.error)
       return (
         <div class="usage">
@@ -19515,6 +19516,8 @@ export async function mountWorkspaceLegacy({
       )
       .map((a) => [a.provider + ":" + a.id, a.provider, a.id]);
     if (c.connected || c.local) rows.push(["chatgpt", "codex", null]);
+    for (const url of d.customUrls || [])
+      rows.push(["custom:" + url.id, url.providers[0] || "claude", url.id]);
     if (!rows.length) return;
     workspaceUsageBusy = true;
     for (const [key] of rows)

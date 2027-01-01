@@ -1165,6 +1165,12 @@ The key stays in `subscriptions/custom-urls.json` (0600) in the private installa
 ![[../../board/src/harness/custom-urls.ts#saveCustomUrls]]
 ![[../../board/src/harness/custom-url-call.ts#stay]]
 
+Its row shows the email and the 5-hour and weekly use of each subscription behind the address, when the address lists them at `/v1/accounts`, as our relay does. For a ChatGPT sign-in whose limits the relay cannot read, the owner sees this computer's reading of the same account:
+
+![[../../board/src/harness/custom-url-usage.ts#customUsage]]
+![[../../board/src/harness/custom-url-usage.ts#usageHere]]
+![[../../board/src/client/subscription-usage.tsx#usageLines]]
+
 Chat turns choose it like any other subscription (see Waiting for quota). Its limit is kept per model. The check writer and connection test use the selected connection:
 
 ![[../../board/src/harness/model-call.ts#modelCall]]

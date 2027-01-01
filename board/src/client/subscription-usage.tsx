@@ -12,6 +12,8 @@ export type UsageReading = {
   fiveHour?: UsageWindow | null;
   weekly?: UsageWindow | null;
   windows?: unknown[];
+  /** The subscriptions behind a custom URL, each with its own use. */
+  accounts?: (UsageReading & { provider: string; email: string })[];
 };
 export type SubAccount = {
   workspace?: string;
@@ -62,8 +64,29 @@ export const readTime = (ms: number) =>
   });
 
 /** The 5h and week lines of one reading. */
-export function usageLines(u: UsageReading | undefined): JSX.Element[] {
+export function usageLines(
+  u: UsageReading | undefined,
+  of = "",
+): JSX.Element[] {
   if (!u) return [];
+  if (u.accounts && !u.error) {
+    const mixed = new Set(u.accounts.map((a) => a.provider)).size > 1;
+    return u.accounts.length
+      ? u.accounts.flatMap((a, i) => [
+          <small key={"account:" + i} class="subscription-account">
+            {(a.email || "Email not saved") +
+              (mixed
+                ? " · " + (a.provider === "claude" ? "Claude" : "ChatGPT")
+                : "")}
+          </small>,
+          ...usageLines(a, i + ":"),
+        ])
+      : [
+          <small key="usage" class="subscription-usage">
+            No subscription is signed in there
+          </small>,
+        ];
+  }
   if (u.loading && !u.windows)
     return [
       <small key="usage" class="subscription-usage">
@@ -72,18 +95,18 @@ export function usageLines(u: UsageReading | undefined): JSX.Element[] {
     ];
   if (u.error)
     return [
-      <small key="usage" class="subscription-usage">
+      <small key={of + "usage"} class="subscription-usage">
         {u.error}
       </small>,
     ];
   const line = (name: string, w: UsageWindow | null | undefined) =>
     w ? (
-      <small key={"usage:" + name} class="subscription-usage">
+      <small key={of + "usage:" + name} class="subscription-usage">
         {name +
           " " +
           Math.round(w.resetsAt && w.resetsAt <= Date.now() ? 0 : w.percent) +
-          "% used · " +
-          resetText(w.resetsAt)}
+          "% used" +
+          (w.resetsAt ? " · " + resetText(w.resetsAt) : "")}
       </small>
     ) : null;
   const lines = [line("5h", u.fiveHour), line("Week", u.weekly)].filter(
@@ -91,14 +114,14 @@ export function usageLines(u: UsageReading | undefined): JSX.Element[] {
   );
   if (lines.length && u.failed && u.at)
     lines.push(
-      <small key="failed" class="subscription-usage">
+      <small key={of + "failed"} class="subscription-usage">
         {"Could not read it again · last read " + readTime(u.at)}
       </small>,
     );
   return lines.length
     ? lines
     : [
-        <small key="usage" class="subscription-usage">
+        <small key={of + "usage"} class="subscription-usage">
           No limits reported
         </small>,
       ];
@@ -317,6 +340,7 @@ export function WorkspaceSubscriptionList(p: {
         <span key="label" class="subscription-label" data-no-translate="">
           <strong key="name">{u.label}</strong>
           <small key="kind">{u.url + " · " + about}</small>
+          {usageLines(p.usage.get("custom:" + u.id))}
         </span>
         {on ? (
           <span key="use" class="subscription-in-use">
@@ -405,7 +429,7 @@ export function WorkspaceSubscriptionList(p: {
               + Add subscription
             </button>
           )}
-          {p.team && !p.accounts.length ? null : (
+          {p.team && !p.accounts.length && !p.customUrls.length ? null : (
             <button
               key="refresh"
               type="button"
@@ -436,8 +460,7 @@ export type CustomUrlRow = {
 export const providerNames = (providers: string[]) =>
   providers.map((p) => (p === "claude" ? "Claude" : "GPT")).join(" and ");
 export const customAbout = (row: CustomUrlRow) =>
-  providerNames(row.providers) +
-  " models · usage is not available for a custom URL";
+  providerNames(row.providers) + " models";
 export type CustomUrlDraft = {
   account?: string;
   label?: string;

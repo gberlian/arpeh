@@ -1267,12 +1267,28 @@ async function serveBoard(
             u.searchParams.get("provider") === "codex" ? "codex" : "claude",
           fresh = u.searchParams.has("refresh"),
           headers = { "cache-control": "no-store" };
-        if (isCustomId(account))
-          r = Response.json(
-            { error: "Usage is not available for a custom URL." },
-            { headers },
-          );
-        else if (
+        if (isCustomId(account)) {
+          const m = await import("./harness/custom-url-usage.ts"),
+            { visibleCustomUrls } = await import("./harness/custom-urls.ts");
+          const row = visibleCustomUrls(
+            projectNames(s.root).find(
+              (n) => n === u.searchParams.get("workspace"),
+            ),
+          ).find((url) => url.id === account);
+          // A teammate never gets a reading from the owner's own sign-ins.
+          r = row
+            ? Response.json(
+                await m.customUsage(
+                  row,
+                  member ? undefined : m.usageHere(fresh),
+                ),
+                { headers },
+              )
+            : Response.json(
+                { error: "Unknown subscription." },
+                { status: 404 },
+              );
+        } else if (
           !subscriptionKnown(
             provider,
             account,
@@ -1310,8 +1326,9 @@ async function serveBoard(
           );
         }
       } else if (isCustomId(subscriptionInUse(quotaProvider, quotaWorkspace))) {
+        // Its own row in the Subscriptions window shows the use of each subscription behind it.
         r = Response.json(
-          { error: "Usage is not available for a custom URL." },
+          { custom: true },
           { headers: { "cache-control": "no-store" } },
         );
       } else if (quotaProvider === "codex") {

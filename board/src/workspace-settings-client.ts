@@ -102,6 +102,7 @@ export const SUBSCRIPTIONS_CSS = `.custom-url-form { box-sizing:border-box; just
 .subscription-group > strong { color:var(--mute); font-size:calc(12px * var(--font-scale)); text-transform:uppercase; letter-spacing:.05em; margin-top:6px; }
 .subscription-row button, .subscription-group > button { padding:5px 11px; border-radius:6px; white-space:nowrap; }
 .subscription-label small { color:var(--mute); }
+.subscription-label small.subscription-account { margin-top:4px; color:var(--text); }
 .subscription-in-use { color:var(--done); font-weight:600; font-size:calc(12px * var(--font-scale)); white-space:nowrap; }
 .subscription-signin { display:grid; gap:7px; justify-items:start; border:1px dashed var(--rule); border-radius:6px; padding:9px 11px; }
 .subscription-signin p { margin:0; color:var(--mute); }

@@ -19,6 +19,19 @@ test.skipIf(!existsSync(CHROME))(
       home = fakeRelay(key),
       office = fakeRelay(key + "-office"),
       board = await freshBoard();
+    home.state.accounts = [
+      {
+        provider: "claude",
+        email: "first@example.org",
+        fiveHour: { percent: 12, resetsAt: null },
+        weekly: { percent: 100, resetsAt: Date.now() + 130_000_000 },
+      },
+      {
+        provider: "chatgpt",
+        email: "second@example.org",
+        error: "Its sign-in on the relay has expired and was not renewed.",
+      },
+    ];
     const browser = await (
       await import("puppeteer-core")
     ).default.launch({
@@ -142,7 +155,11 @@ test.skipIf(!existsSync(CHROME))(
       await fill("key", key);
       await press("Connect", ".custom-url-form");
       await says("Board default");
-      await says("usage is not available");
+      await says("first@example.org · Claude");
+      await says("5h 12% used");
+      await says("Week 100% used · resets");
+      await says("second@example.org · ChatGPT");
+      await says("has expired and was not renewed");
       expect(await tooWide()).toEqual([]);
       await shot("phone-connected");
 
@@ -210,6 +227,13 @@ test.skipIf(!existsSync(CHROME))(
       // The same settings on a phone: change a key, then remove the one in use; the default takes over.
       await tab.setViewport(PHONE);
       await openSettings();
+      await says("first@example.org · Claude");
+      await says("Week 100% used · resets");
+      await says("Usage is not available from this address.");
+      await tab.waitForFunction(
+        () => !document.querySelector("#subscription-limits")!.textContent,
+        { timeout: 10_000 },
+      );
       expect(await tooWide()).toEqual([]);
       await shot("phone-settings");
       await press("Change key", "#subscription-window");
@@ -225,9 +249,6 @@ test.skipIf(!existsSync(CHROME))(
       await removes.at(-1)!.click();
       await tab.waitForFunction(
         () =>
-          !document
-            .querySelector("#subscription-window")!
-            .textContent!.includes(" models · usage") ||
           ![...document.querySelectorAll("#subscription-window label")].some(
             (l) => l.textContent!.includes("Office relay"),
           ),

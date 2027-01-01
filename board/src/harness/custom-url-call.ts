@@ -37,7 +37,7 @@ const MOVED =
 const isClaude = (model: string) => /^claude-/i.test(model);
 
 /** fetch that never follows a redirect. */
-const stay = (async (input: RequestInfo | URL, init?: RequestInit) => {
+export const stay = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const response = await fetch(input as string, {
     ...init,
     redirect: "manual",

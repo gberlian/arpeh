@@ -34,7 +34,11 @@ export function fakeRelay(
   ids = ["claude-opus-5-6", "claude-haiku-5-5", "gpt-6.3-astra"],
 ) {
   const seen: Seen[] = [],
-    state: { refuse?: Refusal; refuseList?: Refusal } = {};
+    state: {
+      refuse?: Refusal;
+      refuseList?: Refusal;
+      accounts?: object[];
+    } = {};
   const problem = (r: Refusal) =>
     Response.json(
       { type: "error", error: { type: "api_error", message: r.message } },
@@ -76,6 +80,10 @@ export function fakeRelay(
               has_more: false,
             });
       }
+      if (at === "/v1/accounts")
+        return state.accounts
+          ? Response.json({ accounts: state.accounts })
+          : problem({ status: 404, message: "Unknown relay address." });
       const body: any = await request.json();
       seen.push({ path: at, model: body.model, body });
       if (state.refuse) return problem(state.refuse);

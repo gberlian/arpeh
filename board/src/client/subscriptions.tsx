@@ -194,8 +194,25 @@ export function mountSubscriptions({
   function usageNodes(a: Account) {
     return a.signedIn ? usageLines(usage.get(a.provider + ":" + a.id)) : null;
   }
+  /** Every row with a use to read: the signed-in subscriptions and the custom URLs. */
+  function usageRows() {
+    return [
+      ...(subscriptions?.accounts || [])
+        .filter((a) => a.signedIn)
+        .map((a) => ({
+          key: a.provider + ":" + a.id,
+          provider: a.provider,
+          id: a.id,
+        })),
+      ...(subscriptions?.customUrls || []).map((u) => ({
+        key: "custom:" + u.id,
+        provider: u.providers[0] || "claude",
+        id: u.id,
+      })),
+    ];
+  }
   function usageHead() {
-    if (!(subscriptions?.accounts || []).some((a) => a.signedIn)) return null;
+    if (!usageRows().length) return null;
     return (
       <p key="usage-head" class="subscription-usage-head">
         <button
@@ -211,11 +228,11 @@ export function mountSubscriptions({
     );
   }
   async function loadUsage(refresh: boolean) {
-    const rows = (subscriptions?.accounts || []).filter((a) => a.signedIn);
+    const rows = usageRows();
     if (!rows.length || usageBusy) return;
     usageBusy = true;
     for (const a of rows) {
-      const k = a.provider + ":" + a.id;
+      const k = a.key;
       usage.set(k, {
         ...(usage.get(k) || {}),
         loading: true,
@@ -225,7 +242,7 @@ export function mountSubscriptions({
     drawSubscriptions();
     await Promise.all(
       rows.map(async (a) => {
-        const k = a.provider + ":" + a.id;
+        const k = a.key;
         try {
           const r = await fetch(
             "/api/board/subscription-usage?" +
@@ -391,7 +408,10 @@ export function mountSubscriptions({
         ...values,
       });
       customDraft = null;
-      if (!workspace) subscriptions = data;
+      if (!workspace) {
+        subscriptions = data;
+        void loadUsage(false);
+      }
       subscriptionsNote(data.note);
       announce();
       onCustom?.();
@@ -417,6 +437,7 @@ export function mountSubscriptions({
                 <strong key="name">{row.label}</strong>
                 <small key="url">{row.url}</small>
                 <small key="about">{customAbout(row)}</small>
+                {usageLines(usage.get("custom:" + row.id))}
               </span>
               {some ? (
                 <span key="use" class="subscription-in-use">
