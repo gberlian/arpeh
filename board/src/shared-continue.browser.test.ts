@@ -118,7 +118,7 @@ test(
         await tab.waitForFunction(
           (p) => new URL(location.href).searchParams.get("project") === p,
           {},
-          project,
+          "demo",
         );
         await tab.waitForSelector(button(first), { visible: true });
         if (process.env.CHAT_SHOT)

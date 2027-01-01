@@ -1,3 +1,4 @@
+import { resultNames } from "./result-paths.ts";
 import { projectParts } from "./project-parts.ts";
 /** Owner 26 Dec: the board's left side is one tree of every workspace the person can open, its projects and their
  * requirement cards. The page polls this small list instead of every workspace's whole board. */
@@ -108,9 +109,11 @@ function buildBranch(root: string, ray: string): Branch {
           project.id,
           own.find((chat) => !chat.topic),
         );
+        const names = resultNames(root, ray, project.id);
         const parts = projectParts(root, ray, project.id);
         const cards = boardTasks(root, ray, project.id).map((task) => ({
           id: task.id,
+          ...names?.cards[task.id],
           ...(task.name ? { name: String(task.name) } : {}),
           text: String(task.text).split("\n", 1)[0]!.slice(0, 160),
           lane: taskLane(task),
@@ -176,6 +179,8 @@ function buildBranch(root: string, ray: string): Branch {
         return {
           id: project.id,
           title: project.title,
+          slug: names?.slug,
+          aliases: names?.aliases,
           ...light(running.some((chat) => chat.projectId === project.id)),
           cards,
           items,

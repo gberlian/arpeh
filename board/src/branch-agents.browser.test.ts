@@ -32,10 +32,7 @@ test("two branches of a project each have their own page, check, chat and worktr
     });
     const file = path.join(
       root,
-      "team/.apetown/results",
-      project,
-      "branches",
-      door,
+      "team/results/demo/branches/door-opens",
       "index.tsx",
     );
     const show = (words: string) => {

@@ -202,7 +202,7 @@ test("a private Result takes precedence and saves outside the project repository
     );
     assert.equal(
       git("show", "--format=", "--name-only", "HEAD"),
-      ".apetown/results/" + project.id + "/index.html",
+      "results/result/index.html",
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -229,14 +229,7 @@ test("a private Result plays a sound, whole and in the parts Safari asks for", a
       title: "Voices",
       expectations: "Plays samples",
     });
-    const folder = path.join(
-      root,
-      ray,
-      ".apetown",
-      "results",
-      project.id,
-      "voice",
-    );
+    const folder = path.join(root, ray, "results", "voices", "voice");
     mkdirSync(folder, { recursive: true });
     writeFileSync(path.join(folder, "a.mp3"), "0123456789");
     const get = async (range?: string) => {

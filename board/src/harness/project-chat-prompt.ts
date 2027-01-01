@@ -1,3 +1,4 @@
+import { resultRelative, resultNames } from "../result-paths.ts";
 import { branchPage, type ItemRef } from "../project-items.ts";
 import { boardTasks } from "../board-tasks.ts";
 import { newBranch } from "../branch-stage.ts";
@@ -322,7 +323,7 @@ const workspaceDirectoryTool = () =>
 const STARTER_RESULT = fileURLToPath(
   new URL("../templates/result.tsx", import.meta.url),
 );
-export function resultHelp(ray: string, projectId: string) {
+export function resultHelp(ray: string, projectId: string, slug = projectId) {
   const api = "/api/rays/" + ray + "/projects/" + projectId;
   return (
     "The board compiles it with h as the JSX factory: never build or run it with bun (that looks for React and fails); check it by fetching " +
@@ -332,7 +333,7 @@ export function resultHelp(ray: string, projectId: string) {
     ". The owner sees the Result at /board/p/" +
     ray +
     "?project=" +
-    projectId +
+    encodeURIComponent(slug) +
     "&pane=result and a document at /board/p/" +
     ray +
     "?doc=repo%3A" +
@@ -645,10 +646,7 @@ function topicCard(root: string, ray: string, project: string, id?: string) {
             path.join(
               root,
               ray,
-              ".apetown",
-              "results",
-              project,
-              branchPage(task.id).slice(9),
+              resultRelative(root, ray, project, branchPage(task.id).slice(9)),
             ) +
             ", written in JSX like the project's Result and shown under the goal and the test, left of the chat where both fit. It shows the feature, metric or experiment itself: the thing working, its real measurements or its variants side by side, read live where it can be (the project's status is fetch(\"../../../../status\") from there). It never repeats the purpose, the check or the chat, shown separately. The board supplies a starter chart if the file is missing. Create the file in the turn in which there is first something real to show, and bring it up to date in every turn that changes what it shows. Fetch it from the board at preview/" +
             branchPage(task.id) +
@@ -784,9 +782,13 @@ export function projectChatPrompt(
       "Change requirements and checks yourself with board_requirement_add, requirement_edit, check_save and board_card; when a person corrects what a requirement says, change its words with requirement_edit in the same turn, in their wording, and never ask them to carry it over; give a new requirement a short name of 2 to 4 words and call requirements by their names in replies; a check shows the action and the expected result in the command itself, runs the real code or URL and prints what it found; it never calls a test file, a test runner (also with a name filter) or a script file, except the whole suite for a requirement about the tests passing, and it never greps the source. A check of a public site resolves it through public DNS (curl --doh-url https://dns.google/dns-query) and, when it fails, also prints the address the local DNS gives, so a stale local cache is named instead of a down site. A requirement is an outcome the project delivers to users or the owner, as its result says (published version matches, the site shows X, a user can do Y), never one commit or function, never a check that is a subset of another (the all-tests card covers unit behaviour). When the owner asks for a new capability a user would see, add its requirement before you build it, without a script: the board then says Not built yet and shows in plain words how it will be tested. Once it is built, save the check that shows at least what those words say and work until it passes; the board refuses an easier one. Unsure whether it is such an outcome? Don't add it; say so in your reply.",
       "At the end of every turn the board commits what is uncommitted in your checkout (your reply's first line is the message: write it as a plain sentence telling the owner what changed, not as a headline), rebases your branch onto the project's main branch and fast-forwards main; merge does that sooner. After a conflict the next turn starts by asking you to resolve it. A public document with its source in the workspace (docs/projects/<repository>/<path>) is rebuilt into your checkout before each merge, so edits to the built file are overwritten. Use serve_preview for an app that needs a server, and skill_read with a listed name to open a project skill.",
       "Keep the project's Result up to date in the private workspace repository: " +
-        path.join(root, ray, ".apetown", "results", projectId, "index.tsx") +
+        path.join(
+          root,
+          ray,
+          resultRelative(root, ray, projectId, "index.tsx"),
+        ) +
         '. Write JSX there and import { Fragment, h, render } from "/board/vendor/tradjs-render.js". The board compiles it and supplies an HTML shell with #app; put an index.html beside it only to replace that shell. ' +
-        resultHelp(ray, projectId) +
+        resultHelp(ray, projectId, resultNames(root, ray, projectId)?.slug) +
         " Commit only the Result files in the workspace repository, not unrelated files. Do not edit the legacy copy in the project repository; preserve owner changes.",
       "The Result shows live project status and never frames an app: no iframe. It never lists the requirements, their counts or the commits: the Overview and the Repo tab around it already show them. Start apps as separate services with serve_preview under a stable name; the Result lists each service as a styled row with its name, a link that opens it in a new tab and its live status. Use links for npm and GitHub.",
       "The page reads live status on load from GET /api/rays/" +

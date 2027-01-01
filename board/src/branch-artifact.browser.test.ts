@@ -7,7 +7,7 @@ import { handleDeliveryProjects } from "./delivery-project-routes.ts";
 test("Edit code and Open in new tab act on the selected artifact, including the starter", async () => {
   await withTeam(async ({ dir, owner, project, browser, post }) => {
     const ws = dir + "/workspaces/team",
-      root = ws + "/.apetown/results/" + project,
+      root = ws + "/results/demo",
       tasks = "/projects/" + project + "/tasks",
       home = owner + "/board/p/team?project=" + project + "&card=",
       custom = crypto.randomUUID(),
@@ -17,14 +17,11 @@ test("Edit code and Open in new tab act on the selected artifact, including the 
     git("init", "-q");
     git("config", "user.email", "tester@example.org");
     git("config", "user.name", "Tester");
-    const file = (card: string) => root + "/branches/" + card + "/index.tsx";
-    mkdirSync(root + "/branches/" + custom, { recursive: true });
-    const code =
-      'import {h,render} from "/board/vendor/tradjs-render.js";\nrender(<h1>Clouds</h1>, document.getElementById("app"));';
-    writeFileSync(file(custom), code);
-    writeFileSync(root + "/index.tsx", "// Project Result");
-    writeFileSync(ws + "/note.md", "Unrelated");
-    git("add", "-f", "note.md");
+    const file = (card: string) =>
+      root +
+      "/branches/" +
+      (card === custom ? "forecast" : "history") +
+      "/index.tsx";
     for (const [id, name] of [
       [custom, "Forecast"],
       [starter, "History"],
@@ -32,6 +29,13 @@ test("Edit code and Open in new tab act on the selected artifact, including the 
       expect((await post(tasks, { id, name, text: "Show " + name })).ok).toBe(
         true,
       );
+    mkdirSync(root + "/branches/forecast", { recursive: true });
+    const code =
+      'import {h,render} from "/board/vendor/tradjs-render.js";\nrender(<h1>Clouds</h1>, document.getElementById("app"));';
+    writeFileSync(file(custom), code);
+    writeFileSync(root + "/index.tsx", "// Project Result");
+    writeFileSync(ws + "/note.md", "Unrelated");
+    git("add", "-f", "note.md");
     const editUrl =
       owner + "/api/rays/team/projects/" + project + "/summary/" + custom;
     for (const method of ["GET", "POST"])
@@ -83,12 +87,12 @@ test("Edit code and Open in new tab act on the selected artifact, including the 
         code,
       );
     async function standalone(words: string) {
-      const src = await p.$eval(
-        ".branch-artifact iframe",
-        (e) => (e as HTMLIFrameElement).src,
-      );
-      expect(await p.$eval(open, (e) => (e as HTMLAnchorElement).href)).toBe(
-        src,
+      const src = await p.$eval(open, (e) => (e as HTMLAnchorElement).href);
+      expect(src).toBe(
+        owner +
+          "/board/p/team?project=demo&card=" +
+          (words === "Sunshine" ? "forecast" : "history") +
+          "&pane=artifact",
       );
       expect(
         await p.evaluate(() =>
@@ -113,7 +117,10 @@ test("Edit code and Open in new tab act on the selected artifact, including the 
       await p.locator(open).click();
       const tab = (await (await popup).page())!;
       await tab.waitForFunction(
-        (w) => document.body.innerText.includes(w),
+        (w) =>
+          document
+            .querySelector("iframe")
+            ?.contentDocument?.body?.innerText.includes(w),
         { timeout: 6500 },
         words,
       );
@@ -144,7 +151,7 @@ test("Edit code and Open in new tab act on the selected artifact, including the 
       await show("Sunshine");
       expect(readFileSync(file(custom), "utf8")).toBe(newer);
       expect(git("show", "--name-only", "--format=", "HEAD")).toBe(
-        ".apetown/results/" + project + "/branches/" + custom + "/index.tsx",
+        "results/demo/branches/forecast/index.tsx",
       );
       expect(git("diff", "--cached", "--name-only")).toBe("note.md");
       await standalone("Sunshine");

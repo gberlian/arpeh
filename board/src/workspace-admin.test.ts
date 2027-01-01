@@ -375,7 +375,7 @@ test("a moved project keeps its cards, chat, decisions, documents and Result, an
     );
     mkdirSync(path.join(repo, "docs"), { recursive: true });
     writeFileSync(path.join(repo, "docs", "how-it-works.md"), "# Site\n");
-    const result = path.join(root, "from", ".apetown", "results", site.id);
+    const result = path.join(root, "from", "results", "site");
     mkdirSync(result, { recursive: true });
     writeFileSync(path.join(result, "index.tsx"), "export {}\n");
     spawnSync("git", ["add", "-A"], { cwd: path.join(root, "from") });
@@ -439,9 +439,7 @@ test("a moved project keeps its cards, chat, decisions, documents and Result, an
       ),
     ).toBe(true);
     expect(
-      existsSync(
-        path.join(root, "into", ".apetown", "results", site.id, "index.tsx"),
-      ),
+      existsSync(path.join(root, "into", "results", "site", "index.tsx")),
     ).toBe(true);
 
     // The owner's answer to the moved decision starts a turn in the project's chat, now in its new workspace.

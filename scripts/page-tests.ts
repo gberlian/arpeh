@@ -47,7 +47,7 @@ await withTeam(
       git("commit", "-qm", "Sample content");
     }
     save(
-      path.join(root, "team/.apetown/results", project, "index.tsx"),
+      path.join(root, "team/results/demo", "index.tsx"),
       'import { h, render } from "/board/vendor/tradjs-render.js";\nrender(<h1>Demo</h1>, document.querySelector("#app"));\n',
     );
     await addRequirement(root, "team", project, "The guide greets Ann", {

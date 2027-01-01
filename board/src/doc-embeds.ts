@@ -1,3 +1,4 @@
+import { resolveBoardAddress, resultRelative } from "./result-paths.ts";
 /** Embeds and editing for documents on the board (owner 6 Dec). A document quotes its sources as embeds on a line of
  * their own: `![[path#Heading]]`, `![[path#"exact phrase"]]`, `![[path#L10-L20]]`, `![[path]]` (md-aio's syntax; the
  * parsing is md-aio's own, vendored in vendor/md-embed.js). The board shows each embed with the live text of its
@@ -108,6 +109,25 @@ export function sourceFile(roots: Roots, ray: string, ref: string): string {
   }
   if (!base || /\0/.test(rel) || /^[a-z]:|^[\\/]/i.test(rel))
     throw new SourceError("Unknown source.");
+  // A source reference in a saved reply may predate a rename or the move out of .apetown.
+  if (m[1] === "rays" && rel.startsWith(ray + "/")) {
+    const old = /^(?:\.apetown\/)?results\/([^/]+)\/(.+)$/.exec(
+      rel.slice(ray.length + 1),
+    );
+    if (
+      old &&
+      !old[2]!.split("/").some((p) => p.startsWith(".") || p.includes("\\"))
+    ) {
+      try {
+        const at = resolveBoardAddress(roots.rays, ray, old[1]!);
+        if (at)
+          rel =
+            ray + "/" + resultRelative(roots.rays, ray, at.project, old[2]!);
+      } catch {
+        /* A standalone source folder need not have a board. */
+      }
+    }
+  }
   const abs = path.resolve(base, ...rel.split("/"));
   const open =
     m[1] === "rays"

@@ -328,8 +328,7 @@ test("manual projects keep their expectations and delivered snapshots when the p
       true,
     );
     expect((await projectChatContext(root, ray, id)).facts).toContain(
-      "Status page: workspace repository .apetown/results/" +
-        id +
+      "Status page: workspace repository results/a-better-club-guide" +
         "/index.tsx (the project repository Result is a legacy fallback)\nApp service 127.0.0.1:47758: http://127.0.0.1:47758/",
     );
 

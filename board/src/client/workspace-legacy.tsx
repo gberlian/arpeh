@@ -104,7 +104,14 @@ import { endsOf, replyEmbedLine, replyRefs } from "../reply-embed-ref";
 import { overAnswerLimit } from "../decision-limits.ts";
 import { enterAddsLine } from "./touch";
 import { mountSearch } from "./global-search.tsx";
-import { mountTree, placeOf, placeUrl } from "./board-tree";
+import {
+  mountTree,
+  placeOf,
+  placeUrl,
+  addresses,
+  rememberAddresses,
+  refreshAddress,
+} from "./board-tree";
 export async function mountWorkspaceLegacy({
   ray: RAY,
   token,
@@ -8587,9 +8594,14 @@ export async function mountWorkspaceLegacy({
   // The topic the address, a link or the picker asks for, until the chat list has it.
   let askedTopic = new URLSearchParams(location.search).get("topic") || "";
   /** The project whose Result (?project=<id>&pane=result) opens as soon as the project is loaded. */
+  const initial = JSON.parse(
+    document.getElementById("project-layout")?.dataset.address || "null",
+  );
   let askedResult =
     !TASK_BOARD && new URLSearchParams(location.search).get("pane") === "result"
-      ? new URLSearchParams(location.search).get("project") || ""
+      ? initial?.project ||
+        new URLSearchParams(location.search).get("project") ||
+        ""
       : "";
   let pendingStart = "";
   // null until the board has said which chat is the workspace's own agent; empty when it has none.
@@ -8889,10 +8901,16 @@ export async function mountWorkspaceLegacy({
   function topicAddress(chat) {
     if (access || TASK_BOARD || workspaceView) return;
     const url = new URL(location.href),
+      { slug, branch } = addresses(RAY, chat.projectId, selectedCard),
       wanted = {
-        card: selectedCard,
+        project: slug,
+        card: branch,
         item: selectedItem,
-        topic: chat.topic ? chat.id : "",
+        topic:
+          chat.topic &&
+          !(selectedCard && cardTopic(selectedCard)?.id === chat.id)
+            ? chat.id
+            : "",
       };
     if (
       Object.entries(wanted).every(
@@ -8900,7 +8918,6 @@ export async function mountWorkspaceLegacy({
       )
     )
       return;
-    url.searchParams.set("project", chat.projectId);
     for (const [key, value] of Object.entries(wanted))
       if (value) url.searchParams.set(key, value);
       else url.searchParams.delete(key);
@@ -9551,11 +9568,12 @@ export async function mountWorkspaceLegacy({
   const showsElsewhere = () =>
     !access && !TASK_BOARD && !personalOpen && !!activeChat;
   const replyHref = (turn) =>
-    "/board/p/" +
-    RAY +
-    (workspaceView ? "" : "?project=" + selectedProject) +
-    "#turn-" +
-    turn;
+    placeUrl({
+      ray: RAY,
+      project: workspaceView ? "" : selectedProject,
+      card: workspaceView ? "" : selectedCard,
+      turn,
+    });
   /** Puts replies of this chat, or parts of them, into the message box of the chat the person picks. */
   async function quoteElsewhere(lines) {
     const next = await pickPlace(treeList, place(), ONE_CHAT);
@@ -10523,7 +10541,7 @@ export async function mountWorkspaceLegacy({
       ? "/board/p/" +
         encodeURIComponent(RAY) +
         "?project=" +
-        encodeURIComponent(turn.projectId) +
+        encodeURIComponent(addresses(RAY, turn.projectId, "").slug) +
         "#turn-" +
         latest
       : "#turn-" + latest;
@@ -11587,7 +11605,9 @@ export async function mountWorkspaceLegacy({
           "/board/p/" +
           encodeURIComponent(RAY) +
           "?project=" +
-          encodeURIComponent(task?.project || item.projectId) +
+          encodeURIComponent(
+            addresses(RAY, task?.project || item.projectId, "").slug,
+          ) +
           "&requirement=" +
           encodeURIComponent(item.id)
         }
@@ -11683,7 +11703,9 @@ export async function mountWorkspaceLegacy({
                         "/board/p/" +
                         encodeURIComponent(RAY) +
                         "?project=" +
-                        encodeURIComponent(item.projectId) +
+                        encodeURIComponent(
+                          addresses(RAY, item.projectId, "").slug,
+                        ) +
                         "#turn-" +
                         item.turn,
                     }
@@ -12017,7 +12039,10 @@ export async function mountWorkspaceLegacy({
       if (target?.projectId && url.href === location.href) {
         if (target.ray) url.pathname = "/board/p/" + target.ray;
         url.searchParams.delete("card");
-        url.searchParams.set("project", target.projectId);
+        url.searchParams.set(
+          "project",
+          addresses(RAY, target.projectId, "").slug,
+        );
         url.searchParams.set("topic", target.chat);
         history.replaceState(history.state, "", url);
         openPlace(placeOf(url), { push: false, topic: target.chat });
@@ -13280,7 +13305,8 @@ export async function mountWorkspaceLegacy({
     selectedProject = sessionStorage.getItem("board-project-" + RAY) || "";
   } catch {}
   // Owner 18 Dec: the workspace page opens a project with ?project=<id>.
-  const askedProject = new URLSearchParams(location.search).get("project");
+  const askedProject =
+    initial?.project || new URLSearchParams(location.search).get("project");
   if (
     askedProject &&
     new URLSearchParams(location.search).get("pane") === "chat"
@@ -13290,7 +13316,7 @@ export async function mountWorkspaceLegacy({
     selectedProject = askedProject;
     if (!TASK_BOARD && !access) {
       const asked = new URLSearchParams(location.search);
-      selectedCard = asked.get("card") || "";
+      selectedCard = initial?.card || asked.get("card") || "";
       // An address of a project's artifact, from before 31 Dec, opens the project.
       selectedItem = /^document:.+/.exec(asked.get("item") || "")?.[0] || "";
     }
@@ -15404,6 +15430,10 @@ export async function mountWorkspaceLegacy({
       if (!response.ok) throw Error("Could not load projects.");
       if (response.changed && tree) void loadTree().catch(() => {});
       deliveryData = response.data;
+      if (!access) {
+        rememberAddresses(RAY, deliveryData.projects);
+        if (!workspaceView) refreshAddress(RAY, selectedProject, selectedCard);
+      }
       deliveryError = "";
       // Bookmarks and other tabs must not leave a composer open on an archived chat.
       if (
@@ -16427,6 +16457,10 @@ export async function mountWorkspaceLegacy({
     );
     return {
       version,
+      link: placeUrl(
+        { ray: RAY, project: task.project, card: task.id },
+        { pane: "artifact" },
+      ),
       address:
         deliveryUrl +
         "/" +
@@ -16469,6 +16503,7 @@ export async function mountWorkspaceLegacy({
       return body;
     const version = JSON.stringify([
       key,
+      artifact?.link,
       artifact?.version ||
         file?.version ||
         (!/^(remote|service):/.test(target) ? topic?.updatedAt : null),
@@ -16496,7 +16531,7 @@ export async function mountWorkspaceLegacy({
               </button>
             ) : null}
             <a
-              href={artifact.address}
+              href={artifact.link}
               target="_blank"
               rel="noopener noreferrer"
               data-open-artifact-page="1"

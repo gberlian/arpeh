@@ -219,7 +219,9 @@ test("What changed shows every action inline and includes each commit once in on
     );
     await page.click(".board-task-card .task-card-title");
     await page.waitForSelector(".task-detail", { visible: true });
-    expect(new URL(page.url()).searchParams.get("card")).toBe(card);
+    expect(new URL(page.url()).searchParams.get("card")).toBe(
+      "shelf-" + (cards.indexOf(card) + 1) + "-holds-20-kg",
+    );
 
     // A branch without a short name heads the window of its changes with its own words, not with its project.
     for (const [name, width, height] of [

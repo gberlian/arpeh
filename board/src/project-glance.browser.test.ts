@@ -4,7 +4,7 @@ import { withTeam } from "./shared-chat-fixture.ts";
 
 test("the project and sidebar show the same product parts without losing or duplicating a branch", async () => {
   await withTeam(async ({ dir, owner, project, browser, board }) => {
-    const base = dir + "/workspaces/team/.apetown/results/" + project;
+    const base = dir + "/workspaces/team/results/demo";
     const folder = board + "/projects/" + project + "/tasks";
     mkdirSync(folder, { recursive: true });
     mkdirSync(base, { recursive: true });

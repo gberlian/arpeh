@@ -1,3 +1,4 @@
+import { resultRelative, resultNames, cardId } from "./result-paths.ts";
 /** The documents in a project's repository, each with an agent of its own (openItemTopic). Its branches are the saved
  * requirement cards (board-tasks.ts), each with a page of its own (branchPage). Owner 31 Dec: a project has no artifacts. */
 import { lstatSync, readdirSync } from "node:fs";
@@ -27,12 +28,11 @@ export const branchPage = (card: string) =>
 
 /** The branches of a project that have a page, each with the time its file changed. */
 export function branchPages(root: string, ray: string, project: string) {
-  const folder = path.join(
+  const names = resultNames(root, ray, project),
+    folder = path.join(
       root,
       ray,
-      ".apetown",
-      "results",
-      project,
+      resultRelative(root, ray, project),
       "branches",
     ),
     found = new Map<string, string>();
@@ -47,7 +47,8 @@ export function branchPages(root: string, ray: string, project: string) {
     const file = lstatSync(path.join(folder, entry.name, "index.tsx"), {
       throwIfNoEntry: false,
     });
-    if (file?.isFile()) found.set(entry.name, String(file.mtimeMs));
+    const id = names ? cardId(names, entry.name) : entry.name;
+    if (id && file?.isFile()) found.set(id, String(file.mtimeMs));
   }
   return found;
 }

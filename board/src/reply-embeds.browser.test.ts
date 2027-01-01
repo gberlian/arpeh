@@ -246,7 +246,7 @@ test("a person puts a reply, or a chosen part of it, into a branch and keeps the
       await page.click("#quote-elsewhere");
       await pick();
       await shown(1);
-      expect(new URL(page.url()).searchParams.get("card")).toBe(card);
+      expect(new URL(page.url()).searchParams.get("card")).toBe("door-colours");
       expect((await frames(page)).at(-1)).toMatchObject({
         open: true,
         body: "Order a lamp today.",

@@ -557,14 +557,16 @@ test("all unarchived branches stay in the tree after reading, switching and relo
     if (process.env.SHOT_DIR)
       await page.screenshot({ path: `${process.env.SHOT_DIR}/read.png` });
     await page.waitForSelector("#chat-text", { visible: true });
-    expect(new URL(page.url()).searchParams.get("card")).toBe(fresh);
+    expect(new URL(page.url()).searchParams.get("card")).toBe("door-opens");
     await page.click(`a[data-tree="${demo}"]`);
     await page.waitForSelector(".project-lists > summary", { visible: true });
     if (!(await page.$(".project-lists[open]")))
       await page.click(".project-lists > summary");
     await page.waitForSelector(`[data-task-id="${quiet}"]`, { visible: true });
     await page.click(`[data-task-id="${quiet}"] .task-card-title`);
-    await page.waitForFunction((id) => location.search.includes(id), {}, quiet);
+    await page.waitForFunction(
+      () => location.search === "?project=demo&card=quiet-work",
+    );
     await page.waitForSelector("#chat-text", { visible: true });
     await page.waitForSelector(".tree-row.on " + row(quiet));
     expect(await branches()).toEqual(visible);

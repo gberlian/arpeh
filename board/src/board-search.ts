@@ -1,3 +1,4 @@
+import { resultNames } from "./result-paths.ts";
 import { statSync } from "node:fs";
 import type { SearchHit, SearchResults } from "./board-search-types.ts";
 import { measure } from "measure-fn";
@@ -9,7 +10,13 @@ import { docsList, bookChapters } from "./docs-list.ts";
 import { projectItems } from "./project-items.ts";
 import { workspaceRows } from "./projects.ts";
 
-type Place = { ray: string; workspace: string; id?: string; title?: string };
+type Place = {
+  ray: string;
+  workspace: string;
+  names?: ReturnType<typeof resultNames>;
+  id?: string;
+  title?: string;
+};
 const compact = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /** Text ready to search: whitespace collapsed, with a lowercase copy to match against. */
@@ -93,7 +100,7 @@ export function searchCollector(query: string) {
     }
     if (!excerpt && !heading.toLowerCase().includes(needle)) return false;
     const params = new URLSearchParams({
-      ...(place.id ? { project: place.id } : {}),
+      ...(place.id ? { project: place.names?.slug || place.id } : {}),
       ...link,
     });
     results.hits.push({
@@ -142,6 +149,7 @@ export async function searchBoard(
     const home = { ray, workspace: name || ray };
     const projects = boardProjects(root, ray).map(({ id, title, purpose }) => ({
       ...home,
+      names: resultNames(root, ray, id),
       id,
       title,
       purpose,
@@ -171,23 +179,24 @@ export async function searchBoard(
     }
     for (const project of projects) {
       const { id, title, purpose } = project;
-      add(project, "Project", title, {}, [purpose]);
+      const place = project;
+      add(place, "Project", title, {}, [purpose]);
       for (const task of boardTasks(root, ray, id))
         add(
-          project,
+          place,
           "Branch",
           task.name || task.text.split("\n")[0]!,
-          { card: task.id },
+          { card: project.names?.cards[task.id]?.slug || task.id },
           [task.text],
         );
       for (const item of projectItems(root, ray, id)) {
         const ref = `repo:${id}/${item.path}`;
-        docs.push({ place: project, ref, sources: [ref] });
+        docs.push({ place, ref, sources: [ref] });
       }
       for (const note of listArtifacts(root, ray, id)) {
         if (note.kind !== "note") continue;
         const ref = `artifact:${id}/${note.id}`;
-        docs.push({ place: project, ref, sources: [ref], title: note.title });
+        docs.push({ place, ref, sources: [ref], title: note.title });
       }
     }
     for (const { place, ref, sources, title } of docs) {

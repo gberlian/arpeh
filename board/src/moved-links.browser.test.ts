@@ -181,7 +181,7 @@ test(
           farTurn,
         );
         const at = new URL(tab.url());
-        expect(at.searchParams.get("project")).toBe(far);
+        expect(at.searchParams.get("project")).toBe("far");
         expect(at.hash).toBe("#turn-" + farTurn);
         console.log(
           "Link with only the old workspace opened " +

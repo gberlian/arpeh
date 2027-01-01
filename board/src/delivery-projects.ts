@@ -1,3 +1,4 @@
+import { nameResults, resultRelative } from "./result-paths.ts";
 import { MAX_CHAT_FILE_BYTES, tooLarge } from "./chat-image-limits.ts";
 import { fileResponse } from "./file-response.ts";
 import { randomUUID } from "node:crypto";
@@ -356,7 +357,9 @@ export function createDeliveryProject(
   }
   if (!repository && !existsSync(path.join(dir, "repo", ".git")))
     initializeProjectRepository(dir);
-  atomicWrite(file, JSON.stringify(project, null, 2) + "\n");
+  nameResults(root, ray, project, [], () =>
+    atomicWrite(file, JSON.stringify(project, null, 2) + "\n"),
+  );
   return project;
 }
 
@@ -396,10 +399,13 @@ export function updateDeliveryProject(
     ...brief,
     previewSource: source || undefined,
   };
-  atomicWrite(
-    path.join(deliveryProjectFolder(root, ray, id), "project.json"),
-    JSON.stringify(project, null, 2) + "\n",
-  );
+  const save = () =>
+    atomicWrite(
+      path.join(deliveryProjectFolder(root, ray, id), "project.json"),
+      JSON.stringify(project, null, 2) + "\n",
+    );
+  if (project.title === existing.title) save();
+  else nameResults(root, ray, project, [], save, true);
   return project;
 }
 
@@ -771,12 +777,8 @@ export function privateResultPath(
   if (!relativePath.startsWith(".apetown/") || !isPreviewPath(relativePath))
     return;
   let current = realpathSync(path.join(root, ray));
-  const parts = [
-    ".apetown",
-    "results",
-    id,
-    ...relativePath.split("/").slice(1),
-  ];
+  const suffix = relativePath.slice(".apetown/".length);
+  const parts = resultRelative(root, ray, id, suffix).split("/");
   for (const [i, part] of parts.entries()) {
     current = path.join(current, part);
     const last = i === parts.length - 1;
@@ -922,8 +924,8 @@ export function deliveryContext(root: string, ray: string, id: string) {
   );
   const artifacts = listArtifacts(root, ray, id);
   const deliveries = [
-    "Status page: workspace repository .apetown/results/" +
-      id +
+    "Status page: workspace repository " +
+      resultRelative(root, ray, id) +
       "/index.tsx (the project repository Result is a legacy fallback)",
     ...projectPreviewAddresses(root, ray, id).map(
       (service) => "App service " + service.label + ": " + service.url,

@@ -9,7 +9,7 @@ test("a document opens beside the workspace and expands to its page with its age
   await withTeam(async ({ dir, owner, browser, project, claude, post }) => {
     const root = path.join(dir, "workspaces"),
       repo = projectCodeRepository(root, "team", project)!,
-      result = path.join(root, "team/.apetown/results", project, "menu"),
+      result = path.join(root, "team/results/demo", "menu"),
       errors: string[] = [];
     mkdirSync(path.join(repo, "docs"), { recursive: true });
     writeFileSync(

@@ -1,4 +1,5 @@
 // @jsxImportSource jsx-ai
+import { resultRelative } from "../result-paths.ts";
 import { workspaceRules } from "../workspace-rules.ts";
 import { itemId, itemNamed } from "../project-items.ts";
 import { placeQuery } from "./card-messages.ts";
@@ -243,7 +244,7 @@ export function projectChatTools(
             id,
             title,
             repository: projectCodeRepository(root, name, id),
-            result: path.join(folder, ".apetown", "results", id),
+            result: path.join(folder, resultRelative(root, name, id)),
           }));
           return { name, folder, projects };
         })

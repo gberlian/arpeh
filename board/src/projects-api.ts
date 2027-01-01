@@ -1,3 +1,5 @@
+import { resolveBoardAddress } from "./result-paths.ts";
+import { artifactWindow } from "./artifact-window.tsx";
 import { createOnboardingProject } from "./onboard.ts";
 import { tailnetOwner } from "./companies.ts";
 import { cardTabs, cardCheck, sourcePreview } from "./card-modal.ts";
@@ -392,6 +394,16 @@ export async function handleProjects(
     }
     if (!validRayName(ray) || !projectRays(config.raysRoot).includes(ray))
       return new Response("not found", { status: 404 });
+    const project = url.searchParams.get("project"),
+      card = url.searchParams.get("card") || "";
+    const address =
+      project && !url.searchParams.has("tasks")
+        ? resolveBoardAddress(config.raysRoot, ray, project, card)
+        : undefined;
+    if (url.searchParams.get("pane") === "artifact")
+      return address?.card
+        ? artifactWindow(config.raysRoot, ray, address.project, address.card)
+        : new Response("Artifact not found.", { status: 404 });
     return html(
       projectPage(
         ray,
@@ -401,6 +413,7 @@ export async function handleProjects(
         readConfig(config.raysRoot, ray)?.replyLanguage,
         undefined,
         url.searchParams.get("beside") === "1",
+        address,
       ),
     );
   }

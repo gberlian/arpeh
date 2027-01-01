@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { migrateResults } from "./result-migration.ts";
 import { measure } from "measure-fn";
 import { startApprovedServices } from "./services-tab.ts";
 import { sweepCommands } from "./harness/command-guard.ts";
@@ -231,6 +232,7 @@ await startWelcome(installDir(), s.root);
   const moved = syncAllPlanCards(s.root, projectNames(s.root));
   if (moved) console.log("Plan lines synced to requirement cards: " + moved);
 }
+for (const ray of projectNames(s.root)) migrateResults(s.root, ray);
 // Owner 26 Dec: a deleted project's decisions are set aside with it, also those an earlier deletion left waiting.
 try {
   const aside = setAsideDeletedDecisions(s.root);

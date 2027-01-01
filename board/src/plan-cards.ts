@@ -19,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { boardTasks, type BoardTask } from "./board-tasks.ts";
+import { boardTasks, saveBoardTask, type BoardTask } from "./board-tasks.ts";
 import { ChangeGate, fingerprint } from "./change-gate.ts";
 import { parseCheckDeclaration, type CheckSpec } from "./checks.ts";
 import { deliveryProjectFolder, deliveryStore } from "./delivery-projects.ts";
@@ -159,7 +159,7 @@ export function syncPlanCards(
           ...(step.mark === "-" ? { archived: at } : {}),
         };
         mkdirSync(folder, { recursive: true });
-        atomicWrite(path.join(folder, id + ".json"), JSON.stringify(next));
+        saveBoardTask(root, ray, next);
         seen[key] = id;
         byText.set(key, next);
         changed++;

@@ -1,3 +1,4 @@
+import { nameResults } from "./result-paths.ts";
 import { markedProcess, processMark } from "./process-identity.ts";
 import { checkRefusal } from "./check-rule.ts";
 import { randomUUID } from "node:crypto";
@@ -323,7 +324,7 @@ export function addBoardTask(
   branch?: BoardTask["branch"],
   target?: BoardTask["target"],
 ) {
-  getBoardProject(root, ray, project);
+  const parent = getBoardProject(root, ray, project);
   const { id } = body,
     text = taskText(body.text),
     name = requirementName(body.name);
@@ -353,7 +354,9 @@ export function addBoardTask(
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
   }
-  atomicWrite(file, JSON.stringify(task));
+  nameResults(root, ray, parent, [task], () =>
+    atomicWrite(file, JSON.stringify(task)),
+  );
   return task;
 }
 
@@ -481,8 +484,9 @@ export function saveBoardTask(root: string, ray: string, task: BoardTask) {
   const { requirementCommit: _, ...next } = task as BoardTask & {
     requirementCommit?: string;
   };
+  const file = fileFor(root, ray, task.project, task.id);
+  const before = read<BoardTask>(file);
   if (next.script) {
-    const before = read<BoardTask>(fileFor(root, ray, task.project, task.id));
     if (before?.script !== next.script || before.text !== next.text) {
       // A check saved before the rule keeps running until it is replaced; its card can still be reworded.
       const old =
@@ -491,7 +495,16 @@ export function saveBoardTask(root: string, ray: string, task: BoardTask) {
       if (!old) assertCheckAllowed(root, ray, next, next.script);
     }
   }
-  atomicWrite(fileFor(root, ray, task.project, task.id), JSON.stringify(next));
+  const save = () => atomicWrite(file, JSON.stringify(next));
+  if ((before?.name || before?.text) !== (next.name || next.text))
+    nameResults(
+      root,
+      ray,
+      getBoardProject(root, ray, task.project),
+      [next],
+      save,
+    );
+  else save();
   return next as BoardTask;
 }
 

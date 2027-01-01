@@ -1,3 +1,9 @@
+import {
+  resultRelative,
+  resultNames,
+  realFolder,
+  resolveBoardAddress,
+} from "./result-paths.ts";
 import { moveWorkspaceSubscriptions } from "./harness/subscriptions.ts";
 import { writeWorkspaceSettings } from "./workspace-settings.ts";
 /** Owner 21 Dec: the workspace agent renames its workspace, deletes a project once the owner confirmed its name, and
@@ -290,6 +296,8 @@ export function deleteProject(
     );
   const chats = projectChats(root, ray, id),
     workspace = path.join(root, ray);
+  const rel = resultRelative(root, ray, id);
+  realFolder(workspace, rel);
   const bin = path.join(
     root,
     ".deleted-projects",
@@ -302,7 +310,7 @@ export function deleteProject(
       path.join(chatsOf(workspace), chat),
       path.join(bin, "chat-" + chat),
     );
-  const result = path.join(workspace, ".apetown", "results", id);
+  const result = path.join(workspace, rel);
   if (existsSync(result)) renameSync(result, path.join(bin, "result"));
   setAsideDecisions(workspace, id, bin);
   for (const main of [workspace, project.repository])
@@ -444,7 +452,17 @@ function checkMove(
         waiting +
         " waiting message(s); move it once they are answered.",
     );
-  const rel = path.join(".apetown", "results", id);
+  const rel = resultRelative(root, ray, id);
+  realFolder(fromWs, rel);
+  realFolder(toWs, rel);
+  const names = resultNames(root, ray, id);
+  if (
+    names &&
+    [names.slug, ...(names.aliases ?? [])].some((key) =>
+      resolveBoardAddress(root, to, key),
+    )
+  )
+    throw Error("A Result name is already used in " + to + ". Nothing moved.");
   const taken = [
     ...chats.map((chat) => path.join(chatsTo, chat)),
     ...decided.flatMap((d) =>

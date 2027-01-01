@@ -54,10 +54,48 @@ const LANE = {
   unknown: "Not known",
   passing: "Works",
 };
+// URLs carry names. Selection, history state, permissions and API calls still use IDs.
+type Named = { id: string; slug?: string; aliases?: string[] };
+type Entry = Named & { cards?: Named[]; tasks?: Named[] };
+const directories = new Map<string, Entry[]>();
+const lookup = (rows: Named[] | undefined, key: string) =>
+  rows?.find(
+    (row) => row.id === key || row.slug === key || row.aliases?.includes(key),
+  );
+export function rememberAddresses(ray: string, projects: Entry[]) {
+  directories.set(ray, projects);
+}
+export function addresses(ray: string, project: string, card: string) {
+  const p = lookup(directories.get(ray), project) as Entry | undefined;
+  const c = lookup(p?.cards ?? p?.tasks, card);
+  return {
+    project: p?.id || project,
+    card: c?.id || card,
+    slug: p?.slug || project,
+    branch: c?.slug || card,
+  };
+}
+export function refreshAddress(ray: string, project: string, card: string) {
+  const url = new URL(location.href),
+    here = placeOf(url);
+  if (
+    !project ||
+    !here ||
+    here.ray !== ray ||
+    here.project !== project ||
+    here.card !== (card || "")
+  )
+    return;
+  const { slug, branch } = addresses(ray, project, card);
+  url.searchParams.set("project", slug);
+  if (branch) url.searchParams.set("card", branch);
+  if (url.href !== location.href) history.replaceState(history.state, "", url);
+}
 export function placeUrl(place: Place, extra: Record<string, string> = {}) {
   const query = new URLSearchParams();
-  if (place.project) query.set("project", place.project);
-  if (place.project && place.card) query.set("card", place.card);
+  const { slug, branch } = addresses(place.ray, place.project, place.card);
+  if (place.project) query.set("project", slug);
+  if (place.project && place.card) query.set("card", branch);
   if (place.project && place.topic) query.set("topic", place.topic);
   if (place.project && place.item) query.set("item", place.item);
   for (const [key, value] of Object.entries(extra))
@@ -73,12 +111,16 @@ export function placeUrl(place: Place, extra: Record<string, string> = {}) {
 export function placeOf(url: URL): Place | null {
   const ray = /^\/board\/[pw]\/([^/]+)\/?$/.exec(url.pathname)?.[1];
   if (!ray) return null;
-  const project = url.searchParams.get("project") || "",
+  const { project, card } = addresses(
+      decodeURIComponent(ray),
+      url.searchParams.get("project") || "",
+      url.searchParams.get("card") || "",
+    ),
     turn = /^#turn-([a-f0-9-]{36})$/.exec(url.hash)?.[1];
   return {
     ray: decodeURIComponent(ray),
     project,
-    card: project ? url.searchParams.get("card") || "" : "",
+    card: project ? card : "",
     topic: project ? url.searchParams.get("topic") || "" : "",
     // An address of a project's artifact, from before 31 Dec, opens the project.
     item:
@@ -619,6 +661,7 @@ export function mountTree(options: {
     paint,
     reveal,
     data(next: TreeWorkspace[]) {
+      for (const ws of next) rememberAddresses(ws.ray, ws.projects);
       list = settle(next, (item) => item.ray).map((item) => ({
         ...item,
         projects: settle(

@@ -1,3 +1,4 @@
+import { resolveBoardAddress } from "./result-paths.ts";
 // Owner 31 Dec: an address pasted into the project's box prepares its own name, goal and test in chat, waits for a yes,
 // builds, shows the result on its page, and merges only after a second yes. Only the AI model is simulated.
 import { expect, test } from "bun:test";
@@ -80,7 +81,12 @@ test("an address becomes a goal, a build, a shown result and a merge, each after
         // It opens the branch's own chat, which shows the work while it goes on.
         await heard("I am opening the repository");
         await heard(ADDRESS);
-        const card = new URL(page.url()).searchParams.get("card")!;
+        const card = resolveBoardAddress(
+          root,
+          "team",
+          project,
+          new URL(page.url()).searchParams.get("card")!,
+        )?.card;
         expect(card).toBeTruthy();
         const task = () =>
           JSON.parse(

@@ -1,3 +1,4 @@
+import { resultRelative } from "../result-paths.ts";
 import { branchReviews } from "./review-schedules.ts";
 import { withFacts } from "./opening-blocks.ts";
 import {
@@ -513,7 +514,7 @@ function noteResultChanges(
   turnId: string,
   since: number,
 ) {
-  const base = path.join(root, ray, ".apetown", "results", projectId),
+  const base = path.join(root, ray, resultRelative(root, ray, projectId)),
     found: string[] = [];
   const walk = (rel: string, depth: number) => {
     for (const name of entries(path.join(base, rel))) {
@@ -2403,6 +2404,7 @@ function producedBy(
         return [];
       }
     },
+    (project, file) => resultRelative(root, ray, project, file),
   );
 }
 /** What a finished turn adds to the chat, built once and kept until one of its files changes. */

@@ -57,7 +57,12 @@ test("a plain click on a board link in a reply opens it in this page, and a Resu
     const oven = await add("team", "Oven"),
       shed = await add("garden", "Shed");
     const result = (ws: string, id: string, words: string) => {
-      const folder = path.join(root, ws, ".apetown", "results", id);
+      const folder = path.join(
+        root,
+        ws,
+        "results",
+        id === project ? "demo" : "shed",
+      );
       mkdirSync(folder, { recursive: true });
       writeFileSync(
         path.join(folder, "index.html"),
@@ -158,7 +163,10 @@ test("a plain click on a board link in a reply opens it in this page, and a Resu
       page.waitForFunction(
         (address) => location.pathname + location.search === address,
         {},
-        address,
+        address
+          .replace(project, "demo")
+          .replace(oven, "oven")
+          .replace(shed, "shed"),
       );
     const shown = (words: string) =>
       page.waitForFunction(
@@ -221,7 +229,7 @@ test("a plain click on a board link in a reply opens it in this page, and a Resu
       expect(tabs.length).toBe(count);
       expect(
         await page.evaluate(() => location.pathname + location.search),
-      ).toBe(home);
+      ).toBe(home.replace(project, "demo"));
       await page.bringToFront();
     };
     await (await find("Other site")).click();

@@ -192,7 +192,7 @@ A plain click on a link in a reply to a workspace, project, card or topic of thi
 
 ![[../../board/src/client/workspace-legacy.tsx#openBoardLink]]
 
-A project's Result has the address `/board/p/<workspace>?project=<id>&pane=result`. It opens over the project, and closing it or Back returns to the address before it. In a reply, a link to the project that is already open, without `pane`, opens its Result too: older replies used that address for it.
+A project's Result has the address `/board/p/<workspace>?project=<project-name>&pane=result`. It opens over the project, and closing it or Back returns to the address before it. In a reply, a link to the project that is already open, without `pane`, opens its Result too: older replies used that address for it.
 
 ![[../../board/src/client/workspace-legacy.tsx#openAskedResult]]
 
@@ -528,7 +528,7 @@ Below Objective and Purpose the project shows what works, what fails, what is in
 
 ![[../../board/src/client/project-glance.tsx#ProjectGlance]]
 
-The workspace can group a project's branches in `.apetown/results/<project ID>/parts.json`: each heading maps to an array of full branch IDs. The first heading that names a branch wins. Unlisted branches stay visible under Other branches; archived branches stay out. Without a map the sidebar stays flat. Remove the map to undo grouping without touching checks, chats or results.
+The workspace can group a project's branches in `results/<project-name>/parts.json`: each heading maps to an array of full branch IDs. The first heading that names a branch wins. Unlisted branches stay visible under Other branches; archived branches stay out. Without a map the sidebar stays flat. Remove the map to undo grouping without touching checks, chats or results.
 
 ![[../../board/src/project-parts.ts#projectParts]]
 
@@ -558,7 +558,27 @@ Above each artifact, **Open in new tab** opens just the rendered page. **Edit co
 
 ![[../../board/src/summary-page.ts#saveSummaryPage]]
 
-Existing branches keep their artifacts until reassigned. An artifact is an index.tsx in the project's Result folder, under `branches/<card ID>`:
+### Result folders and addresses
+
+For example, the branch **Price list** of **Summer menu** opens at `/board/p/team?project=summer-menu&card=price-list`. **Open in new tab** adds `&pane=artifact`. Its source is `results/summer-menu/branches/price-list/index.tsx` in the workspace. The project page and shared assets live beside `branches`.
+
+Changing either name moves the entire folder. Names use lowercase words separated by hyphens. Duplicate names get a number. The old name stays reserved for bookmarks. Internal IDs still identify checks, chats and worktrees; the preview inside the page keeps its old execution address so pages reading IDs and relative files keep working.
+
+![[../../board/src/result-paths.ts#nameResults]]
+
+![[../../board/src/result-paths.ts#resolveBoardAddress]]
+
+![[../../board/src/client/board-tree.tsx#placeUrl]]
+
+![[../../board/src/artifact-window.tsx#artifactWindow]]
+
+On startup the board moves old workspace Results out of `.apetown/results` and leaves unrelated files alone. Git records clean tracked moves only. Local edits and ignored files move too but are not committed by the migration. It does not rename an attached repository or change a project’s code.
+
+![[../../board/src/result-migration.ts#migrateResults]]
+
+![[../../board/src/result-git.ts#trackedMove]]
+
+Existing branches keep their artifacts until reassigned. An artifact is an index.tsx in the project's Result folder, under `branches/<branch-name>`:
 
 ![[../../board/src/project-items.ts#branchPage]]
 
@@ -1056,7 +1076,7 @@ The server answers only the owner, and only inside that folder: a path with `..`
 
 The document window's action row, beside Copy reference, holds Download .md and Download PDF on every tab. Download .md saves the stored file byte for byte under its own file name; a chat attachment that is Markdown is saved under its .md name and its path is given to the agent like any other file.
 
-A source reference never opens a dot-folder (.git, .board, .env), with one exception: the workspace's own Results folder, `.apetown/results/<project id>/`, so a Result link under a reply opens its file. Teammates stay inside their workspace. Code opens with the file explorer's colouring and a picture opens as the picture.
+A source reference never opens a dot-folder (.git, .board, .env), with one exception for old links in replies: the workspace’s former `.apetown/results/` folder. Current links point into `results/`. Teammates stay inside their workspace. Code opens with the file explorer's colouring and a picture opens as the picture.
 
 ![[../../board/src/doc-embeds.ts#withinOr]]
 

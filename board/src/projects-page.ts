@@ -748,6 +748,7 @@ export function projectPage(
   access?: ProjectAccess,
   /** The page inside the personal agent's own pane: only that conversation, without the tree. */
   framed = false,
+  address?: { project: string; card: string },
 ): string {
   // Owner 26 Dec: a tree of workspaces, projects and cards on the left; what is selected fills the one pane beside it.
   const tree = !access && !taskBoard && !framed;
@@ -781,7 +782,7 @@ export function projectPage(
         })
         .join("");
   return `${HEAD((place === "docs" ? "Documents" : place ? place[0]!.toUpperCase() + place.slice(1) : ray) + " · board", access ? "" : appHead(ray), !!access)}<body${access ? ' data-project-account="1"' : framed ? ' data-beside="1"' : ""}>
-${tree ? `<div class="board-shell"><aside id="board-tree" class="board-tree"></aside><div class="tree-veil"></div>` : ""}<div class="proj project-shell${taskBoard ? "" : " delivery-layout"}" id="project-layout"><div class="left-pane"><nav class="top project-top" aria-label="Workspaces">${tree ? `<div class="pick"><button type="button" id="pick-btn" aria-label="Workspaces and projects" title="Workspaces and projects" aria-controls="board-tree" aria-expanded="true">☰<span class="dot" id="pick-dot"></span></button></div><a class="workspace-home-link" href="/board/p/${encodeURIComponent(ray)}"><b id="pick-name" data-no-translate></b></a>` : `<div class="pick"><button id="pick-btn" ${access ? 'disabled aria-label="Workspace"' : 'aria-label="Switch workspace"'} aria-haspopup="true" aria-expanded="false"><span class="dot" id="pick-dot"></span><b id="pick-name"></b>${access ? "" : "<i>▾</i>"}</button><div class="pick-menu" id="pick-menu" hidden></div></div>`}
+${tree ? `<div class="board-shell"><aside id="board-tree" class="board-tree"></aside><div class="tree-veil"></div>` : ""}<div class="proj project-shell${taskBoard ? "" : " delivery-layout"}" id="project-layout" data-address="${esc(JSON.stringify(address ?? null))}"><div class="left-pane"><nav class="top project-top" aria-label="Workspaces">${tree ? `<div class="pick"><button type="button" id="pick-btn" aria-label="Workspaces and projects" title="Workspaces and projects" aria-controls="board-tree" aria-expanded="true">☰<span class="dot" id="pick-dot"></span></button></div><a class="workspace-home-link" href="/board/p/${encodeURIComponent(ray)}"><b id="pick-name" data-no-translate></b></a>` : `<div class="pick"><button id="pick-btn" ${access ? 'disabled aria-label="Workspace"' : 'aria-label="Switch workspace"'} aria-haspopup="true" aria-expanded="false"><span class="dot" id="pick-dot"></span><b id="pick-name"></b>${access ? "" : "<i>▾</i>"}</button><div class="pick-menu" id="pick-menu" hidden></div></div>`}
 ${access || tree ? "" : `<a class="workspace-home-link" href="/board/p/${encodeURIComponent(ray)}" title="Every project of this workspace" aria-label="All projects">‹<span> All projects</span></a>`}<button type="button" id="workspace-location" class="workspace-location" data-no-translate hidden></button>${access ? '<button type="button" id="scoped-search">Search</button>' : WORKSPACE_SETTINGS_BUTTON}</nav>
 <div class="delivery-project-nav-row" id="delivery-nav" hidden><div id="delivery-tabs"></div></div>
 <div class="project-nav-row"><nav class="project-nav" id="places" aria-label="Workspace pages">${places}</nav></div>

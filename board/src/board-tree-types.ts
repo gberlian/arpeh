@@ -1,5 +1,7 @@
 /** The tree on the left of the board, as the server lists it and the page draws it. It imports nothing, so the page never pulls in server code. */
 export type TreeCard = {
+  slug?: string;
+  aliases?: string[];
   id: string;
   /** Its short name; a requirement written before 27 Dec may have none yet. */
   name?: string;
@@ -40,6 +42,8 @@ export type TreeMessage = {
   unread?: never;
 };
 export type TreeProject = {
+  slug?: string;
+  aliases?: string[];
   id: string;
   title: string;
   working?: true;

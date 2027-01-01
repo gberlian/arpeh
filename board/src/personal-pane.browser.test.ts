@@ -203,7 +203,9 @@ test("the personal agent stays in the bottom right corner while the page under i
     const row = `[data-task-id="${card}"] .task-card-title`;
     await page.waitForSelector(row, { visible: true, timeout: 30000 });
     await page.click(row);
-    await page.waitForFunction((id) => location.search.includes(id), {}, card);
+    await page.waitForFunction(
+      () => new URL(location.href).searchParams.get("card") === "door-opens",
+    );
     await followed();
     await page.waitForSelector(".task-detail", { visible: true });
     // The open window never lies on the message box of the branch, beside its page or under it.
@@ -363,7 +365,9 @@ test("the personal agent stays in the bottom right corner while the page under i
     expect(await look()).toMatchObject({ ...steady, right: 1900 });
     await page.setViewport({ width: 1440, height: 900 });
     await page.click('a[data-tree="team/' + project + '"]');
-    await page.waitForFunction((id) => !location.search.includes(id), {}, card);
+    await page.waitForFunction(
+      () => !new URL(location.href).searchParams.has("card"),
+    );
     await Bun.sleep(700);
 
     // The button gives the same conversation the page's room too, and Back returns.

@@ -1,3 +1,4 @@
+import { resultNames } from "./result-paths.ts";
 import { projectParts } from "./project-parts.ts";
 import { taskLane } from "./card-lane.ts";
 import {
@@ -147,7 +148,7 @@ export const LIST_MAX_AGE_MS = 10_000;
 /** Stamps of what the project list is built from: the results, each project's folders, each agent chat's files and
  * the checks being written. Files are replaced by rename, which changes their folder's stamp. */
 export function projectListSignature(root: string, ray: string) {
-  const results = path.join(root, ray, ".apetown", "results");
+  const results = path.join(root, ray, "results");
   const board = path.join(root, ray, ".board"),
     store = path.join(board, "projects"),
     chats = path.join(board, "harness", "chats");
@@ -530,9 +531,12 @@ export async function handleDeliveryProjects(
                       ];
                 const settings = projectPreviewSettings(root, ray!, project.id),
                   previewUrl = projectPreviewUrl(root, ray!, project.id),
+                  names = resultNames(root, ray!, project.id),
                   pages = branchPages(root, ray!, project.id);
                 return {
                   ...project,
+                  slug: names?.slug,
+                  aliases: names?.aliases,
                   agent: chats.find(
                     (chat) => chat.projectId === project.id && !chat.topic,
                   ),
@@ -565,6 +569,7 @@ export async function handleDeliveryProjects(
                     const part = parts.get(task.id);
                     return {
                       ...task,
+                      ...names?.cards[task.id],
                       ...(part ? { part } : {}),
                       ...(page ? { page } : {}),
                     };

@@ -69,6 +69,7 @@ export function turnProduced(
   projects: () => { id: string; title: string }[],
   forwarded?: (projectId: string, text: string) => string | undefined,
   cards?: (projectId: string) => { id: string; text: string }[],
+  resultPath = (id: string, file: string) => `.apetown/results/${id}/${file}`,
 ): Produced[] {
   const out: Produced[] = [],
     seen = new Set<string>();
@@ -234,7 +235,7 @@ export function turnProduced(
       if (projectId && !outsideOwnFiles(file) && touched(file))
         addDoc("r:" + file, {
           kind: "document",
-          ref: "rays:" + ray + "/.apetown/results/" + projectId + "/" + file,
+          ref: "rays:" + ray + "/" + resultPath(projectId, file),
           name: file,
           result: true,
         });
