@@ -125,7 +125,7 @@ import { readSummaryPage, saveSummaryPage } from "./summary-page.ts";
 import { projectStatus } from "./project-status.ts";
 import {
   projectPublished,
-  publishedDirs,
+  publishedFiles,
   publishRecords,
 } from "./published-apps.ts";
 import { ChatImageError, parseChatImages } from "./harness/chat-images.ts";
@@ -161,7 +161,7 @@ export function projectListSignature(root: string, ray: string) {
         "project-previews.json",
         "project-repos.json",
       ].map((file) => path.join(board, file)),
-      ...publishedDirs(),
+      ...publishedFiles(),
       store,
       ...children(store).flatMap((id) => [
         path.join(store, id),

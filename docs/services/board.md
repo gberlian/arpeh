@@ -1613,6 +1613,10 @@ A project's public address and the commit live there come only from the records 
 
 ![[../../board/src/published-apps.ts#publishedDirs]]
 
+The project page watches each record and release result, so a new live version or a failed release shows the next time it reads the project.
+
+![[../../board/src/published-apps.ts#publishedFiles]]
+
 ![[../../board/src/published-apps.ts#projectPublished]]
 
 An address with its own release process on this server, such as VelenieBot's, is published by that process alone. The board shows the reason when its last run failed:

@@ -13536,6 +13536,9 @@ export async function mountWorkspaceLegacy({
     const options = previewOptions(project);
     return options.find((preview) => preview.key === OUTCOME_KEY) || options[0];
   }
+  /** Public addresses whose Publish was pressed on this page. Kept outside the button, because the page is redrawn while the
+   * request is sent and the button would offer Publish again. */
+  const publishAsked = new Map();
   /** Owner 22 Dec: a published project shows its public address, the version live there and a plain notice with Publish
    * when that version is older than main. Owner 23 Dec: no switch, finished changes always publish by themselves. */
   function publishedNode(project) {
@@ -13570,8 +13573,9 @@ export async function mountWorkspaceLegacy({
             class="public-publish"
             data-publish-project={project.id}
             data-publish-url={String(item.url)}
+            disabled={publishAsked.has(String(item.url))}
           >
-            Publish
+            {publishAsked.get(String(item.url)) || "Publish"}
           </button>
         ) : null}
       </span>
@@ -13600,7 +13604,9 @@ export async function mountWorkspaceLegacy({
   document.addEventListener("click", async (event) => {
     const button = event.target.closest?.("[data-publish-project]");
     if (!button || button.disabled) return;
-    button.disabled = true;
+    const url = button.dataset.publishUrl;
+    publishAsked.set(url, "Sending…");
+    renderDeliveryBoard();
     try {
       await projectAction(
         deliveryUrl + "/" + button.dataset.publishProject + "/chat",
@@ -13609,14 +13615,16 @@ export async function mountWorkspaceLegacy({
           queue: true,
           text:
             "Publish the latest committed version to " +
-            button.dataset.publishUrl +
+            url +
             " with the cloudflare-host skill's publish command, confirm the address serves it, and reply with the link.",
         },
       );
-      button.textContent = "Sent to the agent";
+      publishAsked.set(url, "Sent to the agent");
+      renderDeliveryBoard();
       void loadParallelChats();
     } catch (error) {
-      button.disabled = false;
+      publishAsked.delete(url);
+      renderDeliveryBoard();
       alert(error.message);
     }
   });
