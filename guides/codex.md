@@ -1,5 +1,9 @@
 # Codex CLI
 
+For the earlier file-based kit only. For the current board, see:
+
+![[../docs/how-it-works.md]]
+
 1. Install Codex CLI and Node.js 20+. See the [official Codex CLI guide](https://learn.chatgpt.com/docs/codex/cli).
 2. Run `bash install.sh --legacy --agent codex --root ./my-rays --ray website --demo`, or `.\install.ps1 -Legacy -Agent codex -Root .\my-rays -Ray website -Demo`.
 3. Change directory to `my-rays/demo` and run `codex`. Each ray has its own `AGENTS.md` at its root. Codex reads that instruction file at startup, along with any applicable parent guidance.

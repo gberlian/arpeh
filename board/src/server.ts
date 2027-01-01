@@ -102,7 +102,7 @@ import {
 } from "./delivery-project-routes.ts";
 import { syncAllPlanCards } from "./plan-cards.ts";
 import {
-  resumeHeldTurns,
+  resumeHeldEverywhere,
   resumeInterruptedTurns,
   resumeQuotaWaits,
   scanQuotaWaits,
@@ -157,6 +157,7 @@ import {
   movedProjectLocation,
   renamedWorkspaceLocation,
 } from "./workspace-admin.ts";
+import { REPLIES_AT_ONCE, repliesRunning } from "./harness/reply-limit.ts";
 import { startTurnChecks, turnCheckActivity } from "./turn-checks.ts";
 import { handleTasksApi, handleTaskRecheck } from "./harness/tasks-api.ts";
 import {
@@ -280,20 +281,12 @@ if (process.env.APETOWN_AGENTS !== "off") {
     setInterval(() => void keepClaudeCurrent(), 3_600_000).unref?.();
   }
   const startHeld = () => {
-    for (const [root, ray] of chatPlaces()) {
-      try {
-        const resumed = resumeHeldTurns(root, ray);
-        if (resumed.length)
-          console.log(
-            "Started after the board restart: " +
-              ray +
-              " " +
-              resumed.join(", "),
-          );
-      } catch (e) {
-        console.error("Held turns in " + ray + ":", e);
-      }
-    }
+    const started = resumeHeldEverywhere(chatPlaces());
+    if (started.length)
+      console.log(
+        "Started after waiting: " +
+          started.map(({ ray, id }) => ray + " " + id).join(", "),
+      );
   };
   setTimeout(startHeld, 5000).unref?.();
   setInterval(startHeld, 60_000).unref?.();
@@ -1216,6 +1209,10 @@ async function serveBoard(
       r = Response.json(
         {
           turnChecks: turnCheckActivity(),
+          agentHandoffs: {
+            capacity: REPLIES_AT_ONCE,
+            occupied: repliesRunning(s.root),
+          },
           turns: [
             ...projectNames(s.root).flatMap((ray) => {
               try {

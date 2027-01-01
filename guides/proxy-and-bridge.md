@@ -1,5 +1,9 @@
 # Optional proxy and handoff bridge
 
+For the earlier file-based kit only. For the current board, see:
+
+![[../docs/how-it-works.md]]
+
 Neither component is bundled, and neither is needed to install, check, or run the demo. There are no assumed private endpoints, credentials, package names, or unpublished dependencies.
 
 ## Model-traffic proxy

@@ -1,5 +1,9 @@
 # The prompt behind a project agent
 
+Replaced on 1 January 2027 by:
+
+![[../../services/board.md#Context and cache between turns]]
+
 **Summary.** Every Apetown project has one agent, and that agent works only when the owner sends it a message. Each turn it receives the same three things: a fixed system text that tells it what it is and what rules it works by, a set of tools that let it change code and the board, and one user message made of its context file followed by the new message. When the turn ends, the board commits the agent's work, merges it into the project's main branch, folds a record of the turn into the context file and runs every requirement's check again. This guide walks through that cycle in order, quoting the prompt text the agent actually reads, and ends with eight changes to the prompt that real turns showed we need.
 
 A full request, captured from a running board with the same code that sends every turn, is in sample-request.md. Read it next to this guide: it shows the whole system text, all seventeen tools and a real context file. All quotes below come from the board's source code and link to the line they come from.
