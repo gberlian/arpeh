@@ -21,6 +21,24 @@ export function git(repo: string, ...args: string[]) {
   };
 }
 
+/** The report starts a turn from the rollout's process, and that turn starts the waiting ones. They must not carry the
+ * subscription and folders of the turn that asked for the rollout, but need what the board gives every turn: its
+ * workspace folder and its address, which requirement checks open. */
+export function rolloutEnv(
+  from: Record<string, string | undefined>,
+  board: { root: string; base: string },
+): Record<string, string | undefined> {
+  return {
+    ...Object.fromEntries(
+      Object.entries(from).filter(
+        ([key]) => !/^(APETOWN_|BGR|JSX_AI_|CLAUDE|ARPEH_COMMAND)/.test(key),
+      ),
+    ),
+    APETOWN_WORKSPACE_ROOT: board.root,
+    APETOWN_BOARD_URL: board.base,
+  };
+}
+
 /** The repository folder the board listening on this port was started from. One repository can have several folders
  * (git worktrees), so the shared git folder does not tell which one the board runs. */
 export function boardFolder(port: number): string {

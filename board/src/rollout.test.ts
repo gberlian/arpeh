@@ -12,6 +12,7 @@ import {
   git,
   liveCheck,
   rollout,
+  rolloutEnv,
 } from "../../scripts/rollout/ready.ts";
 
 /** A temporary GitHub and board folder; the holds and restarts are fake, the git pushes and check processes are real. */
@@ -219,3 +220,23 @@ test("a release installs the packages its lock file names, and a failed install 
     rmSync(dir, { recursive: true, force: true });
   }
 }, 60_000);
+
+// 1 Jan: a chat started after a release had no board address, so its requirement checks could not open their page.
+test("a reply started by a rollout's report gets the board's address and workspace folder, not the asking turn's own settings", () => {
+  const env = rolloutEnv(
+    {
+      HOME: "/home/t",
+      APETOWN_BOARD_URL: "http://127.0.0.1:1",
+      APETOWN_CLAUDE_SUBSCRIPTION: "other",
+      CLAUDE_CONFIG_DIR: "/other",
+      BGR_RUN_ID: "x",
+      ARPEH_COMMAND: "x",
+    },
+    { root: "/workspaces", base: "http://127.0.0.1:5197" },
+  );
+  expect(env).toEqual({
+    HOME: "/home/t",
+    APETOWN_WORKSPACE_ROOT: "/workspaces",
+    APETOWN_BOARD_URL: "http://127.0.0.1:5197",
+  });
+});

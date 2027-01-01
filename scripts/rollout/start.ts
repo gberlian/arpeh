@@ -33,6 +33,7 @@ import {
   installPackages,
   liveCheck,
   rollout,
+  rolloutEnv,
 } from "./ready.ts";
 
 type Plan = {
@@ -137,11 +138,7 @@ function start() {
     ...(macOnly ? { macOnly } : {}),
   };
   writeFileSync(path.join(stage, "plan.json"), JSON.stringify(plan, null, 2));
-  // The report starts a turn from this process, so it must not carry this turn's own subscription and folders.
-  const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(process.env))
-    if (!/^(APETOWN_|BGR|JSX_AI_|CLAUDE|ARPEH_COMMAND)/.test(key))
-      env[key] = value;
+  const env = rolloutEnv(process.env, plan);
   // The guard of agent commands lets a release go on after the reply that started it.
   env.ARPEH_RELEASE = short + "-" + process.pid;
   env.APETOWN_TEST_DIR = installDir();
