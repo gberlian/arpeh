@@ -64,10 +64,9 @@ test("a document opens beside the workspace and expands to its page with its age
     await page.setViewport({ width: 1920, height: 950 });
     await page.goto(owner + "/board/p/team?project=" + project);
     await page.waitForSelector(`a[data-tree="team/${project}"]`);
-    expect(
-      await page.$(".tree-fold, [data-tree-doc], .tree-level-3"),
-    ).toBeNull();
-    expect(await page.$(row(card))).toBeNull();
+    await page.waitForSelector(row(card));
+    expect(await page.$(".tree-fold, [data-tree-doc]")).toBeNull();
+    expect(await page.$$(".tree-level-3")).toHaveLength(1);
     await page.waitForSelector(".task-inbox", { visible: true });
     expect(
       await page.evaluate(() => /artifact/i.test(document.body.innerText)),

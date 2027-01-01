@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
+import { addBoardTask } from "./board-tasks.ts";
 import { treeRows } from "./client/board-tree.tsx";
 import { withTeam } from "./shared-chat-fixture.ts";
 
@@ -315,7 +316,7 @@ test("all projects start open, with no status folders even for eleven running br
   expect(treeRows(list, new Set(), "Notes")).toEqual([]);
 });
 
-test("only active work and fresh unseen answers appear, and reading one keeps its chat open", async () => {
+test("all unarchived branches stay in the tree after reading, switching and reloading", async () => {
   await withTeam(async ({ browser, owner, project, post, board, dir }) => {
     const base = owner + "/board/p/team",
       demo = "team/" + project;
@@ -330,7 +331,8 @@ test("only active work and fresh unseen answers appear, and reading one keeps it
     ) => {
       const card = crypto.randomUUID(),
         id = crypto.randomUUID();
-      await post(`/projects/${project}/tasks`, {
+      // Create the fixture without starting an unrelated automatic check writer.
+      addBoardTask(dir + "/workspaces", "team", project, {
         id: card,
         name,
         text: name + " is ready",
@@ -367,7 +369,11 @@ test("only active work and fresh unseen answers appear, and reading one keeps it
       quiet = await task("Quiet work", "idle"),
       stopped = await task("Stopped work", "error"),
       fresh = await task("Door opens", "new");
-    // An established reader has both replies unread; only one belongs in the sidebar.
+    const archived = await task("Archived work", "new");
+    const archive = (on: boolean) =>
+      post(`/projects/${project}/tasks/${archived}`, { archive: on });
+    expect((await archive(true)).ok).toBe(true);
+    // This reader has not opened even the older reply.
     const { boardTree } = await import("./board-tree.ts");
     const snapshot = await (
       await boardTree(
@@ -383,17 +389,23 @@ test("only active work and fresh unseen answers appear, and reading one keeps it
     expect(cards.find((c: any) => c.id === stopped)).toMatchObject({
       unread: 1,
     });
-    expect(
-      treeRows(snapshot.workspaces, new Set())
-        .map((r) => r.key)
-        .sort(),
-    ).toEqual(["team", demo, demo + "/" + fresh, demo + "/" + working].sort());
+    const visible = [working, old, quiet, stopped, fresh]
+      .map((id) => `${demo}/${id}`)
+      .sort();
+    const rows = treeRows(snapshot.workspaces, new Set());
+    expect(rows.map((r) => r.key).sort()).toEqual(
+      ["team", demo, ...visible].sort(),
+    );
+    expect(rows.find((r) => r.key === `${demo}/${old}`)?.unread).toBe(1);
     const row = (id: string) => `a[data-tree="${demo}/${id}"]`;
+    const branches = () =>
+      page.$$eval(".tree-level-3 a", (links) =>
+        links.map((a) => a.getAttribute("data-tree")).sort(),
+      );
     await page.waitForSelector(row(working) + " .dot.running");
     await page.waitForSelector(row(fresh) + " .tree-unread");
-    expect(await page.$$(".tree-level-3")).toHaveLength(2);
-    for (const id of [old, quiet, stopped])
-      expect(await page.$(row(id))).toBeNull();
+    await page.waitForSelector(row(archived), { hidden: true });
+    expect(await branches()).toEqual(visible);
     if (process.env.SHOT_DIR)
       await page.screenshot({ path: `${process.env.SHOT_DIR}/active.png` });
     await page.click(row(fresh));
@@ -402,7 +414,11 @@ test("only active work and fresh unseen answers appear, and reading one keeps it
         .querySelector("#parallel-log")
         ?.textContent?.includes("Ready: Door opens"),
     );
-    await page.waitForSelector(row(fresh), { hidden: true });
+    await page.waitForSelector(row(fresh) + " .tree-unread", { hidden: true });
+    expect(await page.$(".tree-row.on " + row(fresh))).not.toBeNull();
+    expect(await branches()).toEqual(visible);
+    if (process.env.SHOT_DIR)
+      await page.screenshot({ path: `${process.env.SHOT_DIR}/read.png` });
     await page.waitForSelector("#chat-text", { visible: true });
     expect(new URL(page.url()).searchParams.get("card")).toBe(fresh);
     await page.click(`a[data-tree="${demo}"]`);
@@ -410,10 +426,17 @@ test("only active work and fresh unseen answers appear, and reading one keeps it
     await page.click(`[data-task-id="${quiet}"] .task-card-title`);
     await page.waitForFunction((id) => location.search.includes(id), {}, quiet);
     await page.waitForSelector("#chat-text", { visible: true });
-    expect(await page.$(row(quiet))).toBeNull();
+    await page.waitForSelector(".tree-row.on " + row(quiet));
+    expect(await branches()).toEqual(visible);
     await page.goto(base);
     await page.waitForSelector(row(working));
-    expect(await page.$(row(fresh))).toBeNull();
+    expect(await branches()).toEqual(visible);
+    expect(await page.$(row(fresh) + " .tree-unread")).toBeNull();
+    expect((await archive(false)).ok).toBe(true);
+    await page.waitForSelector(row(archived));
+    expect((await archive(true)).ok).toBe(true);
+    await page.waitForSelector(row(archived), { hidden: true });
+    expect(await branches()).toEqual(visible);
     // The arrow button stands below the list, so it never covers an unread count.
     const projects = new URL("/board/projects", page.url()).href;
     for (const width of [1440, 390]) {

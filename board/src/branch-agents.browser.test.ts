@@ -170,7 +170,8 @@ test("two branches of a project each have their own page, check, chat and worktr
     await page.goto(owner + "/board/p/team?project=" + project);
     await page.waitForSelector(`[data-task-id="${oven}"]`, { visible: true });
     await page.waitForSelector(`a[data-tree="team/${project}"]`);
-    expect(await page.$(".tree-level-3")).toBeNull();
+    for (const id of [oven, door])
+      await page.waitForSelector(`a[data-tree="team/${project}/${id}"]`);
     const names = await page.$$eval(".task-card-name", (rows) =>
       rows.map((r) => r.textContent),
     );

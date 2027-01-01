@@ -92,8 +92,7 @@ const keyOf = (place: Place) =>
     .filter(Boolean)
     .join("/");
 
-/** Only work in progress and recent unseen answers belong under a project. Keep the full
- * index for direct links and the page itself. Search narrows the same visible set. */
+/** The server omits archived branches. Reading changes badges, never membership. */
 export function treeRows(
   list: TreeWorkspace[],
   collapsed: Set<string>,
@@ -124,11 +123,8 @@ export function treeRows(
       let failing = 0;
       for (const card of project.cards) {
         if (card.lane === "failing") failing++;
-        if (!card.working && !card.recentUnread) continue;
-        const id = key + "/" + card.id,
-          count = fresh(id, card.recentUnread);
-        if (!card.working && !count) continue;
         if (!showAll && !hit(card.name ?? "") && !hit(card.text)) continue;
+        const id = key + "/" + card.id;
         branches.push({
           key: id,
           level: 3,
@@ -137,7 +133,7 @@ export function treeRows(
           place: { ...place, card: card.id },
           lane: card.lane,
           working: card.working,
-          unread: count,
+          unread: fresh(id, card.unread),
         });
       }
       if (!showAll && !branches.length) continue;
@@ -290,7 +286,7 @@ export function mountTree(options: {
       home = keyOf({ ...here, turn: "" }),
       reading = options.reading() ? home : "",
       rows = treeRows(list, collapsed, find, reading),
-      // Reading the last new answer removes the shortcut, not the page or its chat.
+      // A collapsed parent or a search may hide the selected branch.
       parent = here.ray + "/" + here.project,
       at = rows.some((row) => row.key === home)
         ? home

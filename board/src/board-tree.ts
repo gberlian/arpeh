@@ -21,7 +21,7 @@ import { type ReadMarks, unseen } from "./read-marks.ts";
 
 type Branch = Pick<TreeWorkspace, "working" | "projects" | "documents"> & {
   /** By row, with an empty name for the workspace: the chat it opens and when that chat's replies ended. */
-  replies: Map<string, { chat: string; ended: string[]; answers?: string[] }>;
+  replies: Map<string, { chat: string; ended: string[] }>;
 };
 type Snapshot = {
   signature: string;
@@ -84,7 +84,6 @@ function buildBranch(root: string, ray: string): Branch {
       replies.set(row, {
         chat: chat.id,
         ended: chat.replies,
-        answers: chat.answers,
       });
   };
   opens(
@@ -231,18 +230,10 @@ function readBranch(
 
 /** The same branch for everyone, with the number of replies this person has not seen on each row. */
 function forPerson({ replies, ...branch }: Branch, marks: ReadMarks) {
-  // Evaluate the moving window outside the shared snapshot. Expiry changes the
-  // next poll even when no chat was written, without resetting any read marks.
-  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const news = (row: string) => {
     const opened = replies.get(row),
       count = opened ? unseen(marks, opened.chat, opened.ended) : 0;
-    if (!opened || !count) return {};
-    const seen = marks.chats[opened.chat] ?? marks.since,
-      recentUnread = opened.answers?.filter(
-        (at) => at > seen && at > since,
-      ).length;
-    return { unread: count, ...(recentUnread ? { recentUnread } : {}) };
+    return count ? { unread: count } : {};
   };
   return {
     ...branch,
