@@ -13,6 +13,8 @@ Select words and press **Quote** to put them at the cursor in the message box. T
 
 ![[../board/src/chat-quote-text.ts#withQuotes]]
 
+In the personal chat, the agent passes each clear request to its branch, even when it comes in the middle of thinking aloud. What the person is still considering stays in the conversation.
+
 With a project message open in the middle, the personal agent in the bottom right corner names the conversation. A typed follow-up goes to that conversation, and its answer appears under the message.
 
 When one person wants something from another, the agent does what it can itself and passes the rest on as a message from the one who asked, not as a decision. It opens the discussion it came from; the answer stands there and the one who asked is told.
