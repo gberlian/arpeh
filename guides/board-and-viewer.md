@@ -1,5 +1,9 @@
 # Local board and readable notes
 
+For the earlier file-based kit only. For the current board, see:
+
+![[../docs/services/board.md#The tree and the pane]]
+
 Run `node tools/board.mjs serve .` in an installed rays root to start the live local board. It shows PASS/FAIL/STALE/MANUAL/NEVER for each declared goal, last-run time and output, and accessible Run buttons for automated checks. The server binds only to loopback, rejects cross-origin POSTs and enforces a ten-minute per-goal cooldown. `/api/board` returns JSON. Every outcome comes from execution or an explicit manual report, never from inferred Now prose. See goal checks for the full grammar, storage and trust boundary.
 
 ![[checks.md]]

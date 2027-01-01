@@ -1,5 +1,9 @@
 # Apetown, screen by screen
 
+Replaced on 1 January 2027 by:
+
+![[../how-it-works.md]]
+
 **Summary.** Apetown is a local board where each project has one repository and one agent. You write what the project must do as short requirements; each requirement gets a one-line bash check. The agent works only when you send it a message. When its turn ends, the board merges the agent's branch into the project's main branch and runs every check again, so each card shows Failing or Passing against the code that is actually there. Everything the model receives is one editable Markdown file, which you can open and read. The screenshots below come from a running board, with project jsx-ai, the library Apetown uses to talk to models.
 
 A 116-second walkthrough of the same screens: [apetown-explainer.mp4](apetown-explainer.mp4).

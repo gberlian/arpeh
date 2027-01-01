@@ -1,5 +1,9 @@
 # The request a project agent receives
 
+Historical draft, not current instructions. For the current board:
+
+![[../../services/board.md#Context and cache between turns]]
+
 This is one real request, taken from the Context view of the jsx-ai project's chat with the board's own preview function, the same code that builds every turn. Local folders, the workspace name and the chat's ID are replaced with placeholders. The context file is shortened where marked; everything else is exactly as sent.
 
 The request has three parts: the system text, the tool definitions, and one user message (the context file followed by the new message). Provider: anthropic. Model: claude-opus-5-5. Estimated size: 2,050 tokens of system text, 3,713 of tools, 8,966 of context file, 14,729 in all.

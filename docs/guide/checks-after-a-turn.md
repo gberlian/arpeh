@@ -1,5 +1,9 @@
 # Checks after a turn
 
+Replaced on 1 January 2027 by:
+
+![[../services/board.md#How a check runs]]
+
 Every time a project's agent finishes a turn with a reply, the board runs all of that project's checks. It shows what failed, and it does not start another turn by itself.
 
 ## What runs

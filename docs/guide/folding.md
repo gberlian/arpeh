@@ -1,5 +1,9 @@
 # Folding
 
+Replaced on 1 January 2027 by:
+
+![[../services/board.md#Shortening a long turn]]
+
 A chat's context file grows by one turn record per turn. Folding keeps it short: old turns become one line each, written by the board's code, not by a model.
 
 ![[context-file.md]]

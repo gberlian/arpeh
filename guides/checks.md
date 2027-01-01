@@ -1,5 +1,9 @@
 # Goal checks
 
+For the earlier file-based kit only. For the current board, see:
+
+![[../docs/services/board.md#What a check may run]]
+
 Every goal has a prose `- **Check:**` acceptance criterion. Its executable declaration is a **separate indented line directly under that field**:
 
 ```markdown

@@ -1,5 +1,9 @@
 # Decisions
 
+Replaced on 1 January 2027 by:
+
+![[../services/board.md#Answering and changing a decision]]
+
 A decision is a question only you can answer, asked on the board instead of guessed. Every decision belongs to one project.
 
 ## What a decision holds

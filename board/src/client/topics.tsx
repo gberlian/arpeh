@@ -70,6 +70,7 @@ export function topicNotes(
     projectId?: string;
     busy?: boolean;
     topicWait?: boolean;
+    boardWait?: boolean;
     conflict?: string[];
     topic?: { from?: TopicSource };
   },
@@ -77,7 +78,7 @@ export function topicNotes(
 ) {
   const from = data.topic?.from,
     conflict = data.busy ? undefined : data.conflict;
-  if (!from && !data.topicWait && !conflict) return null;
+  if (!from && !data.topicWait && !data.boardWait && !conflict) return null;
   return (
     <span key="topic" class="topic-notes">
       {from ? (
@@ -92,6 +93,11 @@ export function topicNotes(
       {data.topicWait ? (
         <span key="wait" role="status" data-topic-wait="">
           Other chats of this project are working. Your message starts when one
+          finishes.
+        </span>
+      ) : data.boardWait ? (
+        <span key="wait" role="status" data-board-wait="">
+          The computer is busy with other replies. This request starts when one
           finishes.
         </span>
       ) : null}
