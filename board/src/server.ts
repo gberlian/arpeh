@@ -2080,6 +2080,8 @@ async function serveBoard(
     if (
       (p === "/" || p === "/board" || p.startsWith("/board/")) &&
       p !== "/board/doc-asset" &&
+      // An artifact window only hosts the existing preview. No board scripts or sidebar.
+      r.headers.get("x-board-standalone") !== "artifact" &&
       r.headers.get("content-type")?.includes("text/html")
     ) {
       const headers = new Headers(r.headers);

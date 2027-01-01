@@ -116,6 +116,8 @@ test("Edit code and Open in new tab act on the selected artifact, including the 
       );
       await p.locator(open).click();
       const tab = (await (await popup).page())!;
+      await tab.waitForSelector("body > iframe");
+      expect(await tab.$("script")).toBeNull();
       await tab.waitForFunction(
         (w) =>
           document

@@ -30,6 +30,7 @@ export function artifactWindow(
                   content="width=device-width,initial-scale=1"
                 />
                 <title>{title}</title>
+                <link rel="icon" href="data:," />
                 <style>
                   {
                     "body{margin:0}iframe{display:block;border:0;width:100%;height:100dvh}"
@@ -45,8 +46,9 @@ export function artifactWindow(
           headers: {
             "content-type": "text/html; charset=utf-8",
             "cache-control": "private, no-store",
+            "x-board-standalone": "artifact",
             "content-security-policy":
-              "default-src 'none'; frame-src 'self'; style-src 'unsafe-inline'",
+              "default-src 'none'; frame-src 'self'; img-src data:; style-src 'unsafe-inline'",
           },
         },
       );
