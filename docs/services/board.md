@@ -1687,17 +1687,21 @@ Run the board on Bun 1.5.0 or newer.
 
 ## What an open chat loads
 
-An open page asks for its chat every 2 seconds. The board keeps each finished turn's row in memory until one of its files changes, and sends steps without their full inputs and outputs:
+An open page asks for its chat every 2 seconds. The board keeps each finished turn’s row in memory until one of its files changes. The chat sends step labels, status, timing and references, but no tool inputs or outputs, not even previews. A decision or merge link carries the destination, not the log that produced it.
 
 ![[../../board/src/harness/project-chats.ts#turnRow]]
 
 ![[../../board/src/harness/project-chats.ts#chatEvents]]
 
+![[../../board/src/harness/project-chats.ts#turnMergeCommit]]
+
+![[../../board/src/harness/turn-produced.ts#turnProduced]]
+
 A turn's model, time and token use are kept in a small file beside its trace, so the trace is read only when the turn is opened:
 
 ![[../../board/src/harness/project-chats.ts#traceFacts]]
 
-Opening a running command shows its elapsed time, time limit and last 400 lines (up to 32,000 characters). After a sleep of the computer it says that the limit counts time awake. The chat keeps only a short preview. The output follows new lines unless you scroll up. The final result replaces it when the command ends.
+Opening a running command shows its elapsed time, time limit and last 400 lines (up to 32,000 characters). After a sleep of the computer it says that the limit counts time awake. The output follows new lines unless you scroll up. The final result replaces it when the command ends. The inline interactive terminal keeps its separate owner-only controls and connection.
 
 ![[../../board/src/harness/turn-progress.ts#LiveOutput]]
 

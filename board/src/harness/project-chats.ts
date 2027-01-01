@@ -2213,51 +2213,85 @@ export function projectChatRevision(
 }
 
 const NOT_TOOLS = ["context_fold", "no_progress"];
-const clip = (value: unknown, max: number): unknown => {
-  if (typeof value === "string")
-    return value.length > max ? value.slice(0, max) + "…" : value;
-  const text = JSON.stringify(value);
-  return text && text.length > max ? text.slice(0, max) + "…" : value;
-};
-/** The steps the chat draws. A running turn gets one short row per tool; a finished one only what its reply links to
- * (decisions asked, the merge). A tool's input and output load when it is opened (projectChatTool). */
-export function chatEvents(events: ChatEvent[], live: boolean): ChatEvent[] {
-  const linked = new Set(
-    events.flatMap((e) =>
-      e.kind === "start" && (e.name === "ask_decision" || e.name === "merge")
-        ? [e.id]
-        : [],
-    ),
-  );
-  return events.flatMap((e): ChatEvent[] => {
+type ChatStepRow =
+  | (Omit<Extract<ChatEvent, { kind: "start" }>, "input"> & {
+      terminalAction?: "start" | "read";
+    })
+  | Pick<
+      Extract<ChatEvent, { kind: "end" }>,
+      "kind" | "id" | "at" | "durationMs" | "failed"
+    >
+  | Extract<ChatEvent, { kind: "say" }>;
+
+/** The running step tree needs only labels, status and timing. Finished turns
+ * keep link-tool references (or one inspectable tool if there were none), not a
+ * second copy of their history. Bodies come from projectChatTool on open. */
+export function chatEvents(events: ChatEvent[], live: boolean): ChatStepRow[] {
+  const linked = new Set<string>();
+  if (!live) {
+    const recorded = new Set(
+      events.flatMap((e) => (e.kind === "end" && e.output ? [e.id] : [])),
+    );
+    let inspectable: string | undefined;
+    for (const e of events) {
+      if (e.kind !== "start" || e.input == null || !recorded.has(e.id))
+        continue;
+      if (e.name === "ask_decision" || e.name === "merge") linked.add(e.id);
+      if (!NOT_TOOLS.includes(e.name)) inspectable ??= e.id;
+    }
+    if (!linked.size && inspectable) linked.add(inspectable);
+  }
+  return events.flatMap((e): ChatStepRow[] => {
     if (e.kind === "say") return live ? [e] : [];
     if (!live && !linked.has(e.id)) return [];
-    if (e.kind === "end")
-      return [
-        {
-          kind: e.kind,
-          id: e.id,
-          at: e.at,
-          durationMs: e.durationMs,
-          failed: e.failed,
-          output: String(e.output ?? "").slice(
-            0,
-            linked.has(e.id) ? 1000 : 160,
-          ),
-        },
-      ];
-    const input =
-      e.input && typeof e.input === "object" && !Array.isArray(e.input)
-        ? Object.fromEntries(
-            Object.entries(e.input).map(([key, value]) => [
-              key,
-              clip(value, 200),
-            ]),
-          )
-        : clip(e.input, 200);
-    return [{ ...e, input: live ? input : undefined }];
+    const { id, at, kind } = e;
+    if (kind === "end")
+      return [{ kind, id, at, durationMs: e.durationMs, failed: e.failed }];
+    const { name, step, title } = e;
+    const action =
+      live && name === "interactive"
+        ? (e.input as { action?: unknown } | null)?.action
+        : undefined;
+    return [
+      {
+        kind,
+        id,
+        at,
+        name,
+        step,
+        title,
+        ...(action === "start" || action === "read"
+          ? { terminalAction: action }
+          : {}),
+      },
+    ];
   });
 }
+
+/** A reply links to the commit, not to the merge tool's log. */
+export function turnMergeCommit(events: readonly ChatEvent[]) {
+  const merges = new Set(
+    events.flatMap((e) =>
+      e.kind === "start" && e.name === "merge" ? [e.id] : [],
+    ),
+  );
+  if (!merges.size) return;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]!;
+    if (e.kind !== "end" || e.failed || !merges.has(e.id)) continue;
+    const hash = /^Merged .*\.\.([0-9a-f]{7,40})\)/.exec(e.output)?.[1];
+    if (hash) return hash;
+  }
+}
+
+/** A chat can show that the model is producing tokens without sending command tails. */
+function chatThinking(dir: string, id: string) {
+  const model = read<import("./turn-progress").LiveMap>(
+    liveFile(dir, id),
+  )?.model;
+  if (model) return { model: { thinking: model.thinking, chars: model.chars } };
+}
+
 /** One tool call of a turn with its input and output, for the window its row opens. */
 export function projectChatTool(
   root: string,
@@ -2332,7 +2366,8 @@ function producedBy(
 type TurnRow = {
   facts?: TraceFacts;
   usd?: ReturnType<typeof modelUsage>["estimate"];
-  events: ChatEvent[];
+  events: ChatStepRow[];
+  mergeCommit?: string;
   toolCount: number;
   produced: ReturnType<typeof turnProduced>;
   commits?: OutsideCommits;
@@ -2373,6 +2408,7 @@ function turnRow(
             }).estimate
           : undefined,
     events: chatEvents(events, live),
+    mergeCommit: turnMergeCommit(events),
     toolCount: events.filter(
       (e) => e.kind === "start" && !NOT_TOOLS.includes(e.name),
     ).length,
@@ -2494,14 +2530,15 @@ export async function projectChatView(
       }) => {
         const last = id === turns.at(-1)?.id,
           live = last && busy(turns.at(-1));
-        const { facts, usd, events, toolCount, produced, commits } = turnRow(
-          root,
-          ray,
-          dir,
-          chat,
-          id,
-          live,
-        );
+        const {
+          facts,
+          usd,
+          events,
+          mergeCommit,
+          toolCount,
+          produced,
+          commits,
+        } = turnRow(root, ray, dir, chat, id, live);
         return {
           id,
           at,
@@ -2540,14 +2577,11 @@ export async function projectChatView(
           follows: follows ?? continuedFrom,
           edited,
           events,
+          mergeCommit,
           toolCount,
           produced,
           commits,
-          live: live
-            ? (read<Record<string, { tail: string; at: string }>>(
-                liveFile(dir, id),
-              ) ?? undefined)
-            : undefined,
+          live: live ? chatThinking(dir, id) : undefined,
           ms:
             facts?.ms ??
             (endedAt ? Date.parse(endedAt) - Date.parse(at) : undefined),

@@ -299,12 +299,11 @@ async function withPage(
               d.busy = true;
               delete d.preparing;
               t.auth = "chatgpt-plan";
-              t.events = FAKE_EVENTS;
+              t.events = FAKE_EVENTS.map(({ input, output, ...row }) => row);
               t.answer = undefined;
               t.error = undefined;
               t.live = {
                 model: {
-                  tail: "PROBE written so far",
                   thinking: 2300,
                   chars: 20,
                 },

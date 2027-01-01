@@ -3879,18 +3879,33 @@ export async function mountWorkspaceLegacy({
   const chatTools = new Map(),
     workerTools = new Map();
   let chatToolSeq = 0;
-  document.addEventListener("click", async (e) => {
+  document.addEventListener("click", (e) => {
     const button = e.target.closest && e.target.closest("[data-read-tool]");
     if (!button) return;
-    let tool =
-      chatTools.get(button.dataset.readTool) ||
-      workerTools.get(button.dataset.readTool) ||
-      parallelTools.get(button.dataset.readTool);
-    if (!tool) return;
-    const activityBack = panelCard?.activity;
-    beginPanel({ tool: button.dataset.readTool, activityBack });
+    const key = button.dataset.readTool;
+    const tool =
+      chatTools.get(key) || workerTools.get(key) || parallelTools.get(key);
+    if (tool) void openToolDetails(key, tool, panelCard?.activity);
+  });
+  async function openToolDetails(key, tool, activityBack) {
+    const request = { tool: key, activityBack };
+    beginPanel(request);
+    const active = () => !panel.hidden && panelCard === request;
+    const unavailable = (error) => {
+      if (!active()) return;
+      panelRender(
+        <div class="pcard pdoc">
+          <p role="status">{"Tool unavailable: " + error.message}</p>
+          <button
+            type="button"
+            onClick={() => void openToolDetails(key, tool, activityBack)}
+          >
+            Retry
+          </button>
+        </div>,
+      );
+    };
     if (tool.location) {
-      const request = button.dataset.readTool;
       pbody.textContent = "Loading tool details…";
       panel.classList.toggle("wide", true);
       showPanel();
@@ -3907,17 +3922,15 @@ export async function mountWorkspaceLegacy({
         );
         if (!r.ok) throw Error("HTTP " + r.status);
         tool = await r.json();
-        if (panel.hidden || panelCard?.tool !== request) return;
+        if (!active()) return;
       } catch (error) {
-        if (panelCard?.tool === request)
-          pbody.textContent = "Tool unavailable: " + error.message;
+        unavailable(error);
         return;
       }
     }
     // The chat carries one short row per step; the step's input and output load when it is opened.
     let toolUrl;
     if (tool.turn) {
-      const request = button.dataset.readTool;
       pbody.textContent = "Loading tool details…";
       panel.classList.toggle("wide", true);
       showPanel();
@@ -3934,11 +3947,10 @@ export async function mountWorkspaceLegacy({
         });
         const full = await r.json();
         if (!r.ok) throw Error(full.error || "HTTP " + r.status);
-        if (panel.hidden || panelCard?.tool !== request) return;
+        if (!active()) return;
         tool = { ...tool, ...full };
       } catch (error) {
-        if (panelCard?.tool === request)
-          pbody.textContent = "Tool unavailable: " + error.message;
+        unavailable(error);
         return;
       }
     }
@@ -4008,16 +4020,15 @@ export async function mountWorkspaceLegacy({
     panel.classList.toggle("wide", true);
     showPanel();
     if (tool.runningCommand && toolUrl) {
-      const current = panelCard;
       watchCommand(
         toolUrl,
         tool,
         pbody.querySelector("[data-clock]"),
         pbody.querySelector("pre[data-output]"),
-        () => panelCard === current && !panel.hidden,
+        active,
       );
     }
-  });
+  }
   // Owner 27 Nov 16:40: at most two sentences show; the rest opens in the modal, "Read +N words" on the same line.
   function plainTime(iso) {
     if (!iso) return "unknown";
@@ -10401,7 +10412,7 @@ export async function mountWorkspaceLegacy({
         starts.findLast(
           (e) =>
             e.name === "interactive" &&
-            e.input?.action === "start" &&
+            e.terminalAction === "start" &&
             !ends.get(e.id)?.failed,
         );
       for (const e of starts) {
@@ -10409,7 +10420,7 @@ export async function mountWorkspaceLegacy({
         if (
           launch &&
           e.name === "interactive" &&
-          e.input?.action === "read" &&
+          e.terminalAction === "read" &&
           !end?.failed
         )
           continue;
@@ -10423,12 +10434,9 @@ export async function mountWorkspaceLegacy({
           inlineTerminal: e === launch,
           name: e.title || e.name,
           tool: e.name,
-          input: e.input,
-          result: end?.output,
           ok: end ? !end.failed : null,
           startedAt: e.at,
           endedAt: end?.at,
-          tail: end ? undefined : turn.live?.[e.id]?.tail,
           durationMs:
             end?.durationMs ??
             (end?.at && e.at ? Date.parse(end.at) - Date.parse(e.at) : null),
@@ -10480,17 +10488,7 @@ export async function mountWorkspaceLegacy({
       : "";
     // Owner 11 Dec: the row shows the price (an API list-price estimate on a subscription); the tool count only when no price is known.
     // Owner 11 Dec: the row links to the commit this message merged; it opens in the commit window.
-    const mergedTo =
-      data.projectId && !data.feed
-        ? [...turn.events]
-            .reverse()
-            .map((e) =>
-              e.kind === "end" && typeof e.output === "string"
-                ? /^Merged .*[.]{2}([0-9a-f]{7,40})[)]/.exec(e.output)
-                : null,
-            )
-            .find(Boolean)?.[1]
-        : "";
+    const mergedTo = data.projectId && !data.feed ? turn.mergeCommit : "";
     const facts = [
       live
         ? turn.waitUntil
@@ -10537,7 +10535,12 @@ export async function mountWorkspaceLegacy({
     const reply = () =>
       cachedChatHtml(
         "reply:" + turn.id,
-        turn.answer + "|" + (turn.events?.length || 0),
+        turn.answer +
+          "|" +
+          (turn.produced || [])
+            .filter((item) => item.kind === "decision" && !item.answered)
+            .map((item) => item.id + ":" + item.title)
+            .join("|"),
         () =>
           linkAskedDecisions(
             chatMd(turn.answer, {
@@ -11676,19 +11679,9 @@ export async function mountWorkspaceLegacy({
     });
   }
   function linkAskedDecisions(html, turn) {
-    const ends = new Map(
-      (turn.events || []).filter((e) => e.kind === "end").map((e) => [e.id, e]),
-    );
-    for (const start of (turn.events || []).filter(
-      (e) => e.kind === "start" && e.name === "ask_decision",
-    )) {
-      const out = String(ends.get(start.id)?.output || "");
-      if (!out.startsWith('Asked "')) continue;
-      const close = out.indexOf('" (', 7),
-        end = out.indexOf(")", close + 3);
-      if (close < 0 || end < 0) continue;
-      const title = out.slice(7, close),
-        id = out.slice(close + 3, end);
+    for (const item of turn.produced || []) {
+      if (item.kind !== "decision" || item.answered) continue;
+      const { id, title } = item;
       if (!title || !id || html.includes('data-decision="' + esc(id) + '"'))
         continue;
       const link =

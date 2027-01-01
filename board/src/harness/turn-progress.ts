@@ -3,7 +3,7 @@
  * A "find one typo" turn ran 47 one-call steps, then installed a grammar checker that downloads a Java server with a
  * 600 s timeout, and the chat showed nothing for 6 minutes. So:
  * - LiveOutput keeps the last few lines of every running command, written at most once a second to the turn's
- *   `<turn>.live.json`, which the chat view shows under the running tool with its ticking elapsed time.
+ *   progress files; command output is read only when a step or turn is opened.
  * - NoProgressGuard counts steps in which neither the checkout nor the board (BOARD_EDIT_TOOLS) changed. After `limit` of them it returns one short
  *   line for the next model call, once per turn. */
 import { spawnSync } from "node:child_process";
