@@ -173,3 +173,55 @@ test("a researched answer in chat keeps room for its sources and warnings", () =
     "short message",
   );
 });
+
+import { opinionReview } from "./depth-review.ts";
+
+const searched = call("run", { command: "bun /x/research/search.ts belts" });
+const back = (reply: string, ...ran: ReturnType<typeof call>[]) =>
+  !!opinionReview(100, () => ran)({ text: reply }, { step: 3 });
+const link = "[a maker](https://example.org/a)";
+
+test("a researched reply in the agent's own voice goes back once", () => {
+  for (const reply of [
+    `**Yes, you can eat**: ${link}`,
+    `**I'd start with unplugging the TV.** ${link}`,
+    `I'd still keep the belts. ${link}`,
+    `Я бы выбрал этот. ${link}`,
+  ])
+    expect(back(reply, searched)).toBe(true);
+  const review = opinionReview(100, () => [searched]);
+  expect(review({ text: `No, ${link}` }, { step: 3 })).toContain("own view");
+  expect(review({ text: `No, ${link}` }, { step: 4 })).toBeUndefined();
+});
+
+test("sourced words of others and our own work are left alone", () => {
+  expect(back(`${link} says "I recommend unplugging it".`, searched)).toBe(
+    false,
+  );
+  expect(back(`I'd need the board's name. ${link}`, searched)).toBe(false);
+  expect(back(`${link} found no study of it.`, searched)).toBe(false);
+  expect(back("Yes, it is merged.", searched)).toBe(false);
+  expect(back(`Yes, it is live: ${link}`)).toBe(false);
+});
+
+import { unsourced } from "./depth-review.ts";
+
+test("numbers and advice without a link go back once, with the sentence named", () => {
+  expect(
+    unsourced(
+      `Take 3 to 5 g a day. ${link} found vitamin B12 unchanged. Doctors should be asked.\n- ${link} saw a 2% rise.\n1. A list item without figures\nShould I build it?`,
+    ),
+  ).toEqual(["Take 3 to 5 g a day.", "Doctors should be asked."]);
+  const review = opinionReview(100, () => [searched]);
+  expect(
+    review({ text: `Wait 6 hours. ${link} agrees.` }, { step: 3 }),
+  ).toContain('"Wait 6 hours."');
+  expect(back(`All 7 pass, [open](/board/p/astro), ${link}.`, searched)).toBe(
+    false,
+  );
+});
+
+test("a turn that only opened our own public page is not reviewed for opinion", () => {
+  const curl = call("run", { command: "curl -s https://velenie.ai/status" });
+  expect(back(`Yes, it answers: ${link}`, curl)).toBe(false);
+});

@@ -50,6 +50,7 @@ import {
   depthReview,
   lengthReview,
   outsideReview,
+  opinionReview,
   reviews,
 } from "./depth-review.ts";
 import { isPersonal, passFollowUp } from "./personal-agent.ts";
@@ -4371,6 +4372,9 @@ export async function runProjectChatTurn(
                 maxSteps,
                 () => readEvents(dir, turnId),
               ),
+          isPersonal(root)
+            ? undefined
+            : opinionReview(maxSteps, () => readEvents(dir, turnId)),
           lengthReview(
             (turn.continuedFrom && original ? original : turn).text,
             maxSteps,

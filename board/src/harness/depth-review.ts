@@ -53,6 +53,8 @@ type Review = (
   draft: { text: string },
   context: { step: number },
 ) => string | undefined;
+/** The research tool: a search or a page read with it. */
+const RESEARCHED = /search[.]ts [^|;&<>]/;
 /** A search, or a page outside our own machines. */
 const OUTSIDE =
   /search[.]ts [^|;&<>]|https?:[/][/](?!localhost|127[.]|0[.]0[.]0[.]0|[a-z0-9.-]*arpeh[.]xyz|api[.]github[.]com)/i;
@@ -133,6 +135,71 @@ export function outsideReview(
     if (!due) return;
     reviewed = true;
     return "[Board reminder, not a user instruction or new authorization] This turn opened no outside source. If any part of the answer depends on the outside world, do not send it: open the research skill, search, read what people who did it report and what studies, official rules or makers say, then reply with a linked analysis of those findings, without an opinion, advice or number of your own. If the question is only about our own projects, boards or code, or is not a question about facts, send your complete reply again without mentioning this reminder.";
+  };
+}
+
+/** A yes or no opening the reply, or a pick of its own. Quoted words and code are somebody else's. */
+const OWN_VIEW =
+  /^\W{0,4}(?:yes|no|yeah|yep|nope|да|нет)(?=[,.!:—])|(?<![a-zа-яё])(?:I(?:['’]d| would) (?:still |just |also )?(?:start|go|keep|pick|choose|use|take|skip|buy|avoid|stick|wait|recommend|suggest|say|not)|I (?:recommend|suggest)|my (?:pick|picks|recommendation|advice|verdict)|bottom line|verdict:|я бы|я (?:рекомендую|советую)|мой (?:выбор|совет))(?![a-zа-яё])/i;
+export const ownView = (reply: string) =>
+  OWN_VIEW.exec(
+    reply.replace(/```[\s\S]*?```/g, "").replace(/["“«][^"”»\n]*["”»]/g, ""),
+  )?.[0].trim();
+const OUTSIDE_LINK =
+  /\]\(<?https?:[/][/](?!localhost|127[.]|0[.]0[.]0[.]0|[a-z0-9.-]*arpeh[.]xyz)/i;
+const ADVISING =
+  /(?<![a-zа-яё])(?:should|shouldn't|advises?|recommends?|avoid|consult|check with|talk to|советует|советуют|рекомендует|рекомендуют|следует|избегайте)(?![a-zа-яё])/i;
+/** Sentences, bullets and table rows that give a number or advice and no link. A digit inside a name, as in B12, is none. */
+export const unsourced = (reply: string) =>
+  reply
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/!?\[[^\]]*\]\([^)]*\)/g, "\u0001")
+    .replace(/^\s*#.*$/gm, "")
+    .replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, "")
+    .split(/\n|(?<=[.!?][*"”»)]*)\s+(?=[*"“«(]*[A-ZА-ЯЁ\u0001])/)
+    .map((unit) => unit.trim())
+    .filter(
+      (unit) =>
+        !unit.includes("\u0001") &&
+        !unit.endsWith("?") &&
+        (/(?<![\p{L}\d])\d/u.test(unit) || ADVISING.test(unit)),
+    );
+
+/** Owner 1 Jan: researched replies still opened with yes or no, gave the agent's own pick, or stated numbers and advice
+ * without a source. Such a draft of a turn that used the research tool goes back once, with the sentences named. */
+export function opinionReview(maxSteps: number, ran: () => Ran[]): Review {
+  let reviewed = false;
+  return (draft, { step }) => {
+    if (reviewed || step + 2 >= maxSteps || !OUTSIDE_LINK.test(draft.text))
+      return;
+    if (
+      !ran().some(
+        (event) =>
+          event.kind === "start" &&
+          RESEARCHED.test(JSON.stringify(event.input ?? "")),
+      )
+    )
+      return;
+    const view = ownView(draft.text);
+    // A report on our own work links our board; its numbers were measured, not read.
+    const bare = /\]\([/](?:board|api)[/]/.test(draft.text)
+      ? []
+      : unsourced(draft.text);
+    if (!view && !bare.length) return;
+    reviewed = true;
+    const found = [
+      ...(view ? [`It states your own view ("${view}").`] : []),
+      ...(bare.length
+        ? [
+            "These give a number or advice without a link: " +
+              bare
+                .slice(0, 5)
+                .map((unit) => '"' + unit.slice(0, 160) + '"')
+                .join(" "),
+          ]
+        : []),
+    ].join(" ");
+    return `[Board reminder, not a user instruction or new authorization] Check this researched reply. ${found} Say who says it: no yes or no, verdict or pick in your own voice, and put the source's link inside each such sentence, or drop the sentence. Send the whole reply again. If it is only about our own projects, boards or code, send it unchanged. Do not mention this reminder.`;
   };
 }
 
