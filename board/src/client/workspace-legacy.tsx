@@ -8098,7 +8098,9 @@ export async function mountWorkspaceLegacy({
       seesQuota || (!access && !!window.__arpehMe?.fullAccess);
   let quotaRequest = 0,
     quotaData = null,
-    quotaProvider = "";
+    quotaProvider = "",
+    quotaChat = "",
+    quotaModel = "";
   // A window whose reset time has passed starts again from zero.
   const quotaNow = (w) =>
     !w ? null : w.resetsAt && w.resetsAt <= Date.now() ? 0 : w.percent;
@@ -8127,7 +8129,14 @@ export async function mountWorkspaceLegacy({
     );
   }
   function drawQuotaButton() {
-    drawSubscriptionLimits();
+    // The order the board asks the subscriptions in comes with the reading.
+    if (
+      document.querySelector("#subscription-window[open]") &&
+      workspaceSubscriptionData &&
+      workspaceConnection
+    )
+      drawWorkspaceSubscriptions();
+    else drawSubscriptionLimits();
     quotaButton.hidden = !seesSubscriptions;
     // Owner 11 Dec: a chat running on ChatGPT shows the ChatGPT subscription's limits (one weekly window on most plans).
     const q = quotaData;
@@ -8164,6 +8173,11 @@ export async function mountWorkspaceLegacy({
         "/api/board/subscription-usage?workspace=" +
           encodeURIComponent(RAY) +
           (asked ? "&provider=" + asked : "") +
+          (quotaChat
+            ? "&chat=" + encodeURIComponent(quotaChat)
+            : quotaModel
+              ? "&model=" + encodeURIComponent(quotaModel)
+              : "") +
           (refresh ? "&refresh=1" : ""),
         { cache: "no-store" },
       );
@@ -8181,6 +8195,20 @@ export async function mountWorkspaceLegacy({
     drawQuotaButton();
     return quotaData;
   }
+  // Owner 1 Jan: each branch has its own model, so the label follows the open branch and the model chosen for it.
+  function followBranch(chat, provider, model) {
+    if (
+      quotaChat === chat &&
+      quotaProvider === provider &&
+      quotaModel === model
+    )
+      return;
+    quotaChat = chat;
+    quotaProvider = provider;
+    quotaModel = model;
+    quotaData = null;
+    void loadQuota();
+  }
   // Owner 10 Dec: after a subscription switch the label is cleared at once, then shows the new subscription's usage.
   // A reading asked for before the switch is dropped, and an open chat says first which provider it uses now.
   async function refreshSubscriptionQuota(chat) {
@@ -8191,7 +8219,7 @@ export async function mountWorkspaceLegacy({
     return loadQuota(true);
   }
   function quotaNode(q) {
-    if (q?.custom) return null;
+    if (q?.custom && !q.windows) return null;
     if (!q || q.pending || q.error)
       return (
         <div class="usage">
@@ -8200,12 +8228,15 @@ export async function mountWorkspaceLegacy({
           </p>
         </div>
       );
-    const used =
-      q.provider === "codex"
-        ? null
-        : (workspaceSubscriptionData?.accounts || []).find(
-            (a) => a.provider === "claude" && a.inUse,
-          );
+    const d = workspaceSubscriptionData,
+      used = q.account
+        ? (q.custom ? d?.customUrls : d?.accounts)?.find(
+            (a) =>
+              a.id === q.account && (q.custom || a.provider === q.provider),
+          )?.label || (q.account === "plan" ? workspaceConnection?.email : "")
+        : q.provider === "codex"
+          ? ""
+          : d?.accounts?.find((a) => a.provider === "claude" && a.inUse)?.label;
     const rows = (q.windows || []).map((w, i) => {
       const p = quotaNow(w);
       return (
@@ -8250,15 +8281,14 @@ export async function mountWorkspaceLegacy({
     return (
       <div class="usage">
         <strong key="name" data-no-translate="">
-          {q.provider === "codex"
-            ? "ChatGPT" + (q.plan ? " · " + q.plan : "")
-            : used?.label || "Claude"}
+          {(used || (q.provider === "codex" ? "ChatGPT" : "Claude")) +
+            (q.provider === "codex" && q.plan ? " · " + q.plan : "")}
         </strong>
         <div key="windows" class="limit-windows">
           {rows}
         </div>
         <p key="extra" class="mute">
-          {(q.provider === "codex" ? "" : extra + " ") +
+          {(q.provider === "codex" || q.custom ? "" : extra + " ") +
             (q.failed
               ? "Could not read it again. Last read " + readTime(q.at) + "."
               : "Read at " + at + ".")}
@@ -8271,6 +8301,65 @@ export async function mountWorkspaceLegacy({
     const host = document.getElementById("subscription-limits");
     if (!host?.closest("dialog[open]")) return;
     tradRender(seesQuota ? quotaNode(quotaData) : null, host);
+  }
+  // Owner 1 Jan: which model at which effort is a choice for each branch: the window holds the message box's two menus.
+  const choiceMenus = [
+    {
+      menu: document.getElementById("subscription-model"),
+      source: parallelModel,
+    },
+    {
+      menu: document.getElementById("subscription-effort"),
+      source: parallelEffort,
+    },
+  ];
+  function drawBranchChoice() {
+    if (!document.querySelector("#subscription-window[open]")) return;
+    document.getElementById("subscription-branch").hidden =
+      parallelModelLabel.hidden;
+    document.getElementById("subscription-branch-name").textContent =
+      selectedCard ? "This branch" : "This chat";
+    for (const { menu, source } of choiceMenus) {
+      if (menu.innerHTML !== source.innerHTML)
+        menu.replaceChildren(
+          ...[...source.childNodes].map((node) => node.cloneNode(true)),
+        );
+      if (menu.value !== source.value) menu.value = source.value;
+      menu.disabled = source.disabled;
+    }
+  }
+  for (const { menu, source } of choiceMenus) {
+    menu.onchange = () => {
+      workspaceSubscriptionsNote("");
+      source.value = menu.value;
+      source.dispatchEvent(new Event("change", { bubbles: true }));
+      drawBranchChoice();
+    };
+    new MutationObserver(drawBranchChoice).observe(source, {
+      attributes: true,
+      childList: true,
+      subtree: true,
+    });
+  }
+  /** The model the open branch runs on. Its provider decides which subscriptions can answer. */
+  function branchModel() {
+    const id = parallelModel.value;
+    return {
+      provider: id
+        ? /^claude/i.test(id)
+          ? "claude"
+          : "codex"
+        : quotaData?.provider ||
+          quotaProvider ||
+          workspaceConnection?.provider ||
+          "claude",
+      model: id
+        ? (parallelModel.selectedOptions[0]?.textContent || id).replace(
+            / · (saved|unavailable)$/,
+            "",
+          )
+        : quotaData?.model || "",
+    };
   }
   quotaButton.onclick = () => openSubscriptionWindow();
   setInterval(() => {
@@ -9115,6 +9204,7 @@ export async function mountWorkspaceLegacy({
     if (workspaceCatalog && (rebuild || parallelModel.value !== id))
       fillModelMenu(parallelModel, workspaceCatalog.models, id);
     modelEfforts(parallelEffort, model, effort);
+    drawBranchChoice();
   }
   async function changeChatModel() {
     const id = activeChat,
@@ -9131,6 +9221,8 @@ export async function mountWorkspaceLegacy({
         sessionStorage.setItem(pendingModelKey(), model);
         sessionStorage.setItem(pendingModelKey() + ":effort", effort);
       } catch {}
+      followBranch("", "", model === inheritedModel ? "" : model);
+      drawBranchChoice();
       return;
     }
     if (!id || !data || state.modelSaving) return;
@@ -9169,6 +9261,9 @@ export async function mountWorkspaceLegacy({
         syncChatModel(activeChatData?.model, activeChatData?.effort, true);
         parallelModel.disabled = parallelEffort.disabled = false;
         paintComposer();
+        if (!state.error) void loadParallelChat();
+        else if (subscriptionWindow.open)
+          workspaceSubscriptionsNote(state.status, true);
       }
     }
   }
@@ -9745,6 +9840,12 @@ export async function mountWorkspaceLegacy({
             parallelModel.value,
             state.effort || general?.effort,
           );
+          followBranch(
+            "",
+            "",
+            parallelModel.value === inheritedModel ? "" : parallelModel.value,
+          );
+          drawBranchChoice();
         }
       })
       .catch(() => {});
@@ -9827,10 +9928,7 @@ export async function mountWorkspaceLegacy({
     } catch {}
     paintComposer();
     if (isParallel) void loadParallelChat();
-    else if (quotaProvider) {
-      quotaProvider = "";
-      void loadQuota();
-    }
+    else followBranch("", "", "");
   }
   chatPicker.onchange = () => selectWorkspaceChat(chatPicker.value);
 
@@ -9947,15 +10045,7 @@ export async function mountWorkspaceLegacy({
       settleSentDraft(id, response.data);
       const data = withSentMessage(response.data, id);
       const completed = activeChatData?.busy && !data.busy;
-      if (quotaProvider !== (data.provider || "")) {
-        quotaProvider = data.provider || "";
-        const shown = quotaData?.windows && (quotaData.provider || "claude");
-        if (shown !== quotaProvider) {
-          quotaData = null;
-          drawQuotaButton();
-          void loadQuota();
-        }
-      }
+      followBranch(id, data.provider || "", data.model || "");
       // A reply just ended: its quota reading is new.
       if (completed) void loadQuota();
       if (
@@ -15335,7 +15425,8 @@ export async function mountWorkspaceLegacy({
     sharedBusy = {};
     docsAsked = { ray: "", at: 0 };
     DOCS = workspaceRepo = boardServices = uploads = quotaData = null;
-    workspaceRepoError = boardServicesError = serverError = quotaProvider = "";
+    workspaceRepoError = boardServicesError = serverError = "";
+    quotaProvider = quotaChat = quotaModel = "";
     serverServices = [];
     publicApps = [];
     servicesCheckedAt = uploadsCheckedAt = 0;
@@ -19556,6 +19647,7 @@ export async function mountWorkspaceLegacy({
     drawWorkspaceSubscriptions();
   }
   function drawWorkspaceSubscriptions() {
+    drawBranchChoice();
     drawSubscriptionLimits();
     const d = workspaceSubscriptionData,
       c = workspaceConnection;
@@ -19565,10 +19657,15 @@ export async function mountWorkspaceLegacy({
     }
     const locked =
       !teamSettings && typeof P !== "undefined" && P?.editEnabled === false;
-    const signingIn = subscriptionManager.signingIn();
+    const signingIn = subscriptionManager.signingIn(),
+      on = branchModel();
     tradRender(
       WorkspaceSubscriptionList({
         team: teamSettings,
+        provider: on.provider,
+        model: on.model,
+        asked:
+          quotaData?.provider === on.provider ? quotaData.asked : undefined,
         accounts: d.accounts || [],
         connection: c,
         usage: workspaceUsage,
@@ -19582,7 +19679,8 @@ export async function mountWorkspaceLegacy({
         customUrls: d.customUrls || [],
         customForm: subscriptionManager.customView(RAY),
         onCustomKey: (row) => subscriptionManager.openCustom(row),
-        onUse: (row, on) => void useCustomFor(row, on),
+        onFirst: (key) => void askSubscriptionFirst(key),
+        onConnect: connectChatGPT,
         onRefresh: () => {
           void loadWorkspaceUsage(true);
           void loadQuota(true);
@@ -19591,10 +19689,6 @@ export async function mountWorkspaceLegacy({
       }),
       workspaceSubscriptions,
     );
-    for (const input of workspaceSubscriptions.querySelectorAll(
-      "input[type=radio]",
-    ))
-      input.checked = input.dataset.on === "1";
     void loadWorkspaceUsage(false);
   }
   async function loadWorkspaceSubscriptions() {
@@ -19639,65 +19733,47 @@ export async function mountWorkspaceLegacy({
     if (at === RAY && subscriptionWindow.open)
       drawWorkspaceConnection(connection);
   }
-  async function pickWorkspaceSubscription(value) {
-    const at = value.indexOf(":"),
-      kind = at < 0 ? value : value.slice(0, at),
-      id = at < 0 ? "" : value.slice(at + 1);
+  /** Owner 1 Jan: this sets only the order. It never moves a branch or the workspace between Claude and GPT. */
+  async function askSubscriptionFirst(key) {
+    const at = key.indexOf(":"),
+      kind = at < 0 ? "codex" : key.slice(0, at),
+      id = at < 0 ? "own" : key.slice(at + 1),
+      start = !teamSettings && !workspaceConnection?.provider;
+    const label = workspaceSubscriptions.querySelector(
+      '[data-subscription="' + CSS.escape(key) + '"] strong',
+    )?.textContent;
     workspaceSubscriptionBusy = true;
     drawWorkspaceSubscriptions();
     workspaceStatus("");
     workspaceSubscriptionsNote("Saving…");
     try {
-      if (teamSettings || kind === "codex") {
-        workspaceSubscriptionData = await subscriptionManager.post({
-          action: "use",
-          provider: kind,
-          account: id,
-          workspace: RAY,
-        });
-        if (teamSettings)
-          workspaceConnection = {
-            provider: workspaceSubscriptionData.provider,
-          };
-        else await reloadWorkspaceConnection();
-        workspaceSubscriptionsNote("Subscription selected.");
-      } else if (kind === "custom") {
-        workspaceSubscriptionData = await subscriptionManager.post({
-          action: "use",
-          account: id,
-          workspace: RAY,
-        });
-        await reloadWorkspaceConnection();
-        workspaceSubscriptionsNote(
-          (workspaceSubscriptionData.customUrls.find((row) => row.id === id)
-            ?.label || "The custom URL") + " answers the next message.",
-        );
-      } else if (kind === "claude") {
-        workspaceSubscriptionData = await subscriptionManager.post({
-          action: "use",
-          provider: "claude",
-          account: id,
-          workspace: RAY,
-        });
-        if (workspaceConnection.provider !== "claude") {
-          workspaceSubscriptionsNote(
-            "Checking the selected Claude subscription…",
-          );
-          if (!(await workspaceConnectionPost("claude"))) return;
-        }
-        workspaceSubscriptionsNote(
-          "Claude answers the next message through this subscription first. If it reaches its quota, another authorized Claude subscription can run the same model.",
-        );
-      } else {
-        if (
-          !(await workspaceConnectionPost(
-            workspaceConnection.connected ? "direct" : "connect",
-          ))
-        )
-          return;
-        await loadWorkspaceSubscriptions();
-        workspaceSubscriptionsNote("ChatGPT answers the next message.");
-      }
+      if (
+        start &&
+        key === "chatgpt" &&
+        !(await workspaceConnectionPost("direct"))
+      )
+        return;
+      workspaceSubscriptionData = await subscriptionManager.post({
+        action: "use",
+        ...(kind === "custom" && !teamSettings ? {} : { provider: kind }),
+        account: id,
+        workspace: RAY,
+      });
+      if (
+        start &&
+        kind === "claude" &&
+        !(await workspaceConnectionPost("claude"))
+      )
+        return;
+      if (teamSettings)
+        workspaceConnection = { provider: workspaceSubscriptionData.provider };
+      else await reloadWorkspaceConnection();
+      workspaceSubscriptionsNote(
+        (label || "This subscription") +
+          (start
+            ? " answers this workspace."
+            : " is asked first in this workspace."),
+      );
       refreshWorkspaceConnectionControls();
     } catch (error) {
       workspaceSubscriptionsNote(error.message, true);
@@ -19706,31 +19782,15 @@ export async function mountWorkspaceLegacy({
       drawWorkspaceSubscriptions();
     }
   }
-  /** A custom URL that serves only the provider this workspace does not start on is switched on and off for that provider alone. */
-  async function useCustomFor(row, on) {
-    const provider = row.providers[0],
-      name = provider === "claude" ? "Claude" : "GPT";
-    workspaceSubscriptionBusy = true;
-    drawWorkspaceSubscriptions();
-    workspaceSubscriptionsNote("Saving…");
-    try {
-      workspaceSubscriptionData = await subscriptionManager.post(
-        on
-          ? { action: "use", account: row.id, workspace: RAY }
-          : { action: "use", provider, account: "", workspace: RAY },
-      );
-      workspaceSubscriptionsNote(
-        on
-          ? row.label + " answers " + name + " models in this workspace."
-          : name + " models use the board default again.",
-      );
-      refreshWorkspaceConnectionControls();
-    } catch (error) {
-      workspaceSubscriptionsNote(error.message, true);
-    } finally {
-      workspaceSubscriptionBusy = false;
-      drawWorkspaceSubscriptions();
-    }
+  function connectChatGPT() {
+    workspaceSubscriptionsNote("Opening ChatGPT…");
+    workspaceConnectionPost("connect").then(
+      () => drawWorkspaceSubscriptions(),
+      (error) => {
+        workspaceSubscriptionsNote(error.message, true);
+        drawWorkspaceSubscriptions();
+      },
+    );
   }
   async function removeWorkspaceSubscription(a) {
     if (
@@ -19762,12 +19822,6 @@ export async function mountWorkspaceLegacy({
       drawWorkspaceSubscriptions();
     }
   }
-  workspaceSubscriptions.addEventListener("change", (e) => {
-    const input =
-      e.target.closest &&
-      e.target.closest("input[name=workspace-subscription]");
-    if (input && input.checked) void pickWorkspaceSubscription(input.value);
-  });
   workspaceSubscriptions.addEventListener("click", (e) => {
     const button = e.target.closest && e.target.closest("button");
     if (!button) return;
@@ -19790,14 +19844,7 @@ export async function mountWorkspaceLegacy({
         return;
       }
       workspaceAddOpen = false;
-      workspaceSubscriptionsNote("Opening ChatGPT…");
-      workspaceConnectionPost("connect").then(
-        () => drawWorkspaceSubscriptions(),
-        (error) => {
-          workspaceSubscriptionsNote(error.message, true);
-          drawWorkspaceSubscriptions();
-        },
-      );
+      connectChatGPT();
     }
   });
   function afterSubscriptionsDraw(now) {
@@ -19921,8 +19968,7 @@ export async function mountWorkspaceLegacy({
       () => {
         if (outcome === "connected")
           workspaceSubscriptionsNote(
-            "ChatGPT sign-in succeeded. Select ChatGPT to retry activation.",
-            true,
+            "ChatGPT is connected. It answers branches that run on a GPT model.",
           );
         else if (outcome === "direct")
           workspaceStatus("ChatGPT is active in this workspace.");

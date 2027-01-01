@@ -156,9 +156,24 @@ export const loadingSubscriptions = () => (
   <p class="mute">Loading subscriptions…</p>
 );
 
-/** The workspace subscriptions window: pick the one this workspace uses, see each one's usage, add or remove one. */
+/** One subscription that can answer with the branch's model, in the order the board asks them. */
+export type Asked = {
+  id: string;
+  provider: string;
+  state: "answers" | "next" | "used-up";
+  until?: number;
+};
+const STATE = { answers: "Answers now", next: "Backup", "used-up": "Used up" };
+
+/** Owner 1 Jan: the branch's model decides between Claude and GPT, and the board chooses among the subscriptions that have
+ * that model. Those come first, in the order they are asked; the other provider's stand apart. */
 export function WorkspaceSubscriptionList(p: {
   team?: boolean;
+  /** The provider and name of the model this branch runs on. */
+  provider: string;
+  model: string;
+  /** Unknown until the board has answered, and for a teammate who does not see the quota. */
+  asked?: Asked[];
   accounts: SubAccount[];
   connection: Connection;
   usage: Map<string, UsageReading>;
@@ -170,216 +185,201 @@ export function WorkspaceSubscriptionList(p: {
   customUrls: CustomUrlRow[];
   customForm: JSX.Element | null;
   onCustomKey: (a: CustomUrlRow) => void;
-  onUse: (a: CustomUrlRow, on: boolean) => void;
+  onFirst: (key: string) => void;
+  onConnect: () => void;
   onRefresh: () => void;
   onRemove: (a: SubAccount | CustomUrlRow) => void;
 }) {
   const c = p.connection,
     disabled = p.off ? true : undefined;
-  const pick = (
-    value: string,
-    label: string,
-    kind: string,
-    note: string,
-    on: boolean,
-    extra: JSX.Element | null,
+  const keyOf = (a: Asked) =>
+    p.customUrls.some((u) => u.id === a.id)
+      ? "custom:" + a.id
+      : a.provider === "codex" && a.id === "plan"
+        ? "chatgpt"
+        : a.provider + ":" + a.id;
+  const order = p.asked?.map(keyOf);
+  // Nothing is connected to this workspace yet: the person chooses what it starts with.
+  const start = !p.team && !c.provider;
+  const button = (
+    key: string,
+    text: string,
+    run: () => void,
+    data: Record<string, string> = {},
   ) => (
-    <label
-      key={value}
-      class={"subscription-row subscription-pick" + (on ? " active" : "")}
+    <button
+      key={key}
+      type="button"
+      class="quiet"
+      disabled={disabled}
+      onClick={run}
+      {...data}
     >
-      <input
-        key="pick"
-        type="radio"
-        name="workspace-subscription"
-        value={value}
-        data-on={on ? "1" : "0"}
-        disabled={disabled}
-        aria-label={label + ", " + kind}
-      />
-      <span key="label" class="subscription-label" data-no-translate="">
-        <strong key="name">{label}</strong>
-        <small key="kind">{kind + (note ? " · " + note : "")}</small>
-        {usageLines(p.usage.get(value))}
-      </span>
-      {on ? (
-        <span key="use" class="subscription-in-use">
-          In use
-        </span>
-      ) : null}
-      {extra}
-    </label>
+      {text}
+    </button>
   );
-  const rows = p.accounts
-    .filter(
-      (a) =>
-        a.provider === "claude" ||
-        a.workspace ||
-        !a.own ||
-        (!c.connected && a.signedIn),
-    )
-    .map((a) => {
-      const kind = a.provider === "codex" ? "ChatGPT" : "Claude";
-      if (!a.signedIn)
-        return (
-          <div
-            key={a.provider + ":" + a.id}
-            class="subscription-row signed-out"
-          >
-            <span key="label" class="subscription-label" data-no-translate="">
-              <strong key="name">{a.label}</strong>
-              <small key="kind">{kind} · signed out</small>
-            </span>
-          </div>
-        );
-      const remove =
-        a.own || p.locked ? null : (
-          <button
-            key="remove"
-            type="button"
-            class="quiet"
-            disabled={disabled}
-            onClick={(e: Event) => {
-              e.preventDefault();
-              p.onRemove(a);
-            }}
-          >
-            Remove
-          </button>
-        );
-      const note = [
-        a.workspace ? "This workspace only" : a.plan,
-        a.provider === "codex" && a.inUse && c.provider !== a.provider
-          ? "Selected for GPT"
-          : "",
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      return pick(
-        a.provider + ":" + a.id,
-        a.label,
-        kind,
-        note,
-        c.provider === a.provider && !!a.inUse,
-        remove,
-      );
-    });
-  const urlInUse = p.customUrls.some((u) =>
-    u.usedFor.includes(c.provider ?? ""),
-  );
-  if (!p.team && (c.connected || c.local))
-    rows.push(
-      pick(
-        "chatgpt",
-        c.email || "ChatGPT",
-        "ChatGPT",
-        c.connected ? "Direct" : "Sign in",
-        !!c.active && !urlInUse,
-        null,
-      ),
-    );
-  const tools = (u: CustomUrlRow, use: JSX.Element | null = null) =>
-    p.locked ? null : (
-      <span key="tools" class="subscription-tools">
-        {use}
-        <button
-          key="key"
-          type="button"
-          class="quiet"
-          disabled={disabled}
-          onClick={(e: Event) => {
-            e.preventDefault();
-            p.onCustomKey(u);
-          }}
+  const rows: { key: string; here: boolean; at: number; node: JSX.Element }[] =
+    [];
+  const add = (r: {
+    key: string;
+    providers: string[];
+    label: string;
+    kind: string;
+    signedIn: boolean;
+    first: boolean;
+    tools?: JSX.Element[];
+  }) => {
+    const here = start || r.providers.includes(p.provider),
+      at = order ? order.indexOf(r.key) : -1,
+      state = here && at >= 0 ? p.asked![at]!.state : undefined;
+    const badge = state
+      ? STATE[state]
+      : start || !here || !r.signedIn
+        ? ""
+        : order
+          ? "Not used for this model"
+          : r.first
+            ? "Asked first"
+            : "";
+    const canLead =
+      here && r.signedIn && (start || (order ? at > 0 : !r.first));
+    const tools = [
+      ...(canLead && !p.locked
+        ? [
+            button(
+              "first",
+              start ? "Start with this" : "Ask first",
+              () => p.onFirst(r.key),
+              {
+                "data-ask-first": r.key,
+              },
+            ),
+          ]
+        : []),
+      ...(p.locked ? [] : (r.tools ?? [])),
+    ];
+    rows.push({
+      key: r.key,
+      here,
+      at: at < 0 ? 1000 + rows.length : at,
+      node: (
+        <div
+          key={r.key}
+          data-subscription={r.key}
+          data-state={state}
+          class={
+            "subscription-row" +
+            (state === "answers" ? " active" : "") +
+            (r.signedIn ? "" : " signed-out")
+          }
         >
-          Change key
-        </button>
-        <button
-          key="remove"
-          type="button"
-          class="quiet"
-          disabled={disabled}
-          onClick={(e: Event) => {
-            e.preventDefault();
-            p.onRemove(u);
-          }}
-        >
-          Remove
-        </button>
-      </span>
-    );
-  for (const u of p.customUrls) {
-    const about =
-      (u.workspace ? "This workspace only · " : "") + customAbout(u);
-    // One that serves only the other provider works next to the subscription picked above.
-    const other =
-      c.provider && u.providers.length === 1 && u.providers[0] !== c.provider
-        ? u.providers[0]!
-        : "";
-    if (!other) {
-      rows.push(
-        pick(
-          "custom:" + u.id,
-          u.label,
-          u.url,
-          about,
-          u.usedFor.includes(c.provider ?? ""),
-          tools(u),
-        ),
-      );
-      continue;
-    }
-    const on = u.usedFor.includes(other),
-      name = providerNames([other]);
-    rows.push(
-      <div
-        key={"custom:" + u.id}
-        data-custom={u.id}
-        class={"subscription-row" + (on ? " active" : "")}
-      >
-        <span key="label" class="subscription-label" data-no-translate="">
-          <strong key="name">{u.label}</strong>
-          <small key="kind">{u.url + " · " + about}</small>
-          {usageLines(p.usage.get("custom:" + u.id))}
-        </span>
-        {on ? (
-          <span key="use" class="subscription-in-use">
-            {"In use for " + name}
+          <span key="label" class="subscription-label" data-no-translate="">
+            <strong key="name">{r.label}</strong>
+            <small key="kind">{r.kind}</small>
+            {r.signedIn ? usageLines(p.usage.get(r.key)) : null}
           </span>
-        ) : null}
-        {tools(
-          u,
-          on && u.activeFor.includes(other) ? null : (
-            <button
-              key="other"
-              type="button"
-              class="quiet"
-              data-use-for={other}
-              disabled={disabled}
-              onClick={() => p.onUse(u, !on)}
-            >
-              {on ? "Stop using" : "Use for " + name}
-            </button>
-          ),
-        )}
-      </div>,
-    );
+          {badge ? (
+            <span key="use" class="subscription-in-use">
+              {badge}
+            </span>
+          ) : null}
+          {tools.length ? (
+            <span key="tools" class="subscription-tools">
+              {tools}
+            </span>
+          ) : null}
+        </div>
+      ),
+    });
+  };
+  for (const a of p.accounts) {
+    if (
+      a.provider !== "claude" &&
+      !a.workspace &&
+      a.own &&
+      (c.connected || !a.signedIn)
+    )
+      continue;
+    const note = !a.signedIn
+      ? "signed out"
+      : a.workspace
+        ? "This workspace only"
+        : a.plan;
+    add({
+      key: a.provider + ":" + a.id,
+      providers: [a.provider],
+      label: a.label,
+      kind:
+        (a.provider === "codex" ? "ChatGPT" : "Claude") +
+        (note ? " · " + note : ""),
+      signedIn: !!a.signedIn,
+      first: !!a.inUse,
+      tools:
+        a.own || !a.signedIn
+          ? []
+          : [button("remove", "Remove", () => p.onRemove(a))],
+    });
   }
+  if (!p.team && (c.connected || c.local))
+    add({
+      key: "chatgpt",
+      providers: ["codex"],
+      label: c.email || "ChatGPT",
+      kind: "ChatGPT" + (c.connected ? " · Direct" : " · signed out"),
+      signedIn: !!c.connected,
+      first: !!c.active,
+      tools: c.connected ? [] : [button("connect", "Sign in", p.onConnect)],
+    });
+  for (const u of p.customUrls)
+    add({
+      key: "custom:" + u.id,
+      providers: u.providers,
+      label: u.label,
+      kind:
+        u.url +
+        " · " +
+        (u.workspace ? "This workspace only · " : "") +
+        customAbout(u),
+      signedIn: true,
+      first: u.usedFor.includes(p.provider),
+      tools: [
+        button("key", "Change key", () => p.onCustomKey(u)),
+        button("remove", "Remove", () => p.onRemove(u)),
+      ],
+    });
+  const mine = rows.filter((r) => r.here).sort((a, b) => a.at - b.at),
+    others = rows.filter((r) => !r.here);
   return (
     <div class="workspace-subscription-list">
       {p.team ? (
-        <p class="mute">
+        <p key="team" class="mute">
           Only subscriptions added here are shown. Other workspaces cannot use
           them.
         </p>
       ) : null}
-      {rows.length ? (
-        rows
+      <h3 key="mine">
+        {start
+          ? "Choose what this workspace starts with"
+          : "Chosen automatically for " +
+            (p.model || providerNames([p.provider]) + " models")}
+      </h3>
+      {mine.length ? (
+        mine.map((r) => r.node)
       ) : (
         <p key="none" class="mute">
-          No subscription is connected yet.
+          {rows.length
+            ? "No connected subscription has this model."
+            : "No subscription is connected yet."}
         </p>
       )}
+      {others.length ? (
+        <h3 key="others">
+          {"Only for " +
+            providerNames([p.provider === "claude" ? "codex" : "claude"]) +
+            " models"}
+        </h3>
+      ) : null}
+      {others.map((r) => r.node)}
       {p.signIn}
       {p.customForm}
       {p.locked ? null : (

@@ -55,7 +55,7 @@ export async function reviewCall(
     other: async () =>
       custom || process.env.BOARD_CHECK_MODEL
         ? []
-        : (await comparableModels(root, ray, saved, cfg))
+        : (await comparableModels(root, ray, saved, cfg, true))
             .filter(({ cfg: next }) => next.provider !== cfg.provider)
             .map((next) => ({ ...next, pool: pool(next.cfg) })),
   });

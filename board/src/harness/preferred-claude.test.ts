@@ -8,7 +8,7 @@ import { turnRouter } from "./turn-routing";
 
 // Use the same saved workspace choice and sign-in discovery as a Linux worker,
 // not a pool handed to the router by the test.
-test("a Claude preference never widens a grant, adopts a foreign login or sends prompts to an unselected URL", async () => {
+test("a Claude preference never widens a grant or adopts a foreign login, and an unselected URL is asked last", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "prefer-login-"));
   const prev = {
     HOME: process.env.HOME,
@@ -63,12 +63,13 @@ test("a Claude preference never widens a grant, adopts a foreign login or sends 
         claudeAiOauth: { refreshToken: "fixture" },
       });
     useSubscription("claude", "chosen", "team");
-    expect(await ids()).toEqual(["chosen", "spare"]);
+    // Owner 1 Jan: every subscription with the model can answer, the remote one too.
+    expect(await ids()).toEqual(["chosen", "spare", relay]);
     expect(() => useSubscription("claude", "private", "team")).toThrow();
     save("routing.json", {
       team: { claude: ["chosen", "private", "offline", relay] },
     });
-    expect(await ids()).toEqual(["chosen"]);
+    expect(await ids()).toEqual(["chosen", relay]);
     expect(await ids("other")).toEqual(["private"]);
     const ask = turnRouter("team", cfg, true, undefined, () => {}, {
       usage: async () => Date.now() + 3600000,
@@ -80,9 +81,10 @@ test("a Claude preference never widens a grant, adopts a foreign login or sends 
     );
     expect(calls).toBe(0);
     useSubscription("claude", relay, "team");
-    expect(await ids()).toEqual([relay]);
+    expect(await ids()).toEqual([relay, "chosen"]);
+    // A choice the host does not grant is never asked; the granted ones still are.
     save("routing.json", { team: { claude: ["chosen", "spare"] } });
-    expect(await ids()).toEqual([]);
+    expect((await ids()).sort()).toEqual(["chosen", "spare"]);
     useSubscription("claude", "chosen", "team");
     save("routing.json", { team: { claude: [] } });
     expect(await ids()).toEqual([]);

@@ -73,8 +73,10 @@ export const WORKSPACE_SETTINGS_DIALOG = `<dialog id="workspace-settings-dialog"
 </dialog>
 <dialog id="subscription-window" aria-labelledby="subscription-window-heading">
 <header class="workspace-settings-header"><h2 id="subscription-window-heading">Subscriptions</h2><button type="button" data-close aria-label="Close subscriptions">\u00D7</button></header>
+<div id="subscription-branch"><h3 id="subscription-branch-name">This branch</h3>
+<div class="subscription-choice"><label><span>Model</span><select id="subscription-model" data-no-translate></select></label><label><span>Effort</span><select id="subscription-effort"></select></label></div>
+<p class="mute">This choice decides between Claude and GPT. The board never switches between them.</p></div>
 <div id="subscription-limits"></div>
-<p class="mute">Choose which subscription to try first. If Claude runs out of quota, agents can switch to another authorized Claude account.</p>
 <div id="workspace-subscriptions"></div>
 <output id="workspace-subscriptions-status" role="status"></output>
 <output id="workspace-provider-status" role="status"></output>
@@ -180,11 +182,9 @@ body.in-project nav.top #open-workspace-settings { display:none; }
 #workspace-chat-settings input[name=foldTokens] { width:10ch; }
 #workspace-chat-settings label > span:last-child { color:var(--mute); }
 ${SUBSCRIPTIONS_CSS}.workspace-subscription-list { display:grid; gap:8px; margin-top:12px; }
-.subscription-pick { cursor:pointer; margin:0; font-size:inherit; }
 .subscription-row.signed-out { opacity:.65; }
 .subscription-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
 .subscription-actions button { padding:5px 11px; border-radius:6px; }
-.subscription-pick input { accent-color:var(--done); margin:0; flex:none; width:auto; }
 .subscription-add { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:6px; }
 .subscription-add .subscription-signin { flex:1; }
 #workspace-settings-dialog { width:min(560px,calc(100vw - 24px)); min-height:min(420px,75dvh); }
@@ -192,7 +192,13 @@ ${SUBSCRIPTIONS_CSS}.workspace-subscription-list { display:grid; gap:8px; margin
 @media (max-width:560px) { #workspace-settings-dialog .workspace-folder-tabs { flex-wrap:wrap; gap:0 8px; } }
 #workspace-model-tools { margin-top:12px; }
 #subscription-window { width:min(560px,calc(100vw - 24px)); max-height:calc(100dvh - 30px); box-sizing:border-box; padding:22px; overflow:auto; }
-#subscription-window > p { margin:16px 0 0; }
+#subscription-window h3 { margin:16px 0 0; color:var(--mute); font-size:calc(13px * var(--font-scale)); font-weight:500; }
+#subscription-branch p { margin:6px 0 0; font-size:calc(12px * var(--font-scale)); }
+.subscription-choice { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:10px; margin-top:8px; }
+.subscription-choice label { display:grid; gap:4px; margin:0; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
+.subscription-choice select { box-sizing:border-box; width:100%; min-width:0; padding:7px 8px; border:1px solid var(--rule); border-radius:6px; background:var(--ink); color:var(--text); font:inherit; font-size:calc(14px * var(--font-scale)); }
+.subscription-row[data-state=next] .subscription-in-use { color:var(--mute); }
+.subscription-row[data-state=used-up] .subscription-in-use { color:var(--busy); }
 #subscription-window output { display:block; color:var(--mute); font-size:calc(12px * var(--font-scale)); }
 #subscription-window output.bad { color:var(--hot); }
 #subscription-window output:not(:empty) { margin-top:6px; }

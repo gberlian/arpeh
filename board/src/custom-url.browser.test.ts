@@ -200,17 +200,8 @@ test.skipIf(!existsSync(CHROME))(
       await fill("key", key + "-office");
       await press("Connect", ".custom-url-form");
       await says("Office relay is connected");
-      const label = await tab.waitForFunction(
-        () =>
-          [...document.querySelectorAll("#subscription-window label")].find(
-            (l) => l.textContent!.includes("Office relay"),
-          ),
-        { timeout: 10_000 },
-      );
-      await (
-        label.asElement() as import("puppeteer-core").ElementHandle<Element>
-      ).click();
-      await says("answers the next message");
+      await press("Ask first", "#subscription-window");
+      await says("Office relay is asked first in this workspace.");
       const [first, second] = await rows();
       expect(second!.usedFor).toEqual(["claude", "codex"]);
       expect(first!.activeFor).toEqual(["claude", "codex"]);
@@ -236,23 +227,20 @@ test.skipIf(!existsSync(CHROME))(
       );
       expect(await tooWide()).toEqual([]);
       await shot("phone-settings");
-      await press("Change key", "#subscription-window");
+      const rowOf = (id: string) =>
+        '#subscription-window [data-subscription="custom:' + id + '"]';
+      await press("Change key", rowOf(first!.id));
       await fill("key", "wrong");
       await press("Save key", ".custom-url-form");
       await says("The key is wrong.");
       await fill("key", key);
       await press("Save key", ".custom-url-form");
       await says("The new key works");
-      const removes = await tab.$$(
-        "#subscription-window .subscription-tools button",
-      );
-      await removes.at(-1)!.click();
+      await press("Remove", rowOf(second!.id));
       await tab.waitForFunction(
-        () =>
-          ![...document.querySelectorAll("#subscription-window label")].some(
-            (l) => l.textContent!.includes("Office relay"),
-          ),
+        (row) => !document.querySelector(row),
         { timeout: 10_000 },
+        rowOf(second!.id),
       );
       expect((await rows()).map((r) => [r.label, r.usedFor])).toEqual([
         ["Home server", ["claude", "codex"]],

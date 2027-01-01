@@ -1,3 +1,4 @@
+import { listSubscriptions } from "./harness/subscriptions.ts";
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import {
@@ -228,7 +229,18 @@ export async function chatGPTPlanCallback(
     return new Response((error as Error).message, { status: 400, headers });
   }
   let mode = "connected";
-  if (names.includes(ray)) {
+  // Owner 1 Jan: signing in adds a subscription. A workspace that runs on Claude stays on Claude, unless nothing can
+  // answer it there: a new installation starts on Claude before anyone has signed in.
+  const keepsClaude = async () => {
+    if (readConfig(root, ray)?.provider !== "claude") return false;
+    if (RELAY) return true;
+    const { accounts, customUrls } = await listSubscriptions(ray);
+    return (
+      accounts.some((a) => a.provider === "claude" && a.signedIn) ||
+      customUrls.some((u) => u.providers.includes("claude"))
+    );
+  };
+  if (names.includes(ray) && !(await keepsClaude())) {
     try {
       await setMode(root, ray, "direct");
       mode = "direct";

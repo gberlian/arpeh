@@ -1,5 +1,4 @@
 /** The team listener has no route to the owner's sign-ins, custom keys or board defaults. */
-import { newWorkspaceModel } from "./harness/model-defaults.ts";
 import {
   cancelSubscriptionSignIn,
   listSubscriptions,
@@ -12,7 +11,7 @@ import {
   workspaceAccount,
   type SignInScope,
 } from "./harness/subscriptions.ts";
-import { currentGPTModel, readConfig } from "./harness/provider.ts";
+import { readConfig } from "./harness/provider.ts";
 import { atomicWrite } from "./harness/tasks.ts";
 import { chatGPTPlanProfile } from "./harness/chatgpt-plan.ts";
 import { harnessFile } from "./harness-routes.ts";
@@ -136,28 +135,19 @@ export async function teamSubscriptions(
             409,
           );
         useSubscription(provider, b.account, workspace);
-        // Another provider starts on the board's default model for it, as a new workspace does.
-        const start = newWorkspaceModel(provider),
-          model =
-            provider === cfg.provider
-              ? cfg.model
-              : provider === "claude"
-                ? start.model
-                : currentGPTModel(cfg.codexModelBeforePlan);
-        atomicWrite(
-          harnessFile(root, workspace),
-          JSON.stringify(
-            {
-              ...cfg,
-              provider,
-              auth: provider === "codex" ? "chatgpt-plan" : "oauth",
-              model,
-              effort: provider === cfg.provider ? cfg.effort : start.effort,
-            },
-            null,
-            2,
-          ) + "\n",
-        );
+        // Owner 1 Jan: choosing a subscription never moves the workspace between Claude and GPT, nor changes its model.
+        if (provider === cfg.provider)
+          atomicWrite(
+            harnessFile(root, workspace),
+            JSON.stringify(
+              {
+                ...cfg,
+                auth: provider === "codex" ? "chatgpt-plan" : "oauth",
+              },
+              null,
+              2,
+            ) + "\n",
+          );
         return view();
       }
       default:

@@ -471,7 +471,7 @@ test("a turn out of quota goes on with the newest model of the nearest size, not
       at,
       models: ids.map((id) => ({ id, name: id, efforts: ["low", "high"] })),
     });
-    const names = async (ray: string, ...claude: string[]) => {
+    const names = async (ray: string, model: string, ...claude: string[]) => {
       const board = path.join(dir, ray, ".board");
       mkdirSync(board, { recursive: true });
       writeFileSync(
@@ -482,13 +482,15 @@ test("a turn out of quota goes on with the newest model of the nearest size, not
           "chatgpt-plan": list(astra.model, "gpt-6.2-sol"),
         }),
       );
-      return (await comparableModels(dir, ray, saved, astra))
-        .map((next) => next.cfg.model)
-        .filter((id) => id.startsWith("claude"));
+      const want = model === astra.model ? astra : { ...saved, model };
+      return (await comparableModels(dir, ray, saved, want)).map(
+        (next) => next.cfg.model,
+      );
     };
     expect(
       await names(
         "plain",
+        "claude-opus-5-6",
         "claude-sonnet-5-5",
         "claude-sonnet-5-6",
         "claude-haiku-5-5",
@@ -497,12 +499,16 @@ test("a turn out of quota goes on with the newest model of the nearest size, not
     expect(
       await names(
         "full",
+        "claude-haiku-5-5",
         "claude-opus-5-5",
         "claude-sonnet-5-5",
         "claude-opus-5-6",
         "claude-sonnet-5-6",
       ),
-    ).toEqual(["claude-opus-5-6", "claude-sonnet-5-6"]);
+    ).toEqual(["claude-sonnet-5-6", "claude-opus-5-6"]);
+    // Owner 1 Jan: Claude or GPT is chosen per task, so a GPT turn is never offered a Claude model.
+    const forGPT = await names("gpt", astra.model, "claude-opus-5-6");
+    expect(forGPT.filter((id) => id.startsWith("claude"))).toEqual([]);
   }));
 
 test("a request refused before any work is asked once on another model and never on a third", () =>

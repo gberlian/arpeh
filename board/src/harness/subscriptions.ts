@@ -686,7 +686,7 @@ export async function startSubscriptionSignIn(
           "Signed in" +
           (status.email ? " as " + status.email : "") +
           (scope
-            ? ". Select it to use it in this workspace."
+            ? ". The board uses it automatically for the models it has."
             : ". Agents use this subscription from their next reply."),
       };
       if (!scope)

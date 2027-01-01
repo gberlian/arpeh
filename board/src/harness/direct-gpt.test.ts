@@ -127,7 +127,9 @@ test("a legacy GPT workspace uses direct Responses, respects a workspace pin and
     useSubscription("codex", "extra");
     expect((await ids())[0]).toBe("extra");
     useSubscription("codex", "private", "team");
-    expect(await ids()).toEqual(["private"]);
+    // Owner 1 Jan: the workspace's choice is asked first, not alone.
+    expect((await ids())[0]).toBe("private");
+    expect((await ids()).sort()).toEqual(["extra", "plan", "private"]);
     expect(() => useSubscription("codex", "private", "other")).toThrow();
     await modelCall(saved, "team")(prompt, opts);
     expect(calls.at(-1)).toBe("private");
@@ -143,16 +145,17 @@ test("a legacy GPT workspace uses direct Responses, respects a workspace pin and
         true,
       );
     expect((await select()).status).toBe(200);
-    expect(await ids()).toEqual(["plan"]);
+    expect((await ids())[0]).toBe("plan");
+    expect((await ids()).sort()).toEqual(["extra", "plan", "private"]);
     expect(subscriptionInUse("codex")).toBe("extra");
     await modelCall(saved, "team")(prompt, opts);
     expect(calls.at(-1)).toBe("board");
+    // A grant limits the board's subscriptions; the one added for this workspace still answers.
     write("subscriptions/routing.json", { team: { codex: [] } });
-    expect(await ids()).toEqual([]);
+    expect(await ids()).toEqual(["private"]);
     expect((await select()).status).toBe(409);
-    await expect(modelCall(saved, "team")(prompt, opts)).rejects.toThrow(
-      "No authorized",
-    );
+    await modelCall(saved, "team")(prompt, opts);
+    expect(calls.at(-1)).toBe("private");
     useSubscription("codex", "", "team");
     expect(await ids()).toEqual(["private"]);
   } finally {

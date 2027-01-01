@@ -1256,6 +1256,7 @@ async function serveBoard(
               readConfig(s.root, quotaWorkspace)?.provider)) === "codex"
             ? "codex"
             : "claude";
+      let branchQuota: object | null = null;
       if (
         member &&
         !(
@@ -1336,6 +1337,20 @@ async function serveBoard(
             { headers },
           );
         }
+      } else if (
+        quotaWorkspace &&
+        (branchQuota = await (
+          await import("./harness/branch-usage.ts")
+        ).branchUsage(s.root, quotaWorkspace, {
+          chat: u.searchParams.get("chat") || undefined,
+          provider: u.searchParams.get("provider") || undefined,
+          model: u.searchParams.get("model") || undefined,
+          refresh: u.searchParams.has("refresh"),
+        }))
+      ) {
+        r = Response.json(branchQuota, {
+          headers: { "cache-control": "no-store" },
+        });
       } else if (isCustomId(subscriptionInUse(quotaProvider, quotaWorkspace))) {
         // Its own row in the Subscriptions window shows the use of each subscription behind it.
         r = Response.json(

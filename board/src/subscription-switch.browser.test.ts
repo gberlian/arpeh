@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { withTeam } from "./shared-chat-fixture";
 
@@ -53,10 +53,10 @@ echo '{"type":"result","is_error":false,"result":"ok","structured_output":{"text
 `;
 
 test(
-  "on a page without a chat the quota label follows a switch between Claude and ChatGPT, a reading that could not be repeated says so, and a subscription signed in there shows its use",
+  "the model chosen in the window decides between Claude and GPT, Ask first only changes the order, a reading that could not be repeated says so, and a subscription signed in there shows its use",
   async () =>
     withTeam(
-      async ({ owner, browser, project }) => {
+      async ({ owner, browser, project, board }) => {
         const page = await browser.newPage(),
           errors: string[] = [];
         page.on("pageerror", (e) => errors.push(String(e)));
@@ -87,26 +87,105 @@ test(
           });
         });
         await page.click("#subscription-quota");
-        const pick = async (value: string, label: string) => {
-          const choice = `#workspace-subscriptions input[value="${value}"]:not([disabled])`;
-          await page.waitForSelector(choice);
+        const change = async (act: () => Promise<unknown>, label: string) => {
           await page.evaluate(() => {
             (window as any).seen.length = 0;
           });
-          await page.$eval(choice, (e) => (e as HTMLInputElement).click());
+          await act();
           await shows(label);
           // A late answer for the previous subscription would replace it here.
           await Bun.sleep(1500);
           return page.evaluate(() => (window as any).seen as string[]);
         };
-        const cleared = "5h … · week …";
-        expect(await pick("claude:backup", CLAUDE)).toEqual([cleared, CLAUDE]);
-        expect(await pick("chatgpt", GPT)).toEqual([cleared, GPT]);
+        const choose = async (group: string) => {
+          await page.waitForSelector(
+            `#subscription-model:not([disabled]) optgroup[label="${group}"] option`,
+          );
+          await page.$eval(
+            "#subscription-model",
+            (menu, label) => {
+              const select = menu as HTMLSelectElement;
+              select.value = select.querySelector<HTMLOptionElement>(
+                `optgroup[label="${label}"] option`,
+              )!.value;
+              select.dispatchEvent(new Event("change", { bubbles: true }));
+            },
+            group,
+          );
+        };
+        const states = () =>
+          page.$$eval("#workspace-subscriptions [data-subscription]", (rows) =>
+            rows.map(
+              (row) =>
+                (row as HTMLElement).dataset.subscription +
+                " " +
+                ((row as HTMLElement).dataset.state ?? "-"),
+            ),
+          );
+        const shot = async (name: string) => {
+          if (process.env.QUOTA_SHOTS)
+            await page.screenshot({
+              path: (process.env.QUOTA_SHOTS +
+                "/" +
+                name +
+                ".png") as `${string}.png`,
+            });
+        };
+        const settings = () =>
+          JSON.parse(readFileSync(path.join(board, "harness.json"), "utf8"));
+        const before = settings(),
+          OWN = "5h 12% · week 13%",
+          cleared = "5h … · week …";
+        await page.setViewport({ width: 1280, height: 900 });
+        await page.waitForSelector(
+          '[data-subscription="chatgpt"][data-state=answers]',
+        );
+        console.log("GPT model", await states());
+        await shot("window-gpt");
+        expect(await change(() => choose("Claude"), OWN)).toEqual([
+          cleared,
+          OWN,
+        ]);
+        console.log("Claude model", await states());
+        await shot("window-claude");
+        expect((await states())[0]).toBe("claude:own answers");
+        // A Claude model is never offered the GPT subscription, not even as a backup.
+        expect(await states()).toContain("chatgpt -");
+        const first = '[data-ask-first="claude:backup"]:not([disabled])';
+        await page.waitForSelector(first);
+        expect(
+          await change(
+            () => page.$eval(first, (e) => (e as HTMLElement).click()),
+            CLAUDE,
+          ),
+        ).toEqual([cleared, CLAUDE]);
+        console.log("Ask backup first", await states());
+        expect((await states())[0]).toBe("claude:backup answers");
+        expect(
+          await page.$eval(
+            "#subscription-model",
+            (menu) =>
+              (menu as HTMLSelectElement).selectedOptions[0]!.closest(
+                "optgroup",
+              )?.label,
+          ),
+        ).toBe("Claude");
+        await shot("window-claude-first");
+        await page.setViewport({ width: 390, height: 844 });
+        await shot("window-phone");
+        expect(
+          await page.$eval(
+            "#subscription-window",
+            (e) => e.scrollWidth <= e.clientWidth + 1,
+          ),
+        ).toBe(true);
+        await page.setViewport({ width: 1280, height: 900 });
+        expect(await change(() => choose("GPT"), GPT)).toEqual([cleared, GPT]);
+        // Neither the order nor a branch's model moves the workspace to the other provider.
+        expect(settings()).toEqual(before);
         await page.waitForFunction(() =>
           document
-            .querySelector(
-              '#workspace-subscriptions label:has([value="claude:silent"])',
-            )
+            .querySelector('[data-subscription="claude:silent"]')
             ?.textContent?.includes("Could not read it again · last read "),
         );
         // One signed in here shows its own use without a click on Refresh usage.
@@ -121,7 +200,7 @@ test(
         await page.type(signIn + "input[name=code]", "made-up");
         await press(signIn + "button[type=submit]");
         const listed = () =>
-          page.$$eval("#workspace-subscriptions .subscription-pick", (rows) =>
+          page.$$eval("#workspace-subscriptions .subscription-row", (rows) =>
             rows.map((row) => row.textContent!),
           );
         for (let i = 0; i < 100 && (await listed()).length < 5; i++)

@@ -264,30 +264,34 @@ test(
         await says("ann@example.test");
         const claudeId = state().accounts.at(-1).id as string;
         expect(state().workspaces?.team).toBeUndefined();
-        await tab.waitForSelector(
-          '#workspace-subscriptions input[value="claude:' +
-            claudeId +
-            '"]:not(:disabled)',
-          { visible: true },
-        );
-        await tab.click(
-          '#workspace-subscriptions input[value="claude:' + claudeId + '"]',
-        );
-        await says("In use");
-        expect(state().workspaces.team.claude).toBe(claudeId);
-        expect(
-          JSON.parse(
+        const savedModel = () => {
+          const { provider, model } = JSON.parse(
             readFileSync(
               path.join(dir, "workspaces", "team", ".board", "harness.json"),
               "utf8",
             ),
-          ),
-        ).toMatchObject({
-          provider: "claude",
-          auth: "oauth",
-          model: "claude-opus-5-6",
-          effort: "high",
+          );
+          return { provider, model };
+        };
+        const modelBefore = savedModel();
+        // Owner 1 Jan: the model decides between Claude and GPT; a subscription only has its place in the order.
+        await tab.waitForSelector(
+          '#subscription-model:not([disabled]) optgroup[label="Claude"] option',
+        );
+        await tab.$eval("#subscription-model", (menu) => {
+          const select = menu as HTMLSelectElement;
+          select.value = select.querySelector<HTMLOptionElement>(
+            'optgroup[label="Claude"] option',
+          )!.value;
+          select.dispatchEvent(new Event("change", { bubbles: true }));
         });
+        const askFirst =
+          '[data-ask-first="claude:' + claudeId + '"]:not([disabled])';
+        await tab.waitForSelector(askFirst);
+        await tab.$eval(askFirst, (e) => (e as HTMLElement).click());
+        await says("is asked first in this workspace");
+        expect(state().workspaces.team.claude).toBe(claudeId);
+        expect(savedModel()).toEqual(modelBefore);
         await shot("desktop-in-use");
 
         // ChatGPT: a code typed on ChatGPT's own page; the board's own ChatGPT connection stays as it was.
@@ -571,16 +575,13 @@ test(
         // Remove with a click; the workspace goes back to what the owner gave it.
         await tab.evaluate(
           (id) =>
-            (
-              [
-                ...document.querySelectorAll<HTMLInputElement>(
-                  "#workspace-subscriptions input",
-                ),
-              ]
-                .find((i) => i.value === "codex:" + id)!
-                .closest("label")!
-                .querySelector("button") as HTMLButtonElement
-            ).click(),
+            [
+              ...document.querySelectorAll<HTMLButtonElement>(
+                '[data-subscription="codex:' + id + '"] button',
+              ),
+            ]
+              .find((b) => b.textContent === "Remove")!
+              .click(),
           gptId,
         );
         await says("Removed ann-gpt@example.test");

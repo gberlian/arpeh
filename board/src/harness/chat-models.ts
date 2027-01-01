@@ -103,16 +103,10 @@ export async function profiles(
       : [];
   const { accounts, choice } = await listSubscriptions(ray);
   const selection = choice?.[provider];
-  // A Claude sign-in is the first choice, not the only one. Never forward its
-  // prompts to an unselected custom URL. GPT and custom URL pins stay exclusive.
-  const preferLogin =
-    provider === "claude" &&
-    auth === "oauth" &&
-    !!selection &&
-    !isCustomId(selection);
+  // Owner 1 Jan: the board chooses among every subscription that has the model, a custom URL included. A choice the
+  // workspace made is asked first, never alone. Host grants still limit the pool.
   const allowed = (id: string) =>
-    (!selection || selection === id || (preferLogin && !isCustomId(id))) &&
-    (!grant || grant.includes(id) || workspaceAccount(ray, provider, id));
+    !grant || grant.includes(id) || !!workspaceAccount(ray, provider, id);
   const gpt = provider === "codex";
   const plan = gpt && allowed("own") ? chatGPTPlanProfile() : null;
   const rows: Profile[] = [];
@@ -138,12 +132,15 @@ export async function profiles(
       provider,
       auth: gpt ? "chatgpt-plan" : auth,
       email: a.email,
-      ...(preferLogin && selection === a.id ? { preferred: true } : {}),
     });
   }
   rows.push(...customProfiles(ray, provider, allowed));
+  const idOf = (p: Profile) => (p.id === "plan" ? "own" : p.id);
+  if (provider === "claude" && selection)
+    for (const p of rows) if (p.id === selection) p.preferred = true;
+  // The workspace's choice or the board default, then other sign-ins, then other custom URLs.
   const rank = (p: Profile) =>
-    (p.id === "plan" ? "own" : p.id) === used ? 0 : isCustomId(p.id) ? 2 : 1;
+    idOf(p) === used ? 0 : isCustomId(p.id) ? 2 : 1;
   rows.sort((a, b) => rank(a) - rank(b));
   // Some configured connections are supplied by the embedding application. A
   // missing named account, pin or empty grant must never become an implicit login.
@@ -317,14 +314,16 @@ const sizeOf = (model: string) =>
     : /sonnet|-sol\b|-terra\b/i.test(model)
       ? 2
       : 1;
-/** Owner 24 Dec: the models that can continue a turn whose own model is out of quota, best first: the other provider's
- * comparable one, then every other size this workspace may use. Only the newest revisions count, never
+/** Owner 24 Dec: the models that can continue a turn whose own model is out of quota, nearest size first.
+ * Owner 1 Jan: never from Claude to GPT or back; that choice is made per task. Only the newest revisions count, never
  * an older one the workspace has saved; between two families of one size the board's default is taken. */
 export async function comparableModels(
   root: string,
   ray: string,
   saved: HarnessConfig,
   cfg: HarnessConfig,
+  /** Only for the board's own check reviewer, whose model nobody chose for a task. */
+  across = false,
 ): Promise<{ cfg: HarnessConfig; fromName: string; toName: string }[]> {
   const all = await chatModels(root, ray, saved),
     size = sizeOf(cfg.model),
@@ -332,9 +331,8 @@ export async function comparableModels(
   const groups = new Map<string, CatalogModel[]>();
   for (const m of all) {
     if (
-      (m.unlisted &&
-        all.some((x) => x.provider === m.provider && !x.unlisted)) ||
-      (m.provider === cfg.provider && sizeOf(m.id) === size)
+      (m.provider === cfg.provider ? sizeOf(m.id) === size : !across) ||
+      (m.unlisted && all.some((x) => x.provider === m.provider && !x.unlisted))
     )
       continue;
     const key = m.provider + sizeOf(m.id);
@@ -348,8 +346,7 @@ export async function comparableModels(
       models[0]!
     );
   });
-  const far = (m: CatalogModel) =>
-    Math.abs(sizeOf(m.id) - size) * 2 + Number(m.provider === cfg.provider);
+  const far = (m: CatalogModel) => Math.abs(sizeOf(m.id) - size);
   return picks
     .sort((a, b) => far(a) - far(b))
     .map((pick) => {

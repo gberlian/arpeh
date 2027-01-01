@@ -281,6 +281,51 @@ export function accepts(p: Profile, want: HarnessConfig) {
   );
 }
 
+export type Asked = {
+  id: string;
+  provider: Profile["provider"];
+  state: "answers" | "next" | "used-up";
+  until?: number;
+};
+/** The subscriptions that can answer with this model, in the order the next turn asks them. While a reply runs, the one
+ * it runs on answers. */
+export async function askedSubscriptions(
+  ray: string,
+  cfg: HarnessConfig,
+  configured: boolean,
+  previous?: RouteState,
+  running = false,
+): Promise<Asked[]> {
+  const rows = (await profiles(ray, cfg, configured)).filter((p) =>
+    accepts(p, cfg),
+  );
+  const last = previous?.affinity,
+    first = (p: Profile) => Number(keyOf(p) === last);
+  if (running || !(cfg.provider === "codex" || rows.some((p) => p.preferred)))
+    rows.sort((a, b) => first(b) - first(a));
+  const limits = await Promise.all(
+    rows.map((p) =>
+      Promise.race([
+        quotaUntil(p, cfg.model).catch(() => 0),
+        sleep(4000, 0, { ref: false }),
+      ]),
+    ),
+  );
+  const answers =
+    running && rows[0] && keyOf(rows[0]) === last
+      ? 0
+      : limits.findIndex((until) => !until);
+  return rows.map((p, i) => ({
+    id: p.id,
+    provider: p.provider,
+    ...(i === answers
+      ? { state: "answers" as const }
+      : limits[i]
+        ? { state: "used-up" as const, until: limits[i] }
+        : { state: "next" as const }),
+  }));
+}
+
 export async function availableForTurn(
   root: string,
   ray: string,
@@ -303,8 +348,8 @@ export async function availableForTurn(
 }
 
 /** Retry only the unanswered model call. jsx-ai retains the entire tool history; no tool is run inside invoke.
- * Owner 24 Dec: with `other`, a turn whose model is out of quota goes on with the next model that has some, the other
- * provider's comparable one first, and throws QuotaOut when none has, so it never holds its chat for hours. */
+ * Owner 24 Dec: with `other`, a turn whose model is out of quota goes on with the next model of the same
+ * provider that has some, and throws QuotaOut when none has, so it never holds its chat for hours. */
 export function turnRouter(
   ray: string,
   cfg: HarnessConfig,

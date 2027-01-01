@@ -279,7 +279,7 @@ test("a signed-in Claude subscription works together with a custom URL for GPT",
           );
         const shot = async (name: string) => {
           if (!shots) return;
-          await page.$eval("[data-custom]", (e) =>
+          await page.$eval('[data-subscription^="custom:"]', (e) =>
             e.scrollIntoView({ block: "center" }),
           );
           await page.screenshot({
@@ -294,30 +294,44 @@ test("a signed-in Claude subscription works together with a custom URL for GPT",
         await page.waitForSelector("#subscription-quota", { visible: true });
         await page.click("#subscription-quota");
         const pick = async (id: string) => {
+          const first = '[data-ask-first="claude:' + id + '"]:not([disabled])';
+          await page.waitForSelector(first);
+          await page.$eval(first, (e) => (e as HTMLElement).click());
+          await says("is asked first in this workspace");
           await page.waitForSelector(
-            'input[value="claude:' + id + '"]:not(:disabled)',
+            '[data-subscription="claude:' + id + '"][data-state=answers]',
           );
-          await page.$eval('input[value="claude:' + id + '"]', (e) =>
-            (e as HTMLInputElement).click(),
-          );
-          await says("Claude answers the next message");
         };
-        const button =
-          "[data-custom=" + GPT_URL + "] [data-use-for=codex]:not(:disabled)";
-        await pick("backup");
-        await page.waitForSelector(button);
-        await page.click(button);
-        await says("Relay ChatGPT answers GPT models");
-        expect(await choice()).toEqual({ claude: "backup", codex: GPT_URL });
-        expect(
+        const choose = async (group: string) => {
+          await page.waitForSelector(
+            `#subscription-model:not([disabled]) optgroup[label="${group}"] option`,
+          );
           await page.$eval(
-            "[data-custom=" + GPT_URL + "]",
-            (e) => e.textContent,
-          ),
-        ).toContain("In use for GPT");
+            "#subscription-model",
+            (menu, label) => {
+              const select = menu as HTMLSelectElement;
+              select.value = select.querySelector<HTMLOptionElement>(
+                `optgroup[label="${label}"] option`,
+              )!.value;
+              select.dispatchEvent(new Event("change", { bubbles: true }));
+            },
+            group,
+          );
+        };
+        const gpt = '[data-subscription="custom:' + GPT_URL + '"]';
+        await pick("backup");
+        expect(await choice()).toEqual({ claude: "backup", codex: null });
+        // The address that has only GPT models is never offered to a Claude model.
+        expect(
+          await page.$eval(gpt, (e) => (e as HTMLElement).dataset.state ?? ""),
+        ).toBe("");
+        // On a GPT model the board uses it without anyone selecting it.
+        await choose("GPT");
+        await page.waitForSelector(gpt + "[data-state=answers]");
         await shot("settings-desktop");
+        await choose("Claude");
         await pick("own");
-        expect(await choice()).toEqual({ claude: "own", codex: GPT_URL });
+        expect(await choice()).toEqual({ claude: "own", codex: null });
         expect(
           JSON.parse(readFileSync(path.join(board, "harness.json"), "utf8")),
         ).toEqual(saved);
@@ -330,10 +344,6 @@ test("a signed-in Claude subscription works together with a custom URL for GPT",
             (e) => e.scrollWidth <= e.clientWidth + 1,
           ),
         ).toBe(true);
-        await page.waitForSelector(button);
-        await page.$eval(button, (e) => (e as HTMLElement).click());
-        await says("board default again");
-        expect(await choice()).toEqual({ claude: "own", codex: null });
         expect(errors).toEqual([]);
       },
       { prepare: prepare(r, saved) },

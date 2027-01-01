@@ -101,6 +101,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { chatConnection } from "./chat-models.ts";
 import { subscriptionsKey } from "./chat-models.ts";
 import {
+  askedSubscriptions,
   availableForTurn,
   RECHECK,
   quotaOutOf,
@@ -1526,6 +1527,33 @@ export function resetDeliveryChat(root: string, ray: string, id: string) {
   }
   writeContext(dir, renderFresh(chat));
   return { ok: true };
+}
+/** Owner 1 Jan: each branch has its own model and effort; this is which subscriptions answer it. Without a chat: the
+ * workspace's own model. */
+export async function chatSubscriptions(
+  root: string,
+  ray: string,
+  id?: string,
+  model?: string,
+) {
+  const saved = readConfig(root, ray);
+  if (!saved) return;
+  const cfg = id
+    ? chatConfig(root, ray, getProjectChat(root, ray, id), saved)
+    : chatConnection(saved, model, ray);
+  const last = id ? getTurns(directory(root, ray, id)).at(-1) : undefined;
+  return {
+    provider: cfg.provider,
+    model: cfg.model,
+    effort: cfg.effort,
+    asked: await askedSubscriptions(
+      ray,
+      cfg,
+      cfg.provider === saved.provider && cfg.auth === saved.auth,
+      last,
+      busy(last),
+    ),
+  };
 }
 function chatConfig(
   root: string,
