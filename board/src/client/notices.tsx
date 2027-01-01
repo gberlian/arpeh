@@ -9,21 +9,23 @@ const ADDRESS = "/api/personal/notices",
   SOUND = "notice-sound",
   EVERY = 5000;
 const title = (n: Notice) =>
-  PRIVATE[n.kind]
-    ? n.who + PRIVATE[n.kind]
-    : n.kind === "assigned"
-      ? (n.who || "Someone") + " assigned you a decision"
-      : n.kind === "asked"
-        ? (n.who || "An agent") + " asks you"
-        : n.kind === "forward"
-          ? (n.who || "Someone") +
-            " forwarded you a " +
-            (n.decision ? "decision" : "document")
-          : n.kind === "mention"
-            ? n.who + " mentioned you"
-            : n.ids.length > 1
-              ? n.who + ": " + n.ids.length + " messages"
-              : n.who + " wrote";
+  n.kind === "delay"
+    ? "Request delayed: " + n.who
+    : PRIVATE[n.kind]
+      ? n.who + PRIVATE[n.kind]
+      : n.kind === "assigned"
+        ? (n.who || "Someone") + " assigned you a decision"
+        : n.kind === "asked"
+          ? (n.who || "An agent") + " asks you"
+          : n.kind === "forward"
+            ? (n.who || "Someone") +
+              " forwarded you a " +
+              (n.decision ? "decision" : "document")
+            : n.kind === "mention"
+              ? n.who + " mentioned you"
+              : n.ids.length > 1
+                ? n.who + ": " + n.ids.length + " messages"
+                : n.who + " wrote";
 const PRIVATE: Partial<Record<Notice["kind"], string>> = {
   letter: " wrote to you",
   task: " gave you a task",

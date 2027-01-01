@@ -1,3 +1,5 @@
+import { watchView } from "./harness/order-watch.ts";
+import { personFolder } from "./harness/personal-login.ts";
 import { archivedTopic } from "./board-tasks.ts";
 /** What a person is told in their personal agent: a decision assigned to them, their name in a message, and messages of
  * teammates and in chats they follow. Only the place of a message is kept. Its words, and whether this person may still
@@ -341,13 +343,28 @@ export function noticesFor(
       });
     }
   }
-  out.push(...forwardsFor(o, person, seen), ...lettersFor(o, person, seen));
+  const { alerts, watch } = watchView(
+    path.join(
+      process.env.APETOWN_PERSONAL_ROOT || path.join(o.dir, "personal"),
+      personFolder(person),
+    ),
+    o.root,
+    person === "owner",
+    mine,
+    seen,
+  );
+  out.push(
+    ...alerts,
+    ...forwardsFor(o, person, seen),
+    ...lettersFor(o, person, seen),
+  );
   out.sort((a, b) => b.at.localeCompare(a.at));
   const others = new Map<string, string>();
   for (const ray of mine)
     for (const { id, name } of peopleOf(o.accounts, ray))
       if (id !== person) others.set(id, name);
   return {
+    watch,
     unseen: out.filter((row) => !row.seen).length,
     items: out.slice(0, 60),
     people: [...others].map(([id, name]) => ({

@@ -20,6 +20,7 @@ import {
   withdrawRequest,
   type RequestState,
 } from "./project-chats.ts";
+import { observe, readWatch, saveWatch } from "./order-watch.ts";
 import { restartHold } from "./restart-hold.ts";
 import {
   archivedTarget,
@@ -94,7 +95,6 @@ function report(folder: string, ended: { order: Order; now: RequestState }[]) {
   ].join(NL);
 }
 
-const askedAt = new Map<string, number>();
 /** Reports the orders of one person that ended since the last look. A conversation that is busy is left for the next look,
  * so results that arrive close together share one message. */
 export async function followOrders(
@@ -102,6 +102,8 @@ export async function followOrders(
   o: {
     root?: string;
     may?: string[];
+    clock?: () => number;
+    readState?: typeof sentState;
     tell?: (message: { id: string; text: string }) => void | Promise<void>;
   } = {},
 ) {
@@ -110,24 +112,38 @@ export async function followOrders(
   const open = orders(folder, root).filter(
     (order) => !order.told && !order.moved && !order.back,
   );
-  if (!open.length) return 0;
+  const dir = path.join(personalRoot(), folder);
+  const previous = readWatch(dir);
+  const clock = o.clock ?? Date.now;
+  const snapshot: ReturnType<typeof readWatch> = { at: clock(), pending: {} };
   const may = o.may ?? opens(folder),
     ended: { order: Order; now: RequestState }[] = [];
-  for (const order of open.reverse()) {
-    if (!order.board && !may.includes(order.ray)) {
-      keep(folder, { ...order, told: "closed to this person" });
-      continue;
-    }
-    if (order.board) {
-      if (Date.now() - (askedAt.get(order.turn) ?? 0) < 60_000) continue;
-      askedAt.set(order.turn, Date.now());
-    }
-    const now = await sentState(root, order).catch(() => null);
-    if (!now || ["waiting", "working", "unknown"].includes(now.state)) continue;
-    if (now.state === "gone") keep(folder, { ...order, told: "deleted" });
-    else ended.push({ order, now });
-    if (ended.length === 4) break;
-  }
+  // Check every open request even when the first batch of reports is full.
+  // A slow connected board does not serialize its requests behind each other.
+  await Promise.all(
+    open.reverse().map(async (order) => {
+      if (order.board ? folder !== "owner" : !may.includes(order.ray)) {
+        keep(folder, { ...order, told: "closed to this person" });
+        return;
+      }
+      const prior = previous.pending[order.turn];
+      if (order.board && prior && clock() - prior.checked < 60_000) {
+        snapshot.pending[order.turn] = prior;
+        return;
+      }
+      const now: RequestState = await (o.readState ?? sentState)(
+        root,
+        order,
+      ).catch(() => ({ state: "unknown" as const }));
+      if (["waiting", "working", "unknown"].includes(now.state)) {
+        snapshot.pending[order.turn] = observe(order, now, clock(), prior);
+      } else if (now.state === "gone")
+        keep(folder, { ...order, told: "deleted" });
+      else if (ended.length < 4) ended.push({ order, now });
+    }),
+  );
+  if (open.length || Object.keys(previous.pending).length)
+    saveWatch(dir, snapshot);
   if (!ended.length) return 0;
   const text = report(folder, ended);
   try {
@@ -141,24 +157,25 @@ export async function followOrders(
         { ...message, ...signedBy(folder) },
       );
   } catch (error) {
-    for (const { order } of ended) askedAt.delete(order.turn);
     if ((error as { status?: number }).status === 409) return 0;
     throw error;
   }
   const told = new Date().toISOString();
   for (const { order } of ended) {
-    askedAt.delete(order.turn);
     keep(folder, { ...order, told });
   }
   return ended.length;
 }
 export async function followAllOrders() {
-  for (const folder of personalFolders())
-    try {
-      await followOrders(folder);
-    } catch (error) {
-      console.error("Reporting to a personal conversation:", error);
-    }
+  await Promise.all(
+    personalFolders().map(async (folder) => {
+      try {
+        await followOrders(folder);
+      } catch (error) {
+        console.error("Reporting to a personal conversation:", error);
+      }
+    }),
+  );
 }
 
 export async function ordersText(folder: string, root = settings().root) {

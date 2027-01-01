@@ -4,6 +4,7 @@ export type Notice = {
   ids: string[];
   /** asked: a question or request another person has for them. */
   kind:
+    | "delay"
     | "assigned"
     | "mention"
     | "message"
@@ -59,6 +60,12 @@ export type Forwardable = {
   board?: string;
 };
 export type Notices = {
+  watch?: {
+    at: number;
+    pending: number;
+    delayed: number;
+    delayMinutes: number;
+  };
   unseen: number;
   items: Notice[];
   people: { id: string; name: string; follows: boolean; board?: string }[];

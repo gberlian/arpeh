@@ -13,6 +13,7 @@ import { addBoardTask, boardTasks } from "../board-tasks.ts";
 import { createDeliveryProject } from "../delivery-projects.ts";
 import { createNewProject } from "../new-project.ts";
 import {
+  changeOrder,
   followOrders,
   moveOrder,
   orders,
@@ -215,5 +216,199 @@ test("an order is followed to its end, reported once, and moved when it landed i
     else process.env.APETOWN_PERSONAL_ROOT = before;
     for (const dir of [root, home])
       rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("every delegated request is checked for delays, even when reports fill the batch; only its sender sees one warning until progress", async () => {
+  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "watch-orders-"))),
+    root = path.join(home, "workspaces"),
+    before = process.env.APETOWN_PERSONAL_ROOT;
+  process.env.APETOWN_PERSONAL_ROOT = path.join(home, "personal");
+  try {
+    const { watchView, delayMinutes } = await import("./order-watch.ts");
+    const { noticesFor, changeNotices } = await import("../notices.ts");
+    const { TeamAccounts } = await import("../team-accounts.ts");
+    mkdirSync(root);
+    await createNewProject(
+      root,
+      { name: "garden", mission: "Seeds", provider: "codex" },
+      {
+        testConnection: async () => ({ ok: true, model: "test", detail: "" }),
+      },
+    );
+    const project = createDeliveryProject(root, "garden", {
+      id: randomUUID(),
+      title: "Shop",
+    });
+    const card = addBoardTask(root, "garden", project.id, {
+      id: randomUUID(),
+      name: "Pickup",
+      text: "Show the pickup date.",
+    });
+    const place = {
+      dir: home,
+      root,
+      accounts: new TeamAccounts(home),
+      decisions: { list: () => [] },
+    };
+    const notices = () => noticesFor(place, "owner");
+    const dir = path.join(home, "personal", "owner");
+    holdTurns(root, 600_000);
+    const send = async (words: string) => {
+      await sendToWorkspace(
+        root,
+        "the owner's",
+        {
+          workspace: "garden",
+          project: project.id,
+          card: card.id,
+          text: words,
+        },
+        "personal agent",
+        {
+          remotes: [],
+          from: { ownerAccess: true },
+          sent: (placed) =>
+            rememberOrder("owner", { ...placed, words: [words], text: words }),
+        },
+      );
+      return orders("owner").find((o) => o.text === words)!;
+    };
+    const done = [];
+    for (let i = 0; i < 5; i++) done.push(await send(`Completed ${i}`));
+    const quiet = await send("Quiet"),
+      queued = await send("Queued");
+    const files = path.join(
+      root,
+      "garden",
+      ".board",
+      "harness",
+      "chats",
+      quiet.chat,
+      "turns",
+    );
+    mkdirSync(files, { recursive: true });
+    const write = (id: string, answer?: string) =>
+      writeFileSync(
+        path.join(files, id + ".json"),
+        JSON.stringify({
+          id,
+          text: "processing",
+          at: new Date().toISOString(),
+          pid: process.pid,
+          answer,
+        }),
+      );
+    for (const order of [...done, quiet]) {
+      await withdrawRequest(root, "garden", order.chat, order.turn);
+      write(order.turn, order === quiet ? undefined : "Done");
+    }
+    endHold(root);
+    const base = Date.now(),
+      limit = delayMinutes * 60_000;
+    let now = base + limit + 1000;
+    const look = () =>
+      followOrders("owner", {
+        root,
+        may: ["garden"],
+        clock: () => now,
+        tell: () => {},
+      });
+    expect(await look()).toBe(4);
+    const first = notices();
+    expect(first.watch).toMatchObject({ pending: 2, delayed: 2 });
+    expect(first.items.map((x) => x.text).sort()).toEqual([
+      "No visible progress for 5 min.",
+      "Still queued for 5 min.",
+    ]);
+    expect(watchView(dir, root, false, []).alerts).toHaveLength(0);
+    expect(noticesFor(place, "someone-else").items).toHaveLength(0);
+    changeNotices(place, "owner", { seen: first.items.flatMap((n) => n.ids) });
+    expect(await look()).toBe(1);
+    expect(notices().unseen).toBe(0);
+    const live = path.join(files, quiet.turn + ".live.json");
+    writeFileSync(live, "{}");
+    const { utimesSync } = await import("node:fs");
+    utimesSync(live, new Date(now), new Date(now));
+    await look();
+    expect(notices().items.map((n) => n.note)).toEqual(["Queued"]);
+    now += limit + 1000;
+    await look();
+    expect(notices().unseen).toBe(1);
+    write(quiet.turn, "Finished");
+    await changeOrder("owner", queued, {}, root);
+    expect(notices().items.map((n) => n.note)).toEqual(["Quiet"]);
+    expect(await look()).toBe(1);
+    expect(notices().items).toHaveLength(0);
+    expect(await look()).toBe(0);
+    console.log(
+      "5 completed, 2 delayed, duplicate warnings 0, progress clears warning, quiet again warns once, 0 left after answer and withdrawal",
+    );
+  } finally {
+    if (before === undefined) delete process.env.APETOWN_PERSONAL_ROOT;
+    else process.env.APETOWN_PERSONAL_ROOT = before;
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a remote outage is not called stuck; a known provider or quota wait is named, and recovery still reports", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "remote-watch-")),
+    before = process.env.APETOWN_PERSONAL_ROOT;
+  process.env.APETOWN_PERSONAL_ROOT = home;
+  try {
+    const { watchView, delayMinutes } = await import("./order-watch.ts");
+    const view = () => watchView(path.join(home, "owner"), home, true, []);
+    const turn = randomUUID();
+    rememberOrder("owner", {
+      board: "there",
+      ray: "shop",
+      chat: randomUUID(),
+      target: "Flowers",
+      href: "https://example.org/board/p/shop#turn-" + turn,
+      turn,
+      text: "Tulips",
+      words: ["Tulips"],
+    });
+    let at = Date.now(),
+      probes = 0,
+      reports = 0;
+    let state: import("./project-chats.ts").RequestState = { state: "unknown" };
+    const look = () =>
+      followOrders("owner", {
+        root: home,
+        may: [],
+        clock: () => at,
+        readState: async () => {
+          probes++;
+          if (state.state === "unknown") throw Error("offline");
+          return state;
+        },
+        tell: () => {
+          reports++;
+        },
+      });
+    for (const reason of ["unknown", "quota", "provider"] as const) {
+      if (reason !== "unknown") state = { state: "waiting", hold: reason };
+      at += 60_000;
+      await look();
+      await look();
+      expect(view().alerts).toHaveLength(0);
+      at += delayMinutes * 60_000;
+      await look();
+      expect(view().alerts[0]?.text).toContain(
+        reason === "unknown" ? "Cannot verify" : reason,
+      );
+    }
+    expect(probes).toBe(6);
+    at += 60_000;
+    state = { state: "replied", turn, text: "Done" };
+    await look();
+    await look();
+    expect(reports).toBe(1);
+    expect(view().alerts).toHaveLength(0);
+  } finally {
+    if (before === undefined) delete process.env.APETOWN_PERSONAL_ROOT;
+    else process.env.APETOWN_PERSONAL_ROOT = before;
+    rmSync(home, { recursive: true, force: true });
   }
 });

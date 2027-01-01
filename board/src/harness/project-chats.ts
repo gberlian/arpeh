@@ -5040,6 +5040,9 @@ export type RequestState = {
     | "unknown";
   turn?: string;
   text?: string;
+  /** Last visible activity, not time spent in the agent or its process heartbeat. */
+  activityAt?: number;
+  hold?: "quota" | "provider";
 };
 const joinedTurns = (dir: string) =>
   read<Record<string, string>>(path.join(dir, "joined.json")) ?? {};
@@ -5053,12 +5056,14 @@ export function requestState(
   if (!CHAT_ID.test(id) || !CHAT_ID.test(turnId)) return { state: "gone" };
   const dir = directory(root, ray, id);
   if (!activeChat(root, ray, dir)) return { state: "gone" };
-  const queued = entries(queuedDir(dir)).flatMap((file) =>
-    file.endsWith(".json")
-      ? (read<Waiting>(path.join(queuedDir(dir), file)) ?? [])
-      : [],
-  );
-  if (queued.some((item) => item.id === turnId)) return { state: "waiting" };
+  const queued = queueState(root, ray, id);
+  const waiting = (row: QueueRow, turn?: string): RequestState => ({
+    state: "waiting",
+    ...(turn ? { turn } : {}),
+    ...(row.mark ? { hold: row.mark.slow ? "provider" : "quota" } : {}),
+  });
+  const pending = queued.find(({ item }) => item.id === turnId);
+  if (pending) return waiting(pending, pending.item.continuedFrom);
   const asked = readTurn(dir, turnId) ? turnId : joinedTurns(dir)[turnId],
     first = asked ? readTurn(dir, asked) : undefined;
   if (!first) return { state: "gone" };
@@ -5074,18 +5079,42 @@ export function requestState(
     : first;
   if (last.answer !== undefined)
     return { state: "replied", turn: last.id, text: last.answer };
-  if (
-    queued.some(
-      (item) => item.continuedFrom === asked || item.originTurn === asked,
-    )
-  )
-    return { state: "waiting", turn: last.id };
-  if (!last.error) return { state: "working", turn: last.id };
+  const resumed = queued.find(
+    ({ item }) => item.continuedFrom === asked || item.originTurn === asked,
+  );
+  if (resumed) return waiting(resumed, last.id);
+  if (!last.error) {
+    // A streamed answer or command can stay on one step for minutes. Stat the
+    // progress files instead of loading a long transcript on every poll.
+    const activityAt = Math.max(
+      Date.parse(last.at),
+      ...[eventFile, liveFile].map(
+        (file) =>
+          statSync(file(dir, last.id), { throwIfNoEntry: false })?.mtimeMs ?? 0,
+      ),
+    );
+    return {
+      state: "working",
+      turn: last.id,
+      activityAt,
+      ...(last.waitUntil && last.waitUntil > Date.now()
+        ? {
+            hold: /asked to wait/.test(last.switchReason ?? "")
+              ? "provider"
+              : "quota",
+          }
+        : {}),
+    };
+  }
   if (last.stopped)
     return { state: "stopped", turn: last.id, text: last.error };
   // A reply that broke off goes on by itself within a few minutes.
   if (Date.now() - Date.parse(last.endedAt ?? last.at) < 180_000)
-    return { state: "working", turn: last.id };
+    return {
+      state: "working",
+      turn: last.id,
+      activityAt: Date.parse(last.endedAt ?? last.at),
+    };
   return { state: "failed", turn: last.id, text: last.error };
 }
 /** Stops the reply to one request, only when it answers nothing else. A correction goes to the head of the queue first,
