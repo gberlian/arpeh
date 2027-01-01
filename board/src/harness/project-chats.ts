@@ -44,6 +44,7 @@ import {
   reviews,
 } from "./depth-review.ts";
 import { isPersonal, passFollowUp } from "./personal-agent.ts";
+import { missedRequestReview } from "./conversation-rules.ts";
 import { followThrough } from "./follow-through.ts";
 import { handOver } from "./hand-over.ts";
 import { workerChannel } from "./interactive.ts";
@@ -4163,6 +4164,11 @@ export async function runProjectChatTurn(
       (await reply({
         // The workspace agent passes such work on; the project's agent, which makes it, looks at it once more.
         onNoToolCalls: reviews(
+          isPersonal(root) && !turn.source && !submission.source
+            ? missedRequestReview(submission.text, maxSteps, () =>
+                readEvents(dir, turnId),
+              )
+            : undefined,
           followThrough(turn, earlier, maxSteps) ??
             (getProjectChat(root, ray, id).workspace
               ? undefined

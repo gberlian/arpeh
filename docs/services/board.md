@@ -246,9 +246,13 @@ It answers from the state of every chat at the moment it is asked. The owner's a
 
 ![[../../board/src/harness/personal-agent.ts#personalAgentPrompt]]
 
-Typed or spoken, it follows one set of conversation rules:
+Typed or spoken, a person can think aloud and ask for changes in the same breath. The agent takes up each clear request the first time and leaves open ideas in the conversation:
 
 ![[../../board/src/harness/conversation-rules.ts#CONVERSATION]]
+
+When a draft may have missed a request, the agent gets one more look. A phrase alone never sends work:
+
+![[../../board/src/harness/conversation-rules.ts#missedRequestReview]]
 
 With every message it gets what the person wrote or decided earlier that fits. Words of teammates, agents and the board are left out:
 
@@ -266,7 +270,7 @@ To say what is unread or what was concluded, it searches the saved replies of th
 
 ![[../../board/src/harness/own-words.ts#fitting]]
 
-An order is sent only with sentences the person really wrote:
+Each order quotes the person’s own words for that part. Asked whether it was done, the agent checks what it sent and passes on any part of the original request it missed, without sending the rest twice:
 
 ![[../../board/src/harness/own-words.ts#notTheirs]]
 
