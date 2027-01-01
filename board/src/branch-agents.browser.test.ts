@@ -73,7 +73,9 @@ test("two branches of a project each have their own page, check, chat and worktr
     };
     const choose = async (id: string) => {
       await page.click(`a[data-tree="team/${project}"]`);
-      await page.locator(".page-tools:not([open]) > summary").click();
+      await page.waitForSelector(".project-lists > summary", { visible: true });
+      if (!(await page.$(".project-lists[open]")))
+        await page.click(".project-lists > summary");
       await page.locator(`[data-task-id="${id}"] .task-card-title`).click();
     };
     const framed = async (words: string) => {
@@ -169,7 +171,9 @@ test("two branches of a project each have their own page, check, chat and worktr
 
     await page.setViewport({ width: 1920, height: 950 });
     await page.goto(owner + "/board/p/team?project=" + project);
-    await page.locator(".page-tools:not([open]) > summary").click();
+    await page.waitForSelector(".project-lists > summary", { visible: true });
+    if (!(await page.$(".project-lists[open]")))
+      await page.click(".project-lists > summary");
     await page.waitForSelector(`[data-task-id="${oven}"]`, { visible: true });
     await page.waitForSelector(`a[data-tree="team/${project}"]`);
     for (const id of [oven, door])

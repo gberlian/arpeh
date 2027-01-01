@@ -43,6 +43,8 @@ body[data-beside] .delivery-layout .chat-compose { width:auto; }
   .personal-pane iframe { flex:1; min-width:0; width:100%; height:100%; border:0; }
   /* The links of a page wrap beside the open window, so none of them is under it. */
   .board-shell:has(> .personal-pane.open) .page-facts { padding-right:400px; }
+  .board-shell:has(> .personal-pane.open) .page-tools { float:none; margin-left:0; }
+  .board-shell:has(> .personal-pane.open) .page-tools > summary { margin:0 0 12px; }
   .board-shell.agent-wide > #project-layout { display:none !important; }
   .agent-wide > .personal-pane { position:relative; inset:auto; width:auto; height:auto; min-width:0; min-height:0; border:0; border-radius:0; box-shadow:none; visibility:visible; }
 }
