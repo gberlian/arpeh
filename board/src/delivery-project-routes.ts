@@ -161,10 +161,13 @@ export function projectListSignature(root: string, ray: string) {
         path.join(results, id, "parts.json"),
         path.join(results, id, "index.tsx"),
         path.join(results, id, "branches"),
-        ...children(path.join(results, id, "branches")).flatMap((card) => [
-          path.join(results, id, "branches", card),
-          path.join(results, id, "branches", card, "index.tsx"),
-        ]),
+        // A branch ID here is only a link to the named folder.
+        ...children(path.join(results, id, "branches"))
+          .filter((card) => !DELIVERY_ID.test(card))
+          .flatMap((card) => [
+            path.join(results, id, "branches", card),
+            path.join(results, id, "branches", card, "index.tsx"),
+          ]),
       ]),
       path.join(root, ray, "GOALS.md"),
       path.join(board, "tasks"),

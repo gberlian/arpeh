@@ -1,4 +1,5 @@
 import { trackedMove } from "./result-git.ts";
+import { linkOldResults } from "./result-links.ts";
 /** IDs stay with chats/checks. This small index travels with the project, including
  * old spellings so that a bookmark can never open a different branch on rename. */
 import {
@@ -193,7 +194,13 @@ export function nameResults(
     }
   }
   try {
-    return moveResults(root, ray, project, cards, save, renameProject);
+    const moves = moveResults(root, ray, project, cards, save, renameProject);
+    linkOldResults(
+      path.join(root, ray),
+      project.id,
+      resultNames(root, ray, project.id),
+    );
+    return moves;
   } finally {
     rmdirSync(lock);
   }

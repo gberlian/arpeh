@@ -1,3 +1,4 @@
+import { linkOldResults, unlinkOldResults } from "./result-links.ts";
 import {
   resultRelative,
   resultNames,
@@ -311,6 +312,7 @@ export function deleteProject(
       path.join(bin, "chat-" + chat),
     );
   const result = path.join(workspace, rel);
+  unlinkOldResults(workspace, id, undefined);
   if (existsSync(result)) renameSync(result, path.join(bin, "result"));
   setAsideDecisions(workspace, id, bin);
   for (const main of [workspace, project.repository])
@@ -542,6 +544,8 @@ export function moveProject(
   const resultFrom = path.join(fromWs, rel),
     resultTo = path.join(toWs, rel);
   if (existsSync(resultFrom) && !existsSync(resultTo)) {
+    const names = resultNames(root, to, id);
+    unlinkOldResults(fromWs, id, names);
     mkdirSync(path.dirname(resultTo), { recursive: true });
     renameSync(resultFrom, resultTo);
     for (const ws of [fromWs, toWs]) {
@@ -555,6 +559,7 @@ export function moveProject(
         rel,
       ]);
     }
+    linkOldResults(toWs, id, names);
   }
   for (const { area, files } of decided) {
     mkdirSync(path.join(toWs, "decisions", area), { recursive: true });

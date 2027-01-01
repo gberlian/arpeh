@@ -1,3 +1,4 @@
+import { deleteProject, moveProject } from "./workspace-admin.ts";
 import { expect, test } from "bun:test";
 import {
   realpathSync,
@@ -8,6 +9,9 @@ import {
   readFileSync,
   writeFileSync,
   symlinkSync,
+  lstatSync,
+  renameSync,
+  readdirSync,
 } from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
@@ -66,7 +70,23 @@ test("legacy workspace Results move once; project and branch renames preserve fi
     migrateResults(root, "team");
     const first = "results/the-shop/branches/price-list/index.tsx";
     expect(readFileSync(ws + "/" + first, "utf8")).toBe("Show prices");
-    expect(existsSync(old)).toBe(false);
+    expect(lstatSync(old).isSymbolicLink()).toBe(true);
+    // How other projects' feeds save: a temporary file beside the old path, then a rename over it.
+    const feed = (dir: string, text: string) => {
+      writeFileSync(dir + "/live.json.7", text);
+      renameSync(dir + "/live.json.7", dir + "/live.json");
+    };
+    feed(old, "project 1");
+    feed(old + "/branches/" + card, "branch 1");
+    expect(readFileSync(ws + "/results/the-shop/live.json", "utf8")).toBe(
+      "project 1",
+    );
+    expect(
+      readFileSync(
+        ws + "/results/the-shop/branches/price-list/live.json",
+        "utf8",
+      ),
+    ).toBe("branch 1");
     saveBoardTask(root, "team", { ...task, name: "Summer sales" });
     updateDeliveryProject(root, "team", id, { title: "Pop-up Shop" });
     const now = ws + "/results/pop-up-shop/branches/summer-sales/index.tsx";
@@ -75,6 +95,17 @@ test("legacy workspace Results move once; project and branch renames preserve fi
       false,
     );
     expect(readFileSync(now, "utf8")).toBe("Show prices");
+    feed(old, "project 2");
+    feed(old + "/branches/" + card, "branch 2");
+    expect(readFileSync(ws + "/results/pop-up-shop/live.json", "utf8")).toBe(
+      "project 2",
+    );
+    expect(
+      readFileSync(
+        ws + "/results/pop-up-shop/branches/summer-sales/live.json",
+        "utf8",
+      ),
+    ).toBe("branch 2");
     expect(readFileSync(ws + "/.apetown/other", "utf8")).toBe("unrelated");
     expect(readFileSync(ws + "/results/pop-up-shop/parts.json", "utf8")).toBe(
       "{}",
@@ -137,4 +168,41 @@ test("existing folders, duplicates, unsafe names and renames cannot claim anothe
         text: "No link",
       }),
     ).toThrow(/real directories/);
+  }));
+
+test("moving and deleting a project take its old-path links along and never lose its files", () =>
+  fixture((root, ws, id) => {
+    const into = path.join(root, "into"),
+      old = (dir: string) => dir + "/.apetown/results/" + id;
+    mkdirSync(into);
+    writeFileSync(into + "/GOALS.md", "# Into\n");
+    for (const dir of [ws, into])
+      mkdirSync(dir + "/.apetown/results", { recursive: true });
+    createDeliveryProject(root, "team", { id, title: "Site" });
+    const card = addBoardTask(root, "team", id, {
+      id: crypto.randomUUID(),
+      name: "Price list",
+      text: "Show prices",
+    }).id;
+    mkdirSync(ws + "/results/site/branches/price-list", { recursive: true });
+    writeFileSync(ws + "/results/site/branches/price-list/live.json", "1");
+    migrateResults(root, "team");
+    const live = (dir: string) => old(dir) + "/branches/" + card + "/live.json";
+    expect(readFileSync(live(ws), "utf8")).toBe("1");
+    moveProject(root, "team", id, "into");
+    expect(lstatSync(old(ws), { throwIfNoEntry: false })).toBeUndefined();
+    expect(readFileSync(live(into), "utf8")).toBe("1");
+    const said = deleteProject(root, "into", id, "Site");
+    expect(lstatSync(old(into), { throwIfNoEntry: false })).toBeUndefined();
+    const [bin] = readdirSync(root + "/.deleted-projects");
+    expect(said).toContain(bin!);
+    expect(
+      readFileSync(
+        root +
+          "/.deleted-projects/" +
+          bin +
+          "/result/branches/price-list/live.json",
+        "utf8",
+      ),
+    ).toBe("1");
   }));

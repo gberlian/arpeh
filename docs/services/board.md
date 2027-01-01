@@ -578,6 +578,10 @@ On startup the board moves old workspace Results out of `.apetown/results` and l
 
 ![[../../board/src/result-git.ts#trackedMove]]
 
+Programs of other projects may still save live data under `.apetown/results/<project ID>/branches/<branch ID>`. In a workspace that had that layout, those paths are links to the named folders. The board repoints them at startup and on every rename, and Git ignores them.
+
+![[../../board/src/result-links.ts#linkOldResults]]
+
 Existing branches keep their artifacts until reassigned. An artifact is an index.tsx in the project's Result folder, under `branches/<branch-name>`:
 
 ![[../../board/src/project-items.ts#branchPage]]
