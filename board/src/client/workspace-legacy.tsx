@@ -16437,6 +16437,9 @@ export async function mountWorkspaceLegacy({
       },
       true,
     );
+  /** Whether replies changed something in this branch; its page then links to them. */
+  const hasChanges = (task) =>
+    !!keptReplies.get(task.project + ":" + task.id)?.replies?.length;
   /** Draws the top of a branch again only when something it shows has changed. */
   function drawCheckTab(task) {
     void loadMerge(task);
@@ -16444,6 +16447,7 @@ export async function mountWorkspaceLegacy({
       checkSession = { boardTask: task.id, project: task.project };
     if (checkSession.editing || checkSession.checking) return;
     void readTest(task);
+    void loadReplies(task.project, task.id);
     const body = branchBody(task);
     // What this person may do can arrive after the first draw; the buttons that need it are drawn then, also in a menu or
     // window that is already open. Otherwise an open menu stays as it is and the next refresh draws what is new.
@@ -16469,6 +16473,7 @@ export async function mountWorkspaceLegacy({
         topic?.branch,
         branchMerge.get(mergeKey(task))?.now,
         rights,
+        hasChanges(task),
       ]);
     checkSession.rights = rights;
     if (checkSession.shown !== shown || !body.querySelector(".task-detail")) {
@@ -16878,6 +16883,17 @@ export async function mountWorkspaceLegacy({
                 Script and runs
               </button>
             )}
+            {hasChanges(task) ? (
+              <button
+                key="changed"
+                type="button"
+                class="branch-whole"
+                data-open-list="changed"
+                aria-haspopup="dialog"
+              >
+                What changed
+              </button>
+            ) : null}
           </p>
           {failure}
         </div>,

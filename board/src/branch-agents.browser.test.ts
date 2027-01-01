@@ -350,6 +350,29 @@ test("two branches of a project each have their own page, check, chat and worktr
     await merge("Merged into ");
     await shot("branch-merged");
 
+    // What a branch changed is one click away on its page, and a branch that changed nothing has no such link.
+    await page.locator('.branch-head [data-open-list="changed"]').click();
+    await page.waitForSelector("#list-window .change-row", { visible: true });
+    const changed = await page.$eval("#list-window", (e) => ({
+      title: e.querySelector("h2")!.textContent,
+      commits: [...e.querySelectorAll(".change-commit")].map(
+        (c) => c.textContent,
+      ),
+    }));
+    console.log("changes of the branch:", JSON.stringify(changed));
+    expect(changed.title).toBe("What changed · Door opens");
+    expect(changed.commits.length).toBeGreaterThan(0);
+    await shot("branch-changed");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#list-window", { hidden: true });
+    await choose(oven);
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".branch-head h2")?.textContent === "Oven heat",
+    );
+    await Bun.sleep(1000);
+    expect(await page.$('.branch-head [data-open-list="changed"]')).toBeNull();
+
     // Without room for both, the messages stand under the page and the message box stays in sight.
     for (const [name, width, height] of [
       ["narrow", 1000, 900],
