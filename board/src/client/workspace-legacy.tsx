@@ -1,6 +1,7 @@
 /** @jsxImportSource tradjs/client */
 // @ts-nocheck Not typed yet: parts move from here into typed modules one at a time.
 import { threadOf, messageName } from "../message-thread.ts";
+import { ProjectGlance } from "./project-glance";
 import { chooseTarget, showTarget } from "./branch-target";
 import { watchFileDiffs } from "./file-diffs";
 import { pageHistory, History } from "./page-history";
@@ -14968,6 +14969,17 @@ export async function mountWorkspaceLegacy({
         : current.isEqualNode(fresh)
     )
       return;
+    if (selector === ".project-glance") {
+      const folded = new Map(
+        [...current.querySelectorAll("[data-glance]")].map((el) => [
+          el.dataset.glance,
+          el.open,
+        ]),
+      );
+      for (const el of fresh.querySelectorAll("[data-glance]"))
+        if (folded.has(el.dataset.glance))
+          el.open = folded.get(el.dataset.glance);
+    }
     drawnParts.set(fresh, html);
     keepScroll(rpm, () => current.replaceWith(fresh));
   }
@@ -15148,6 +15160,26 @@ export async function mountWorkspaceLegacy({
     const listsOpen = workspaceView && agentMenuTrigger.open;
     if (listsOpen && project) void loadReplies("all");
     const records = listsOpen ? workspaceRecords(projects) : null;
+    const glance =
+      !access && !workspaceView && project
+        ? {
+            ray: RAY,
+            project: project.id,
+            work: workingChats(project).map((chat) => ({
+              title:
+                project.tasks?.find((c) => c.id === chat.topic?.card)?.name ||
+                chat.working.line ||
+                project.title,
+              href: turnLink(project.id, chat.working.turn, chat.topic?.card),
+            })),
+            needs: P?.decisionInbox
+              ? waitingDecisions(project).map((item) => ({
+                  id: item.id,
+                  title: item.decision.title || decisionAsks(item),
+                }))
+              : null,
+          }
+        : null;
     const signature = JSON.stringify([
       // Don't serialize other projects' check histories on every paint.
       workspaceView
@@ -15171,6 +15203,7 @@ export async function mountWorkspaceLegacy({
       P?.editEnabled,
       P?.results,
       workspaceView,
+      glance,
       records,
       historyState,
       workingChats(workspaceView ? null : project).map((chat) => chat.working),
@@ -15250,6 +15283,22 @@ export async function mountWorkspaceLegacy({
           </div>
           {access ? previewNode(preview, project) : null}
         </div>
+        {glance
+          ? ProjectGlance({
+              ...glance,
+              cards: (project.tasks || [])
+                .filter((c) => !c.archived)
+                .map((c) => ({
+                  id: c.id,
+                  name: c.name,
+                  text: c.text,
+                  part: c.part,
+                  lane: taskLane(c),
+                  target: c.target,
+                  page: c.page,
+                })),
+            })
+          : null}
         <details class="project-lists page-tools" open={!!access}>
           <summary>Branches &amp; tools</summary>
           {pageFacts(project)}
@@ -15282,6 +15331,7 @@ export async function mountWorkspaceLegacy({
       for (const selector of [
         ".delivery-heading",
         ".project-context",
+        ".project-glance",
         ".project-working",
         ".page-facts",
         ".project-changed",

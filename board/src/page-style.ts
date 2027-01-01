@@ -1,5 +1,16 @@
 import { NARROW } from "./reader-style.ts";
 export const PAGE_CSS = `
+.project-glance { margin:12px 0; font-size:calc(14px * var(--font-scale)); overflow-wrap:anywhere; }
+.glance-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); gap:10px; border-block:1px solid var(--rule); padding:10px 0; }
+.glance-summary b { display:block; }
+.project-glance a, .project-glance button { display:block; color:var(--soft); font:inherit; padding:3px 0; border:0; background:none; text-decoration:none; text-align:left; cursor:pointer; margin:0; }
+.project-glance a:hover, .project-glance button:hover { text-decoration:underline; color:var(--text); }
+.glance-summary :is(a,button) { max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.project-glance summary { cursor:pointer; padding:8px 0; font-weight:600; }
+.project-glance details details { margin-left:14px; border-top:1px solid var(--rule); }
+.project-glance [data-glance-card] { display:flex; flex-wrap:wrap; gap:4px 12px; padding:6px 0 6px 14px; justify-content:space-between; }
+.project-glance small { font-size:.9em; color:var(--soft); font-weight:400; }
+@media(max-width:520px){.glance-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.project-glance summary small{display:block}}
 /* A part with more than fits scrolls in place; at its end the page goes on. */
 .overview-part > h3 { display:flex; align-items:baseline; gap:6px; } .overview-part > h3 > .quiet { margin-inline-start:auto; }
 .overview-scroll { max-height:min(336px,42dvh); overflow-y:auto; overscroll-behavior:auto; }

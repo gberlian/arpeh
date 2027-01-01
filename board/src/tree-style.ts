@@ -25,6 +25,12 @@ export const TREE_CSS = `
 /* Without New workspace below it, the list ends above the arrow button, so no unread count is covered. */
 .tree-list:last-child { margin-bottom:44px; }
 .tree-list .mute { margin:10px; }
+.tree-list .tree-part { box-sizing:border-box; display:flex; align-items:center; gap:7px; width:calc(100% - 26px); margin:5px 0 0 26px; padding:7px; border:0; border-radius:6px; background:none; text-align:left; font:inherit; font-weight:600; color:var(--text); cursor:pointer; }
+.tree-part:hover { background:var(--hover); }
+.tree-part::before { content:""; flex:none; width:6px; height:6px; border:solid var(--mute); border-width:1.5px 1.5px 0 0; transform:rotate(45deg); }
+.tree-part[aria-expanded=true]::before { transform:rotate(135deg); }
+.tree-part > span:first-child { min-width:0; overflow-wrap:anywhere; }
+.tree-part small:not(.tree-unread) { display:block; color:var(--soft); font-weight:400; }
 .tree-row { display:flex; align-items:center; border-radius:6px; }
 .tree-level-2 { padding-left:16px; } .tree-level-3 { padding-left:36px; position:relative; }
 .tree-level-3::before { content:""; position:absolute; left:28px; top:0; bottom:0; border-left:1px solid var(--rule); }
@@ -38,7 +44,7 @@ export const TREE_CSS = `
 .tree-level-1 > a { color:var(--text); font-weight:600; } .tree-row.on > a { color:var(--text); }
 .tree-name { flex:1; min-width:0; overflow-wrap:anywhere; line-height:1.32; }
 .tree-row small { flex:none; color:var(--hot); } .tree-row .dot { flex:none; }
-.tree-row .tree-unread, #pick-btn[data-unread]::after { box-sizing:border-box; min-width:19px; padding:0 5px; border-radius:10px; background:var(--busy); color:var(--ink); font-size:max(11px,calc(11px * var(--font-scale))); font-weight:600; line-height:19px; text-align:center; }
+.tree-part .tree-unread, .tree-row .tree-unread, #pick-btn[data-unread]::after { box-sizing:border-box; min-width:19px; padding:0 5px; border-radius:10px; background:var(--busy); color:var(--ink); font-size:max(11px,calc(11px * var(--font-scale))); font-weight:600; line-height:19px; text-align:center; }
 .tree-row .tree-unread { margin-left:auto; } .tree-row.has-new .tree-name { color:var(--text); font-weight:600; }
 #pick-btn[data-unread]::after { content:attr(data-unread); display:none; margin-left:5px; vertical-align:middle; }
 .board-shell.tree-closed #pick-btn[data-unread]::after { display:inline-block; }

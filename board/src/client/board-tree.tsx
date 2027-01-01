@@ -15,7 +15,11 @@ export type Place = {
   /** The message that is open as a page of its own. */
   turn?: string;
 };
+import { groupRequirements, resultType } from "../project-page";
+const partKey = (key: string, part: string) =>
+  key + "/part:" + encodeURIComponent(part);
 type Row = {
+  counts?: string;
   key: string;
   level: number;
   label: string;
@@ -122,20 +126,50 @@ export function treeRows(
         showAll = !words || hit(name) || hit(project.title);
       const branches: Row[] = [];
       let failing = 0;
-      for (const card of project.cards) {
+      const grouped = project.cards.some((c) => c.part);
+      const visible = project.cards.filter((card) => {
         if (card.lane === "failing") failing++;
-        if (!showAll && !hit(card.name ?? "") && !hit(card.text)) continue;
-        const id = key + "/" + card.id;
-        branches.push({
-          key: id,
-          level: 3,
-          label: card.name || card.text,
-          full: card.text,
-          place: { ...place, card: card.id },
-          lane: card.lane,
-          working: card.working,
-          unread: fresh(id, card.unread),
-        });
+        return (
+          showAll ||
+          hit(card.name ?? "") ||
+          hit(card.text) ||
+          (grouped && hit(card.part || "Other branches"))
+        );
+      });
+      for (const group of groupRequirements(visible)) {
+        if (grouped) {
+          const id = partKey(key, group.part),
+            open = expanded(id);
+          branches.push({
+            key: id,
+            level: 3,
+            label: group.part,
+            place,
+            open,
+            counts:
+              `${group.passing} work · ${group.failing} fail` +
+              (group.unbuilt ? ` · ${group.unbuilt} unbuilt` : "") +
+              (group.unknown ? ` · ${group.unknown} unknown` : ""),
+            working: !open && group.cards.some((c) => c.working),
+            unread: open
+              ? 0
+              : sum(group.cards.map((c) => fresh(key + "/" + c.id, c.unread))),
+          });
+          if (!open) continue;
+        }
+        for (const card of group.cards) {
+          const id = key + "/" + card.id;
+          branches.push({
+            key: id,
+            level: 3,
+            label: card.name || card.text,
+            full: card.text + " · " + resultType(card.target),
+            place: { ...place, card: card.id },
+            lane: card.lane,
+            working: card.working,
+            unread: fresh(id, card.unread),
+          });
+        }
       }
       if (!showAll && !branches.length) continue;
       const own = fresh(key, project.unread),
@@ -258,14 +292,37 @@ export function mountTree(options: {
     }
     for (const { ray, projects } of list) {
       if (projects.length) set(ray);
-      for (const project of projects)
-        if (project.cards.length) set(ray + "/" + project.id);
+      for (const project of projects) {
+        const key = ray + "/" + project.id;
+        if (project.cards.length) set(key);
+        if (!close && project.cards.some((c) => c.part))
+          for (const group of groupRequirements(project.cards))
+            set(partKey(key, group.part));
+      }
     }
     save(folds, [...keys].join(" "));
     paint();
     host.querySelector<HTMLElement>(".tree-list")!.scrollTop = 0;
   }
   function rowNode(row: Row) {
+    if (row.counts)
+      return (
+        <button
+          key={row.key}
+          class="tree-part"
+          data-tree-toggle={row.key}
+          aria-expanded={String(row.open)}
+        >
+          <span>
+            {row.label}
+            <small>{row.counts}</small>
+          </span>
+          {newMark(row.unread)}
+          {row.working ? (
+            <span class="dot running" role="img" aria-label="Agent working" />
+          ) : null}
+        </button>
+      );
     return (
       <div
         key={row.key}
@@ -458,7 +515,15 @@ export function mountTree(options: {
     if (!at.ray) return paint();
     if (expand) {
       collapsed.delete(at.ray);
-      if (at.project) collapsed.delete(at.ray + "/" + at.project);
+      if (at.project) {
+        const key = at.ray + "/" + at.project;
+        collapsed.delete(key);
+        const card = list
+          .find((w) => w.ray === at.ray)
+          ?.projects.find((p) => p.id === at.project)
+          ?.cards.find((c) => c.id === at.card);
+        if (card) collapsed.delete(partKey(key, card.part || "Other branches"));
+      }
     }
     paint();
     // Scroll only this list. scrollIntoView can move the whole page or an outer frame.

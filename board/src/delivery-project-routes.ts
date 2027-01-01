@@ -1,3 +1,4 @@
+import { projectParts } from "./project-parts.ts";
 import { taskLane } from "./card-lane.ts";
 import {
   artifactShell,
@@ -156,6 +157,7 @@ export function projectListSignature(root: string, ray: string) {
       ...children(results).flatMap((id) => [
         path.join(results, id),
         path.join(results, id, "index.html"),
+        path.join(results, id, "parts.json"),
         path.join(results, id, "index.tsx"),
         path.join(results, id, "branches"),
         ...children(path.join(results, id, "branches")).flatMap((card) => [
@@ -486,6 +488,7 @@ export async function handleDeliveryProjects(
                   ray!,
                   project.id,
                 );
+                const parts = projectParts(root, ray!, project.id);
                 const artifacts = listArtifacts(root, ray!, project.id);
                 const files = repository
                   ? repositoryPreviews(
@@ -559,7 +562,12 @@ export async function handleDeliveryProjects(
                       !task.target || task.target === "artifact"
                         ? pages.get(task.id)
                         : undefined;
-                    return page ? { ...task, page } : task;
+                    const part = parts.get(task.id);
+                    return {
+                      ...task,
+                      ...(part ? { part } : {}),
+                      ...(page ? { page } : {}),
+                    };
                   }),
                   artifacts,
                 };

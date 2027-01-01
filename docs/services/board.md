@@ -522,6 +522,20 @@ The workspace agent also makes the owner's board edits itself: it creates a proj
 
 ![[../../board/src/workspace-chat.ts#scoreProjects]]
 
+## Project at a glance
+
+Below Objective and Purpose the project shows what works, what fails, what is in progress and what needs a decision. Open the branch count to see the parts of the product. Each part has separate counts for working, failing, not built and unknown. An interrupted check never counts as a failure or a pass. The result label distinguishes an artifact from a document or a service. “History only” means the branch has no custom artifact page.
+
+![[../../board/src/client/project-glance.tsx#ProjectGlance]]
+
+The workspace can group a project's branches in `.apetown/results/<project ID>/parts.json`: each heading maps to an array of full branch IDs. The first heading that names a branch wins. Unlisted branches stay visible under Other branches; archived branches stay out. Without a map the sidebar stays flat. Remove the map to undo grouping without touching checks, chats or results.
+
+![[../../board/src/project-parts.ts#projectParts]]
+
+![[../../board/src/project-page.ts#groupRequirements]]
+
+![[../../board/src/client/board-tree.tsx#treeRows]]
+
 ## Branches
 
 A branch is a requirement card with everything its agent needs: purpose, check, chat, worktree and a page of its own. The owner chooses **⋯ → Branch responsibility** to assign one document, artifact or service. The branch agent can make the same assignment when the owner requests it. Changing the assignment does not change the branch, its chat, its check or its worktree, and does not delete the previous result.
