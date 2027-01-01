@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import type { Page } from "puppeteer-core";
+import { askOnboarding } from "./onboard.ts";
 import { withTeam } from "./shared-chat-fixture.ts";
 
 const shots = path.resolve(
@@ -538,3 +539,126 @@ test("every answered decision can be answered again, keeps its earlier answers a
     expect(errors).toEqual([]);
   });
 }, 120_000);
+
+test("submitting an answer to one question or several keeps the page and updates its tile", async () => {
+  await withTeam(async ({ owner, project, board, browser, post, claude }) => {
+    const { add, saved } = store(board);
+    expect(
+      (
+        await post("/chats/" + project + "/model", {
+          model: claude,
+          effort: "high",
+        })
+      ).status,
+    ).toBe(200);
+    add("single", { question: "Pick one", options, allowNote: true, project });
+    add("several", { questions, project });
+    const page = await browser.newPage(),
+      errors: string[] = [];
+    page.setDefaultTimeout(15_000);
+    page.on("pageerror", (e) => errors.push(String(e)));
+    await page.setViewport({ width: 1440, height: 900 });
+    const entry = owner + "/board/p/team";
+    await page.goto(entry, { waitUntil: "load" });
+    for (const id of ["single", "several"]) {
+      const tile = `[data-overview-decision="${id}"]`;
+      await page.waitForSelector(tile, { visible: true });
+      await page.evaluate(() => {
+        (window as any).samePage = true;
+      });
+      await page.click(tile);
+      await page.waitForSelector("body.docked #card-decision-form", {
+        visible: true,
+      });
+      await page.click("#card-decision-form input[value=a]");
+      if (id === "several") await page.type("[name=note-q2]", "by hand");
+      await page.click(submit);
+      await until(id + " saved", () => saved(id));
+      await page.waitForFunction(
+        (s) =>
+          document.querySelector<HTMLElement>(s)?.dataset.state === "answered",
+        {},
+        tile,
+      );
+      const same = await page.evaluate(() => !!(window as any).samePage);
+      console.log(id, "same page:", same, page.url());
+      expect(same).toBe(true);
+      await page.waitForSelector("#panel", { hidden: true });
+      expect(page.url()).toBe(entry);
+    }
+    expect(errors).toEqual([]);
+  });
+}, 60_000);
+
+test("workspace setup opens its next questions in the same pane without a reload", async () => {
+  await withTeam(async ({ owner, board, browser }) => {
+    const team = path.dirname(board),
+      { saved } = store(board);
+    if (!existsSync(path.join(team, "GOALS.md")))
+      writeFileSync(path.join(team, "GOALS.md"), "# team\n");
+    const first = askOnboarding(team).id;
+    const page = await browser.newPage(),
+      errors: string[] = [];
+    page.setDefaultTimeout(15_000);
+    page.on("pageerror", (e) => errors.push(String(e)));
+    await page.setViewport({ width: 1440, height: 900 });
+    const entry = owner + "/board/p/team";
+    await page.goto(entry, { waitUntil: "load" });
+    const tile = `[data-overview-decision="${first}"]`;
+    await page.waitForSelector(tile, { visible: true });
+    await page.evaluate(() => {
+      (window as any).samePage = true;
+    });
+    await page.click(tile);
+    await page.waitForSelector("body.docked #card-decision-form", {
+      visible: true,
+    });
+    const title = () => text(page, "#panel .card-decision");
+    const fill = () =>
+      page.evaluate(() => {
+        for (const set of document.querySelectorAll(
+          "#card-decision-form fieldset",
+        )) {
+          // A question with choices gets its first choice; only the open ones get text.
+          const choice = set.querySelector<HTMLInputElement>(
+            'input[type=radio]:not([value=""])',
+          );
+          choice?.click();
+          const field = choice ? null : set.querySelector("textarea");
+          if (field) {
+            field.value = "Bread for the town";
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+        }
+      });
+    const before = await title();
+    await fill();
+    await page.click(submit);
+    await until("the first questions are saved", () => saved(first));
+    await page.waitForFunction(
+      (old) => {
+        const now = document.querySelector("#panel .card-decision");
+        return (
+          !!now?.querySelector("#card-decision-form") && now.textContent !== old
+        );
+      },
+      {},
+      before,
+    );
+    console.log("next questions:", (await title()).slice(0, 120));
+    expect(await page.evaluate(() => !!(window as any).samePage)).toBe(true);
+    await page.screenshot({ path: path.join(shots, "setup-next.png") });
+    await fill();
+    await page.click(submit);
+    await page.waitForSelector("#panel", { hidden: true });
+    await page.waitForFunction(
+      () =>
+        document.querySelectorAll(
+          "[data-overview-decision][data-state=answered]",
+        ).length === 2,
+    );
+    expect(await page.evaluate(() => !!(window as any).samePage)).toBe(true);
+    expect(page.url()).toBe(entry);
+    expect(errors).toEqual([]);
+  });
+}, 60_000);

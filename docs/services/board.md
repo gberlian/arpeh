@@ -1779,6 +1779,8 @@ The owner saves the key in Settings › Models › Dictation. It is kept in `spe
 
 A decision linked in chat opens over that chat. The linked workspace controls access, receives the answer and keeps the questionnaire draft. Links to other boards use normal browser navigation.
 
+Submitting an answer, to one question or several, keeps the page: the decision closes and its tile shows the answer. Workspace setup opens its next questions in the same pane. An answer that could not be saved stays open with the reason.
+
 ![[../../board/src/session-chat-render.ts#boardDecision]]
 
 One limit covers the text of a whole answer, on the board, on a shared link and on the server. Text over it stays in the field and holds the button.

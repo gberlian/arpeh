@@ -2758,16 +2758,10 @@ export async function mountWorkspaceLegacy({
               "). Your text is still here; try again.",
         );
       if (form.dataset.questionnaire) clearQuestionnaireDraft(ray, c.decision);
-      if (form.dataset.questionnaire && !change && !c.fromChat) {
-        const decision = encodeURIComponent(result.next || c.decision);
-        location.href =
-          VIEW === "decisions" && ray === RAY
-            ? placeHref("decisions") + "&decision=" + decision
-            : "/board/p/" + encodeURIComponent(ray) + "?decision=" + decision;
-        return;
-      }
       c.decisionItem.answer = result.answer;
       c.decisionItem.state = "answered";
+      // A first answer comes back without an error only once it is applied too.
+      if (!change) c.decisionItem.applicationPending = false;
       const inboxItem =
         ray === RAY && P?.decisionInbox?.find((x) => x.id === c.decision);
       if (inboxItem) Object.assign(inboxItem, c.decisionItem);
@@ -2778,8 +2772,11 @@ export async function mountWorkspaceLegacy({
       document.dispatchEvent(new Event("decision-answered"));
       // Owner 1 Dec "pressed submit and now what, modal didn't even close": the window closes and the chat shows the
       // answer waiting for the session's next turn. A changed answer stays open, showing the new one and the earlier ones.
-      if (!change && (panelCard?.c === c || (r && panelCard?.id === r.id)))
-        closePanel();
+      // Owner 1 Jan: an answer never reloads the page. Workspace setup opens its next questions in the same window.
+      if (!change && (panelCard?.c === c || (r && panelCard?.id === r.id))) {
+        if (result.next && !c.fromChat) void openDecision(ray, result.next);
+        else closePanel();
+      }
       if (typeof chatStatus !== "undefined" && chatStatus)
         chatStatus.textContent = dismissed
           ? "Dismissed"
