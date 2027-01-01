@@ -8485,27 +8485,40 @@ export async function mountWorkspaceLegacy({
   const agentActions = document.getElementById("agent-menu");
   // On the workspace the existing header ellipsis expands the actions in
   // the page, instead of adding a second menu alongside the commit log.
-  function syncWorkspaceMenu() {
-    if (
-      !agentMenuTrigger ||
-      workspaceView === agentMenuTrigger.classList.contains("workspace-lists")
-    )
-      return;
-    rowMenu.close(agentMenuTrigger);
-    agentMenuTrigger.classList.toggle("row-menu", !workspaceView);
-    agentMenuTrigger.classList.toggle("workspace-lists", workspaceView);
-    agentMenuTrigger.classList.toggle("page-tools", workspaceView);
+  function syncPageMenu() {
+    if (!agentMenuTrigger || access || TASK_BOARD) return;
+    const projectPage = !workspaceView && !selectedCard && !selectedItem;
+    const controls = workspaceView
+      ? "workspace-contents"
+      : projectPage
+        ? "project-contents"
+        : "";
     const summary = agentMenuTrigger.querySelector("summary");
+    if ((summary.getAttribute("aria-controls") || "") === controls) return;
+    rowMenu.close(agentMenuTrigger);
+    agentMenuTrigger.classList.toggle("row-menu", !controls);
+    agentMenuTrigger.classList.toggle("workspace-lists", workspaceView);
+    agentMenuTrigger.classList.toggle("project-lists", projectPage);
+    agentMenuTrigger.classList.toggle("page-tools", !!controls);
     summary.title = workspaceView
       ? "Decisions, documents, projects and repository"
-      : "Agent options";
+      : projectPage
+        ? "Branches, repository and project actions"
+        : "Agent options";
     summary.setAttribute("aria-label", summary.title);
-    if (workspaceView)
-      summary.setAttribute("aria-controls", "workspace-contents");
+    if (controls) summary.setAttribute("aria-controls", controls);
     else {
       summary.removeAttribute("aria-controls");
       agentMenuTrigger.append(agentActions);
     }
+  }
+  function showProjectActions() {
+    const contents = rpm.querySelector("#project-contents");
+    if (!contents || access) return;
+    const onProject = agentMenuTrigger.classList.contains("project-lists");
+    contents.hidden = !onProject || !agentMenuTrigger.open;
+    if (onProject && agentActions.parentNode !== contents)
+      contents.prepend(agentActions);
   }
   const composerStates = new Map();
   // Owner 10 Dec: the message box is as tall as its text, also when the text is put back after switching project or chat.
@@ -9767,7 +9780,9 @@ export async function mountWorkspaceLegacy({
         ONE_CHAT && !activeChat && !branchOpen(),
       );
       agentMenuTrigger.hidden =
-        !workspaceView && !activeChatData && !paneFits("skills");
+        !agentMenuTrigger.classList.contains("page-tools") &&
+        !activeChatData &&
+        !paneFits("skills");
     }
     resetProjectChat.hidden = !activeChatData?.projectId || !P?.editEnabled;
     resetProjectChat.disabled = !!(
@@ -9925,7 +9940,8 @@ export async function mountWorkspaceLegacy({
     const kept = id && !access ? held(thisChatUrl(id)) : null;
     activeChatData = kept ? withSentMessage(kept, id) : null;
     drawAgentState(activeChatData);
-    if (!TASK_BOARD && !workspaceView) rowMenu.close(agentMenuTrigger);
+    if (!TASK_BOARD && agentMenuTrigger.classList.contains("row-menu"))
+      rowMenu.close(agentMenuTrigger);
     chatSignature = "";
     parallelRequest++;
     chatPicker.value = id;
@@ -11223,7 +11239,8 @@ export async function mountWorkspaceLegacy({
   }
   // Display only: never replace the shared chat, its busy turn, or its navigation targets.
   phoneLayout.addEventListener("change", () => {
-    if (!workspaceView) rowMenu.close(agentMenuTrigger);
+    if (agentMenuTrigger?.classList.contains("row-menu"))
+      rowMenu.close(agentMenuTrigger);
     if (!TASK_BOARD && activeChatData) drawParallelChat(activeChatData);
   });
   function chatAudience(data) {
@@ -11626,6 +11643,9 @@ export async function mountWorkspaceLegacy({
                 {item.count + " more"}
               </span>
             );
+          const branch =
+            item.result && /^branches\/([^/]+)\/index\.tsx$/.exec(item.name);
+          const resultName = branch && producedTask(branch[1])?.name;
           const kind =
             item.kind === "decision"
               ? item.answered
@@ -11693,7 +11713,7 @@ export async function mountWorkspaceLegacy({
                       ]
                         .filter(Boolean)
                         .join(" · ")
-                    : item.name)}
+                    : resultName || item.name)}
               {item.kind === "message" ? (
                 <span
                   data-sent-status=""
@@ -12732,7 +12752,8 @@ export async function mountWorkspaceLegacy({
       };
   }
   contextButton.onclick = async () => {
-    if (!TASK_BOARD && !workspaceView) rowMenu.close(agentMenuTrigger);
+    if (!TASK_BOARD && agentMenuTrigger.classList.contains("row-menu"))
+      rowMenu.close(agentMenuTrigger);
     let id;
     try {
       id = await contextChatId();
@@ -12900,7 +12921,8 @@ export async function mountWorkspaceLegacy({
     const id = activeChat,
       state = composerState(id);
     if (!id || !activeChatData?.projectId || resetProjectChat.disabled) return;
-    if (!TASK_BOARD && !workspaceView) rowMenu.close(agentMenuTrigger);
+    if (!TASK_BOARD && agentMenuTrigger.classList.contains("row-menu"))
+      rowMenu.close(agentMenuTrigger);
     if (
       !confirm(
         "Reset this conversation? The project expectations and delivered artifacts stay.",
@@ -13508,8 +13530,8 @@ export async function mountWorkspaceLegacy({
       deliveryDialog.close();
       renderDeliveryBoard();
       void loadParallelChats();
-      const tools = rpm.querySelector(".project-lists");
-      if (tools) tools.open = true;
+      agentMenuTrigger.open = true;
+      showProjectActions();
       rpm.querySelector(".task-add textarea")?.focus();
     } catch (error) {
       output.textContent = error.message;
@@ -15052,6 +15074,14 @@ export async function mountWorkspaceLegacy({
     });
   }
   agentMenuTrigger?.addEventListener("toggle", () => {
+    if (agentMenuTrigger.classList.contains("project-lists")) {
+      showProjectActions();
+      if (agentMenuTrigger.open)
+        rpm
+          .querySelector("#project-contents")
+          ?.scrollIntoView({ block: "start" });
+      return;
+    }
     if (!workspaceView) return;
     renderDeliveryBoard();
     if (agentMenuTrigger.open)
@@ -15156,7 +15186,7 @@ export async function mountWorkspaceLegacy({
     );
     if (project && !workspaceView) void loadReplies(project.id);
     keepNeeds();
-    syncWorkspaceMenu();
+    syncPageMenu();
     const listsOpen = workspaceView && agentMenuTrigger.open;
     if (listsOpen && project) void loadReplies("all");
     const records = listsOpen ? workspaceRecords(projects) : null;
@@ -15299,12 +15329,11 @@ export async function mountWorkspaceLegacy({
                 })),
             })
           : null}
-        <details class="project-lists page-tools" open={!!access}>
-          <summary>Branches &amp; tools</summary>
+        <div id="project-contents" hidden={!access}>
           {pageFacts(project)}
           {workingNode(project)}
           <div class="project-work">{projectTasksNodes(project)}</div>
-        </details>
+        </div>
         {access ? null : changedNode(project, historyState)}
       </article>
     ) : data ? (
@@ -15354,6 +15383,7 @@ export async function mountWorkspaceLegacy({
       )
         update(".delivery-preview");
     } else rpm.replaceChildren(...next.childNodes);
+    showProjectActions();
     // Empty boxes already have the single-line height in CSS. Reading
     // scrollHeight here forces layout of the entire newly mounted project.
     const input = rpm.querySelector(".task-add textarea");
@@ -15714,9 +15744,11 @@ export async function mountWorkspaceLegacy({
     if (workspaceView && next.ray !== RAY) rowMenu.close(agentMenuTrigger);
     if (next.ray !== RAY) changeWorkspace(next.ray);
     workspaceView = !next.project;
-    syncWorkspaceMenu();
     selectedCard = next.project ? next.card || "" : "";
     selectedItem = next.project ? next.item || "" : "";
+    if (!workspaceView && selectedProject !== next.project)
+      rowMenu.close(agentMenuTrigger);
+    syncPageMenu();
     if (next.project) {
       selectedProject = next.project;
       try {
@@ -18738,7 +18770,7 @@ export async function mountWorkspaceLegacy({
       task = openTask();
     detailTabs.hidden = !!deliveryData && !project && !workspaceView;
     sidebarProjectHeading.hidden = false;
-    syncWorkspaceMenu();
+    syncPageMenu();
     const title = document.getElementById("sidebar-project-title"),
       cardTitle = document.getElementById("sidebar-card-title");
     title.textContent = workspaceView ? "" : project?.title || "";
@@ -18770,7 +18802,7 @@ export async function mountWorkspaceLegacy({
       !project || !workspaceView || !P?.editEnabled || !listFits("decisions");
     newNote.hidden = newDecision.hidden;
     agentMenuTrigger.hidden =
-      !workspaceView &&
+      !agentMenuTrigger.classList.contains("page-tools") &&
       !activeChatData &&
       openSkills.hidden &&
       newDecision.hidden;

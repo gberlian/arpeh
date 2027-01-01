@@ -124,8 +124,20 @@ test("one column on desktop and phone, workspace log and project log never mixed
         expect(view.text).not.toMatch(
           /Decisions|Documents|Projects|New branch|does not work/,
         );
-        expect(view.text).not.toMatch(/Workspace tools|\bLists\b/);
+        expect(view.text).not.toMatch(
+          /Workspace tools|Branches & tools|\bLists\b/,
+        );
         if (ws) expect(await p.$(".ws-board summary")).toBeNull();
+        else {
+          const menu = "#agent-menu-trigger.project-lists > summary";
+          expect(await p.$eval(menu, (e) => e.textContent)).toBe("⋯");
+          await p.click(menu);
+          await p.waitForSelector("#project-contents .page-facts", {
+            visible: true,
+          });
+          await p.click(menu);
+          await p.waitForSelector("#project-contents", { hidden: true });
+        }
         const stamp = await p.$eval(".commit-time", (e) => [
           e.textContent,
           e.getAttribute("title"),
