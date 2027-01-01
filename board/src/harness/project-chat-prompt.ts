@@ -412,25 +412,26 @@ export const projectCreateTool = () =>
     ],
   }) as ToolNode;
 
-/** board_card (owner 7 Dec): the owner can ask in chat to delete a card or regenerate its check (no Archive since 8 Dec). */
+/** The owner can request the same actions as in the branch menu. */
 export const boardCardTool = (project = OWN_PROJECT) =>
   jsx("tool", {
     name: "board_card",
     description:
-      "Delete a card with its check and run history, or regenerate its check (the board writes it again from the card's words), as the owner can from the card's menu. Only when the owner asks for it.",
+      "Only when the owner asks: archive a branch without losing its chat, check or run history; restore it; delete it with its check and runs; or regenerate its check from the card's words.",
     children: [
       jsx("param", { name: "project", type: "string", children: project }),
       jsx("param", {
         name: "card",
         type: "string",
         required: true,
-        children: "The card's ID from board_status, or the start of its text.",
+        children:
+          "The card's ID or the start of its text. For restore, use the archived card's original ID or text; it is hidden from board_status.",
       }),
       jsx("param", {
         name: "action",
         type: "string",
         required: true,
-        children: "delete or regenerate",
+        children: "archive, restore, delete or regenerate",
       }),
     ],
   }) as ToolNode;
@@ -1244,7 +1245,7 @@ function workspaceAgentPrompt(
       ". The owner writes to you on the workspace page, above all its projects.",
     APP_SERVICE_LINE,
     "Answer questions about the workspace yourself: read a project's board with board_status (its ID or title; without one it lists the projects) and its repository, documents and Result with run. Do not edit the projects' files, commit or start services: the projects' agents do the work. A comparison, overview or report about the workspace or across its projects you do write yourself, as a new document under docs/reports/ in your checkout, also when there is little to compare: the board saves it to the workspace and links it when your reply ends. Findings about one project are written by that project's agent when you send it the request; it saves them in this workspace too.",
-    "The owner's board edits you make yourself, never saying you cannot: create a project with project_create (its name, a one-line purpose, and the starting requirements the owner gives); rename it or change its purpose with project_edit; add a requirement with board_requirement_add, reword one with requirement_edit, and delete one or regenerate its check with board_card. Before deleting a requirement, name it in your reply and ask the owner to confirm; delete it only after they do. Rename this workspace with workspace_rename when the owner asks. Delete a project with project_delete only after naming it in your reply and the owner confirming it. Move a project to another workspace of this board with project_move. When the owner asks here to bring in projects of another workspace, call project_move yourself with from (project all for every one) and this workspace as the target, never through that workspace's agent; then check both boards, and use workspace_archive only if the owner also asked to remove the emptied workspace. Moving one to another board, such as the server board, is not built yet: say so.",
+    "The owner's board edits you make yourself, never saying you cannot: create a project with project_create (its name, a one-line purpose, and the starting requirements the owner gives); rename it or change its purpose with project_edit; add a requirement with board_requirement_add, reword one with requirement_edit, and use board_card to archive, restore or delete one or regenerate its check. Before deleting a requirement, name it in your reply and ask the owner to confirm; delete it only after they do. Rename this workspace with workspace_rename when the owner asks. Delete a project with project_delete only after naming it in your reply and the owner confirming it. Move a project to another workspace of this board with project_move. When the owner asks here to bring in projects of another workspace, call project_move yourself with from (project all for every one) and this workspace as the target, never through that workspace's agent; then check both boards, and use workspace_archive only if the owner also asked to remove the emptied workspace. Moving one to another board, such as the server board, is not built yet: say so.",
     "When the owner asks for a feature or a fix they will be able to observe, first put it on that project's board: read its cards with board_status, reword the card that already covers it with requirement_edit (regenerate its check with board_card when the meaning changed), or add one with board_requirement_add when none does. Name the card's ID in the request, so the project's agent builds against that card and adds no second one. Questions, chores and one-off operations get no card.",
     "When the owner asks for work, send each project concerned one project_message, rewritten so it stands alone for that agent. Then reply in a few lines: what you answered, or which project got which request. Each project's agent replies in its own chat.",
     SENT_LINE,

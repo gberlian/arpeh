@@ -449,6 +449,20 @@ test("a project's agent corrects the words of its own requirement and of no othe
         (await edit({ project, card: foreign.id, text: "The shop is closed" }))
           .isError,
       ).toBe(true);
+    const act = (action: string, card = own.id, project = site!.id) =>
+      run({
+        id: randomUUID(),
+        name: "board_card",
+        args: { action, card, project },
+      });
+    const before = boardTask(root, ray, site!.id, own.id);
+    expect((await act("archive", foreign.id, shop!.id)).isError).toBe(true);
+    expect((await act("unknown")).isError).toBe(true);
+    expect((await act("archive")).content).toContain("Archived card " + own.id);
+    expect(boardTasks(root, ray, site!.id)).toEqual([]);
+    expect((await act("archive")).isError).toBe(true);
+    expect((await act("restore")).content).toContain("Restored card " + own.id);
+    expect(boardTask(root, ray, site!.id, own.id)).toEqual(before);
     expect(boardTask(root, ray, shop!.id, foreign.id).text).toBe(
       "The shop opens",
     );

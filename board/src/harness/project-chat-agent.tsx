@@ -453,12 +453,6 @@ export function projectChatTools(
       const proves =
         typeof call.args.proves === "string" ? call.args.proves : "";
       try {
-        // The board has no Archive since 8 Dec: the agent deletes or regenerates.
-        if (
-          call.name === "board_card" &&
-          !["delete", "regenerate"].includes(String(call.args.action ?? ""))
-        )
-          return { content: "Choose delete or regenerate.", isError: true };
         if (call.name === "board_card")
           return {
             content: await boardCardAction(
