@@ -636,7 +636,7 @@ export function personalAgentPrompt(all: any) {
         ),
         param(
           "text",
-          "The request in their wording, so that it stands alone. Nothing they did not say.",
+          "When the request stands alone, copy it verbatim in both text and words, without surrounding discussion. Otherwise use their wording to make it stand alone. Nothing they did not say.",
           true,
         ),
         param(
