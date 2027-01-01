@@ -332,6 +332,18 @@ test("a card's line under its title: a test count when it passed, the telling li
     "banners and passing test lines never show",
   );
   assert.equal(
+    checkLine(
+      "Ann signs in: true\nProjects: 390 |   throw x\n      ^\nerror: model declined\n      at <anonymous> (/repo/a.ts:391:17)\n]\n}",
+      true,
+    ),
+    "Ann signs in: true",
+    "a trace or a lone bracket after the result is not the result",
+  );
+  assert.equal(
+    checkLine("at the address of one: Ann signs in", true),
+    "at the address of one: Ann signs in",
+  );
+  assert.equal(
     taskResult({
       script: "x",
       verdict: { exit: 0, output: "PASS: landing page served" },

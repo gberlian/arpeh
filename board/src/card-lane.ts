@@ -120,7 +120,18 @@ export function checkLine(
       if (count && +count > 0) return tests(+count);
     }
     // A check that prints its own result ("arpeh.xyz serves the landing page"): the last line it printed is that result.
-    const said = lines.filter((line) => !noise.test(line)).at(-1) ?? "";
+    // A logged exception (its quoted source, message and stack) or a lone bracket at the end of a printout is not a result.
+    const trace =
+      /^(at (<|async |\S+ \(|\/)|(.*: )?\d+ \||[\^~\s]+$|[[\](){},;]+$)/;
+    const said =
+      lines
+        .filter(
+          (line, i) =>
+            !noise.test(line) &&
+            !trace.test(line) &&
+            !(/^\w*error:/i.test(line) && /^at /.test(lines[i + 1] ?? "")),
+        )
+        .at(-1) ?? "";
     return said.length > 160 ? said.slice(0, 159) + "…" : said;
   }
   // Source lines a failed test quotes ("14 | function run(…)", the "^" under them) are context, never the error.
