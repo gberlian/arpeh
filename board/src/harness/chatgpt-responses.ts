@@ -19,6 +19,7 @@ import {
 } from "./chatgpt-account.ts";
 import { responsesEffort, responsesEfforts } from "./provider.ts";
 import { RefusedRequest } from "./model-fetch.ts";
+import type { ModelProgress } from "./claude-code.ts";
 
 const endpoint = OPENAI_RESOURCE + "/responses";
 const namespace = "apetown";
@@ -211,11 +212,30 @@ function refusal(error: any, status?: number) {
 async function completedResponse(
   response: Response,
   progress: () => void,
+  onProgress?: (p: ModelProgress) => void,
 ): Promise<Completed> {
   if (!response.body) throw new TruncatedStream();
   const reader = response.body.getReader(),
     decoder = new TextDecoder();
-  let buffer = "";
+  let buffer = "",
+    text = "",
+    chars = 0,
+    thought = 0;
+  // Owner 10 Dec: the chat shows that the model is alive. Thinking counts only when ChatGPT sends it as text.
+  function count(type: string | undefined, delta: unknown) {
+    if (!onProgress || typeof delta !== "string" || !delta) return;
+    if (/^response[.]reasoning(_summary)?_text[.]delta$/.test(type ?? ""))
+      thought += delta.length;
+    else if (type === "response.output_text.delta") {
+      text += delta;
+      chars += delta.length;
+    } else if (type === "response.function_call_arguments.delta")
+      chars += delta.length;
+    else return;
+    try {
+      onProgress({ thinkingTokens: Math.ceil(thought / 4), chars, text });
+    } catch {}
+  }
   function event(frame: string): Completed | undefined {
     const data = frame
       .split(/\r?\n/)
@@ -223,7 +243,12 @@ async function completedResponse(
       .map((line) => line.slice(5).trimStart())
       .join("\n");
     if (!data || data === "[DONE]") return;
-    const payload = JSON.parse(data) as { type?: string; response?: Completed };
+    const payload = JSON.parse(data) as {
+      type?: string;
+      response?: Completed;
+      delta?: unknown;
+    };
+    count(payload.type, payload.delta);
     if (
       payload.type === "response.completed" &&
       payload.response &&
@@ -308,6 +333,7 @@ export function createChatGPTPlanCall(
     waits = RETRY_WAITS,
   } = {},
   onRequest?: (body: JsonObject) => void,
+  onProgress?: (p: ModelProgress) => void,
 ) {
   return async (
     prompt: JsxAiNode,
@@ -393,7 +419,7 @@ export function createChatGPTPlanCall(
                 )
               : refusal(refused?.error ?? refused, response.status);
           }
-          raw = await completedResponse(response, progress);
+          raw = await completedResponse(response, progress, onProgress);
           signal.throwIfAborted();
           break;
         } catch (error) {

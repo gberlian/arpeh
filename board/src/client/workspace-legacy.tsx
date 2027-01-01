@@ -10525,13 +10525,6 @@ export async function mountWorkspaceLegacy({
         );
       for (const e of starts) {
         const end = ends.get(e.id);
-        if (
-          launch &&
-          e.name === "interactive" &&
-          e.terminalAction === "read" &&
-          !end?.failed
-        )
-          continue;
         const index = e.step ?? 0,
           list = steps.get(index) || [];
         list.push({

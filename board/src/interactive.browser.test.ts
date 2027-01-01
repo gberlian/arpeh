@@ -98,6 +98,19 @@ test("owner follows interactive output, takes over and cancels inline in chat", 
             s,
           );
         await shows("Wrong account");
+        // Every tool call keeps its row, a status poll too; only the starting one has the terminal.
+        expect(
+          await tab.$$eval("#parallel-log .tstep", (steps) =>
+            steps.map((step) => [
+              step.querySelectorAll(".trow").length,
+              step.querySelectorAll("[data-terminal]").length,
+            ]),
+          ),
+        ).toEqual([
+          [1, 1],
+          [1, 0],
+          [1, 0],
+        ]);
         await click("Take over");
         await shows("Send line");
         await tab.type("[data-terminal] input", "yes");

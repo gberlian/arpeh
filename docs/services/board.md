@@ -1844,6 +1844,14 @@ Opening a running command shows its elapsed time, time limit and last 400 lines 
 
 ![[../../board/src/harness/turn-progress.ts#LiveOutput]]
 
+Between steps the line above the message box shows how long the model has been thinking and the tokens it has produced so far, as plain text (owner, 10 December 2026). Written text and tool requests count as one token per four characters. Claude also reports an estimate of its thinking. ChatGPT's thinking counts only when it is sent as text.
+
+![[../../board/src/harness/claude-code.ts#readOutput]]
+
+![[../../board/src/harness/chatgpt-responses.ts#completedResponse]]
+
+![[../../board/src/harness/project-chats.ts#chatThinking]]
+
 ![[../../board/src/harness/project-chats.ts#saveProgress]]
 
 ![[../../board/src/client/live-command.ts#watchCommand]]
@@ -2082,7 +2090,7 @@ It then leaves the service manager's list, and removes that program's folder onl
 
 ## Interactive scripts
 
-In a direct owner chat, the terminal appears under the starting interactive call. Status polls share that view. Sign in privately there, never in a chat message. On exit only the status remains while the turn runs. **Take over** blocks agent input. Verify the script and site before using the displayed URL in your browser or sending an OTP. **Return to agent** clears the visible output. **Cancel script** interrupts the process. Sessions stop after ten minutes or when the turn ends.
+In a direct owner chat, the terminal appears under the starting interactive call. A status poll keeps its own row in the step tree, without a second terminal. Sign in privately there, never in a chat message. On exit only the status remains while the turn runs. **Take over** blocks agent input. Verify the script and site before using the displayed URL in your browser or sending an OTP. **Return to agent** clears the visible output. **Cancel script** interrupts the process. Sessions stop after ten minutes or when the turn ends.
 
 Only line-oriented scripts are supported, not full-screen terminal apps or externally started shells. The board records the public command, ordinary agent inputs and recognized status phrases, not private input or the raw stream. This does not prevent a script itself from saving what it receives. Only run trusted scripts. Processes sharing the board's OS account are not sandboxed.
 

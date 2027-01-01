@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { runAgent } from "jsx-ai";
 import { jsx } from "jsx-ai/jsx-runtime";
 import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
+import type { ModelProgress } from "./claude-code.ts";
 import { scheduleTools } from "./project-chat-agent.tsx";
 import { projectChatRequest } from "./project-chat-prompt.ts";
 
@@ -445,4 +446,43 @@ test("truncated stream recovery also goes on when ChatGPT itself breaks the answ
   expect(new Set(bodies.slice(1)).size).toBe(1);
   expect(ran).toEqual(["call-a"]);
   expect(result.steps.at(-1)?.response.text).toBe("Both files read.");
+});
+
+test("while ChatGPT answers, the text and tool requests it streams raise the count in the chat", async () => {
+  const seen: ModelProgress[] = [];
+  const call = createChatGPTPlanCall(
+    {
+      credential,
+      fetcher: (async () =>
+        new Response(
+          [
+            { type: "response.created" },
+            {
+              type: "response.reasoning_summary_text.delta",
+              delta: "12345678",
+            },
+            { type: "response.output_text.delta", delta: "Both files " },
+            { type: "response.output_text.delta", delta: "read." },
+            { type: "response.function_call_arguments.delta", delta: "{}" },
+            {
+              type: "response.completed",
+              response: { status: "completed", output: answer },
+            },
+          ]
+            .map(frame)
+            .join(""),
+        )) as unknown as typeof fetch,
+    },
+    undefined,
+    (p) => seen.push(p),
+  );
+  expect((await call(request(), { model: "gpt-plan-test" })).text).toBe(
+    "Both files read.",
+  );
+  expect(seen).toEqual([
+    { thinkingTokens: 2, chars: 0, text: "" },
+    { thinkingTokens: 2, chars: 11, text: "Both files " },
+    { thinkingTokens: 2, chars: 16, text: "Both files read." },
+    { thinkingTokens: 2, chars: 18, text: "Both files read." },
+  ]);
 });

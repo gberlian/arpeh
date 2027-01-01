@@ -220,6 +220,7 @@ function responses(
   prompt: JsxAiNode,
   options: CallOptions,
   onRequest?: (body: object) => void,
+  onProgress?: (p: ModelProgress) => void,
 ) {
   const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await stay(input, init);
@@ -239,6 +240,7 @@ function responses(
       url: target.url + "/v1/responses",
     },
     onRequest,
+    onProgress,
   )(prompt, { ...options, model: model.id });
 }
 
@@ -253,7 +255,7 @@ async function request(
   try {
     return isClaude(model.id)
       ? await messages(target, model, prompt, options, onProgress)
-      : await responses(target, model, prompt, options, onRequest);
+      : await responses(target, model, prompt, options, onRequest, onProgress);
   } catch (error) {
     options.signal?.throwIfAborted();
     throw explain(error, target);

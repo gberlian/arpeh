@@ -53,7 +53,7 @@ import {
 } from "jsx-ai";
 import { readConfig, usesClaudeCode, type HarnessConfig } from "./provider.ts";
 import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
-import { callClaudeCode } from "./claude-code.ts";
+import { callClaudeCode, type ModelProgress } from "./claude-code.ts";
 import { withFacts } from "./opening-blocks.ts";
 import {
   openCardTopic,
@@ -1483,6 +1483,12 @@ if (import.meta.main) {
         promptTokens = 0;
       // Owner 7 Dec: a running command shows its last output lines in the turn while it runs.
       const liveOutput = new LiveOutput(live);
+      const noteModel = (p: ModelProgress) =>
+        liveOutput.note("model", {
+          tail: p.text.slice(-6000),
+          thinking: p.thinkingTokens,
+          chars: p.chars,
+        });
       const checkedModels = new Set<string>();
       const executeWithContext = async (call: CanonicalToolCall) => {
         if (typeof call.args.invalid_arguments === "string")
@@ -1746,12 +1752,7 @@ if (import.meta.main) {
                         profile.id,
                         prompt,
                         o,
-                        (p) =>
-                          liveOutput.note("model", {
-                            tail: p.text.slice(-6000),
-                            thinking: p.thinkingTokens,
-                            chars: p.chars,
-                          }),
+                        noteModel,
                         captureRequest,
                       );
                     if (want.provider === "codex")
@@ -1762,6 +1763,7 @@ if (import.meta.main) {
                           ...(patient ? {} : { waits: [2_000] }),
                         },
                         captureRequest,
+                        noteModel,
                       )(prompt, o);
                     if (profile.auth === "apikey" || profile.id === "relay")
                       return callLLM(prompt, o);
@@ -1769,17 +1771,7 @@ if (import.meta.main) {
                     if (want.provider === "claude") {
                       process.env.APETOWN_CLAUDE_SUBSCRIPTION = profile.id;
                       if (usesClaudeCode(want))
-                        return callClaudeCode(
-                          prompt,
-                          o,
-                          (p) =>
-                            liveOutput.note("model", {
-                              tail: p.text.slice(-6000),
-                              thinking: p.thinkingTokens,
-                              chars: p.chars,
-                            }),
-                          profile.id,
-                        );
+                        return callClaudeCode(prompt, o, noteModel, profile.id);
                     }
                     return callLLM(prompt, o);
                   },
