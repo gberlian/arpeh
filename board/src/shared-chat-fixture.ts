@@ -146,8 +146,8 @@ export async function withTeam(
     path.join(bin, "claude"),
     `#!/bin/sh
 if [ "$1" = auth ]; then echo '{"loggedIn":true}'; exit; fi
-cat > "$HOME/fixture-prompt"
-cp "$HOME/fixture-prompt" "$HOME/fixture-prompt-$$"
+cat > "$HOME/fixture-prompt-$$"
+cp "$HOME/fixture-prompt-$$" "$HOME/fixture-prompt"
 if [ -z "$CLAUDE_CONFIG_DIR" ]; then echo '{"type":"result","is_error":true,"result":"usage limit reached"}'; exit 1; fi
 echo '{"type":"result","is_error":false,"result":"answered","structured_output":{"text":"answered by backup","calls":[]}}'
 `,
