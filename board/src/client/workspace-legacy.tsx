@@ -16972,7 +16972,7 @@ export async function mountWorkspaceLegacy({
       root
         .querySelector("[data-open-check]")
         ?.addEventListener("click", () => inspectBoardTask(openTask() || task));
-      // A long purpose shows its first two lines; the button stands there only when more follows.
+      // Show all only when the purpose overflows its collapsed height.
       const text = root.querySelector(".branch-purpose"),
         whole = root.querySelector("[data-branch-whole]");
       if (text && whole) {

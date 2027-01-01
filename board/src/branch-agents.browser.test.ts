@@ -18,14 +18,16 @@ test("two branches of a project each have their own page, check, chat and worktr
     });
     await post("/projects/" + project + "/tasks", {
       id: door,
-      text: "The door opens for every guest",
+      text:
+        "The door opens for every guest. " +
+        "The entrance is available while the hall is open. ".repeat(9).trim(),
       name: "Door opens",
     });
     await post("/projects/" + project + "/tasks", {
       id: oven,
       text:
         "The oven reaches 200 degrees. " +
-        "It keeps that heat for every tray. ".repeat(20).trim(),
+        "It keeps that heat for every tray. ".repeat(58).trim(),
       name: "Oven heat",
     });
     const file = path.join(
@@ -127,6 +129,8 @@ test("two branches of a project each have their own page, check, chat and worktr
             .getBoundingClientRect();
         return {
           share: frame.height / pane.height,
+          frameHeight: frame.height,
+          paneHeight: pane.height,
           below: pane.bottom - frame.bottom,
           beside: pane.width - frame.width,
         };
@@ -195,6 +199,17 @@ test("two branches of a project each have their own page, check, chat and worktr
       )!;
       (frame.contentWindow as any).kept = true;
     });
+    // A description that used to be clipped is now visible without expanding.
+    const goal = await page.$eval(".branch-purpose", (e) => ({
+      height: e.clientHeight,
+      content: e.scrollHeight,
+      line: parseFloat(getComputedStyle(e).lineHeight),
+      hidden: document.querySelector<HTMLButtonElement>("[data-branch-whole]")!
+        .hidden,
+    }));
+    expect(goal.content).toBeGreaterThan(2 * goal.line);
+    expect(goal.content).toBe(goal.height);
+    expect(goal.hidden).toBe(true);
     await shot("branch");
     // Its check stands above its page.
     expect(
@@ -294,6 +309,11 @@ test("two branches of a project each have their own page, check, chat and worktr
           ?.textContent === "Does not work",
     );
     await page.waitForSelector("[data-branch-whole]", { visible: true });
+    const preview = await page.$eval(".branch-purpose", (e) => ({
+      height: e.clientHeight,
+      line: parseFloat(getComputedStyle(e).lineHeight),
+    }));
+    expect(Math.abs(preview.height - 10 * preview.line)).toBeLessThan(1);
     await shot("branch-empty");
     const failing = await room(),
       why = await page.$eval(
@@ -302,9 +322,17 @@ test("two branches of a project each have their own page, check, chat and worktr
       );
     console.log("failing branch:", JSON.stringify({ ...failing, why }));
     expect(why).toBe("Error: only 140 degrees");
-    expect(failing.share).toBeGreaterThan(0.65);
+    // Eight more preview lines use eight lines of the space previously left to the result.
+    expect(
+      (failing.frameHeight + 8 * preview.line) / failing.paneHeight,
+    ).toBeGreaterThan(0.65);
+    expect(failing.below).toBeLessThan(20);
+    expect(failing.beside).toBeLessThan(40);
     await page.locator("[data-branch-whole]").click();
     await page.waitForSelector(".branch-purpose.whole");
+    expect(
+      await page.$eval(".branch-purpose", (e) => e.clientHeight),
+    ).toBeGreaterThan(preview.height);
     await shot("branch-whole");
     expect((await room()).below).toBeLessThan(20);
     await page.locator("[data-branch-whole]").click();

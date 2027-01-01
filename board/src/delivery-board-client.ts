@@ -479,7 +479,9 @@ body.one-chat .delivery-layout.card-page:not(.personal-view) { display:flex !imp
 .branch-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; min-width:0; }
 .branch-head :is(h2,.task-result,.task-words,.task-details,.branch-worktree) { margin:0; } .branch-row > h2 { min-width:0; }
 .branch-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; margin-inline-start:auto; } .branch-actions output:empty { display:none; }
-.branch-purpose { line-height:1.45; max-height:2.9em; overflow:hidden; } .branch-purpose:is(.whole,:has(.inline-input)) { max-height:min(34dvh,320px); overflow:auto; }
+.branch-purpose { line-height:1.45; max-height:10lh; overflow:hidden; }
+.branch-purpose.whole { max-height:max(12lh,min(34dvh,320px)); overflow:auto; }
+.branch-purpose:has(.inline-input) { max-height:min(34dvh,320px); overflow:auto; }
 .branch-whole { justify-self:start; font:inherit; font-size:calc(13px * var(--font-scale)); color:var(--soft); background:none; border:0; padding:0; min-height:0; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
 .branch-head > .delivery-error { line-height:1.45; max-height:2.9em; overflow:hidden; }
 .branch-test { margin:0; line-height:1.45; overflow-wrap:anywhere; } .branch-test > strong { font-weight:600; margin-inline-end:4px; } .branch-test > button { margin-inline-start:4px; white-space:nowrap; }
