@@ -275,6 +275,16 @@ Each topic of a message goes to the agent of the branch or document it belongs t
 
 ![[../../board/src/harness/card-messages.ts#findCards]]
 
+Before sending work, the personal agent checks the destination workspace’s current models, thinking levels and remaining usage. The owner sees the reported limits without account names. Teammates see whether a model is blocked, never the owner’s usage figures. A missing or expired reading is unknown; this lookup sends no model prompt.
+
+![[../../board/src/harness/delegation-choice.ts#modelChoices]]
+
+The person’s choice takes priority. Otherwise the agent weighs the difficulty of each topic and the usage left. The choice travels with that order, including to an updated linked board. The subscription may change, not the model or effort. If every matching subscription is exhausted, the order waits. The chat keeps its own settings for later messages.
+
+![[../../board/src/harness/personal-agent.ts#personalTool]]
+
+![[../../board/src/harness/turn-routing.ts#turnRouter]]
+
 When none fits, the order makes a new requirement. One that repeats an existing requirement is refused, and the similar ones are named:
 
 ![[../../board/src/harness/card-messages.ts#cardFor]]

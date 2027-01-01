@@ -27,6 +27,8 @@ Select words and press **Quote** to put them at the cursor in the message box. T
 
 In the personal chat, the agent passes each clear request to its branch, even when it comes in the middle of thinking aloud. What the person is still considering stays in the conversation.
 
+For each task the personal agent checks the destination’s remaining usage and chooses a model and effort to suit the work, unless the person named them. The board automatically finds a subscription for that model. If all matching subscriptions run out, the request waits rather than switching between Claude and GPT.
+
 The board checks delegated requests even when the personal agent is busy. A delay appears in the sender’s Notifications with the original words and a link to the request. The warning clears on progress; the answer still comes back separately.
 
 ![[../board/src/harness/order-watch.ts#watchView]]

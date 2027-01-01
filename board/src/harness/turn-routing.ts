@@ -176,21 +176,21 @@ export function forgetCustomLimits(id: string) {
 }
 /** What the provider's own quota reading says: used up until a time, or quota left when it was read. Neither: no reading. */
 export type Reading = { until: number; leftAt?: number };
+export async function profileUsage(
+  p: Profile,
+  since = 0,
+): Promise<SubscriptionUsage | null> {
+  if (p.auth === "apikey" || p.id === "relay" || isCustomId(p.id)) return null;
+  return p.provider === "claude"
+    ? quotaReading(p.id)
+    : p.id === "plan"
+      ? chatGPTUsage(Date.now(), fetch, since)
+      : chatGPTUsageIn(accountHome(p.id), Date.now(), fetch, false, since);
+}
 async function known(p: Profile, model: string, since = 0): Promise<Reading> {
-  if (p.auth === "apikey" || p.id === "relay" || isCustomId(p.id))
-    return { until: 0 };
-  const q =
-    p.provider === "claude"
-      ? quotaReading(p.id)
-      : p.id === "plan"
-        ? await chatGPTUsage(Date.now(), fetch, since)
-        : await chatGPTUsageIn(
-            accountHome(p.id),
-            Date.now(),
-            fetch,
-            false,
-            since,
-          );
+  return readingOf(await profileUsage(p, since), model);
+}
+function readingOf(q: SubscriptionUsage | null, model: string): Reading {
   const until = exhaustedUntil(q, model);
   return until || !q ? { until } : { until, leftAt: q.at };
 }
@@ -199,8 +199,15 @@ const usedUpUntil = (read: Reading, mark: { until: number; at: number }) =>
   Math.max((read.leftAt ?? 0) > mark.at ? 0 : mark.until, read.until);
 /** Until when this subscription has no quota for the model, as far as the board knows; 0 when nothing says so. */
 export async function quotaUntil(p: Profile, model: string) {
+  return limitFromUsage(p, model, await profileUsage(p));
+}
+export function limitFromUsage(
+  p: Profile,
+  model: string,
+  q: SubscriptionUsage | null,
+) {
   const until = usedUpUntil(
-    await known(p, model),
+    readingOf(q, model),
     cachedLimit(limitOf(p, model)),
   );
   return until > Date.now() ? until : 0;
@@ -263,7 +270,7 @@ export const quotaRefused = (error: unknown) => !!failure(error)?.quota;
 
 /** The queue checks the same grants, pins, model list and limits as the next turn.
  * Never send a prompt as a probe, or treat a custom URL as offering every model. */
-function accepts(p: Profile, want: HarnessConfig) {
+export function accepts(p: Profile, want: HarnessConfig) {
   return (
     p.provider === want.provider &&
     (p.auth === want.auth ||
@@ -279,6 +286,7 @@ export async function availableForTurn(
   ray: string,
   saved: HarnessConfig,
   cfg: HarnessConfig,
+  keepModel = false,
 ) {
   const available = async (want: HarnessConfig) => {
     const configured =
@@ -288,6 +296,7 @@ export async function availableForTurn(
     return false;
   };
   if (await available(cfg)) return true;
+  if (keepModel) return false;
   for (const other of await comparableModels(root, ray, saved, cfg))
     if (await available(other.cfg)) return true;
   return false;
@@ -312,9 +321,14 @@ export function turnRouter(
     slowdown?: number[];
     pause?: (paused: boolean) => void;
     active?: () => boolean;
+    /** A personal order may change subscriptions, never its requested model. */
+    keepModel?: boolean;
     other?: () => Promise<OtherRoute[]>;
   } = {},
 ) {
+  // Keep the queue and retry logic (including QuotaOut), without ever
+  // looking up alternatives on failure, refusal, or a confirmed limit.
+  if (opts.keepModel) opts = { ...opts, other: async () => [] };
   const main: Route = {
       cfg,
       pool: opts.pool ?? (() => profiles(ray, cfg, configured)),

@@ -25,8 +25,9 @@ globalThis.fetch = Object.assign(async (input, init) => {
     else if (!name) text = "No file came.";
     else if (!outputs.length) call = ["file_read", { name }];
     else if (!name.endsWith("plan.md")) text = "The spoken file says: " + paint(outputs[0]) + ".";
-    else if (outputs.length === 1) call = ["workspace_message", { workspace: "team", project: "Demo", words: "${ORDER}", text: "Follow the plan.", files: name }];
-    else text = outputs[1].includes("Sent to") ? "Passed on: " + paint(outputs[0]) + "." : "Not sent: " + outputs[1];
+    else if (outputs.length === 1) call = ["task_models", { workspace: "team" }];
+    else if (outputs.length === 2) call = ["workspace_message", { workspace: "team", model:"gpt-6.3-astra", thinking:"low", project: "Demo", words: "${ORDER}", text: "Follow the plan.", files: name }];
+    else text = outputs[2].includes("Sent to") ? "Passed on: " + paint(outputs[0]) + "." : "Not sent: " + outputs[2];
   } else {
     const said = body.input.flatMap((x) => typeof x.content === "string" ? [x.content] : (x.content ?? []).map((c) => c.text ?? "")).join(end);
     const file = [...said.matchAll(/^- \S+: (\/.+chat-images.+)$/gm)].at(-1)?.[1];

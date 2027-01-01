@@ -235,6 +235,7 @@ export type TurnStop = {
   killed?: boolean;
 };
 type Turn = RouteState & {
+  keepModel?: boolean;
   /** Its process goes on when the board restarts (hand-over.ts). */
   outlives?: true;
   /** A decision answer the owner gave. */ byOwner?: true;
@@ -3072,6 +3073,7 @@ export function queueProjectChat(
     /** The address of the page a person wrote it on. */ page?: string;
     /** Owner 22 Dec: a model and thinking level for this one request; the chat keeps its own saved choice. */ model?: string;
     effort?: ThinkingEffort;
+    keepModel?: boolean;
     /** Owner 20 Dec: wait in the chat's queue while a turn runs instead of refusing. */ queue?: boolean;
     /** It waits before everything else that waits. */ urgent?: boolean;
     /** Several waiting messages joined into one turn. */ merged?: boolean;
@@ -3097,10 +3099,15 @@ export function queueProjectChat(
       probe: true,
     };
   const chat = getProjectChat(root, ray, id);
+  const continuing =
+    resume && read<Turn>(turnFile(directory(root, ray, id), resume));
+  const request = continuing && continuing.keepModel ? continuing : input;
   const cfg = chatConfig(
     root,
     ray,
-    input.model ? { ...chat, model: input.model, effort: input.effort } : chat,
+    request.model
+      ? { ...chat, model: request.model, effort: request.effort }
+      : chat,
   );
   if (typeof input.id !== "string" || !CHAT_ID.test(input.id))
     throw new ChatError("Invalid message ID.");
@@ -3214,6 +3221,7 @@ export function queueProjectChat(
         model: cfg.model,
         effort: cfg.effort,
         override: !!input.model,
+        keepModel: input.keepModel,
       },
       input.uploads ?? [],
     );
@@ -3247,6 +3255,7 @@ export function queueProjectChat(
       provider: cfg.provider,
       auth: cfg.auth,
       source: input.source,
+      keepModel: request.keepModel,
       ...(input.ownerAccess === true &&
       !input.by &&
       (!resume || last?.ownerAccess === true)
@@ -3328,6 +3337,7 @@ type Waiting = {
   source?: Turn["source"];
   author?: string;
   override?: boolean;
+  keepModel?: boolean;
   model?: string;
   effort?: ThinkingEffort;
   id?: string;
@@ -3435,6 +3445,7 @@ function parkForQuota(
   };
   const kept = {
     at: turn.at,
+    keepModel: turn.keepModel,
     quota,
     ...(turn.edited ? { edited: turn.edited } : {}),
     ...(turn.byOwner ? { byOwner: true as const } : {}),
@@ -3559,17 +3570,19 @@ export async function scanQuotaWaits(
   for (const [id, { file, item }] of held) {
     const mark = item.quota!;
     try {
-      if (!checked.has(mark.model))
+      const key = JSON.stringify([mark.model, !!item.keepModel]);
+      if (!checked.has(key))
         checked.set(
-          mark.model,
+          key,
           await available(
             root,
             ray,
             saved,
             chatConnection(saved, mark.model, ray),
+            item.keepModel,
           ),
         );
-      if (!checked.get(mark.model)) continue;
+      if (!checked.get(key)) continue;
       const dir = directory(root, ray, id);
       const released = withQueueLock(dir, () => {
         const pathName = path.join(queuedDir(dir), file);
@@ -3681,7 +3694,7 @@ export function sendToChat(
   text: string,
   start = queueProjectChat,
   turnId?: string,
-  choice: { model?: string; effort?: ThinkingEffort } = {},
+  choice: { model?: string; effort?: ThinkingEffort; keepModel?: boolean } = {},
   from: {
     by?: string;
     author?: string;
@@ -3710,6 +3723,7 @@ export function sendToChat(
           ? { ownerAccess: true as const }
           : {}),
     ...(turnId ? { id: turnId } : {}),
+    keepModel: choice.keepModel,
     ...(snapshot.model
       ? { model: snapshot.model, effort: snapshot.effort, override: true }
       : {}),
@@ -4024,6 +4038,7 @@ export function startQueuedTurn(
       text,
       merged: items.length > 1 || text.length > 16_000,
       place: files[0],
+      keepModel: first.keepModel,
       ...(first.byOwner ? { byOwner: true } : {}),
       ...(edited ? { edited } : {}),
       ...(first.continuedFrom && first.originTurn
@@ -4088,6 +4103,7 @@ function stepAside(dir: string, turn: Turn) {
   save(path.join(queuedDir(dir), name), {
     id: turn.id,
     text: turn.text,
+    keepModel: turn.keepModel,
     at: turn.at,
     ...(turn.edited ? { edited: turn.edited } : {}),
     ...(turn.byOwner ? { byOwner: true as const } : {}),
@@ -4176,6 +4192,7 @@ export async function runProjectChatTurn(
     message: string;
     heading: string;
     history: ReturnType<typeof contextHistory>;
+    keepModel?: boolean;
     model?: string;
     effort?: ThinkingEffort;
     provider?: HarnessConfig["provider"];
@@ -4310,6 +4327,7 @@ export async function runProjectChatTurn(
         history: contextHistory(context, message, heading),
         model: turn.model,
         effort: turn.effort,
+        keepModel: turn.keepModel,
         provider:
           turn.provider === "claude" || turn.provider === "codex"
             ? turn.provider
@@ -5004,6 +5022,7 @@ export function resumeInterruptedTurns(
         source: "restart",
         model: (raw.switched?.from ?? raw).model,
         effort: (raw.switched?.from ?? raw).effort,
+        keepModel: raw.keepModel,
         author: raw.author,
         by: raw.by,
         ownerAccess: raw.ownerAccess === true && !raw.by,
@@ -5417,6 +5436,7 @@ export async function changeRequest(
               ...(turn.images?.length ? { images: turn.images } : {}),
               ...(turn.quotes?.length ? { quotes: turn.quotes } : {}),
               ...(turn.follows ? { follows: turn.follows } : {}),
+              keepModel: turn.keepModel,
               ...(model ? { model, effort, override: true } : {}),
             };
           },

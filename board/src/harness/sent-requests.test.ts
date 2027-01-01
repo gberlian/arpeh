@@ -432,17 +432,68 @@ test("the personal agent edits a waiting order with the person's own words, take
       }),
     );
     turn(site.chat.id, busy, { pid: process.pid });
+    const checked = new Set<string>();
     const use = async (name: string, args: Record<string, unknown> = {}) =>
-      (await personalTool("owner", { name, args })) as {
+      (await personalTool("owner", { name, args }, checked)) as {
         content: string;
         isError?: boolean;
       };
+    const model = "gpt-6.3-astra",
+      thinking = "high";
+    writeFileSync(
+      path.join(root, "team", ".board", "harness.json"),
+      JSON.stringify({ provider: "codex", auth: "chatgpt-plan", model }),
+    );
+    mkdirSync(path.join(home, "chatgpt-plan"), { recursive: true });
+    writeFileSync(
+      path.join(home, "chatgpt-plan", "profile.json"),
+      JSON.stringify({
+        scope: "chatgpt.tokens.use.direct",
+        expiry: Date.now() + 3600000,
+        access: "test-only",
+      }),
+    );
+    const args = {
+      workspace: "team",
+      project: site.id,
+      words: said[0],
+      text: said[0],
+      model,
+      thinking,
+    };
+    const listEntry = {
+      at: Date.now(),
+      models: [{ id: model, name: model, efforts: ["low", "high"] }],
+    };
+    writeFileSync(
+      path.join(root, "team", ".board", "model-catalog.json"),
+      JSON.stringify({ codex: listEntry, "chatgpt-plan": listEntry }),
+    );
+    expect((await use("workspace_message", args)).content).toContain(
+      "NOT SENT",
+    );
+    const choices = await use("task_models", { workspace: "team" });
+    expect(choices.content).toContain(model);
+    for (const bad of [
+      { model: "claude-none" },
+      { thinking: "nonsense" },
+      { thinking: "" },
+      { model: "default" },
+    ])
+      expect(
+        (await use("workspace_message", { ...args, ...bad })).isError,
+      ).toBe(true);
+    expect(
+      (await projectChatView(root, "team", site.chat.id)).waiting,
+    ).toHaveLength(0);
     const send = async (words: string) =>
       idOf(
         (
           await use("workspace_message", {
             workspace: "team",
             project: site.id,
+            model,
+            thinking,
             words,
             text: words,
           })
@@ -479,10 +530,12 @@ test("the personal agent edits a waiting order with the person's own words, take
     expect(left!.text).not.toContain("green");
     const list = (await use("orders_list")).content;
     expect(list).toContain("WAITING");
+    expect(list).toContain(model + " high");
     expect(list).toContain("taken back");
     turn(site.chat.id, busy, { answer: "done" });
     const ran = started(site.chat.id);
     expect(ran.map((m) => m.id)).toEqual([door]);
+    expect(ran[0]).toMatchObject({ model, effort: thinking, keepModel: true });
     turn(site.chat.id, door, { text: ran[0].text, pid: process.pid });
     const late = await use("order_take_back", { turn: door });
     expect(late.isError).toBe(true);

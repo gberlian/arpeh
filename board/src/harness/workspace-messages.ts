@@ -221,7 +221,7 @@ export const withoutSenderLabels = (text: string) =>
 
 type Where = { kind: "local" } | { kind: "remote"; board: RemoteBoard };
 /** A workspace on this Mac, else on a reachable remote board; an unknown name lists the valid ones. */
-async function locate(
+export async function locate(
   root: string,
   workspace: string,
   remotes: RemoteBoard[],
@@ -300,7 +300,10 @@ export async function sendToWorkspace(
     turnId = randomUUID();
   const where = await locate(root, workspace, deps.remotes ?? remoteBoards());
   if (where.kind === "local") {
-    let chatId: string, target: string, href: string;
+    let chatId: string,
+      target: string,
+      href: string,
+      choice: Awaited<ReturnType<typeof chosenModel>>;
     if (named) {
       const projects = boardProjects(root, workspace),
         project = pick(projects, named);
@@ -317,6 +320,8 @@ export async function sendToWorkspace(
           );
         throw noProject(named, workspace, projects);
       }
+      // Before a requirement is made for it: a refused model must leave nothing behind.
+      choice = await chosenModel(root, workspace, args);
       target = project.title;
       href = "/board/p/" + workspace + "?project=" + project.id;
       if (wantsCard(args)) {
@@ -335,11 +340,11 @@ export async function sendToWorkspace(
       } else chatId = (await enableDeliveryAgent(root, workspace, project)).id;
       href += "#turn-" + turnId;
     } else {
+      choice = await chosenModel(root, workspace, args);
       chatId = (await ensureWorkspaceAgent(root, workspace)).id;
       target = "workspace agent";
       href = "/board/p/" + workspace + "#turn-" + turnId;
     }
-    const choice = await chosenModel(root, workspace, args);
     const state = sendToChat(
       root,
       workspace,
@@ -347,7 +352,7 @@ export async function sendToWorkspace(
       message,
       deps.start,
       turnId,
-      choice,
+      { ...choice, keepModel: sender === "personal agent" && !!choice.model },
       deps.from,
       deps.files,
     );
@@ -372,7 +377,9 @@ export async function sendToWorkspace(
         : "it starts when the current turn ends") +
       "." +
       made +
-      ranOn(choice) +
+      (sender === "personal agent" && choice.model
+        ? ` Requested ${choice.model} ${choice.effort ?? "default"}; matching subscriptions only.`
+        : ranOn(choice)) +
       " Opens at " +
       href
     );
@@ -383,10 +390,16 @@ export async function sendToWorkspace(
       ? { images: await filesFor(board, deps.files) }
       : {};
   const hurry = deps.from?.urgent ? { urgent: true } : {};
-  const wanted: { once?: boolean; model?: string; effort?: string } =
+  const wanted: {
+    once?: boolean;
+    keepModel?: boolean;
+    model?: string;
+    effort?: string;
+  } =
     typeof args.model === "string" && args.model.trim()
       ? {
           once: true,
+          keepModel: sender === "personal agent",
           model: args.model.trim(),
           ...(typeof args.thinking === "string" && args.thinking.trim()
             ? { effort: args.thinking.trim() }
@@ -478,7 +491,9 @@ export async function sendToWorkspace(
         ? " Requested " +
           sent.ran.model +
           (sent.ran.effort ? " with " + sent.ran.effort + " thinking" : "") +
-          " for this request only. If quota forces a switch, the turn shows which model answered and why."
+          (wanted.keepModel
+            ? " for this request only; matching subscriptions only."
+            : " for this request only. If quota forces a switch, the turn shows which model answered and why.")
         : " NOT APPLIED: the " +
           board.name +
           " board is too old to take a model for one request, so the chat's own model is used. Update that board.")

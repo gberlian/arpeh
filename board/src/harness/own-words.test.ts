@@ -251,6 +251,7 @@ test("a teammate's agent knows only the workspaces their login opens, at the mom
     await use("workspace_read", { workspace: "shop", turn }),
     await use("workspace_read", { workspace: "bakery", turn }),
     await use("workspace_read", { workspace: "../shop" }),
+    await use("task_models", { workspace: "shop" }),
     await use("workspace_message", {
       workspace: "shop",
       words: "Every loaf needs a prepayment.",

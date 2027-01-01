@@ -1329,6 +1329,7 @@ if (import.meta.main) {
       onNoToolCalls,
       model,
       effort,
+      keepModel,
       provider,
       auth,
       turnStarted,
@@ -1435,7 +1436,7 @@ if (import.meta.main) {
       const routed = turnRouter(ray, cfg, isSaved(cfg), previous, route, {
         pause: clock.pause,
         pool: poolOf(cfg),
-        // Owner 24 Dec: out of quota on every subscription of this model, the turn goes on with another one that has quota.
+        keepModel,
         other: async () =>
           (await comparableModels(root, ray, saved, cfg)).map((next) => ({
             ...next,
@@ -1482,11 +1483,12 @@ if (import.meta.main) {
         promptTokens = 0;
       // Owner 7 Dec: a running command shows its last output lines in the turn while it runs.
       const liveOutput = new LiveOutput(live);
+      const checkedModels = new Set<string>();
       const executeWithContext = async (call: CanonicalToolCall) => {
         if (typeof call.args.invalid_arguments === "string")
           return { content: call.args.invalid_arguments, isError: true };
         if (personal && call.name !== "checkpoint")
-          return personalTool(ray, call);
+          return personalTool(ray, call, checkedModels);
         if (call.name === "run") return execute(call, liveOutput.sink(call.id));
         if (
           chat.workspace &&

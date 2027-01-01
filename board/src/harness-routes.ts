@@ -82,7 +82,12 @@ export function modelChoice(
 }
 /** Owner 22 Dec: a model and thinking level for one request ({ once:true, model, effort }); never saved as the chat's own. */
 export async function onceModel(
-  input: { once?: unknown; model?: unknown; effort?: unknown },
+  input: {
+    once?: unknown;
+    keepModel?: unknown;
+    model?: unknown;
+    effort?: unknown;
+  },
   root: string,
   ray: string,
 ) {
@@ -128,7 +133,11 @@ export async function onceModel(
   const model = c.model === "default" ? workspaceModel(cfg) : c.model;
   return {
     error: undefined as string | undefined,
-    pick: { model, effort: c.effort } as { model?: string; effort?: any },
+    pick: {
+      model,
+      effort: c.effort,
+      ...(input.keepModel === true ? { keepModel: true } : {}),
+    },
     echo: { ran: { model, effort: c.effort ?? null } } as {
       ran?: { model: string; effort: any };
     },
@@ -197,6 +206,13 @@ export async function handleHarnessRoutes(
         : json({ error: "This project has no harness" }, 409);
     let cfg = readConfig(root, ray);
     if (!cfg) return json({ error: "This workspace has no provider." }, 409);
+    if (req.method === "GET" && url.searchParams.has("delegation")) {
+      const { modelChoices } = await import("./harness/delegation-choice.ts");
+      return modelChoices(root, ray, !memberName(req)).then(
+        (choices) => json({ choices, at: Date.now() }),
+        () => json({ error: "Could not read the available models." }, 503),
+      );
+    }
     const body =
       req.method === "POST" ? await req.json().catch(() => null) : null;
     // Settings > Refresh models: { refresh: true } reads the providers' lists now instead of waiting a day.

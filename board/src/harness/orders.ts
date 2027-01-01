@@ -39,6 +39,8 @@ const NL = String.fromCharCode(10);
 export type Order = Kept & {
   words: string[];
   files?: unknown;
+  /** Chosen for this task when it was passed on. */ model?: string;
+  effort?: string;
   /** When its end was reported, or why it is not followed any more. */ told?: string;
   moved?: true;
 };
@@ -53,7 +55,7 @@ export const orders = (folder: string, root?: string) =>
   );
 export function rememberOrder(
   folder: string,
-  order: Placed & Pick<Order, "words" | "text" | "files">,
+  order: Placed & Pick<Order, "words" | "text" | "files" | "model" | "effort">,
 ) {
   keep(folder, { ...order, at: new Date().toISOString() });
 }
@@ -213,6 +215,9 @@ export async function ordersText(folder: string, root = settings().root) {
           " | " +
           now +
           " | " +
+          (order.model
+            ? [order.model, order.effort].filter(Boolean).join(" ") + " | "
+            : "") +
           order.words.join(" ").slice(0, 200)
         );
       }),

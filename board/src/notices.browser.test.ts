@@ -14,9 +14,9 @@ globalThis.fetch = Object.assign(async (input, init) => {
   if (!url.endsWith("/responses")) return new Response("{}", { status: 404 });
   const body = JSON.parse(init.body), all = JSON.stringify(body.input), personal = JSON.stringify(body.tools ?? []).includes("file_read");
   const order = all.includes("I am on it") ? "I am on it" : /@[^ "]+ look at the hull/.exec(all)?.[0];
-  const sent = body.input.some((x) => x.type === "function_call_output");
-  if (personal && order && !sent && !all.includes("Passed on.")) {
-    const output = [{ type: "function_call", id: "fc1", call_id: "c1", name: "workspace_message", arguments: JSON.stringify({ workspace: "team", project: "Demo", words: order, text: "Please do." }), status: "completed" }];
+  const sent = body.input.filter((x) => x.type === "function_call_output").length;
+  if (personal && order && sent < 2 && !all.includes("Passed on.")) {
+    const output = [{ type: "function_call", id: "fc"+sent, call_id: "c"+sent, name: sent ? "workspace_message" : "task_models", arguments: JSON.stringify(!sent ? {workspace:"team"} : { workspace: "team", model:"gpt-6.3-astra", thinking:"low", project: "Demo", words: order, text: "Please do." }), status: "completed" }];
     return new Response("data: " + JSON.stringify({ type: "response.completed", response: { status: "completed", output, usage: { input_tokens: 1, output_tokens: 1 } } }) + end + end, { headers: { "content-type": "text/event-stream" } });
   }
   const text = personal ? "Passed on." : "Noted.";
