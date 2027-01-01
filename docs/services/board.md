@@ -1370,12 +1370,14 @@ A model that does not work (a server error, no connection, a program that ended 
 
 A request to slow down, or a refusal while the provider shows quota left, never changes the model: it is asked again after 5, 20 and 60 seconds, then the message waits in the queue for 5 minutes. Only a reset time the provider named is kept for other turns.
 
-The chat and the project's card show the reset time in the viewer's time zone. **Switch model** runs the waiting messages on another model. **Stop** ends them for good. They start by themselves at the reset, or as soon as a subscription changes. A provider without a reset time is tried again after 30 minutes.
+The chat and the project's card show the reset time in the viewer's time zone. **Switch model** runs the waiting messages on another model. **Stop** ends them for good. They start by themselves at the reset, or as soon as a subscription changes. On each minute scan the board also rechecks confirmed quota waits against the same authorized accounts and backup models as a new turn. If another route is available, the original message can run without waiting for the old reset. This check does not send a prompt. A slowdown keeps its own retry time. A provider without a reset time is tried again after 30 minutes.
 
 ![[../../board/src/harness/chat-models.ts#comparableModels]]
 ![[../../board/src/harness/project-chats.ts#parkForQuota]]
 ![[../../board/src/harness/project-chats.ts#queueState]]
 ![[../../board/src/harness/project-chats.ts#resumeQuotaWaits]]
+![[../../board/src/harness/project-chats.ts#scanQuotaWaits]]
+![[../../board/src/harness/turn-routing.ts#availableForTurn]]
 ![[../../board/src/harness/project-chats.ts#switchWaitingModel]]
 ![[../../board/src/harness/project-chats.ts#stopWaitingForQuota]]
 ![[../../board/src/client/workspace-legacy.tsx#quotaWaitNode]]

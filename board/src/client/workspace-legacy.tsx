@@ -11032,14 +11032,17 @@ export async function mountWorkspaceLegacy({
               ? "The subscription could not be used: " + wait.reason
               : wait.slow
                 ? "The provider is not taking requests for this model right now."
-                : "No connected subscription has quota left."}
+                : "Waiting for quota."}
           </strong>{" "}
           {(wait.count === 1
             ? "1 message waits"
             : wait.count + " messages wait") +
             (wait.guessed
               ? ". The next try is " + quotaTime(wait.resetsAt) + "."
-              : " until " + quotaTime(wait.resetsAt) + ".")}
+              : ". Next reset: " + quotaTime(wait.resetsAt) + ".")}
+          {!wait.guessed && !wait.slow && !wait.reason
+            ? " The board will switch automatically if another subscription becomes available."
+            : null}
         </p>
         {choose ? (
           <div key="actions" class="quota-wait-actions">

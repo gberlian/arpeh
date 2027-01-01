@@ -90,7 +90,12 @@ import {
 import { spawn, spawnSync } from "node:child_process";
 import { chatConnection } from "./chat-models.ts";
 import { subscriptionsKey } from "./chat-models.ts";
-import { RECHECK, quotaOutOf, type RouteUpdate } from "./turn-routing.ts";
+import {
+  availableForTurn,
+  RECHECK,
+  quotaOutOf,
+  type RouteUpdate,
+} from "./turn-routing.ts";
 import { restartHold } from "./restart-hold.ts";
 import type { RouteState } from "./turn-routing.ts";
 import { killProcessTree, spawnAsync } from "./tasks.ts";
@@ -3265,6 +3270,7 @@ const queueName = (id: string) =>
  * with it and the others start. It is tried again at the reset, or at once when a subscription changes. */
 type QuotaMark = {
   until: number;
+  recheckAfter?: number;
   guessed?: true;
   /** Only asked to slow down: the quota is not used up. */ slow?: true;
   model: string;
@@ -3345,6 +3351,7 @@ function parkForQuota(
     until: out?.until ?? Date.now() + RECHECK,
     ...(out && !out.guessed ? {} : { guessed: true as const }),
     ...(out?.slow ? { slow: true as const } : {}),
+    ...(out?.recheckAfter ? { recheckAfter: out.recheckAfter } : {}),
     ...(/sign-in|login|authorization/i.test(said) ? { reason: said } : {}),
   };
   const kept = {
@@ -3419,7 +3426,12 @@ export function resumeQuotaWaits(
   {
     now = Date.now(),
     start = queueProjectChat,
-  }: { now?: number; start?: typeof queueProjectChat } = {},
+    heldFor,
+  }: {
+    now?: number;
+    start?: typeof queueProjectChat;
+    heldFor?: (id: string, row: QueueRow) => void;
+  } = {},
 ) {
   const resumed: string[] = [];
   for (const id of entries(chatRoot(root, ray)).filter((id) =>
@@ -3430,18 +3442,78 @@ export function resumeQuotaWaits(
       held = existsSync(old);
     if (held) rmSync(old, { force: true });
     try {
-      if (
-        (held ||
-          queueState(root, ray, id, now).some((row) => row.item.quota)) &&
-        startQueuedTurn(root, ray, id, start, now)
-      )
-        resumed.push(id);
+      const rows = queueState(root, ray, id, now);
+      if (!held && !rows.some((row) => row.item.quota)) continue;
+      if (startQueuedTurn(root, ray, id, start, now)) resumed.push(id);
+      else if (heldFor)
+        for (const row of rows)
+          if (
+            row.mark &&
+            row.item.quota === row.mark &&
+            !row.mark.slow &&
+            !row.mark.guessed &&
+            (row.mark.recheckAfter ?? 0) <= now
+          )
+            heldFor(id, row);
     } catch (error) {
       console.error("Could not start the waiting message:", error);
     }
   }
   return resumed;
 }
+/** A provider can recover before another provider's reset without a Settings change.
+ * Probe once per model per scan, outside the queue lock. Re-read under the lock:
+ * Stop, Switch model or a newer refusal may have won while we were asking. */
+export async function scanQuotaWaits(
+  root: string,
+  ray: string,
+  { start = queueProjectChat, available = availableForTurn } = {},
+) {
+  const held: [string, QueueRow][] = [];
+  const resumed = resumeQuotaWaits(root, ray, {
+    start,
+    heldFor: (id, row) => held.push([id, row]),
+  });
+  const saved = held.length && readConfig(root, ray);
+  if (!saved) return resumed;
+  const checked = new Map<string, boolean>();
+  for (const [id, { file, item }] of held) {
+    const mark = item.quota!;
+    try {
+      if (!checked.has(mark.model))
+        checked.set(
+          mark.model,
+          await available(
+            root,
+            ray,
+            saved,
+            chatConnection(saved, mark.model, ray),
+          ),
+        );
+      if (!checked.get(mark.model)) continue;
+      const dir = directory(root, ray, id);
+      const released = withQueueLock(dir, () => {
+        const pathName = path.join(queuedDir(dir), file);
+        const current = read<Waiting>(pathName);
+        if (
+          !current?.quota ||
+          current.id !== item.id ||
+          JSON.stringify(current.quota) !== JSON.stringify(mark)
+        )
+          return false;
+        // Keep it eligible for later scans if another chat has taken the last slot.
+        current.quota.until = 0;
+        save(pathName, current);
+        return true;
+      });
+      if (released && startQueuedTurn(root, ray, id, start)) resumed.push(id);
+    } catch (error) {
+      console.error("Could not recheck the waiting message:", error);
+    }
+  }
+  return resumed;
+}
+
 /** Switch model on a quota wait: the messages it holds run on the chosen model. The chat's own model stays. */
 export function switchWaitingModel(
   root: string,

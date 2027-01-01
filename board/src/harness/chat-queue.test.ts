@@ -18,6 +18,7 @@ import {
   projectChatView,
   queueProjectChat,
   resumeQuotaWaits,
+  scanQuotaWaits,
   runProjectChatTurn,
   stopWaitingForQuota,
 } from "./project-chats.ts";
@@ -331,9 +332,17 @@ test("a turn that finds no quota steps aside: a message on another model starts,
     expect(seen).toMatchObject([
       { model: "gpt-6.3-astra", continues: { from: running, origin: running } },
     ]);
-    expect(stopWaitingForQuota(root, "museum", chat.id).line).toBe(
-      "Stopped 1 waiting message.",
-    );
+    // A slow probe must not put a message back after the owner stopped it.
+    const probing = scanQuotaWaits(root, "museum", {
+      start,
+      available: async () => {
+        expect(stopWaitingForQuota(root, "museum", chat.id).line).toBe(
+          "Stopped 1 waiting message.",
+        );
+        return true;
+      },
+    });
+    expect(await probing).toEqual([]);
     resumeQuotaWaits(root, "museum", { now: until + 1, start });
     expect(seen).toHaveLength(1);
     const after = await projectChatView(root, "museum", chat.id);
@@ -399,6 +408,14 @@ test("a turn the provider keeps asking to slow down waits on its own model and i
       "The provider is not taking requests for this model right now, so this turn paused after 1 step. It goes on from there by itself.",
     );
     const view = await projectChatView(root, "museum", chat.id);
+    let probes = 0;
+    await scanQuotaWaits(root, "museum", {
+      available: async () => {
+        probes++;
+        return false;
+      },
+    });
+    expect(probes).toBe(0);
     expect(view.quotaWait).toMatchObject({
       slow: true,
       resetsAt: until,

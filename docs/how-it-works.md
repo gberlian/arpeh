@@ -27,7 +27,7 @@ A request: the owner writes in a branch's chat, or to their personal agent, whic
 
 A new branch: a person pastes an address or writes what it is for into the box on a project page → its chat opens and its agent prepares the name, the goal and the test → the person confirms → the agent builds and shows the result on the branch page → the person agrees to merge → it is merged into the project.
 
-Claude tries the destination workspace’s preferred sign-in first. When it runs out of quota, other authorized Claude accounts get the same model and thinking level before the board tries a different model. GPT requests go directly through the destination workspace’s selected ChatGPT subscription or custom URL. A request the provider refuses before any work was done is asked once on another model; refused content is not. When the chosen model does not work at all, the turn goes on with the next one that answers. Chat shows which model answered and why it changed.
+Claude tries the destination workspace’s preferred sign-in first. When it runs out of quota, other authorized Claude accounts get the same model and thinking level before the board tries a different model. GPT requests go directly through the destination workspace’s selected ChatGPT subscription or custom URL. A request the provider refuses before any work was done is asked once on another model; refused content is not. When the chosen model does not work at all, the turn goes on with the next one that answers. Chat shows which model answered and why it changed. A queued message can resume on an available subscription before the original one resets, without a manual switch.
 
 ![[services/board.md]]
 

@@ -37,7 +37,7 @@ test(
   "a turn out of quota goes on with another provider, and only when nothing has quota do messages wait, with Switch model and Stop",
   async () =>
     withTeam(
-      async ({ owner, browser, dir, project, gpt, claude, post }) => {
+      async ({ owner, browser, dir, project, gpt, claude, post, restart }) => {
         const home = path.join(dir, "home"),
           steps = path.join(dir, "steps"),
           out = path.join(home, "claude-out"),
@@ -45,7 +45,18 @@ test(
         writeFileSync(path.join(dir, "bin", "claude"), FAKE_CLAUDE, {
           mode: 0o755,
         });
-        const chat = await post("/projects/" + project + "/enable", {}).then(
+        const card = randomUUID(),
+          branch = owner + `/board/p/team?project=${project}&card=${card}`;
+        expect(
+          (
+            await post(`/projects/${project}/tasks`, {
+              id: card,
+              name: "Archive branch",
+              text: "Archive the selected branch",
+            })
+          ).ok,
+        ).toBe(true);
+        const chat = await post(`/projects/${project}/topics`, { card }).then(
             (r) => r.json(),
           ),
           api = owner + "/api/rays/team/chats/" + chat.id;
@@ -141,7 +152,7 @@ test(
         expect(moved.model).toBe(claude);
         expect(readFileSync(steps, "utf8")).toBe("did-the-step\n");
         expect((await answered(behind, "opus")).model).toBe(gpt);
-        await page.goto(owner + "/board/p/team?project=" + project, {
+        await page.goto(branch, {
           waitUntil: "domcontentloaded",
         });
         const line = await page
@@ -188,8 +199,9 @@ test(
         });
         const notice = String(await both.jsonValue());
         expect(notice).toStartWith(
-          "No connected subscription has quota left. 2 messages wait until ",
+          "Waiting for quota. 2 messages wait. Next reset: ",
         );
+        expect(notice).toContain("switch automatically");
         console.log(notice);
         await page.waitForFunction(
           () =>
@@ -197,10 +209,7 @@ test(
         );
         await shot("waiting");
         await page.setViewport({ width: 390, height: 844 });
-        await page.goto(
-          owner + "/board/p/team?project=" + project + "#turn-" + first,
-          { waitUntil: "domcontentloaded" },
-        );
+        await page.goto(branch, { waitUntil: "domcontentloaded" });
         await page.waitForSelector("[data-quota-stop]", { visible: true });
         await page.$eval("[data-quota-wait]", (e) =>
           e.scrollIntoView({ block: "center" }),
@@ -215,16 +224,16 @@ test(
         await page.goto(owner + "/board/p/team", {
           waitUntil: "domcontentloaded",
         });
-        const card = await page
+        const noticeOnCard = await page
           .waitForSelector("[data-card-quota]", { visible: true })
           .then((el) => el!.evaluate((e) => e.textContent!));
-        expect(card).toStartWith("Out of quota until ");
-        console.log(card);
+        expect(noticeOnCard).toStartWith("Out of quota until ");
+        console.log(noticeOnCard);
         await shot("card");
 
         // Switch model: both run on the chosen model; the chat keeps its own.
         claudeOut(false);
-        await page.goto(owner + "/board/p/team?project=" + project, {
+        await page.goto(branch, {
           waitUntil: "domcontentloaded",
         });
         await page.waitForSelector("#chat-text", { visible: true });
@@ -260,6 +269,37 @@ test(
         });
         expect(readFileSync(steps, "utf8")).toBe("did-the-step\n");
         expect(existsSync(out)).toBe(false);
+        // Same subscription settings, same GPT reset three days away. A fresh
+        // board scan sees Claude return and drains the queue without a click.
+        const stopped = end.turns.find((t: any) => t.id === fourth);
+        expect(stopped.answer).toBeUndefined();
+        await page.close();
+        claudeOut(true);
+        const parked = await send("Resume me automatically");
+        await until("parked", (v) => !v.busy && v.quotaWait?.count === 1);
+        const next = await send("Start after the parked request");
+        await until("both held", (v) => v.quotaWait?.count === 2);
+        claudeOut(false);
+        await restart();
+        const resumed = await answered(next, "opus");
+        const replies = resumed.turns.filter((t: any) =>
+          [parked, next].includes(t.id),
+        );
+        expect(replies.map((t: any) => t.id)).toEqual([parked, next]);
+        for (const reply of replies) {
+          expect(reply.answer).toContain("answered by opus");
+          expect(reply.switched).toMatchObject({
+            from: { model: gpt },
+            until: resets * 1000,
+          });
+        }
+        expect(resumed.quotaWait).toBeUndefined();
+        expect(resumed.waiting).toEqual([]);
+        expect(resumed.model).toBe(gpt);
+        expect(readFileSync(steps, "utf8")).toBe("did-the-step\n");
+        console.log(
+          "Both held messages answered in order on Claude before the GPT reset; the branch still prefers GPT.",
+        );
         expect(errors).toEqual([]);
       },
       {

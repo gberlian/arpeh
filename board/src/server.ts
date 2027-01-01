@@ -105,6 +105,7 @@ import {
   resumeHeldTurns,
   resumeInterruptedTurns,
   resumeQuotaWaits,
+  scanQuotaWaits,
   runningTurns,
 } from "./harness/project-chats.ts";
 import {
@@ -351,21 +352,26 @@ if (process.env.APETOWN_AGENTS !== "off") {
       .catch((error) => console.error("Following orders:", error))
       .finally(() => (following = false));
   }, 15_000).unref?.();
-  // Owner 21 Dec: a chat that waits for its subscription's quota starts again once the quota resets or the subscription changes.
-  const quotaScan = setInterval(() => {
+  // Do not let a slow provider delay other workspaces or overlap a scan of its own.
+  const checkingQuota = new Set<string>();
+  const quotaScan = () => {
     for (const [root, ray] of chatPlaces()) {
-      try {
-        const resumed = resumeQuotaWaits(root, ray);
-        if (resumed.length)
-          console.log(
-            "Resumed after the quota wait: " + ray + " " + resumed.join(", "),
-          );
-      } catch (e) {
-        console.error("Quota wait in " + ray + ":", e);
-      }
+      const key = path.join(root, ray);
+      if (checkingQuota.has(key)) continue;
+      checkingQuota.add(key);
+      void scanQuotaWaits(root, ray)
+        .then((resumed) => {
+          if (resumed.length)
+            console.log(
+              "Resumed after the quota wait: " + ray + " " + resumed.join(", "),
+            );
+        })
+        .catch((e) => console.error("Quota wait in " + ray + ":", e))
+        .finally(() => checkingQuota.delete(key));
     }
-  }, 60_000);
-  quotaScan.unref();
+  };
+  quotaScan();
+  setInterval(quotaScan, 60_000).unref();
 }
 const routeCache = new RouteCache({
   dir: path.join(installDir(), "route-cache"),

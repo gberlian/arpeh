@@ -12,7 +12,7 @@ import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { installDir } from "../config.ts";
-import { profiles, type Profile } from "./chat-models.ts";
+import { comparableModels, profiles, type Profile } from "./chat-models.ts";
 import { customModel, customUrl, isCustomId } from "./custom-urls.ts";
 import { ModelCallError, refusedRequest } from "./model-fetch.ts";
 import { accountHome } from "./chatgpt-account.ts";
@@ -94,7 +94,11 @@ export class QuotaOut extends Error {
   readonly until: number;
   readonly guessed: boolean;
   readonly slow: boolean;
-  constructor(limit: Limit, slow = false) {
+  constructor(
+    limit: Limit,
+    slow = false,
+    readonly recheckAfter?: number,
+  ) {
     super(
       slow
         ? "The provider is not taking requests for this model right now."
@@ -257,6 +261,38 @@ function notAnswering(error: unknown): string {
 /** A refusal the router itself waits out or takes to another subscription. */
 export const quotaRefused = (error: unknown) => !!failure(error)?.quota;
 
+/** The queue checks the same grants, pins, model list and limits as the next turn.
+ * Never send a prompt as a probe, or treat a custom URL as offering every model. */
+function accepts(p: Profile, want: HarnessConfig) {
+  return (
+    p.provider === want.provider &&
+    (p.auth === want.auth ||
+      (want.auth === "chatgpt-plan" && p.auth === "oauth") ||
+      (want.auth === "oauth" && p.auth === "chatgpt-plan")) &&
+    (!isCustomId(p.id) ||
+      !!customModel(customUrl(p.id) ?? { models: [] }, want.model))
+  );
+}
+
+export async function availableForTurn(
+  root: string,
+  ray: string,
+  saved: HarnessConfig,
+  cfg: HarnessConfig,
+) {
+  const available = async (want: HarnessConfig) => {
+    const configured =
+      want.provider === saved.provider && want.auth === saved.auth;
+    for (const p of await profiles(ray, want, configured))
+      if (accepts(p, want) && !(await quotaUntil(p, want.model))) return true;
+    return false;
+  };
+  if (await available(cfg)) return true;
+  for (const other of await comparableModels(root, ray, saved, cfg))
+    if (await available(other.cfg)) return true;
+  return false;
+}
+
 /** Retry only the unanswered model call. jsx-ai retains the entire tool history; no tool is run inside invoke.
  * Owner 24 Dec: with `other`, a turn whose model is out of quota goes on with the next model that has some, the other
  * provider's comparable one first, and throws QuotaOut when none has, so it never holds its chat for hours. */
@@ -330,14 +366,9 @@ export function turnRouter(
     const candidates = rows
       .filter(
         (p) =>
-          p.provider === want.provider &&
-          (p.auth === want.auth ||
-            (want.auth === "chatgpt-plan" && p.auth === "oauth") ||
-            (want.auth === "oauth" && p.auth === "chatgpt-plan")) &&
           !refused.has(keyOf(p)) &&
           !down.has(keyOf(p) + want.model) &&
-          (!isCustomId(p.id) ||
-            !!customModel(customUrl(p.id) ?? { models: [] }, want.model)),
+          accepts(p, want),
       )
       .sort((a, b) =>
         useOrder
@@ -592,7 +623,13 @@ export function turnRouter(
               ". Check the workspace connection.",
           )
         );
-      if (opts.other && long()) throw new QuotaOut(limit);
+      if (opts.other && long()) {
+        // A backup which failed for a non-quota reason looks free to a quota
+        // probe. Do not restart its worker on every minute tick.
+        const later =
+          down.size || refused.size ? Date.now() + SLOW_RECHECK : undefined;
+        throw new QuotaOut(limit, false, later);
+      }
       await hold(
         limit.until,
         30_000,
