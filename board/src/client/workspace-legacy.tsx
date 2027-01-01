@@ -8311,7 +8311,8 @@ export async function mountWorkspaceLegacy({
       menu: document.getElementById("subscription-effort"),
       source: parallelEffort,
     },
-  ];
+    // A project account's page has no Subscriptions window.
+  ].filter(({ menu }) => menu);
   function drawBranchChoice() {
     if (!document.querySelector("#subscription-window[open]")) return;
     document.getElementById("subscription-branch").hidden =
@@ -9260,7 +9261,7 @@ export async function mountWorkspaceLegacy({
         parallelModel.disabled = parallelEffort.disabled = false;
         paintComposer();
         if (!state.error) void loadParallelChat();
-        else if (subscriptionWindow.open)
+        else if (!access && subscriptionWindow.open)
           workspaceSubscriptionsNote(state.status, true);
       }
     }
