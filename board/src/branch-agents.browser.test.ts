@@ -346,8 +346,34 @@ test("two branches of a project each have their own page, check, chat and worktr
     );
     await merge("Not merged: 1 uncommitted file");
     await shot("branch-open");
+    // Pressing the status shows the diff, with the file the agent has not committed.
+    await page.locator(".branch-worktree a[data-branch-diff]").click();
+    const diffFrame = await (await page.waitForSelector(
+      "#panel iframe.commit-diff-frame",
+      { visible: true },
+    ))!.contentFrame();
+    await diffFrame!.waitForSelector("#files .file");
+    const diffSeen = await diffFrame!.evaluate(() => ({
+      title: document.querySelector("h1")!.textContent,
+      files: [...document.querySelectorAll("#files .path")].map(
+        (e) => e.textContent,
+      ),
+      added: [...document.querySelectorAll("#files tr.a .code")].map(
+        (e) => e.textContent,
+      ),
+    }));
+    console.log("diff of the branch:", JSON.stringify(diffSeen));
+    expect(diffSeen).toEqual({
+      title: "Not merged: 1 uncommitted file",
+      files: ["hinge.txt"],
+      added: ["brass"],
+    });
+    await shot("branch-diff");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#panel", { hidden: true });
     await say("Keep the brass hinge.");
     await merge("Merged into ");
+    expect(await page.$(".branch-worktree a")).toBeNull();
     await shot("branch-merged");
 
     // What a branch changed is one click away on its page, and a branch that changed nothing has no such link.

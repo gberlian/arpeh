@@ -479,6 +479,7 @@ body.one-chat .delivery-layout.card-page:not(.personal-view) { display:flex !imp
 .window-worktree { margin:16px 0 0; overflow-wrap:anywhere; }
 /* On a phone the buttons stay beside the name and the merge status goes under it. */
 @container (max-width:480px) { .branch-head .branch-worktree { order:1; flex-basis:100%; } }
+:is(.branch-worktree,.window-worktree) a { color:inherit; text-decoration:underline; text-underline-offset:3px; }
 :is(.branch-worktree,.window-worktree) [data-merge=conflict] { color:var(--fail); }
 /* An account of one project has no personal agent, so its chat stays beside the page. */
 @media (min-width:1200px) { body:is([data-project-account],.chat-beside) {

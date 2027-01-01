@@ -521,6 +521,14 @@ A custom page reloads only when its file changes, not when a check or a reply ar
 
 The merge status beside the worktree comes from Git. Only one request per branch runs at a time. The page checks every ten seconds, allowing a slow read up to ninety seconds before reporting that the status is unavailable.
 
+While the branch has something the main branch lacks, pressing the status opens the diff: its commits, its uncommitted edits and its new files. Ignored files are left out:
+
+![[../../board/src/client/workspace-legacy.tsx#mergeNode]]
+
+![[../../board/src/branch-diff.ts#renderBranchDiff]]
+
+![[../../board/src/branch-diff.ts#unmergedDiff]]
+
 ![[../../board/src/client/workspace-legacy.tsx#loadMerge]]
 
 ![[../../board/src/branch-merge.ts#mergeState]]

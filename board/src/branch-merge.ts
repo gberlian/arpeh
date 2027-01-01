@@ -79,6 +79,18 @@ function hasOwnCommits(chatDir: string) {
   }
 }
 
+/** The branch of a project that its other branches merge into. */
+export const mainBranch = async (
+  root: string,
+  ray: string,
+  project: string,
+  repo: string,
+) =>
+  projectMainBranch(root, ray, project) ||
+  (
+    await gitQueued(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"])
+  ).stdout.trim();
+
 /** The merge status of every branch of a project that has a worktree, or of one card's branch. */
 export async function branchMerges(
   root: string,
@@ -97,11 +109,7 @@ export async function branchMerges(
       return !card || own === card;
     });
   if (!chats.length) return [];
-  const main =
-      projectMainBranch(root, ray, project) ||
-      (
-        await gitQueued(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"])
-      ).stdout.trim(),
+  const main = await mainBranch(root, ray, project, repo),
     merges: BranchMerge[] = [];
   for (const chat of chats) {
     if (!chat.branch) continue;

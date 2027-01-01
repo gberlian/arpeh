@@ -16364,6 +16364,34 @@ export async function mountWorkspaceLegacy({
     );
     return body;
   }
+  /** The merge status in words. While the branch has something the main branch lacks, pressing it shows the diff. */
+  const mergeNode = (task, merge, line = merge?.line) =>
+    merge?.ahead || merge?.changed ? (
+      <a
+        key="merge-diff"
+        data-merge={merge.state}
+        data-branch-diff="1"
+        href={
+          "/board/diff?" +
+          new URLSearchParams({
+            ray: RAY,
+            project: task.project,
+            card: task.id,
+          })
+        }
+        onClick={(e) => {
+          if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          openCommitDiff(e.currentTarget);
+        }}
+      >
+        {line}
+      </a>
+    ) : (
+      <span key="merge" data-merge={merge?.state}>
+        {line || "Checking merge status…"}
+      </span>
+    );
   /** How the open branch is merged or not, read again every ten seconds while it is open. */
   const branchMerge = new Map(),
     mergeKey = (task) => [RAY, task.project, task.id].join(":");
@@ -16769,9 +16797,7 @@ export async function mountWorkspaceLegacy({
           {beside && worktree ? (
             <p key="worktree" class="mute window-worktree">
               <span>Worktree</span>{" "}
-              <strong key="merge" data-merge={merge?.state}>
-                {merge?.line || "Checking merge status…"}
-              </strong>{" "}
+              <strong key="merge">{mergeNode(task, merge)}</strong>{" "}
               <code data-no-translate="">{worktree}</code>
             </p>
           ) : null}
@@ -16805,13 +16831,7 @@ export async function mountWorkspaceLegacy({
                 class="mute branch-worktree"
                 title={[merge?.line, worktree].filter(Boolean).join(" · ")}
               >
-                <span key="merge" data-merge={merge?.state}>
-                  {
-                    String(merge?.line || "Checking merge status…").split(
-                      ";",
-                    )[0]
-                  }
-                </span>
+                {mergeNode(task, merge, merge?.line?.split(";")[0])}
               </small>
             ) : null}
             <span key="actions" class="branch-actions">

@@ -162,7 +162,7 @@ tr.gap td { background:var(--diff-gap); color:var(--mute); font-family:var(--fon
 </style>
 ${o.embedded ? "" : '<nav><a href="/board">Board</a></nav>'}
 <header><h1>${esc(o.title)}</h1>${o.meta.map((m) => `<div class="meta">${esc(m)}</div>`).join("")}
-${o.message ? `<p class="msg">${esc(o.message)}</p>` : ""}<div class="sum">${o.files.length} files · <span class="p">+${adds}</span> <span class="m">−${dels}</span></div></header>
+${o.message ? `<p class="msg">${esc(o.message)}</p>` : ""}<div class="sum">${o.files.length} ${o.files.length === 1 ? "file" : "files"} · <span class="p">+${adds}</span> <span class="m">−${dels}</span></div></header>
 ${o.note ? `<div class="note">${esc(o.note)}</div>` : ""}
 <div class="toc">${o.files.map((f, i) => `<a href="#f${i}">${esc(f.path)} <span class="p">+${f.adds}</span> <span class="m">−${f.dels}</span></a>`).join("")}</div>
 ${o.extraHtml ? `<div class="imgs">${o.extraHtml}</div>` : ""}

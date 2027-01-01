@@ -78,6 +78,7 @@ const POLLED: [RegExp, number][] = [
   [/^\/api\/(?:rays|board\/project)\/[a-z0-9-]+\/chat$/, 1500],
   [/^\/api\/board\/shared\/workers$/, 4000],
 ];
+import { renderBranchDiff } from "./branch-diff.ts";
 import { renderDiffPage, renderRangeDiff, serveBlob } from "./diff-page.ts";
 import { clearFolderMemo, listProjects, projectNames } from "./projects.ts";
 import { projectsPage, projectPage } from "./projects-page.ts";
@@ -2031,7 +2032,9 @@ async function serveBoard(
         ? renderDiffPage(u, s.root)
         : u.searchParams.has("base")
           ? renderRangeDiff(u, s.root)
-          : new Response("Commit required", { status: 400 });
+          : u.searchParams.has("card")
+            ? await renderBranchDiff(u, s.root)
+            : new Response("Commit required", { status: 400 });
     else if (p === "/board/blob") r = serveBlob(u, s.root);
     else if (p === "/board/doc")
       r = renderDoc(s.root, u.searchParams.get("path") || "");
