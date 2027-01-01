@@ -59,6 +59,7 @@ import {
   remoteBoards,
   remoteJson,
   sendToWorkspace,
+  askedEffort,
 } from "./workspace-messages.ts";
 import { boardProjects } from "../delivery-projects.ts";
 import { pendingDecisions } from "./board-status.ts";
@@ -634,7 +635,7 @@ export function personalAgentPrompt(all: any) {
     jsx("tool", {
       name: "task_models",
       description:
-        "Before delegating, read this workspace's current models, supported thinking levels and remaining usage. Read once per destination in this turn, alongside cards_find.",
+        "Before delegating, read this workspace's current models, supported effort levels and remaining usage. Read once per destination in this turn, alongside cards_find.",
       children: [param("workspace", "Destination workspace name.", true)],
     }),
     jsx("tool", {
@@ -685,7 +686,7 @@ export function personalAgentPrompt(all: any) {
           true,
         ),
         param(
-          "thinking",
+          "effort",
           "The effort you choose for this task, one of the levels listed for that model.",
           true,
         ),
@@ -728,7 +729,7 @@ export function personalAgentPrompt(all: any) {
           "model",
           "Only when the order's model is not available there or the person wants another one; otherwise it keeps its model and effort.",
         ),
-        param("thinking", "The effort for that model."),
+        param("effort", "The effort for that model."),
       ],
     }),
     jsx("tool", {
@@ -1105,17 +1106,17 @@ export async function personalTool(
       )
         throw Error("No project " + named + " in " + at + ".");
       const model = String(args.model ?? "").trim(),
-        thinking = String(args.thinking ?? "").trim();
-      if (call.name === "order_move" && model && !thinking)
-        throw Error("Name the thinking level for the chosen model.");
+        effort = askedEffort(args);
+      if (call.name === "order_move" && model && !effort)
+        throw Error("Name the effort for the chosen model.");
       if (
         call.name === "workspace_message" &&
-        (!checked.has(at) || !model || model === "default" || !thinking)
+        (!checked.has(at) || !model || model === "default" || !effort)
       )
         throw Error(
           "NOT SENT: read task_models for " +
             at +
-            " first, then choose a model and its thinking level for this request.",
+            " first, then choose a model and its effort for this request.",
         );
       // Applies to moves as well as new orders, before staging files or contacting another board.
       if (!named || !wantsCard(args))
@@ -1137,7 +1138,7 @@ export async function personalTool(
           card_name: args.card_name,
           none_fits: args.none_fits,
           model,
-          thinking: thinking === "default" ? undefined : thinking,
+          effort: effort === "default" ? undefined : effort,
           text: orderText(text, quotes),
         },
         "personal agent",
@@ -1156,7 +1157,7 @@ export async function personalTool(
               text,
               files: args.files,
               model: model || undefined,
-              effort: thinking || undefined,
+              effort: effort || undefined,
             });
             // Teammates named in it, or following that chat, are told as if it had been typed there.
             if (placed.board) return;
@@ -1473,8 +1474,9 @@ export async function personalTool(
           (!ray || ray === order.ray ? projectOf(order) : ""),
         files: order.files,
         model: call.args.model || order.model,
-        thinking:
-          call.args.thinking || (call.args.model ? undefined : order.effort),
+        effort:
+          askedEffort(call.args) ||
+          (call.args.model ? undefined : order.effort),
       };
       return {
         content:

@@ -36,17 +36,23 @@ import { readConfig } from "./provider.ts";
 import { modelChoice, projectModelOptions } from "../harness-routes.ts";
 import { workspaceModel } from "./model-catalog.ts";
 
-/** Owner 22 Dec: the optional model and thinking level of one request, checked against the target workspace's account. */
+/** The effort a request names for its model. ChatGPT blocked orders whose form had a field named thinking (1 Jan), so the
+ * field is effort; calls written before that still say thinking. */
+export function askedEffort(args: Record<string, unknown>): string {
+  const level = args.effort || args.thinking;
+  return typeof level === "string" ? level.trim() : "";
+}
+
+/** Owner 22 Dec: the optional model and effort of one request, checked against the target workspace's account. */
 export async function chosenModel(
   root: string,
   workspace: string,
   args: Record<string, unknown>,
 ): Promise<{ model?: string; effort?: any }> {
   const model = typeof args.model === "string" ? args.model.trim() : "",
-    effort = typeof args.thinking === "string" ? args.thinking.trim() : "";
+    effort = askedEffort(args);
   if (!model && !effort) return {};
-  if (!model)
-    throw new Error("Name the model together with the thinking level.");
+  if (!model) throw new Error("Name the model together with the effort.");
   const cfg = readConfig(root, workspace);
   if (!cfg)
     throw new Error("Connect an AI account for " + workspace + " first.");
@@ -401,9 +407,7 @@ export async function sendToWorkspace(
           once: true,
           keepModel: sender === "personal agent",
           model: args.model.trim(),
-          ...(typeof args.thinking === "string" && args.thinking.trim()
-            ? { effort: args.thinking.trim() }
-            : {}),
+          ...(askedEffort(args) ? { effort: askedEffort(args) } : {}),
         }
       : {};
   let target: string, href: string, sent: any, chat: string;

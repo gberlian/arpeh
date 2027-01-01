@@ -122,8 +122,7 @@ export async function modelChoices(
         }),
       );
       return {
-        model:
-          m.id + " (thinking: " + (m.efforts?.join("/") || "default") + ")",
+        model: m.id + " (effort: " + (m.efforts?.join("/") || "default") + ")",
         usage: figures
           ? info.join(" | ")
           : info.every((x) => x === "used up")

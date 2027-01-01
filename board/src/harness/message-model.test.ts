@@ -75,7 +75,7 @@ test("a request sent with a model runs on it and the next one runs on the chat's
         project: b.id,
         text: "x",
         model: "gpt-6.3-astra",
-        thinking: "high",
+        effort: "high",
       },
     });
     expect(String(ok.content)).toContain(
@@ -90,6 +90,18 @@ test("a request sent with a model runs on it and the next one runs on the chat's
     });
     expect(String(plain.content)).toContain("chat's own model");
     expect(seen[1].model).toBeUndefined();
+    // A call written before 2 Jan names the effort thinking.
+    await run({
+      name: "project_message",
+      id: "4",
+      args: {
+        project: b.id,
+        text: "z",
+        model: "gpt-6.3-astra",
+        thinking: "low",
+      },
+    });
+    expect(seen[2].effort).toBe("low");
     expect(getProjectChat(root, "team", target.id).model === own).toBe(true);
   } finally {
     rmSync(root, { recursive: true, force: true });

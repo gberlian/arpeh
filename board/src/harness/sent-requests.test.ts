@@ -470,7 +470,7 @@ test("the personal agent edits a waiting order with the person's own words, take
       words: said[0],
       text: said[0],
       model,
-      thinking,
+      effort: thinking,
     };
     const listEntry = {
       at: Date.now(),
@@ -507,8 +507,8 @@ test("the personal agent edits a waiting order with the person's own words, take
     ).toHaveLength(0);
     for (const bad of [
       { model: "claude-none" },
-      { thinking: "nonsense" },
-      { thinking: "" },
+      { effort: "nonsense" },
+      { effort: "" },
       { model: "default" },
     ])
       expect(
@@ -525,7 +525,7 @@ test("the personal agent edits a waiting order with the person's own words, take
             project: site.id,
             card,
             model,
-            thinking,
+            effort: thinking,
             words,
             text: words,
           })

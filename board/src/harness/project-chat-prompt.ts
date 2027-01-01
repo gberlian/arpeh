@@ -1059,12 +1059,12 @@ export const projectMessageTool = () =>
         name: "model",
         type: "string",
         children:
-          "Only when the owner names one or the task clearly needs it: a model the target workspace account can use, for this request only (strong with high thinking for hard code, releases, merges, research, presentations and design; cheaper only for small edits and lookups). Leave out to use the chat own model. An unusable one is refused with the usable list.",
+          "Only when the owner names one or the task clearly needs it: a model the target workspace account can use, for this request only (strong with high effort for hard code, releases, merges, research, presentations and design; cheaper only for small edits and lookups). Leave out to use the chat own model. An unusable one is refused with the usable list.",
       }),
       jsx("param", {
-        name: "thinking",
+        name: "effort",
         type: "string",
-        children: "Thinking level for that model, e.g. high. Needs model.",
+        children: "Effort for that model, e.g. high. Needs model.",
       }),
       jsx("param", {
         name: "text",
@@ -1103,12 +1103,12 @@ export const workspaceMessageTool = () =>
         name: "model",
         type: "string",
         children:
-          "Only when the owner names one or the task clearly needs it: a model the target workspace account can use, for this request only (strong with high thinking for hard code, releases, merges, research, presentations and design; cheaper only for small edits and lookups). Leave out to use the chat own model. An unusable one is refused with the usable list.",
+          "Only when the owner names one or the task clearly needs it: a model the target workspace account can use, for this request only (strong with high effort for hard code, releases, merges, research, presentations and design; cheaper only for small edits and lookups). Leave out to use the chat own model. An unusable one is refused with the usable list.",
       }),
       jsx("param", {
-        name: "thinking",
+        name: "effort",
         type: "string",
-        children: "Thinking level for that model, e.g. high. Needs model.",
+        children: "Effort for that model, e.g. high. Needs model.",
       }),
       jsx("param", {
         name: "text",

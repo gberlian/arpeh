@@ -322,7 +322,11 @@ The personal agent answers questions it can resolve here. For work, including fo
 
 A direct reply from the personal pane requires a branch message. The board looks up the original turn again at pickup, so even a stale window cannot post to an earlier project conversation. Earlier turns remain available for search and quoting, and work already accepted keeps its queue.
 
-Before sending work, the personal agent checks the destination workspace’s current models, thinking levels and remaining usage. The owner sees the reported limits without account names. Teammates see whether a model is blocked, never the owner’s usage figures. A missing or expired reading is unknown; this lookup sends no model prompt.
+Before sending work, the personal agent checks the destination workspace’s current models, effort levels and remaining usage. The owner sees the reported limits without account names. Teammates see whether a model is blocked, never the owner’s usage figures. A missing or expired reading is unknown; this lookup sends no model prompt.
+
+Every form that passes on work names the effort `effort`. Until 2 January 2027 the field was `thinking`, and ChatGPT stopped such requests with “Request blocked.”; calls saved with the old name are still read.
+
+![[../../board/src/harness/workspace-messages.ts#askedEffort]]
 
 ![[../../board/src/harness/delegation-choice.ts#modelChoices]]
 
