@@ -46,9 +46,9 @@ const folderOf = (folder: string) =>
 const keep = (folder: string, order: Order) =>
   keepRecord(folderOf(folder), order);
 /** Newest first. Those older than 30 days are dropped. */
-export const orders = (folder: string, root = settings().root) =>
+export const orders = (folder: string, root?: string) =>
   recordsIn<Order>(folderOf(folder)).filter(
-    (order) => !archivedTarget(root, order),
+    (order) => !root || !archivedTarget(root, order),
   );
 export function rememberOrder(
   folder: string,
@@ -162,11 +162,17 @@ export async function followAllOrders() {
 }
 
 export async function ordersText(folder: string, root = settings().root) {
-  const recent = orders(folder, root).slice(0, 15);
+  // Keep the receipt for a move without naming its archived origin or showing its message.
+  const recent = orders(folder)
+    .flatMap((order): (Order | null)[] =>
+      !archivedTarget(root, order) ? [order] : order.moved ? [null] : [],
+    )
+    .slice(0, 15);
   if (!recent.length) return "No orders were passed on in the last 30 days.";
   return (
     await Promise.all(
       recent.map(async (order) => {
+        if (!order) return "- Request moved elsewhere.";
         const now = order.moved
           ? "moved elsewhere"
           : order.back

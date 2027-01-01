@@ -190,7 +190,10 @@ test("an order is followed to its end, reported once, and moved when it landed i
     expect(await look()).toBe(1);
     expect(told[1]).toContain("#turn-" + next);
     expect(await look()).toBe(0);
-    expect(await ordersText("owner", root)).toContain("moved elsewhere");
+    const report = await ordersText("owner", root);
+    expect(report).toContain("moved elsewhere");
+    expect(report).not.toContain(wrong.target);
+    expect(report).not.toContain(wrong.turn);
     expect(
       (await withdrawRequest(root, "velenia", rolls.chat, rolls.turn))
         .withdrawn,

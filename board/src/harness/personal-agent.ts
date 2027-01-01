@@ -989,7 +989,9 @@ export async function personalTool(
       };
     const orderNamed = () => {
       const turn = String(call.args.turn ?? "").trim(),
-        order = orders(folder).find((item) => item.turn === turn);
+        order = orders(folder, settings().root).find(
+          (item) => item.turn === turn,
+        );
       if (!order)
         throw Error(
           "NOT CHANGED: no order has this ID. orders_list names them.",
@@ -1346,7 +1348,9 @@ export async function personalTool(
       return { content: await ordersText(folder) };
     if (call.name === "order_move") {
       const turn = String(call.args.turn ?? "").trim(),
-        order = orders(folder).find((item) => item.turn === turn);
+        order = orders(folder, settings().root).find(
+          (item) => item.turn === turn,
+        );
       if (!order)
         throw Error(
           "No order has this ID. Nothing was moved. orders_list names them.",
