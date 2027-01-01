@@ -157,6 +157,7 @@ test(
         await page.goto(owner + "/board/p/team", {
           waitUntil: "domcontentloaded",
         });
+        await page.locator(".page-tools:not([open]) > summary").click();
         await page.locator("[data-open-list=messages]").click();
         await page.waitForSelector(link(failing.id), { visible: true });
         await state(passing.id, "Works");
@@ -330,6 +331,7 @@ test(
       }
       await open(phone, "page");
       // The lists are drawn again while the page loads; the locator waits until the box stands still.
+      await page.locator(".page-tools:not([open]) > summary").click();
       await page.locator(".task-add textarea").click();
       await page.keyboard.type("Guests see");
       await page.keyboard.press("Enter");

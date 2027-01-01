@@ -50,18 +50,17 @@ A requirement has a short name of two to four words, which the tree shows. Its p
 
 Each item has one page without tabs. Sections and links appear only when there is something in them.
 
-| On the page | Workspace | Project |
-|---|---|---|
-| Decisions and Documents | A grid of all decisions, with questions that need you first, and a grid of documents | |
-| Working now | The newest line of every running reply | The newest line of its running replies |
-| What changed | What replies in every project did | What its replies did, with their commits |
-| Below | Projects | Branches, as cards; a click opens the branch |
-| On the right | The selected decision or document | What changed: its newest 40 replies that did something |
-| Opens in a window | Documents, decisions, repository, services and files | Each item of What changed, its repository, services and files |
+A workspace shows **Vision** and **Purpose**, then commits from the workspace repository, not activity from its projects. A project's **Objective** and **Purpose** precede its own commits and recent changes. Both pages have one scrolling column, including on a phone. **Older commits** continues the same list. Selecting a commit opens its diff over the page.
+
+**Lists** opens the workspace's decisions, documents, running work, projects and tools. **Branches & tools** opens the project’s branch cards, running work, counts, repository, services and files. Branches also open directly from the tree.
 
 A branch is one page too. Its name, state and merge status stand on top, with **Improve** and a ⋯ menu that holds **Copy reference**, **Open in new tab** and **Delete**. Under the name stands its goal, then its test in plain words, then its artifact, which takes the rest of the page. **Script and runs** opens a window with the command, its output, the run history, **Run check** and the worktree. **What changed** beside it opens a window with what the branch's own replies did, and stands there once they did something. A failing check shows its reason under the test. A goal longer than two lines has **Show all**. The chat stands to the right and shows what each reply changed. **Skills** is in the project's ⋯ menu.
 
-A project has its branches on the left and What changed on the right, each scrolling on its own. Where the page has less than 720 pixels, What changed stands above the branches:
+The log belongs to the current repository. A workspace's private log is only available to its owner. A project reads the main branch, including commits made outside chat. Commits already grouped with their reply appear just once.
+
+![[../../board/src/client/page-history.tsx#pageHistory]]
+
+![[../../board/src/client/page-history.tsx#withCommits]]
 
 ![[../../board/src/client/workspace-legacy.tsx#changedNode]]
 
@@ -93,7 +92,7 @@ A full list opens over the page; closing it returns to the same place:
 
 ![[../../board/src/client/workspace-legacy.tsx#shownPane]]
 
-The workspace opens with both grids. **Needs you** counts only unanswered questions, not choices an agent already took. Each grid scrolls independently. Selecting another tile replaces the contents of the same pane.
+**Lists** opens both grids. **Needs you** counts only unanswered questions, not choices an agent already took. Each grid scrolls independently. Selecting another tile replaces the contents of the same pane.
 
 ![[../../board/src/client/workspace-legacy.tsx#workspaceRecords]]
 
@@ -105,7 +104,7 @@ Who is working and what changed:
 
 ![[../../board/src/harness/project-chats.ts#projectReplies]]
 
-What changed lists only replies that brought commits or have links under them in the chat; merge commits are left out. A workspace's page holds the four newest and the window all of them; a project's pane holds all of them. A row shows three commit messages and six links and folds the rest:
+In addition to Git history, What changed shows up to 40 recent replies that brought commits or have actions under them in the chat, never the message text. A row shows three commit messages and six links and folds the rest:
 
 ![[../../board/src/client/overview-parts.tsx#changeRow]]
 
@@ -209,7 +208,7 @@ Whoever writes a check also writes what it proves in plain words. For an older c
 
 ## Workspace
 
-`/board/p/<workspace>` without a project opens the workspace (`/board/w/<workspace>` redirects there). The decision and document grids come first, followed by running work, projects and changes.
+`/board/p/<workspace>` without a project opens the workspace (`/board/w/<workspace>` redirects there). Open **Lists** for decisions, documents, running work and projects.
 
 ![[../../board/src/client/workspace-legacy.tsx#workspaceGridNode]]
 

@@ -237,14 +237,18 @@ function changeRow(change: Change, open: Set<string>, links: Links) {
       <a
         key={one.hash}
         class="change-commit"
-        data-change-commit=""
+        data-change-commit={one.hash}
         href={one.href}
       >
         {one.subject}
       </a>
     );
   return (
-    <div key={turn} class="change-row" data-change={turn}>
+    <div
+      key={turn || commits[0]?.hash}
+      class="change-row"
+      data-change={turn || undefined}
+    >
       <div class="change-what">
         {change.project ? <strong>{change.project}</strong> : null}
         {change.note ? <small>{change.note}</small> : null}
@@ -268,9 +272,21 @@ function changeRow(change: Change, open: Set<string>, links: Links) {
             )
           : null}
       </div>
-      <a class="change-reply" href={change.href}>
-        <span>Reply</span> <small>{ago(change.at)}</small>
-      </a>
+      {turn ? (
+        <a class="change-reply" href={change.href}>
+          <span>Reply</span> <small>{ago(change.at)}</small>
+        </a>
+      ) : (
+        <time class="commit-time" dateTime={change.at} title={change.at}>
+          {new Date(change.at).toLocaleString(undefined, {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          })}
+        </time>
+      )}
     </div>
   );
 }
@@ -282,13 +298,21 @@ export function WhatChanged({
   open,
   links,
   all = false,
+  history = false,
 }: {
   changes: Change[];
   open: Set<string>;
   links: Links;
   all?: boolean;
+  history?: boolean;
 }) {
   if (!changes.length) return null;
+  if (history)
+    return (
+      <div data-overview="changed">
+        {changes.map((change) => changeRow(change, open, links))}
+      </div>
+    );
   const shown = all ? changes : changes.slice(0, NEWEST);
   return part(
     "changed",

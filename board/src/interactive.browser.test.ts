@@ -75,6 +75,7 @@ test("owner follows interactive output, takes over and cancels inline in chat", 
         await tab.goto(owner + "/board/p/team", {
           waitUntil: "domcontentloaded",
         });
+        await tab.locator(".page-tools:not([open]) > summary").click();
         await tab.locator("[data-open-list=messages]").click();
         const shows = (s: string) =>
           tab.waitForFunction(

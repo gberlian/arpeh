@@ -184,6 +184,7 @@ test(
             });
         };
         await page.goto(workspace, { waitUntil: "domcontentloaded" });
+        await page.locator(".page-tools:not([open]) > summary").click();
         await page.locator("[data-open-list=messages]").click();
         const badge = "#turn-" + sent.id + " [data-produced-message]";
         const line = badge + " [data-sent-route]";

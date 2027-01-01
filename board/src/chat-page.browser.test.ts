@@ -558,11 +558,11 @@ test("the turn details, context and subscription usage windows open with their c
 /** Owner 27 Dec: the page stands beside the chat; a narrow screen has a switch between the two. */
 async function openOverview(page: any) {
   await page.waitForFunction(
-    '[...document.querySelectorAll("[data-project-board],.delivery-project,.project-row")].some(e => e.getClientRects().length > 0)',
+    '[...document.querySelectorAll("[data-project-board],.delivery-project,.ws-board")].some(e => e.getClientRects().length > 0)',
     { timeout: 15000 },
   );
   await page.evaluate(
-    '(e => { if (e.getClientRects().length) e.click(); })(document.querySelector("[data-project-board]"))',
+    'document.querySelector(".page-tools:not([open]) > summary")?.click()',
   );
 }
 
@@ -1398,6 +1398,7 @@ test("Repo is a tab of its own, Skills opens from the project menu and Settings 
           'getComputedStyle(document.getElementById("open-workspace-settings")).display',
         ),
       ).toBe("none");
+      await openOverview(page);
       await page.waitForSelector(".page-facts [data-open-list=code]", {
         timeout: 15000,
       });
@@ -1435,6 +1436,8 @@ test("Repo is a tab of its own, Skills opens from the project menu and Settings 
           'getComputedStyle(document.getElementById("open-workspace-settings")).display',
         ),
       ).not.toBe("none");
+      await openOverview(page);
+      await page.waitForSelector(".workspace-lists [data-open-list=code]");
       await page.evaluate(
         'document.querySelector("[data-open-list=code]").click()',
       );
@@ -1669,6 +1672,7 @@ test("the Add note window imports a chosen file into its fields", async () => {
     );
     try {
       await openWorkspace(page);
+      await openOverview(page);
       await page.waitForSelector("[data-open-list=documents]", {
         timeout: 20000,
       });
@@ -2014,6 +2018,7 @@ test("the documents of a project sort by date by default and by size on request"
   await withPage(false, async (page) => {
     try {
       await openWorkspace(page);
+      await openOverview(page);
       await page.waitForSelector("[data-open-list=documents]", {
         timeout: 20000,
       });

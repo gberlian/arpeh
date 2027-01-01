@@ -63,6 +63,7 @@ test("a running command's arguments and output are fetched only when its row ope
       } else void request.continue();
     });
     await page.goto(owner + "/board/p/team", { waitUntil: "domcontentloaded" });
+    await page.locator(".page-tools:not([open]) > summary").click();
     await page.locator("[data-open-list=messages]").click();
     const row = `#turn-${id} [data-read-tool="tool:run"]`;
     await page.waitForSelector(row, { timeout: 15000 });

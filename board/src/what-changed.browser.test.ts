@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { withTeam } from "./shared-chat-fixture.ts";
 
 // Owner 27 Dec: What changed lists only replies that did something. A long one folds, so it never hides the others.
-test("What changed folds a long reply and offers Show all only where something is out of sight", async () => {
+test("What changed folds a long reply and includes each commit once in one scrolling column", async () => {
   await withTeam(async ({ owner, browser, project, post, board, claude }) => {
     await post("/chats/" + project + "/model", {
       model: claude,
@@ -81,7 +81,7 @@ test("What changed folds a long reply and offers Show all only where something i
     };
     const page = await browser.newPage();
     page.setDefaultTimeout(20000);
-    // Low enough that the pane of the history cannot hold all of it.
+    // The log should extend beyond the viewport without its own scrollbar.
     await page.setViewport({ width: 1920, height: 500 });
     const open = async () => {
       await page.goto(owner + "/board/p/team?project=" + project);
@@ -93,22 +93,23 @@ test("What changed folds a long reply and offers Show all only where something i
     const look = (root: string) =>
       page.$eval(root + " [data-overview=changed]", (part) => {
         const shown = (e: Element | null) => !!e?.checkVisibility(),
-          bottom = part
-            .querySelector(".overview-scroll")!
-            .getBoundingClientRect().bottom;
+          bottom = part.getBoundingClientRect().bottom;
         return {
           all: shown(part.querySelector("[data-open-list]")),
-          rows: [...part.querySelectorAll(".change-row")].map((row) => ({
-            commits: [...row.querySelectorAll(".change-commit")]
-              .filter(shown)
-              .map((e) => e.textContent),
-            actions: [...row.querySelectorAll(".turn-produced a")].filter(shown)
-              .length,
-            folds: [...row.querySelectorAll("summary")].map(
-              (e) => e.textContent,
-            ),
-            inSight: row.getBoundingClientRect().top < bottom,
-          })),
+          rows: [...part.querySelectorAll(".change-row[data-change]")].map(
+            (row) => ({
+              commits: [...row.querySelectorAll(".change-commit")]
+                .filter(shown)
+                .map((e) => e.textContent),
+              actions: [...row.querySelectorAll(".turn-produced a")].filter(
+                shown,
+              ).length,
+              folds: [...row.querySelectorAll("summary")].map(
+                (e) => e.textContent,
+              ),
+              inSight: row.getBoundingClientRect().top < bottom,
+            }),
+          ),
         };
       });
     reply(5, "The shelf is painted.", [commit("Paint the shelf")]);
@@ -150,8 +151,8 @@ test("What changed folds a long reply and offers Show all only where something i
         path: process.env.SHOT_DIR + "/what-changed.png",
       });
     }
-    expect(listed.all).toBe(true);
-    // The history of a project has a pane of its own, so all six are in it.
+    expect(listed.all).toBe(false);
+    // The page itself holds all six replies and also the initial commit.
     expect(listed.rows.length).toBe(6);
     expect(listed.rows[0]).toEqual({
       commits: ["Fix shelf 1", "Fix shelf 2", "Fix shelf 3"],
@@ -173,36 +174,31 @@ test("What changed folds a long reply and offers Show all only where something i
       {},
       big,
     );
-    await page.click("[data-overview=changed] [data-open-list]");
-    await page.waitForSelector("#list-window .change-row", { visible: true });
-    const full = await look("#list-window");
-    expect(full.rows.length).toBe(6);
-    // What was unfolded on the page is unfolded in the window too.
-    expect(full.rows[0]!.actions).toBe(9);
-    await page.keyboard.press("Escape");
-    await page.waitForSelector("#list-window", { hidden: true });
-
-    // Owner 31 Dec: branches as cards on the left, history on the right; a history item opens in a modal, a branch as its page.
+    expect((await look("#rpm")).rows[0]!.actions).toBe(9);
     await page.setViewport({ width: 1440, height: 900 });
     await open();
-    const sides = await page.evaluate(() => {
+    const layout = await page.evaluate(() => {
       const box = (s: string) =>
         document.querySelector(s)!.getBoundingClientRect();
+      const history = box(".project-history"),
+        lead = box(".project-lead");
       return {
-        apart: box(".project-history").left - box(".project-work").right,
-        edge: Math.round(innerWidth - box(".project-history").right),
-        columns: new Set(
-          [...document.querySelectorAll(".board-task-card")].map((e) =>
-            Math.round(e.getBoundingClientRect().left),
-          ),
-        ).size,
+        below: history.top >= lead.bottom,
+        aligned: history.left === lead.left && history.right === lead.right,
         messages: !!document.querySelector("[data-open-list=messages]"),
+        subjects: [
+          ...document.querySelectorAll(".project-history .change-commit"),
+        ]
+          .map((c) => c.textContent)
+          .sort(),
       };
     });
-    expect(sides.apart).toBeGreaterThanOrEqual(0);
-    expect(sides.edge).toBe(0);
-    expect(sides.columns).toBeGreaterThan(1);
-    expect(sides.messages).toBe(false);
+    expect(layout).toEqual({
+      below: true,
+      aligned: true,
+      messages: false,
+      subjects: git("log", "--format=%s").split("\n").sort(),
+    });
     for (const [item, shown] of [
       ["[data-change-commit]", "#panel iframe"],
       ["a.change-reply", "#panel .trace [data-chapter], #panel .trace pre"],
@@ -218,6 +214,7 @@ test("What changed folds a long reply and offers Show all only where something i
       await page.click("#pclose");
       await page.waitForSelector("#panel", { hidden: true });
     }
+    await page.locator(".project-lists > summary").click();
     const card = await page.$eval(
       ".board-task-card",
       (e) => (e as HTMLElement).dataset.taskId!,

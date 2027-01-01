@@ -125,6 +125,7 @@ test("the personal agent stays in the bottom right corner while the page under i
     expect(onProject).toMatchObject(steady);
     expect(onProject.tree + onProject.page).toBe(1440);
     // Every link of the page can be pressed while the window is open.
+    await page.locator(".page-tools:not([open]) > summary").click();
     for (const width of [1000, 1440]) {
       await page.setViewport({ width, height: 900 });
       await Bun.sleep(400);
@@ -194,6 +195,7 @@ test("the personal agent stays in the bottom right corner while the page under i
       text: "The door opens",
       name: "Door opens",
     });
+    await page.locator(".page-tools:not([open]) > summary").click();
     const row = `[data-task-id="${card}"] .task-card-title`;
     await page.waitForSelector(row, { visible: true, timeout: 30000 });
     await page.click(row);

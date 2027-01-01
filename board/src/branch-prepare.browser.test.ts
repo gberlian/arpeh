@@ -73,6 +73,7 @@ test("an address becomes a goal, a build, a shown result and a merge, each after
         readFileSync(path.join(dir, "home", "asked-" + n), "utf8");
       try {
         await page.goto(owner + "/board/p/team?project=" + project);
+        await page.locator(".page-tools:not([open]) > summary").click();
         await page.locator(".task-add textarea").fill(ADDRESS);
         await page.focus(".task-add textarea");
         await page.keyboard.press("Enter");

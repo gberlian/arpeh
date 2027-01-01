@@ -69,6 +69,8 @@ test("workspace grids open questions, recorded answers and documents in the same
       page.screenshot({ path: `${shots}/${name}.png` });
     await page.setViewport({ width: 1440, height: 900 });
     await page.goto(entry, { waitUntil: "domcontentloaded" });
+    expect(await page.$(".workspace-records")).toBeNull();
+    await page.locator(".page-tools:not([open]) > summary").click();
     await page.waitForSelector(tile, { visible: true });
     await page.waitForSelector(answer, { visible: true });
     const grids = await page.$$eval(

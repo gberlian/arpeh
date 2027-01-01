@@ -48,6 +48,7 @@ test("closing a question opened from Needs you leaves the page where it was", as
       } catch {}
     });
     await page.goto(owner + "/board/p/team");
+    await page.locator(".page-tools:not([open]) > summary").click();
     await page.waitForSelector("#rpm [data-overview-decision]", {
       visible: true,
     });

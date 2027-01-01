@@ -42,6 +42,7 @@ test("the Overview draws its cards in place once, and still shows them when the 
       await page.goto(owner + "/board/p/team?project=" + project, {
         waitUntil: "domcontentloaded",
       });
+      await page.locator(".page-tools:not([open]) > summary").click();
       await page.waitForSelector(".board-task-card", { visible: true });
       await Bun.sleep(1500);
       const tops = await page.evaluate(() => (window as any).tops);

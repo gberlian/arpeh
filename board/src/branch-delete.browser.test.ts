@@ -49,6 +49,7 @@ test("a branch is deleted with the button on its page or in its menu, after a qu
       );
     const list = async () => {
       await page.goto(owner + "/board/p/team?project=" + project);
+      await page.locator(".page-tools:not([open]) > summary").click();
       await page.waitForSelector(".board-task-card", { visible: true });
     };
     const actions = ".branch-actions .row-menu > summary";
@@ -121,6 +122,7 @@ test("a branch is deleted with the button on its page or in its menu, after a qu
     await shot("delete-done");
 
     // The same from the menu in the list, and it stays gone after a reload.
+    await page.locator(".page-tools:not([open]) > summary").click();
     const menu = `[data-task-id="${oven}"] .card-menu`;
     await page.hover(`[data-task-id="${oven}"]`);
     await page.click(menu + " > summary");

@@ -67,6 +67,7 @@ test("a document opens beside the workspace and expands to its page with its age
     await page.waitForSelector(row(card));
     expect(await page.$(".tree-fold, [data-tree-doc]")).toBeNull();
     expect(await page.$$(".tree-level-3")).toHaveLength(1);
+    await page.locator(".page-tools:not([open]) > summary").click();
     await page.waitForSelector(".task-inbox", { visible: true });
     expect(
       await page.evaluate(() => /artifact/i.test(document.body.innerText)),
@@ -80,6 +81,7 @@ test("a document opens beside the workspace and expands to its page with its age
     await shot("project");
 
     await page.click("a[data-tree=team]");
+    await page.locator(".page-tools:not([open]) > summary").click();
     await page.locator("[data-open-list=documents]").click();
     await page.waitForFunction(() =>
       [...document.querySelectorAll(".project-document-row")].some((e) =>

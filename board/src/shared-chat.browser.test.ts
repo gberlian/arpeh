@@ -210,10 +210,12 @@ test(
           els.map((el) => el.textContent),
         );
       for (const kind of ["workspace", "project"]) {
-        const openMessages = () =>
-          kind === "project"
-            ? openLog(tab)
-            : tab.locator("[data-open-list=messages]").click();
+        const openMessages = async () => {
+          if (kind === "project") return openLog(tab);
+          if (!(await tab.$(".workspace-lists[open]")))
+            await tab.locator(".workspace-lists > summary").click();
+          await tab.locator("[data-open-list=messages]").click();
+        };
         await tab.setViewport({ width: 320, height: 668 });
         await tab.goto(
           origin +

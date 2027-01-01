@@ -287,6 +287,7 @@ async function check(
     await page.goto(`${origin}/board/p/${ray}?project=${project}`, {
       waitUntil: "domcontentloaded",
     });
+    await page.locator(".page-tools:not([open]) > summary").click();
     await page.waitForSelector("[data-open-list=services]", {
       visible: true,
     });

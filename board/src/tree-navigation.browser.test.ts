@@ -535,6 +535,7 @@ test("all unarchived branches stay in the tree after reading, switching and relo
     await page.waitForSelector("#chat-text", { visible: true });
     expect(new URL(page.url()).searchParams.get("card")).toBe(fresh);
     await page.click(`a[data-tree="${demo}"]`);
+    await page.locator(".page-tools:not([open]) > summary").click();
     await page.waitForSelector(`[data-task-id="${quiet}"]`, { visible: true });
     await page.click(`[data-task-id="${quiet}"] .task-card-title`);
     await page.waitForFunction((id) => location.search.includes(id), {}, quiet);

@@ -48,7 +48,6 @@ export const PAGE_CSS = `
 #list-window .project-details { flex:1; min-height:0; padding:4px 24px 32px; }
 @media (max-width:900px) { #list-window { inset:0; width:100%; height:100%; border:0; border-radius:0; } #list-window > header { padding:14px 16px 8px; } #list-window .project-details { padding:4px 16px 32px; } }
 .page-facts { margin-top:10px; } .page-facts small { color:var(--mute); font-size:.9em; } .page-facts small.bad { color:var(--fail); }
-.ws-board > .page-facts { margin:0 0 20px; } .ws-board > .overview-part, .ws-board > .project-changed { margin-top:28px; }
 .task-state { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; margin:2px 0 14px; } .task-state small { color:var(--mute); } .task-state .task-result { margin:0; }
 body:not(.docked):has(#panel:not([hidden])) :is(#list-window,#list-veil) { visibility:hidden; }
 #pdiscuss { float:right; margin:0 14px 0 0; } #pdiscuss[hidden], body.beside #pdiscuss { display:none; }
@@ -73,7 +72,6 @@ body:is(.docked,.docked-full) aside.panel h2 { margin-right:250px; }
 .dock-resize:is(:hover,.on) { background:var(--rule); }
 .dock-resize::after { content:""; position:absolute; top:calc(50% - 20px); left:3px; height:40px; width:3px; border-radius:2px; background:var(--mute); opacity:.6; }
 .dock-resize:is(:hover,:focus-visible,.on)::after { background:var(--text); opacity:1; }
-/* Owner 31 Dec: a project has its branches on the left, as cards, and its history in the pane on the right. Where both do not fit, the history stands above the branches. */
 .archived-branches summary { cursor:pointer; font-weight:600; }
 .archived-branch:not([hidden]) { display:flex; align-items:center; gap:12px; padding-top:8px; flex-wrap:wrap; }
 .archived-branch span { flex:1; min-width:100px; overflow-wrap:anywhere; }
@@ -81,18 +79,21 @@ body:is(.docked,.docked-full) aside.panel h2 { margin-right:250px; }
 .project-work .task-items:not(:empty) { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr)); gap:9px; }
 .project-work .board-task-card > small { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
 .project-history { min-width:0; margin-bottom:22px; } .project-history .turn-produced a { max-width:100%; box-sizing:border-box; } .project-history .turn-produced a > small:first-child { flex:none; }
-@container mainpane (min-width:720px) {
-  .delivery-board:has(.project-history:is(:not(:empty),[data-reading])) { max-width:none; padding-block:0; padding-inline-end:0; }
-  .delivery-project:has(.project-history:is(:not(:empty),[data-reading])) { --history:clamp(320px,40cqi,560px); display:grid; grid-template-columns:minmax(0,1fr) var(--history); grid-template-rows:auto 1fr; column-gap:28px; }
-  .delivery-project:has(.project-history:is(:not(:empty),[data-reading])) > .project-history { grid-column:2; grid-row:1 / span 2; position:sticky; top:0; align-self:start; display:flex; flex-direction:column; box-sizing:border-box; height:calc(100dvh - 50px); margin:0; padding:20px 20px 0; border-left:1px solid var(--rule); }
-  .delivery-project:has(.project-history:is(:not(:empty),[data-reading])) > .project-lead { grid-column:1; padding-top:20px; }
-  .delivery-project:has(.project-history:is(:not(:empty),[data-reading])) > .project-work { grid-column:1; padding-bottom:60px; }
-  .project-history > .overview-part { flex:1; min-height:0; display:flex; flex-direction:column; }
-  .project-history .overview-scroll { flex:1; min-height:0; max-height:none; padding-bottom:88px; }
-  .project-history .change-row { grid-template-columns:minmax(0,1fr); }
-  /* The open messenger stands over the history; the links keep clear of what reaches past it. */
-  .board-shell:has(> .personal-pane.open) .delivery-project:has(.project-history:is(:not(:empty),[data-reading])) .page-facts { padding-right:max(0px,calc(392px - var(--history))); }
-}
+/* The brief and history use one reading column and the main pane's scrollbar. */
+.delivery-board:has(.project-history) { max-width:960px; padding-bottom:90px; }
+.project-history h2 { font-size:1.08em; margin:0; line-height:1.65; }
+.project-history .change-row { padding-block:14px; }
+.project-history .change-row:first-child { margin-top:8px; border-top:1px solid var(--rule); }
+.project-history .change-what { line-height:1.42; }
+.project-history .commit-time { font-size:.83em; color:var(--mute); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.project-history [data-more-history] { margin-top:14px; }
+.page-tools > summary { width:fit-content; margin-left:auto; color:var(--soft); font-size:.92em; cursor:pointer; line-height:1.9; }
+.page-tools:not([open]) { float:right; margin-left:8px; }
+.page-tools[open] { margin-bottom:22px; }
+.page-tools[open] > summary { color:var(--text); }
+.page-tools .page-facts, .page-tools .project-working:not(:empty) { margin:0 0 16px; }
+.project-lists[open] .task-inbox { margin-top:16px; }
+.workspace-contents > .overview-part { margin-top:24px; }
 /* A list stays open beside the document picked from it. */
 body.docked #list-window { inset:5vh auto auto calc(var(--dock-page) + 16px); width:calc(var(--dock-left) - var(--dock-page) - 32px); margin:0; }
 #list-window .overview-part + .overview-part { margin-top:26px; }

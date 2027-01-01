@@ -39,6 +39,7 @@ test("the chat keeps the place a reader scrolled to, and Working now clears with
       await page.goto(owner + "/board/p/team?project=" + project, {
         waitUntil: "domcontentloaded",
       });
+      await page.locator(".page-tools:not([open]) > summary").click();
       await page.waitForFunction(() =>
         document.body.innerText.includes("Thinking"),
       );

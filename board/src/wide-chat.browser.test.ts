@@ -33,6 +33,7 @@ test(
       for (const width of [1920, 1000]) {
         await page.setViewport({ width, height: 900 });
         await page.goto(owner + "/board/p/team?project=" + project);
+        await page.locator(".page-tools:not([open]) > summary").click();
         await page.waitForSelector("[data-open-list=code]", { visible: true });
         expect(await look()).toEqual([true, false, false, false]);
         const lists = await page.$$eval(".page-facts [data-open-list]", (all) =>

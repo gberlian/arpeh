@@ -9,7 +9,7 @@ export const DELIVERY_BOARD_CSS = `
 .delivery-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .delivery-heading h1 { margin:0; min-width:0; font-size:clamp(21px,2.3vw,27px); line-height:1.2; }
 .project-context { display:grid; gap:4px; color:var(--soft); white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0 16px; max-width:72ch; }
-.workspace-intro { padding:16px 26px 0; min-width:0; }
+.workspace-intro { padding:clamp(14px,2vw,26px) clamp(14px,2vw,26px) 0; min-width:0; max-width:960px; margin:0 auto; }
 #workspace-brief { display:grid; gap:4px; color:var(--soft); line-height:1.35; }
 .brief-field { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:7px; align-items:baseline; }
 .brief-field-label { width:4.2em; font-size:.85em; color:var(--mute); }
@@ -390,11 +390,6 @@ details.earlier > summary:hover { color:var(--text); }
 @media(max-width:660px) {
   .delivery-layout .chat-compose { width:calc(100% - 16px); }
   /* Phone: the brief is two lines of the vision until tapped; the board starts right under it (6 Dec). */
-  .workspace-intro { padding:6px 14px; }
-  :is(.workspace-intro,.project-context):not(.open) .brief-field + .brief-field { display:none; }
-  :is(.workspace-intro,.project-context):not(.open) .brief-field-label { display:none; }
-  :is(.workspace-intro,.project-context):not(.open) .brief-field { grid-template-columns:minmax(0,1fr); }
-  :is(.workspace-intro,.project-context):not(.open) .brief-field > :last-child { display:block; max-height:2.7em; line-height:1.35; overflow:hidden; color:var(--mute); }
   .delivery-project-nav-row { padding-block:5px; }
   .delivery-project-nav { display:none; }
   .delivery-project-select { display:block; min-width:0; flex:1; min-height:36px; padding:4px; color:var(--text); border:1px solid var(--rule); border-radius:6px; background:var(--ink); font:inherit; text-overflow:ellipsis; }
@@ -486,7 +481,7 @@ body.one-chat .delivery-layout.card-page:not(.personal-view) { display:flex !imp
   .delivery-layout.proj { display:grid !important; grid-template-columns:minmax(0,1fr) clamp(340px,var(--chatw,42%),calc(100% - 400px)) !important; grid-template-rows:minmax(0,1fr); }
   .delivery-layout.proj > .chat { display:flex; min-height:0; border-left:1px solid var(--rule); }
   .delivery-layout.agents-view:not(.details-view) .main-pane { display:block; }
-  body.workspace-view .delivery-layout.agents-view:not(.details-view) .workspace-intro { display:block; }
+  body.workspace-view .delivery-layout.agents-view:not(.details-view) .workspace-intro:not([hidden]) { display:block; }
   .delivery-layout .chat-resize { display:block; touch-action:none; }
   .delivery-layout .chat-resize::after { content:""; position:absolute; top:calc(50% - 20px); left:3px; height:40px; width:3px; border-radius:2px; background:var(--mute); opacity:.6; }
   .delivery-layout .chat-resize:is(:hover,:focus-visible,.on)::after { background:var(--text); opacity:1; }

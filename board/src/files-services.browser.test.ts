@@ -63,12 +63,14 @@ test("a page links Files and Services only where there is something in them", as
         {},
         key,
       );
+      await page.locator(".page-tools:not([open]) > summary").click();
       await Bun.sleep(800);
     };
     const files = "[data-open-list=files]",
       running = "[data-open-list=services]",
       bare: string[] = [];
     await page.goto(owner + "/board/p/team?project=" + project);
+    await page.locator(".page-tools:not([open]) > summary").click();
     await page.waitForSelector(`a[data-tree="team/${second}"]`);
     await Bun.sleep(1500);
     expect(await lists()).toEqual(bare);
@@ -109,6 +111,7 @@ test("a page links Files and Services only where there is something in them", as
 
     services = "one";
     await page.reload();
+    await page.locator(".page-tools:not([open]) > summary").click();
     await page.waitForSelector(`a[data-tree="team/${second}"]`);
     await page.waitForSelector(running, { visible: true });
     await open("team/" + project);

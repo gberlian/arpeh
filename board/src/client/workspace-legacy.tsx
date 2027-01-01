@@ -1,6 +1,7 @@
 /** @jsxImportSource tradjs/client */
 // @ts-nocheck Not typed yet: parts move from here into typed modules one at a time.
 import { threadOf, messageName } from "../message-thread.ts";
+import { pageHistory, History } from "./page-history";
 import { WorkspaceRecords, WhatChanged, WorkingNow } from "./overview-parts";
 import { Facts, LISTS, NeedsEverywhere, ProjectRows } from "./page-parts";
 import {
@@ -6927,7 +6928,7 @@ export async function mountWorkspaceLegacy({
     frame.setAttribute("sandbox", "allow-scripts");
     frame.src = url.pathname + url.search;
     pbody.replaceChildren(frame);
-    showPanel(true);
+    showPanel(!commit.closest(".project-history"));
   }
   sharedList.addEventListener("click", (e) => {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
@@ -13215,27 +13216,6 @@ export async function mountWorkspaceLegacy({
   const deliveryTabs = document.getElementById("delivery-tabs");
   const workspaceIntro = document.getElementById("workspace-intro");
   const workspaceBrief = document.getElementById("workspace-brief");
-  // Phone: the first tap on the folded brief opens it (instead of starting an edit); a tap outside folds it again.
-  document.addEventListener(
-    "click",
-    (event) => {
-      const box = event.target.closest?.(".workspace-intro, .project-context");
-      for (const open of document.querySelectorAll(
-        ".workspace-intro.open, .project-context.open",
-      ))
-        if (open !== box) open.classList.remove("open");
-      if (
-        !box ||
-        !matchMedia("(max-width:660px)").matches ||
-        box.classList.contains("open")
-      )
-        return;
-      event.preventDefault();
-      event.stopPropagation();
-      box.classList.add("open");
-    },
-    true,
-  );
   let deliveryData = null,
     deliveryError = "",
     deliveryLoading = null,
@@ -13499,6 +13479,8 @@ export async function mountWorkspaceLegacy({
       deliveryDialog.close();
       renderDeliveryBoard();
       void loadParallelChats();
+      const tools = rpm.querySelector(".project-lists");
+      if (tools) tools.open = true;
       rpm.querySelector(".task-add textarea")?.focus();
     } catch (error) {
       output.textContent = error.message;
@@ -14549,9 +14531,7 @@ export async function mountWorkspaceLegacy({
     // Owner 23 Dec: an empty field stays out of the header; Settings > General is where it is filled in.
     const info = P
       ? [
-          P.vision &&
-            P.vision.trim() !== P.purpose?.trim() &&
-            briefFieldNode("Vision", "vision", P.vision),
+          P.vision && briefFieldNode("Vision", "vision", P.vision),
           P.purpose && briefFieldNode("Purpose", "purpose", P.purpose),
         ].filter(Boolean)
       : [];
@@ -14774,30 +14754,17 @@ export async function mountWorkspaceLegacy({
       };
     });
   }
-  /** Owner 31 Dec: on a project's page this is its history, the pane on the right of its branches. */
-  const changedNode = (project) => {
-    const part = WhatChanged({
-      changes: changesOf(project),
+  const historyFeed = pageHistory(() => renderDeliveryBoard());
+  function changedNode(project, state) {
+    return History({
+      ray: RAY,
+      project: project?.id || "",
+      replies: project ? changesOf(project) : [],
+      state,
       open: openChanges,
       links: producedNode,
-      all: !!project,
     });
-    if (!project) return <div class="project-changed">{part}</div>;
-    // The pane keeps its place while the history is read, so the branches do not jump.
-    const reading =
-      !access &&
-      !keptReplies.get(project.id + ":")?.replies &&
-      parallelChats.some((chat) => chat.projectId === project.id);
-    return (
-      <aside
-        class="project-changed project-history"
-        aria-label="What changed"
-        data-reading={reading ? "1" : undefined}
-      >
-        {part}
-      </aside>
-    );
-  };
+  }
   function pageLists(project) {
     const projects = project ? [project] : deliveryData?.projects || [],
       documents = projects.reduce(
@@ -15038,6 +15005,16 @@ export async function mountWorkspaceLegacy({
       }
     });
   }
+  rpm.addEventListener(
+    "toggle",
+    (event) => {
+      if (event.target.matches?.(".workspace-lists")) renderDeliveryBoard();
+    },
+    true,
+  );
+  rpm.addEventListener("click", (event) => {
+    if (event.target.closest?.("[data-more-history]")) historyFeed.more();
+  });
   watchChanges(rpm);
   watchChanges(document.getElementById("project-details"));
   rpm.addEventListener("click", (e) => {
@@ -15079,7 +15056,6 @@ export async function mountWorkspaceLegacy({
       selectedItem,
       title,
       deliveryError,
-      workspaceView && home?.projects.map((p) => p.title),
     ]);
     if (host.firstElementChild?.dataset.opening === key) return;
     host.replaceChildren(
@@ -15087,18 +15063,6 @@ export async function mountWorkspaceLegacy({
         <section class="delivery-board" data-opening={key}>
           {title ? <h1>{title}</h1> : null}
           {card?.name ? <p>{card.text}</p> : null}
-          {workspaceView && home?.projects.length
-            ? ProjectRows({
-                projects: home.projects.map(({ id, title, working }) => ({
-                  id,
-                  title,
-                  agentWorking: working,
-                })),
-                latest: {},
-                waiting: {},
-                canCreate: false,
-              })
-            : null}
           <p role="status" class={deliveryError ? "bad" : "mute"}>
             {deliveryError || "Loading…"}
           </p>
@@ -15130,11 +15094,26 @@ export async function mountWorkspaceLegacy({
         openingPage(rpm);
       return;
     }
-    if (workspaceView || project)
-      void loadReplies(workspaceView ? "all" : project.id);
+    // Workspace history is private, and never comes from the projects' replies.
+    const historyState = historyFeed.read(
+      access
+        ? ""
+        : workspaceView
+          ? window.__arpehMe?.guest
+            ? ""
+            : workspaceApi + "/repo"
+          : project
+            ? deliveryUrl + "/" + project.id + "/code/commits"
+            : "",
+    );
+    if (project && !workspaceView) void loadReplies(project.id);
     keepNeeds();
-    const records =
-      workspaceView && !access ? workspaceRecords(projects) : null;
+    const listsOpen =
+      workspaceView &&
+      rpm.querySelector(".ws-board")?.dataset.ray === RAY &&
+      !!rpm.querySelector(".workspace-lists[open]");
+    if (listsOpen && project) void loadReplies("all");
+    const records = listsOpen ? workspaceRecords(projects) : null;
     const signature = JSON.stringify([
       // Don't serialize other projects' check histories on every paint.
       workspaceView
@@ -15159,6 +15138,7 @@ export async function mountWorkspaceLegacy({
       P?.results,
       workspaceView,
       records,
+      historyState,
       workingChats(workspaceView ? null : project).map((chat) => chat.working),
       keptReplies.get((workspaceView ? RAY : project?.id) + ":")?.replies,
       [...openChanges],
@@ -15176,17 +15156,25 @@ export async function mountWorkspaceLegacy({
           <p class="delivery-error" role="alert">
             {String(deliveryError || "")}
           </p>
-          {pageFacts(null)}
-          {records ? WorkspaceRecords(records) : null}
-          {workingNode(null)}
-          {workspaceGridNode(projects)}
-          {changedNode(null)}
+          <details class="workspace-lists page-tools" open={listsOpen}>
+            <summary>Lists</summary>
+            <div class="workspace-contents">
+              {records ? pageFacts(null) : null}
+              {records ? WorkspaceRecords(records) : null}
+              {records ? workingNode(null) : null}
+              {records ? workspaceGridNode(projects) : null}
+            </div>
+          </details>
+          {changedNode(null, historyState)}
         </section>,
         grid,
       );
       if (rpm.querySelector(".ws-board")?.dataset.ray === RAY)
         for (const selector of [
           ".delivery-error",
+          ...(rpm.querySelector(".workspace-contents:empty") || !records
+            ? [".workspace-contents"]
+            : []),
           ".page-facts",
           ".workspace-records",
           ".project-working",
@@ -15212,8 +15200,6 @@ export async function mountWorkspaceLegacy({
         {publishedNode(project)}
       </div>
     ) : null;
-    // Owner 7 Dec: the brief and the summary page share the top row, each its own column; the requirement lanes
-    // (Inbox, Failing, Passing) fill three columns under it, each list in full.
     const selected = project ? (
       <article class="delivery-project" id={"delivery-" + project.id}>
         <div class="project-lead">
@@ -15224,13 +15210,16 @@ export async function mountWorkspaceLegacy({
               </h1>
             </div>
             {context}
-            {pageFacts(project)}
           </div>
-          {workingNode(project)}
           {access ? previewNode(preview, project) : null}
         </div>
-        {changedNode(project)}
-        <div class="project-work">{projectTasksNodes(project)}</div>
+        <details class="project-lists page-tools" open={!!access}>
+          <summary>Branches &amp; tools</summary>
+          {pageFacts(project)}
+          {workingNode(project)}
+          <div class="project-work">{projectTasksNodes(project)}</div>
+        </details>
+        {access ? null : changedNode(project, historyState)}
       </article>
     ) : data ? (
       <p class="delivery-empty">

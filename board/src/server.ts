@@ -1152,6 +1152,7 @@ async function serveBoard(
           : await workspaceRepoResponse(
               s.root + "/" + ws,
               Number(u.searchParams.get("skip")) || 0,
+              u.searchParams.get("history") === "1",
             );
     } else if (PEOPLE_ROUTE.test(p)) {
       // The owner's list of people a workspace is shared with; never answered to one of those people.

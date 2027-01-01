@@ -52,6 +52,7 @@ test("Pull stays busy until the counts read after it are shown", async () => {
         .catch(() => {});
     });
     const open = async () => {
+      await page.locator(".page-tools:not([open]) > summary").click();
       await page.waitForSelector(".page-facts [data-open-list=code]", {
         visible: true,
       });

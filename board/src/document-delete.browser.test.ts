@@ -48,6 +48,7 @@ test("Delete in a document asks first, then removes it from the disk and the lis
     });
     await page.setViewport({ width: 1920, height: 900 });
     await page.goto(owner + "/board/p/team", { waitUntil: "domcontentloaded" });
+    await page.locator(".page-tools:not([open]) > summary").click();
     await page.waitForSelector("[data-open-list=documents]", { visible: true });
     await page.click("[data-open-list=documents]");
     // The list is complete before the first click: documents made a moment ago arrive with its next refresh.

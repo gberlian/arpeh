@@ -16,6 +16,7 @@ test("a Repo tab the board does not answer says so in plain words and loads on R
     await page.goto(owner + "/board/p/team?project=" + project, {
       waitUntil: "domcontentloaded",
     });
+    await page.locator(".page-tools:not([open]) > summary").click();
     await page.waitForSelector("[data-open-list=code]", { visible: true });
     await Bun.sleep(1500);
     await page.click("[data-open-list=code]");

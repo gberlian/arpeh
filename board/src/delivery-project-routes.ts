@@ -210,20 +210,19 @@ export async function handleDeliveryProjects(
         // Load more on the Repo tab (owner 7 Dec): the next 50 commits after the ones shown.
         getBoardProject(root, ray!, id);
         const dir = projectCodeRepository(root, ray!, id);
+        if (!dir) return Response.json({ commits: [], more: false });
+        const query = new URL(req.url).searchParams;
+        const page = await repoCommits(
+          dir,
+          Number(query.get("skip")) || 0,
+          undefined,
+          projectMainRef(root, ray!, id),
+        );
+        // The project page already reads the replies with their actions.
         return Response.json(
-          dir
-            ? commitsWithReplies(
-                root,
-                ray!,
-                id,
-                await repoCommits(
-                  dir,
-                  Number(new URL(req.url).searchParams.get("skip")) || 0,
-                  undefined,
-                  projectMainRef(root, ray!, id),
-                ),
-              )
-            : { commits: [], more: false },
+          query.get("history") === "1"
+            ? page
+            : commitsWithReplies(root, ray!, id, page),
         );
       }
       if (id && action === "code" && !artifact) {
@@ -283,7 +282,7 @@ export async function handleDeliveryProjects(
         return Response.json(
           {
             replies: await projectReplies(root, ray!, id, card, {
-              // The history of a project has a pane of its own.
+              // Project history includes up to 40 recent replies.
               ...(card ? {} : { limit: 40 }),
               repository: projectCodeRepository(root, ray!, id),
             }),

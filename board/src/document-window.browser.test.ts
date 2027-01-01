@@ -142,6 +142,7 @@ test("a document clicked in the list of documents opens beside the list, and clo
     await page.goto(owner + "/board/p/team", {
       waitUntil: "domcontentloaded",
     });
+    await page.locator(".page-tools:not([open]) > summary").click();
     await page.waitForSelector("[data-open-list=documents]", {
       visible: true,
     });

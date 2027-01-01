@@ -518,6 +518,7 @@ test("every answered decision can be answered again, keeps its earlier answers a
     ] as const) {
       await page.setViewport(view);
       await page.goto(owner + url, { waitUntil: "load" });
+      await page.locator(".page-tools:not([open]) > summary").click();
       await (await page.waitForSelector("[data-open-list=decisions]", {
         visible: true,
       }))!.click();
@@ -560,6 +561,7 @@ test("submitting an answer to one question or several keeps the page and updates
     await page.setViewport({ width: 1440, height: 900 });
     const entry = owner + "/board/p/team";
     await page.goto(entry, { waitUntil: "load" });
+    await page.locator(".page-tools:not([open]) > summary").click();
     for (const id of ["single", "several"]) {
       const tile = `[data-overview-decision="${id}"]`;
       await page.waitForSelector(tile, { visible: true });
@@ -604,6 +606,7 @@ test("workspace setup opens its next questions in the same pane without a reload
     await page.setViewport({ width: 1440, height: 900 });
     const entry = owner + "/board/p/team";
     await page.goto(entry, { waitUntil: "load" });
+    await page.locator(".page-tools:not([open]) > summary").click();
     const tile = `[data-overview-decision="${first}"]`;
     await page.waitForSelector(tile, { visible: true });
     await page.evaluate(() => {
