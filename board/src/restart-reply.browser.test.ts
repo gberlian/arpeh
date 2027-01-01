@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { withTeam } from "./shared-chat-fixture.ts";
+import { openLog, withTeam } from "./shared-chat-fixture.ts";
 
 // Owner 24 Dec: a board update neither waits for a running reply nor cuts it off.
 test.skipIf(process.platform !== "darwin")(
@@ -46,6 +46,8 @@ test.skipIf(process.platform !== "darwin")(
         await page.goto(owner + "/board/p/team?project=" + project, {
           waitUntil: "domcontentloaded",
         });
+        // The message list is closed at first; a hidden terminal takes no typing.
+        await openLog(page);
         const shows = (text: string) =>
           page.waitForFunction(
             (text) =>
