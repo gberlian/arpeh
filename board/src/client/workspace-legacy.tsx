@@ -17204,7 +17204,7 @@ export async function mountWorkspaceLegacy({
         : history.state.pane,
     checkSession = null;
   const detailCache = new Map();
-  const detailRequests = new Set();
+  const detailRequests = new Map();
   const documentPreviews = new Map();
   async function inspectArtifact(id) {
     const project = deliveryData?.projects.find((p) =>
@@ -18201,6 +18201,7 @@ export async function mountWorkspaceLegacy({
                 type="button"
                 class="quiet"
                 data-project-branch-switch={project.id}
+                disabled={!!repo.pulling}
                 title="Switch branch"
                 aria-label="Switch branch"
               >
@@ -18539,18 +18540,22 @@ export async function mountWorkspaceLegacy({
       (!force && Date.now() - (detailCache.get(key)?.at || 0) < 15000)
     )
       return;
-    detailRequests.add(key);
-    const asked = RAY;
+    // A read started before Pull, Push or a branch change must never replace its result.
+    const request = Symbol(key);
+    detailRequests.set(key, request);
     try {
       const response = await fetch(deliveryUrl + "/" + project + "/" + kind, {
         cache: "no-store",
         signal: AbortSignal.timeout(8000),
       });
       const data = await response.json();
-      if (asked !== RAY) return;
+      if (detailRequests.get(key) !== request) return;
       if (!response.ok) throw Error(data.error || "Could not load this view.");
-      // A refresh keeps the commits already paged in while the newest one is unchanged.
       const before = detailCache.get(key)?.repo;
+      // A Pull or Push still running keeps its buttons locked through a refresh.
+      if (kind === "code" && data.repo && before?.pulling)
+        data.repo.pulling = before.pulling;
+      // Keep commits already paged in while the newest one is unchanged.
       if (
         kind === "code" &&
         data.repo &&
@@ -18563,10 +18568,16 @@ export async function mountWorkspaceLegacy({
       }
       detailCache.set(key, { ...data, at: Date.now() });
     } catch (error) {
-      detailCache.set(key, { error: inspectionProblem(error), at: Date.now() });
+      if (detailRequests.get(key) === request)
+        detailCache.set(key, {
+          error: inspectionProblem(error),
+          at: Date.now(),
+        });
     } finally {
-      detailRequests.delete(key);
-      renderProjectDetails();
+      if (detailRequests.get(key) === request) {
+        detailRequests.delete(key);
+        renderProjectDetails();
+      }
     }
   }
   /** The full list of one kind in its window; closing it gives the page back as it was. */
@@ -18934,6 +18945,7 @@ export async function mountWorkspaceLegacy({
         (syncButton.dataset.projectPush || syncButton.dataset.projectPull),
       repo = id && detailCache.get(id + ":code")?.repo;
     if (!repo || repo.pulling) return;
+    const workspace = RAY;
     repo.pulling = push ? "push" : "pull";
     repo.pullNote = "";
     renderProjectDetails();
@@ -18948,13 +18960,20 @@ export async function mountWorkspaceLegacy({
     } catch (error) {
       note = error.message;
     }
-    repo.pulling = false;
-    repo.pullNote = note;
-    detailCache.get(id + ":code").at = 0;
+    if (workspace !== RAY) {
+      repo.pulling = false;
+      return;
+    }
+    // Show the note only beside the counts read after this action.
+    const key = id + ":code";
+    detailRequests.delete(key);
+    const held = detailCache.get(key);
+    if (held) held.at = 0;
     if (selectedProject === id && repoShown())
       await loadProjectDetail(true, "code");
-    const now = detailCache.get(id + ":code")?.repo;
+    const now = detailCache.get(key)?.repo;
     if (now) {
+      now.pulling = false;
       now.pullNote = note;
       renderProjectDetails();
     }
@@ -18984,6 +19003,7 @@ export async function mountWorkspaceLegacy({
         });
         dialog.close();
         detailCache.delete(id + ":code");
+        detailRequests.delete(id + ":code");
         if (selectedProject === id && repoShown())
           await loadProjectDetail(true, "code");
       } catch (error) {

@@ -1694,6 +1694,10 @@ The board runs its git commands one after another. On Bun 1.2.21 the end of a fi
 
 ![[../../board/src/git-queue.ts#next]]
 
+After **Pull** or **Push**, both buttons stay busy until the Repository window has read the new counts. It shows the result beside those counts. An older read cannot replace them, even if it finishes last. Changing the main branch also discards any earlier read.
+
+![[../../board/src/client/workspace-legacy.tsx#projectCodeNodes]]
+
 A Repository or Skills window that gets no answer within 8 seconds says so and offers **Retry**.
 
 ![[../../board/src/client/workspace-legacy.tsx#loadProjectDetail]]
