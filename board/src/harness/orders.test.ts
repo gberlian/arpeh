@@ -219,7 +219,7 @@ test("an order is followed to its end, reported once, and moved when it landed i
   }
 });
 
-test("every delegated request is checked for delays, even when reports fill the batch; only its sender sees one warning until progress", async () => {
+test("every delegated request is checked for delays, even when reports fill the batch; a queued one never warns, and only the sender of a quiet one sees one warning until progress", async () => {
   const home = realpathSync(mkdtempSync(path.join(tmpdir(), "watch-orders-"))),
     root = path.join(home, "workspaces"),
     before = process.env.APETOWN_PERSONAL_ROOT;
@@ -316,10 +316,13 @@ test("every delegated request is checked for delays, even when reports fill the 
       });
     expect(await look()).toBe(4);
     const first = notices();
-    expect(first.watch).toMatchObject({ pending: 2, delayed: 2 });
+    expect(first.watch).toMatchObject({
+      pending: 2,
+      delayed: 1,
+      waiting: 1,
+    });
     expect(first.items.map((x) => x.text).sort()).toEqual([
       "No visible progress for 5 min.",
-      "Still queued for 5 min.",
     ]);
     expect(watchView(dir, root, false, []).alerts).toHaveLength(0);
     expect(noticesFor(place, "someone-else").items).toHaveLength(0);
@@ -331,7 +334,7 @@ test("every delegated request is checked for delays, even when reports fill the 
     const { utimesSync } = await import("node:fs");
     utimesSync(live, new Date(now), new Date(now));
     await look();
-    expect(notices().items.map((n) => n.note)).toEqual(["Queued"]);
+    expect(notices().items.map((n) => n.note)).toEqual([]);
     now += limit + 1000;
     await look();
     expect(notices().unseen).toBe(1);
@@ -342,7 +345,7 @@ test("every delegated request is checked for delays, even when reports fill the 
     expect(notices().items).toHaveLength(0);
     expect(await look()).toBe(0);
     console.log(
-      "5 completed, 2 delayed, duplicate warnings 0, progress clears warning, quiet again warns once, 0 left after answer and withdrawal",
+      "5 completed, 1 warning for the quiet one, 0 for the queued one, duplicate warnings 0, progress clears warning, quiet again warns once, 0 left after answer and withdrawal",
     );
   } finally {
     if (before === undefined) delete process.env.APETOWN_PERSONAL_ROOT;
@@ -392,10 +395,11 @@ test("a remote outage is not called stuck; a known provider or quota wait is nam
       at += 60_000;
       await look();
       await look();
-      expect(view().alerts).toHaveLength(0);
+      expect(view().held).toHaveLength(0);
       at += delayMinutes * 60_000;
       await look();
-      expect(view().alerts[0]?.text).toContain(
+      expect(view().alerts).toHaveLength(0);
+      expect(view().held[0]?.text).toContain(
         reason === "unknown" ? "Cannot verify" : reason,
       );
     }

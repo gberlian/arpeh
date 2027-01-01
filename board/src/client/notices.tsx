@@ -10,7 +10,7 @@ const ADDRESS = "/api/personal/notices",
   EVERY = 5000;
 const title = (n: Notice) =>
   n.kind === "delay"
-    ? "Request delayed: " + n.who
+    ? "Request may have stopped: " + n.who
     : PRIVATE[n.kind]
       ? n.who + PRIVATE[n.kind]
       : n.kind === "assigned"

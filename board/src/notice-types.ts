@@ -63,7 +63,10 @@ export type Notices = {
   watch?: {
     at: number;
     pending: number;
+    /** Running without visible progress: these notify. */
     delayed: number;
+    /** Queued or paused past the limit: counted, never notified. */
+    waiting: number;
     delayMinutes: number;
   };
   unseen: number;

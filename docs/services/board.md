@@ -317,7 +317,7 @@ The delay threshold and the last observation survive a busy personal conversatio
 
 ![[../../board/src/harness/order-watch.ts#observe]]
 
-The sender sees one notice per delay without a model call. It opens the original order, respects current access, and disappears when progress resumes. The personal agent sees the same warnings; a warning never cancels or resends a request:
+Only a running reply that went quiet notifies its sender, once and without a model call. Queued, paused and unreadable requests are counted but never notify. The notice opens the original order, respects current access, and disappears when progress resumes. The personal agent also sees the silent ones, to answer when asked; a warning never cancels or resends a request:
 
 ![[../../board/src/harness/order-watch.ts#watchView]]
 

@@ -17,6 +17,10 @@ const labels = {
   provider: "Waiting for the provider",
   unknown: "Cannot verify progress",
 };
+/** Owner 1 Jan: "those notifications are annoying covering my screen". What is only queued, or goes on by itself,
+ * never notifies. A running reply that went quiet may have stopped, so it does. Failed and stopped requests are
+ * reported by followOrders. */
+const notifies = (reason: keyof typeof labels) => reason === "quiet";
 type Observation = {
   id: string;
   reason: keyof typeof labels;
@@ -76,7 +80,9 @@ export function watchView(
   seen = new Set<string>(),
 ) {
   const snapshot = readWatch(dir),
-    alerts: Notice[] = [];
+    alerts: Notice[] = [],
+    /** Waiting past the limit: the personal agent can tell when asked. */
+    held: Notice[] = [];
   let pending = 0;
   for (const [turn, item] of Object.entries(snapshot.pending)) {
     let order: Order;
@@ -98,7 +104,7 @@ export function watchView(
     pending++;
     const mins = Math.floor((item.checked - item.since) / 60_000);
     if (mins < delayMinutes) continue;
-    alerts.push({
+    (notifies(item.reason) ? alerts : held).push({
       kind: "delay",
       ids: [item.id],
       seen: seen.has(item.id),
@@ -114,6 +120,13 @@ export function watchView(
   }
   return {
     alerts,
-    watch: { at: snapshot.at, pending, delayed: alerts.length, delayMinutes },
+    held,
+    watch: {
+      at: snapshot.at,
+      pending,
+      delayed: alerts.length,
+      waiting: held.length,
+      delayMinutes,
+    },
   };
 }
