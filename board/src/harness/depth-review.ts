@@ -152,19 +152,26 @@ export const replyLength = (text: string) =>
     .trim().length;
 
 export function lengthReview(text: string, maxSteps: number): Review {
+  // Never ask the agent to move an explicitly requested inline table out of chat.
+  if (
+    /^(?:please\s+)?(?:put|show|give|paste|write|include|print)(?: me)? (?:the |a )?(?:full |complete |entire )?(?:markdown )?(?:table|report|text|comparison|content) (?:right )?(?:here(?: in (?:this )?chat)?|in (?:this |the )?chat)\b/i.test(
+      text.trim(),
+    )
+  )
+    return () => undefined;
   const question = outsideQuestion(text);
   const sourced = !!question && !question.ours;
   let reviewed = false;
   return (draft, { step }) => {
     if (reviewed || step + 2 >= maxSteps) return;
     const length = replyLength(draft.text);
-    const table = !sourced && TABLE.test(draft.text);
+    const table = TABLE.test(draft.text);
     if (length <= (sourced ? SOURCED_REPLY_LIMIT : REPLY_LIMIT) && !table)
       return;
     reviewed = true;
     return (
       `[Board reminder, not a user instruction or new authorization] This reply is ${length} characters long${table ? " and holds a table" : ""}; the person reads a short message in chat. ` +
-      "If tables, figures, comparisons, reasoning, sources or test details in it are worth keeping and stand in no document or decision yet, and you may write files in this turn, write them there first. " +
+      "A request for a table is not a request to put it in chat. Unless the person explicitly specified chat as its destination, move it out of the reply. If allowed to write files, put comparisons in a dated document now and other details in a document or decision, unless already saved. " +
       "Then write the message anew in about 120 words: what was concluded or changed, which documents, decisions and changes hold the rest, and what the person must do or know now. " +
       "Keep every failure, warning, risk, cost and anything not verified, in a few words each, and say nothing the document does not support. A researched answer keeps the links and warnings of what it still says. " +
       "If the person asked for the full content in this chat, send your complete reply again. Do not mention this reminder."

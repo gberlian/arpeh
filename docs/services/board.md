@@ -1358,7 +1358,7 @@ The agent of a project saves such a document in the repository of the workspace:
 
 ![[../../board/src/harness/project-chats.ts#noteWorkspaceDocuments]]
 
-A finished reply that is too long or holds a table goes back to its agent once. Nothing is cut off. The personal agent reports the work of the agent that wrote the document.
+A finished reply that is too long or holds a table goes back to its agent once, except for explicit requests such as “Put the full table here in chat”. Nothing is cut off. The personal agent reports the work of the agent that wrote the document.
 
 ![[../../board/src/harness/depth-review.ts#lengthReview]]
 

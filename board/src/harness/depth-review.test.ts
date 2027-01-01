@@ -139,6 +139,22 @@ test("a long reply or a table goes back once, and nothing is cut off", () => {
   ).toBeUndefined();
 });
 
+test("an explicit chat table survives review, not a table for a report or a negative request", () => {
+  const table = "| Store | Count |\n|---|---|\n| East | 12 |";
+  expect(
+    sentBack("Put the full table here in chat: East 12", table),
+  ).toBeUndefined();
+  expect(
+    sentBack("Is creatine safe? Compare studies in a table.", table),
+  ).toContain("holds a table");
+  expect(sentBack("Show the table in the report", table)).toContain(
+    "holds a table",
+  );
+  expect(sentBack("Do not put the table here in chat", table)).toContain(
+    "holds a table",
+  );
+});
+
 test("a short reply goes out as it is, and link addresses do not count", () => {
   expect(sentBack("is it live?", "Yes, since 14:02.")).toBeUndefined();
   const link = "[the comparison](https://example.org/" + "a".repeat(3000) + ")";

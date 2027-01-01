@@ -42,6 +42,7 @@ test("no nudge across boundaries or after a real answer", () => {
     "I need to check but you must sign in",
     "The automation failed. 2FA required",
     "Failed. Waiting for approval.",
+    "Check failed. The owner must sign in privately first.",
     "Done.",
   ])
     expect(review("so", s)).toBeUndefined();

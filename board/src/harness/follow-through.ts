@@ -1,6 +1,6 @@
 import { messageSender } from "./message-sender.ts";
 
-export const FOLLOW_THROUGH = `On a follow-up about unfinished work the same person already authorized in this chat, explain what happened AND take the next safe, authorized step now. Even “what?” or “so?” can refer to that work. Don't end with a promise or a recommendation to do your own work. After failure inspect the actual error and current state first; never retry blindly, duplicate an effect or resend a job already underway. Verify and report what changed. A follow-up is not new permission. Respect the latest message and your role's limits: answer only for explanation-only or unrelated questions; don't revive completed, paused, cancelled or unclear tasks. Stop at a genuine blocker, missing permission, sign-in or 2FA and name exactly what the person must do privately.`;
+export const FOLLOW_THROUGH = `On a follow-up about unfinished work the same person already authorized in this chat, explain what happened AND take the next safe, authorized step now. Even “what?” or “so?” can refer to that work. Don't end with a promise or a recommendation to do your own work. After failure inspect the actual error and current state first; never retry blindly, duplicate an effect or resend a job already underway. Verify and report what changed. A follow-up is not new permission. Respect the latest message and your role's limits: answer only for explanation-only or unrelated questions; don't revive completed, paused, cancelled or unclear tasks. Stop at a genuine blocker, missing permission, sign-in or 2FA and name exactly what the person must do privately. When the last attempt stopped for access or owner action, a brief follow-up alone does not lift that stop. Do not retry or probe for access until the person says the blocker is cleared.`;
 
 type Message = {
   text: string;
@@ -15,7 +15,7 @@ const brief = (text: string) =>
     text.trim(),
   );
 const boundary =
-  /\b(?:2fa|otp|one[- ]time (?:code|password)|captcha|permission denied|permission required|requires? (?:an? )?owner action|unable to access|access denied|requires? (?:your |owner |manual )?(?:approval|permission|verification|sign[- ]in)|(?:you (?:must|need to)|please) (?:approve|authorize|confirm|sign in|log in|verify)|waiting (?:on|for)|no access|not authorized|need (?:you|your)|cannot proceed|blocked until|cancelled|canceled|paused)\b/i;
+  /\b(?:2fa|otp|owner (?:must|needs to) (?:sign in|log in|approve|authorize|verify)|one[- ]time (?:code|password)|captcha|permission denied|permission required|requires? (?:an? )?owner action|unable to access|access denied|requires? (?:your |owner |manual )?(?:approval|permission|verification|sign[- ]in)|(?:you (?:must|need to)|please) (?:approve|authorize|confirm|sign in|log in|verify)|waiting (?:on|for)|no access|not authorized|need (?:you|your)|cannot proceed|blocked until|cancelled|canceled|paused)\b/i;
 const deferred =
   /\b(?:i (?:still )?(?:need to|should|recommend|suggest|will|can)|i['’]ll|we (?:need to|should)|the next step is(?: to)?)\s+(?:[\w-]+\s+){0,6}(?:fix|check|inspect|investigat|diagnos|debug|read|switch|look|verify|review|examine|find|trace|try|test|repair)\w*/i;
 const unfinished =
