@@ -18758,7 +18758,12 @@ export async function mountWorkspaceLegacy({
     const project = deliveryData?.projects.find(
         (item) => item.id === selectedProject,
       ),
-      place = workspaceView ? RAY : openTask()?.name || project?.title || "";
+      task = openTask(),
+      place = workspaceView
+        ? RAY
+        : task
+          ? String(task.name || task.text).slice(0, 80)
+          : project?.title || "";
     listWindow.querySelector("h2").textContent =
       kind === "needs" ? "Needs you" : LISTS[kind] + " · " + place;
     listWindow.dataset.list = kind;

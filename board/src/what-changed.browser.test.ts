@@ -225,5 +225,34 @@ test("What changed folds a long reply and offers Show all only where something i
     await page.click(".board-task-card .task-card-title");
     await page.waitForSelector(".task-detail", { visible: true });
     expect(new URL(page.url()).searchParams.get("card")).toBe(card);
+
+    // A branch without a short name heads the window of its changes with its own words, not with its project.
+    for (const [name, width, height] of [
+      ["wide", 1440, 900],
+      ["phone", 390, 844],
+    ] as const) {
+      await page.setViewport({ width, height });
+      await page.locator('.branch-head [data-open-list="changed"]').click();
+      await page.waitForSelector("#list-window .change-row", { visible: true });
+      expect(await page.$eval("#list-window h2", (e) => e.textContent)).toMatch(
+        /^What changed · Shelf \d holds 20 kg$/,
+      );
+      if (process.env.SHOT_DIR)
+        await page.screenshot({
+          path: (process.env.SHOT_DIR +
+            "/branch-changes-" +
+            name +
+            ".png") as `${string}.png`,
+        });
+      await page.keyboard.press("Escape");
+      await page.waitForSelector("#list-window", { hidden: true });
+      if (process.env.SHOT_DIR)
+        await page.screenshot({
+          path: (process.env.SHOT_DIR +
+            "/branch-top-" +
+            name +
+            ".png") as `${string}.png`,
+        });
+    }
   });
 }, 90_000);
