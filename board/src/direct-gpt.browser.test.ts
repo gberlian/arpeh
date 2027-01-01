@@ -160,9 +160,7 @@ test(
         const text = (at: string) =>
           p.$eval(at, (el) => (el as HTMLElement).innerText);
         expect(await text(key)).toContain(
-          ": 2 subscriptions reached their quota for " +
-            claude +
-            ". Next reset:",
+          ": quota limits blocked " + claude + " on 2 connections. Next reset:",
         );
         expect(await text(direct)).toContain("ChatGPT direct");
         expect(await text(direct)).not.toContain("Codex turn");

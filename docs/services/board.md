@@ -1476,7 +1476,7 @@ A host can restrict the pool in its private `subscriptions/routing.json`: `{"*":
 When a provider reports that the quota is used up, only the unanswered model call is repeated, never a finished tool:
 
 1. Another subscription with the same model.
-2. The newest model of the nearest size that has quota, from the same provider. Chat and Turn details distinguish a subscription change from a model change. They show how many subscriptions reached their limit, not their identities. The next request starts on the chat's own model again.
+2. The newest model of the nearest size that has quota, from the same provider. Chat and Turn details distinguish a subscription change from a model change. They count connections blocked by quota for the requested model, not distinct subscriptions: a relay may share accounts with other connections. The next request starts on the chat's own model again.
 3. A limit that ends within two minutes is waited out inside the turn.
 4. Otherwise the turn leaves the chat and goes back to its place in the queue. Messages on the same model wait with it; messages on other models start.
 
@@ -1486,7 +1486,7 @@ A model that does not work (a server error, no connection, a program that ended 
 
 A request to slow down, or a refusal while the provider shows quota left, never changes the model: it is asked again after 5, 20 and 60 seconds, then the message waits in the queue for 5 minutes. Only a reset time the provider named is kept for other turns.
 
-The chat and the project's card show the reset time in the viewer's time zone. **Switch model** runs the waiting messages on another model. **Stop** ends them for good. They start by themselves at the reset, or as soon as a subscription changes. On each minute scan the board also rechecks confirmed quota waits against the same authorized accounts and backup models as a new turn. If another route is available, the original message can run without waiting for the old reset. This check does not send a prompt. A slowdown keeps its own retry time. A provider without a reset time is tried again after 30 minutes.
+The chat, project and personal agent name the provider of the waiting messages, not the chat default. A Claude wait says nothing about ChatGPT quota, or vice versa. The chat and project show the next reset in the viewer’s time zone. **Switch model** runs the waiting messages on another model. **Stop** ends them for good. They start by themselves at the reset, or as soon as a subscription changes. On each minute scan the board also rechecks confirmed quota waits against the same authorized accounts and backup models as a new turn. If another route is available, the original message can run without waiting for the old reset. This check does not send a prompt. A slowdown keeps its own retry time. A provider without a reset time is tried again after 30 minutes.
 
 ![[../../board/src/harness/chat-models.ts#comparableModels]]
 ![[../../board/src/harness/project-chats.ts#parkForQuota]]

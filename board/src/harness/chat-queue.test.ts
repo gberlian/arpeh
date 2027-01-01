@@ -288,7 +288,9 @@ test("a turn that finds no quota steps aside: a message on another model starts,
         throw new QuotaOut({ until, guessed: false });
       },
     );
-    expect(saved(running).error).toContain("paused after 1 step");
+    expect(saved(running).error).toContain(
+      "waiting for ChatGPT quota, so this turn paused after 1 step",
+    );
     expect(saved(behind)).toMatchObject({
       text: "Fix the footer",
       model: "claude-sonnet-5-5",
@@ -319,7 +321,7 @@ test("a turn that finds no quota steps aside: a message on another model starts,
     expect(view.quotaWait).toMatchObject({ resetsAt: until, count: 1 });
     expect(listProjectChats(root, "museum")[0]).toMatchObject({
       running: false,
-      quotaWait: { resetsAt: until },
+      quotaWait: { resetsAt: until, scope: "ChatGPT" },
     });
     const seen: any[] = [],
       start = ((_r: string, _w: string, _c: string, input: any) => {

@@ -123,7 +123,13 @@ function chatLines(
           "- WAITING, " +
           place(chat) +
           ": " +
-          (chat.quotaWait ? "out of AI quota" : "a message has not started"),
+          (!chat.quotaWait
+            ? "a message has not started"
+            : chat.quotaWait.reason
+              ? "subscription unavailable"
+              : chat.quotaWait.slow
+                ? "provider asked to wait"
+                : `waiting for ${chat.quotaWait.scope} quota for this request, not a board-wide limit`),
       ),
     ended: chats
       .filter(

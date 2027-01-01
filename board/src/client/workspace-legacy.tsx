@@ -4811,22 +4811,13 @@ export async function mountWorkspaceLegacy({
       );
     if (s.down)
       return prefix + s.down.by + " did not work. It said: " + s.down.why;
-    if (s.limited > 1)
-      return (
-        prefix +
-        s.limited +
-        " subscriptions reached their quota for " +
-        s.fromName +
-        (s.guessed ? "." : ". Next reset: " + quotaTime(s.until) + ".")
-      );
-    // Old turns did not record a count. Don't imply the model itself ran out.
+    // A relay is one connection, not necessarily one subscription or a separate allowance.
     return (
       prefix +
-      "a subscription for " +
+      "quota limits blocked " +
       s.fromName +
-      (s.guessed
-        ? " reached its quota."
-        : " is out of quota until " + quotaTime(s.until) + ".")
+      (s.limited > 1 ? " on " + s.limited + " connections" : "") +
+      (s.guessed ? "." : ". Next reset: " + quotaTime(s.until) + ".")
     );
   };
   /** Owner 23 Dec: "Subscription changed" under a reply said too little; turn details says in plain words what happened. */
@@ -11147,7 +11138,9 @@ export async function mountWorkspaceLegacy({
               ? "The subscription could not be used: " + wait.reason
               : wait.slow
                 ? "The provider is not taking requests for this model right now."
-                : "Waiting for quota."}
+                : "Waiting for " +
+                  (wait.scope ? wait.scope + " " : "") +
+                  "quota."}
           </strong>{" "}
           {(wait.count === 1
             ? "1 message waits"
@@ -11155,8 +11148,8 @@ export async function mountWorkspaceLegacy({
             (wait.guessed
               ? ". The next try is " + quotaTime(wait.resetsAt) + "."
               : ". Next reset: " + quotaTime(wait.resetsAt) + ".")}
-          {!wait.guessed && !wait.slow && !wait.reason
-            ? " The board will switch automatically if another subscription becomes available."
+          {!wait.slow && !wait.reason
+            ? " The board can switch subscriptions automatically, but changing providers is up to you."
             : null}
         </p>
         {choose ? (

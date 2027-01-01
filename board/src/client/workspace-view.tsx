@@ -18,7 +18,13 @@ export type WorkspaceCard = {
   title: string;
   purpose?: string;
   agentWorking?: boolean;
-  quotaWait?: { resetsAt: number; guessed?: boolean; slow?: boolean };
+  quotaWait?: {
+    scope?: string;
+    reason?: string;
+    resetsAt: number;
+    guessed?: boolean;
+    slow?: boolean;
+  };
   agent?: {
     running?: boolean;
     updatedAt?: string;
@@ -102,11 +108,14 @@ export function byActivity(projects: WorkspaceCard[]) {
 /** What a project that waits for its subscription says. */
 export function quotaLine(wait: NonNullable<WorkspaceCard["quotaWait"]>) {
   return (
-    (wait.slow
-      ? "Provider busy, next try "
-      : wait.guessed
-        ? "Out of quota, next try "
-        : "Out of quota until ") +
+    (wait.reason
+      ? "Subscription unavailable, next try "
+      : wait.slow
+        ? "Provider busy, next try "
+        : "Waiting for " +
+          (wait.scope ? wait.scope + " " : "") +
+          "quota · " +
+          (wait.guessed ? "next try " : "next reset ")) +
     new Date(wait.resetsAt).toLocaleString([], {
       weekday: "short",
       hour: "2-digit",

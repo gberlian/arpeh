@@ -408,7 +408,7 @@ export class ScopedProject {
         turn.error =
           (out.slow
             ? "The provider is not taking requests for this model right now"
-            : "No connected subscription has quota left") +
+            : `This request reached a ${config.provider === "claude" ? "Claude" : "ChatGPT"} quota limit`) +
           ". Try again after " +
           new Date(out.until).toISOString().slice(0, 16).replace("T", " ") +
           " UTC.";

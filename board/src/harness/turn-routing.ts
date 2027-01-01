@@ -49,7 +49,7 @@ export type Switched = {
   from: Pick<HarnessConfig, "model" | "effort">;
   fromName: string;
   toName: string;
-  /** Only subscriptions with an actual limit for the requested model. No account details. */
+  /** Connections with a limit for the requested model, not distinct accounts. No account details. */
   limited?: number;
   until: number;
   guessed?: boolean;

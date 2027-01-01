@@ -306,7 +306,7 @@ test("a project-only teammate's turn without any quota ends at once with the tim
     }
     expect(view.busy).toBe(false);
     expect(view.turns.at(-1).error).toBe(
-      "No connected subscription has quota left. Try again after " +
+      "This request reached a ChatGPT quota limit. Try again after " +
         new Date(resetAt).toISOString().slice(0, 16).replace("T", " ") +
         " UTC.",
     );

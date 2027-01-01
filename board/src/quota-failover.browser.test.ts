@@ -153,6 +153,10 @@ test(
         await page.goto(branch, { waitUntil: "domcontentloaded" });
         await page.waitForSelector("[data-quota-wait]", { visible: true });
         expect(await page.$$("[data-model-switched]")).toHaveLength(0);
+        expect(held.quotaWait.scope).toBe("ChatGPT");
+        expect(
+          await page.$eval("[data-quota-wait]", (el) => el.textContent),
+        ).toContain("Waiting for ChatGPT quota.");
         await shot("gpt-waits");
 
         // Nothing has quota: the chat is free, both messages wait in order and the page says until when.
@@ -185,9 +189,10 @@ test(
         });
         const notice = String(await both.jsonValue());
         expect(notice).toStartWith(
-          "Waiting for quota. 3 messages wait. Next reset: ",
+          "Waiting for ChatGPT and Claude quota. 3 messages wait. Next reset: ",
         );
-        expect(notice).toContain("switch automatically");
+        expect(notice).toContain("switch subscriptions automatically");
+        expect(notice).toContain("changing providers is up to you");
         console.log(notice);
         await page.waitForFunction(
           () =>
@@ -213,7 +218,9 @@ test(
         const noticeOnCard = await page
           .waitForSelector("[data-card-quota]", { visible: true })
           .then((el) => el!.evaluate((e) => e.textContent!));
-        expect(noticeOnCard).toStartWith("Out of quota until ");
+        expect(noticeOnCard).toStartWith(
+          "Waiting for ChatGPT and Claude quota · next reset ",
+        );
         console.log(noticeOnCard);
         await shot("card");
 

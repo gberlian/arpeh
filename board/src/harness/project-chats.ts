@@ -88,6 +88,7 @@ import {
 } from "../delivery-projects.ts";
 import { parseRpm } from "../rpm.ts";
 import { applySubscriptionEnv, subscriptionInUse } from "./subscriptions.ts";
+import { providerOfModel } from "./model-catalog.ts";
 import { quotaReading } from "./subscription-usage.ts";
 import {
   readConfig,
@@ -2055,7 +2056,12 @@ export function turnNotice(dir: string, last: Turn | undefined) {
   if (last && !busy(last)) {
     heard.delete(eventFile(dir, last.id));
     const text =
-      last.answer ?? (last.error ? turnErrorSummary(last.error) : "");
+      last.answer ??
+      (last.error
+        ? turnErrorSummary(
+            pauseText(last.error, last.switched?.from.model ?? last.model),
+          )
+        : "");
     out.ended = {
       turn: last.id,
       at: last.endedAt ?? last.at,
@@ -2586,7 +2592,9 @@ export async function projectChatView(
           asleep,
           ultraAsMax,
           waitUntil,
-          error: error ? turnErrorSummary(error) : undefined,
+          error: error
+            ? turnErrorSummary(pauseText(error, switched?.from.model ?? model))
+            : undefined,
           source,
           stopped,
           provider: facts?.provider ?? provider,
@@ -2901,7 +2909,11 @@ export function projectChatTurnDetails(
       usage: trace?.usage,
       message: traceText(withQuotes(turn.quotes, turn.text)),
       answer: traceText(turn.answer ?? ""),
-      error: turn.error && traceText(turn.error),
+      error:
+        turn.error &&
+        traceText(
+          pauseText(turn.error, turn.switched?.from.model ?? turn.model),
+        ),
       steps: recorded.map((step) => ({ ...step, ms: step.ms ?? 0 })),
     },
     [],
@@ -3384,7 +3396,7 @@ const queueName = (id: string) =>
   new Date().toISOString().replace(/[:.]/g, "-") + "-" + id + ".json";
 
 /** Owner 21 Dec: a request that meets a used-up subscription is never lost. Owner 24 Dec: it never holds the chat either.
- * A turn that finds no quota anywhere goes back to its place in the queue with this mark. Messages on the same model wait
+ * A turn that finds no quota for its provider goes back to its place in the queue with this mark. Messages on the same model wait
  * with it and the others start. It is tried again at the reset, or at once when a subscription changes. */
 type QuotaMark = {
   until: number;
@@ -3438,6 +3450,18 @@ function queueState(
     mark: marks.get(row.item.model ?? own),
   }));
 }
+const quotaProvider = (model: string) =>
+  providerOfModel(model) === "claude" ? "Claude" : "ChatGPT";
+
+// Older pauses described a board-wide outage. Correct the display, not the saved record.
+function pauseText(error: string, model?: string) {
+  return model
+    ? error.replace(
+        /^No connected subscription has quota left(?=, so this turn paused after )/,
+        `This request is waiting for ${quotaProvider(model)} quota`,
+      )
+    : error;
+}
 /** What the chat and the project's card say while messages wait for quota. */
 function quotaWaitOf(rows: QueueRow[]) {
   const held = rows.flatMap((row) => row.mark ?? []);
@@ -3445,7 +3469,10 @@ function quotaWaitOf(rows: QueueRow[]) {
   const { until, guessed, slow, reason } = held.reduce((a, b) =>
     b.until < a.until ? b : a,
   );
-  return { resetsAt: until, guessed, slow, reason, count: held.length };
+  // A one-off request can use a different provider from the chat default.
+  const providers = new Set(held.map((mark) => quotaProvider(mark.model)));
+  const scope = [...providers].sort().join(" and ");
+  return { resetsAt: until, guessed, slow, reason, count: held.length, scope };
 }
 /** "-0-" sorts it before a message sent in the same millisecond. */
 const queuedAs = (turn: Turn) =>
@@ -3531,7 +3558,7 @@ function parkForQuota(
           ")"
         : quota.slow
           ? "The provider is not taking requests for this model right now"
-          : "No connected subscription has quota left") +
+          : `This request is waiting for ${quotaProvider(quota.model)} quota`) +
       ", so this turn paused after " +
       steps +
       (steps === 1 ? " step" : " steps") +
@@ -5116,7 +5143,11 @@ export function workspaceFeed(root: string, ray: string, limit = 60) {
           ultraAsMax: t.ultraAsMax,
           waitUntil: t.waitUntil,
           answer: t.answer?.slice(0, 20_000),
-          error: t.error ? turnErrorSummary(t.error) : undefined,
+          error: t.error
+            ? turnErrorSummary(
+                pauseText(t.error, t.switched?.from.model ?? t.model),
+              )
+            : undefined,
           busy: busy(t),
           source: t.source,
         }));
