@@ -84,6 +84,7 @@ import {
 } from "./workspace-view";
 import {
   WorkspaceSubscriptionList,
+  readTime,
   readUsage,
   loadingSubscriptions,
 } from "./subscription-usage";
@@ -8140,7 +8141,7 @@ export async function mountWorkspaceLegacy({
       return;
     }
     const label =
-      quotaProvider === "codex"
+      q.provider === "codex"
         ? [
             q.fiveHour && "5h " + quotaPct(q.fiveHour),
             q.weekly && "week " + quotaPct(q.weekly),
@@ -8158,13 +8159,14 @@ export async function mountWorkspaceLegacy({
     if (!seesQuota) return drawQuotaButton();
     if (!quotaData) drawQuotaButton();
     const request = ++quotaRequest,
-      asked = quotaProvider === "codex" ? "codex" : "claude",
+      // Empty without an open chat: the board then answers for the provider this workspace uses.
+      asked = quotaProvider,
       at = RAY;
     try {
       const response = await fetch(
         "/api/board/subscription-usage?workspace=" +
           encodeURIComponent(RAY) +
-          (asked === "codex" ? "&provider=codex" : "") +
+          (asked ? "&provider=" + asked : "") +
           (refresh ? "&refresh=1" : ""),
         { cache: "no-store" },
       );
@@ -8183,9 +8185,12 @@ export async function mountWorkspaceLegacy({
     return quotaData;
   }
   // Owner 10 Dec: after a subscription switch the label is cleared at once, then shows the new subscription's usage.
-  function refreshSubscriptionQuota() {
+  // A reading asked for before the switch is dropped, and an open chat says first which provider it uses now.
+  async function refreshSubscriptionQuota(chat) {
+    quotaRequest++;
     quotaData = { pending: true };
     drawQuotaButton();
+    await chat;
     return loadQuota(true);
   }
   function quotaNode(q) {
@@ -8255,7 +8260,10 @@ export async function mountWorkspaceLegacy({
           {rows}
         </div>
         <p key="extra" class="mute">
-          {(q.provider === "codex" ? "" : extra + " ") + "Read at " + at + "."}
+          {(q.provider === "codex" ? "" : extra + " ") +
+            (q.failed
+              ? "Could not read it again. Last read " + readTime(q.at) + "."
+              : "Read at " + at + ".")}
         </p>
       </div>
     );
@@ -8268,7 +8276,8 @@ export async function mountWorkspaceLegacy({
   }
   quotaButton.onclick = () => openSubscriptionWindow();
   setInterval(() => {
-    if (document.visibilityState === "visible") loadQuota();
+    if (document.visibilityState === "visible" && !quotaData?.pending)
+      loadQuota();
   }, 60000);
   loadQuota();
   // Owner 8 Dec: while a turn runs the chat follows its newest step like a terminal. Scrolling up stops following and
@@ -9822,6 +9831,10 @@ export async function mountWorkspaceLegacy({
     } catch {}
     paintComposer();
     if (isParallel) void loadParallelChat();
+    else if (quotaProvider) {
+      quotaProvider = "";
+      void loadQuota();
+    }
   }
   chatPicker.onchange = () => selectWorkspaceChat(chatPicker.value);
 
@@ -9939,13 +9952,13 @@ export async function mountWorkspaceLegacy({
       const data = withSentMessage(response.data, id);
       const completed = activeChatData?.busy && !data.busy;
       if (quotaProvider !== (data.provider || "")) {
-        const was = quotaProvider;
         quotaProvider = data.provider || "";
-        if (was === "codex" || quotaProvider === "codex") {
+        const shown = quotaData?.windows && (quotaData.provider || "claude");
+        if (shown !== quotaProvider) {
           quotaData = null;
           drawQuotaButton();
           void loadQuota();
-        } else drawQuotaButton();
+        }
       }
       // A reply just ended: its quota reading is new.
       if (completed) void loadQuota();
@@ -19560,7 +19573,6 @@ export async function mountWorkspaceLegacy({
   }
   async function loadWorkspaceSubscriptions() {
     const at = RAY;
-    workspaceUsageAsked = false;
     try {
       const r = await fetch(
         "/api/board/subscriptions?workspace=" + encodeURIComponent(RAY),
@@ -19570,6 +19582,8 @@ export async function mountWorkspaceLegacy({
       const data = await r.json();
       if (at !== RAY || !subscriptionWindow.open) return;
       workspaceSubscriptionData = data;
+      // Asked again only now: a draw before this answer would read the old list and leave out a new subscription.
+      workspaceUsageAsked = false;
       if (teamSettings)
         workspaceConnection = { provider: workspaceSubscriptionData.provider };
       drawWorkspaceSubscriptions();
@@ -19981,12 +19995,12 @@ export async function mountWorkspaceLegacy({
     workspaceModels = workspaceCatalog = undefined;
     parallelModel.removeAttribute("data-chat");
     if (!deliveryData?.connected && !TASK_BOARD) void loadDeliveryBoard();
-    if (activeChat) void loadParallelChat();
-    else if (TASK_BOARD) {
+    const chat = activeChat ? loadParallelChat() : undefined;
+    if (!chat && TASK_BOARD) {
       modelLoaded = false;
       ensureModel();
-    } else showPendingModel();
-    void refreshSubscriptionQuota();
+    } else if (!chat) showPendingModel();
+    void refreshSubscriptionQuota(chat);
   }
   const loadTeamPeople = mountTeamPeople(
     document.getElementById("people-list"),

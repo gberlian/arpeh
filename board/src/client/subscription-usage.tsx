@@ -6,6 +6,9 @@ export type UsageWindow = { percent: number; resetsAt: number | null };
 export type UsageReading = {
   loading?: boolean;
   error?: string;
+  at?: number;
+  /** Asked again without an answer: this is the last reading, made at `at`. */
+  failed?: boolean;
   fiveHour?: UsageWindow | null;
   weekly?: UsageWindow | null;
   windows?: unknown[];
@@ -50,6 +53,14 @@ export function resetText(ms: number | null | undefined, now = Date.now()) {
   );
 }
 
+export const readTime = (ms: number) =>
+  new Date(ms).toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
 /** The 5h and week lines of one reading. */
 export function usageLines(u: UsageReading | undefined): JSX.Element[] {
   if (!u) return [];
@@ -78,6 +89,12 @@ export function usageLines(u: UsageReading | undefined): JSX.Element[] {
   const lines = [line("5h", u.fiveHour), line("Week", u.weekly)].filter(
     (x): x is JSX.Element => !!x,
   );
+  if (lines.length && u.failed && u.at)
+    lines.push(
+      <small key="failed" class="subscription-usage">
+        {"Could not read it again · last read " + readTime(u.at)}
+      </small>,
+    );
   return lines.length
     ? lines
     : [

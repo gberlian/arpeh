@@ -81,6 +81,7 @@ import { clearFolderMemo, listProjects, projectNames } from "./projects.ts";
 import { projectsPage, projectPage } from "./projects-page.ts";
 import { renderDoc, serveDocAsset, safeUnder } from "./docs-page.ts";
 import { handleHarnessRoutes, isHarnessProject } from "./harness-routes.ts";
+import { readConfig } from "./harness/provider.ts";
 import {
   CHATGPT_PLAN_ROUTE,
   chatGPTPlanCallback,
@@ -1233,7 +1234,17 @@ async function serveBoard(
       );
     } else if (p === "/api/board/subscription-usage" && req.method === "GET") {
       // Owner 10 Dec: the Claude subscription's 5-hour and weekly quota above the chat. ?refresh asks Claude Code again, at most once a minute.
-      // ?workspace reads the subscription that workspace uses; without it, the board default.
+      // ?workspace reads the subscription that workspace uses; without it, the board default. Without ?provider it is the
+      // provider the workspace runs on (owner 10 Dec: after a switch the label shows the new subscription, never the previous one).
+      const quotaWorkspace = projectNames(s.root).find(
+          (n) => n === u.searchParams.get("workspace"),
+        ),
+        quotaProvider =
+          (u.searchParams.get("provider") ??
+            (quotaWorkspace &&
+              readConfig(s.root, quotaWorkspace)?.provider)) === "codex"
+            ? "codex"
+            : "claude";
       if (
         member &&
         !(
@@ -1289,7 +1300,7 @@ async function serveBoard(
         } else {
           const ask = () => probeClaudeCodeQuotaOf(account);
           let quota = await subscriptionUsage(ask, false, Date.now(), account);
-          if (quota && fresh && Date.now() - quota.at > 60_000)
+          if (quota && !quota.failed && fresh && Date.now() - quota.at > 60_000)
             quota = await subscriptionUsage(ask, true, Date.now(), account);
           r = Response.json(
             quota ?? {
@@ -1298,28 +1309,16 @@ async function serveBoard(
             { headers },
           );
         }
-      } else if (
-        isCustomId(
-          subscriptionInUse(
-            u.searchParams.get("provider") === "codex" ? "codex" : "claude",
-            projectNames(s.root).find(
-              (n) => n === u.searchParams.get("workspace"),
-            ),
-          ),
-        )
-      ) {
+      } else if (isCustomId(subscriptionInUse(quotaProvider, quotaWorkspace))) {
         r = Response.json(
           { error: "Usage is not available for a custom URL." },
           { headers: { "cache-control": "no-store" } },
         );
-      } else if (u.searchParams.get("provider") === "codex") {
-        const workspace = projectNames(s.root).find(
-          (n) => n === u.searchParams.get("workspace"),
-        );
+      } else if (quotaProvider === "codex") {
         const usage = await import("./harness/chatgpt-usage.ts");
         const home = subscriptionHome(
           "codex",
-          subscriptionInUse("codex", workspace),
+          subscriptionInUse("codex", quotaWorkspace),
         );
         const gpt = home
           ? await usage.chatGPTUsageIn(home)
@@ -1332,11 +1331,8 @@ async function serveBoard(
           { headers: { "cache-control": "no-store" } },
         );
       } else {
-        const quotaWs = projectNames(s.root).find(
-            (n) => n === u.searchParams.get("workspace"),
-          ),
-          quotaOf = subscriptionInUse("claude", quotaWs),
-          askQuota = () => probeClaudeCodeQuota(quotaWs);
+        const quotaOf = subscriptionInUse("claude", quotaWorkspace),
+          askQuota = () => probeClaudeCodeQuota(quotaWorkspace);
         let quota = await subscriptionUsage(
           askQuota,
           false,
@@ -1345,6 +1341,7 @@ async function serveBoard(
         );
         if (
           quota &&
+          !quota.failed &&
           u.searchParams.has("refresh") &&
           Date.now() - quota.at > 60_000
         )

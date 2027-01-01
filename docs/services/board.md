@@ -641,7 +641,7 @@ Merges into one repository run one at a time, each rebased onto the latest main 
 
 ## Subscription usage
 
-The Subscriptions window reads each signed-in subscription's 5-hour and weekly use with its reset time; Refresh usage asks again (Claude: a one-word reply on that subscription, at most once a minute; ChatGPT: its usage address, with one direct renewal if the sign-in expired).
+The Subscriptions window reads each signed-in subscription's 5-hour and weekly use with its reset time; Refresh usage asks again (Claude: a one-word reply on that subscription, at most once a minute; ChatGPT: its usage address, with one direct renewal if the sign-in expired). When Claude does not answer, the last reading stays with the words "Could not read it again" and the time it was made; once all its windows have reset it is no longer shown.
 
 ![[../../board/src/harness/claude-code.ts#probeClaudeCodeQuotaOf]]
 
@@ -656,6 +656,12 @@ The Subscriptions window reads each signed-in subscription's 5-hour and weekly u
 ## The usage label and its subscriptions window
 
 The label (such as "5h 0% · week 100%") stands next to Context where a chat is open and in the top bar on every other page. Without a reading it says "Subscriptions". Teammates without Full access do not see it.
+
+With a chat open it shows the provider of that chat, on every other page the provider the workspace runs on. After a switch it is cleared at once and waits for the new subscription's reading:
+
+![[../../board/src/client/workspace-legacy.tsx#loadQuota]]
+
+![[../../board/src/client/workspace-legacy.tsx#refreshSubscriptionQuota]]
 
 ![[../../board/src/client/workspace-legacy.tsx#drawQuotaButton]]
 
