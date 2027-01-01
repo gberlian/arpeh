@@ -1,5 +1,9 @@
 # Install ARPE and reproduce arpe-demo
 
+Replaced on 1 January 2027 by:
+
+![[../README.md]]
+
 ## 1. What you get
 
 ```text

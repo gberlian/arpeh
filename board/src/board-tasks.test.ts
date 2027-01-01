@@ -452,3 +452,35 @@ test("words the board read from an older check never measure a later check", () 
     }),
   ).toBe("It reaches 200 degrees.");
 });
+
+test("a card saved without its list of failures reads as one that never failed", () => {
+  const root = realpathSync(
+    mkdtempSync(path.join(tmpdir(), "apetown-no-failures-")),
+  );
+  try {
+    const ray = "garden";
+    mkdirSync(path.join(root, ray), { recursive: true });
+    const project = createDeliveryProject(root, ray, {
+      id: randomUUID(),
+      title: "Beds",
+    });
+    const task = addBoardTask(root, ray, project.id, {
+      id: randomUUID(),
+      text: "The beds are watered",
+    });
+    const find = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+        entry.isDirectory()
+          ? find(path.join(dir, entry.name))
+          : entry.name === task.id + ".json"
+            ? [path.join(dir, entry.name)]
+            : [],
+      );
+    const [file] = find(root);
+    const { failures: _, ...saved } = JSON.parse(readFileSync(file!, "utf8"));
+    writeFileSync(file!, JSON.stringify(saved));
+    expect(boardTask(root, ray, project.id, task.id).failures).toEqual([]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

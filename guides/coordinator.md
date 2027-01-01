@@ -1,5 +1,9 @@
 # Coordinator ray
 
+For the earlier file-based kit only. For the current board, see:
+
+![[../docs/services/board.md#Requests between projects]]
+
 The installer always creates `coordinator/` and lists it in `rays.txt`. It has its own `GOALS.md`, resume note, and agent instruction file.
 
 Send a new idea, link, or request to the coordinator. It writes an item in `coordinator/inbox.md`, chooses an owner ray from `rays.txt`, and creates a short note in `<ray>/plans/` with the task, source, and acceptance check. That ray reads the note on its next start; do not assume it received an instant message.

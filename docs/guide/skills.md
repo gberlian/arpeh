@@ -1,5 +1,9 @@
 # Skills
 
+Replaced on 1 January 2027 by:
+
+![[../how-it-works.md]]
+
 A skill is a folder with a `SKILL.md` file: instructions for one kind of work, with a name and a one-line description at the top. The agent sees the names and descriptions of the skills switched on for its project and opens a skill's full text only when it needs it.
 
 ## The Skills window

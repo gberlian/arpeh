@@ -195,22 +195,7 @@ Rows are ordered with a working agent first, then by the newest activity:
 
 ![[../../board/src/client/workspace-view.tsx#cardFacts]]
 
-The workspace chat is separate from the project chats: it holds only the messages sent from the workspace view and their replies. A message sent there is saved in its project's chat marked `via: "workspace"`. The time under each reply opens that turn's details (its steps and tools) from the project chat that answered it.
-
-![[../../board/src/harness/project-chats.ts#workspaceFeed]]
-
-![[../../board/src/client/workspace-view.tsx#workspaceGroups]]
-
-![[../../board/src/client/workspace-view.tsx#feedChat]]
-
-
-![[../../board/src/client/workspace-legacy.tsx#workspaceGroupNodes]]
-
-The picker inside the message box shows Auto or the project chosen by hand.
-
-![[../../board/src/client/workspace-legacy.tsx#paintWorkspaceTarget]]
-
-On the workspace view the chat is the workspace's own agent: one fixed chat per workspace, checked out from the workspace repository. It answers from every project's board and files, and sends each project concerned a rewritten request with project_message; that project's agent replies in its own chat. Inside a project the chat is that project's agent.
+The workspace agent coordinates requests in the background. The workspace and project pages have no chat box. Earlier messages remain reachable through their links. The workspace agent reads the projects’ boards and sends work to the relevant agent. A branch’s own chat keeps that work with its goal, test and artifact.
 
 ![[../../board/src/harness/project-chats.ts#ensureWorkspaceAgent]]
 
@@ -486,7 +471,9 @@ A branch is a requirement card with everything its agent needs: purpose, check, 
 
 ![[../../board/src/project-items.ts#branchPages]]
 
-Until the branch agent writes its own page, the branch shows a chart of its own run history. The board serves this starter without creating files or starting a turn. It updates after a run.
+The artifact should show the product result, its source and when it was read. Its check opens that same page, reads the visible values, compares them to the independent source and enforces the limits in the agreed goal or test. If a limit is missing, report the gap instead of inventing one. An unbuilt result cannot pass.
+
+Until the branch agent writes its own page, the branch shows a chart of its own run history. The board serves this starter without creating files or starting a turn. A starter is not evidence that the goal is met. It updates after a run.
 
 ![[../../board/src/outcome-starter.ts#starterBranchModule]]
 
@@ -606,7 +593,7 @@ Unsent text stays in this browser. The text of a sent message stays saved until 
 
 ![[../../board/src/client/workspace-legacy.tsx#settleSentDraft]]
 
-Discuss, in a card's menu and in its window, opens the card's chat.
+Choose a card on the project page to open its branch and chat.
 
 ![[../../board/src/harness/project-chats.ts#openCardTopic]]
 
@@ -619,6 +606,14 @@ Every request in a card's chat carries the card's words, check and last result a
 Turns inside a chat run in order. Chats of one project run side by side up to a limit set by the computer's memory; a message over it waits and starts when one finishes.
 
 ![[../../board/src/harness/project-chats.ts#TOPICS_AT_ONCE]]
+
+The same capacity applies to handoffs between agents across workspaces. Direct and urgent requests bypass this additional guard, not the per-project limit. Each minute the board retries held chats, urgent ones first, then in waiting order. Finishing a reply can also start a waiting sibling earlier.
+
+![[../../board/src/harness/reply-limit.ts#REPLIES_AT_ONCE]]
+
+![[../../board/src/harness/reply-limit.ts#admitReply]]
+
+![[../../board/src/harness/project-chats.ts#resumeHeldEverywhere]]
 
 ![[../../board/src/harness/project-chats.ts#startWaitingTopics]]
 

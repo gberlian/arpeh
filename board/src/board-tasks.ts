@@ -120,6 +120,9 @@ function read<T>(file: string): T | undefined {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
 }
+/** A card file written without its list of failures reads as one that never failed. */
+const withFailures = (task: BoardTask): BoardTask =>
+  task.failures ? task : { ...task, failures: [] };
 export function boardTask(
   root: string,
   ray: string,
@@ -132,7 +135,7 @@ export function boardTask(
     DELIVERY_ID.test(id) && read<BoardTask>(fileFor(root, ray, project, id));
   if (!task || (!includeArchived && task.archived))
     throw new DeliveryError("Task not found.", 404);
-  return task;
+  return withFailures(task);
 }
 /** A deleted branch may leave a standalone chat. An archived one hides every topic
  * attached to it, without moving its worktree or rewriting its history. */
@@ -177,6 +180,7 @@ export function boardTasks(
       (file) => file.endsWith(".json") && DELIVERY_ID.test(file.slice(0, -5)),
     )
     .flatMap((file) => read<BoardTask>(path.join(dir, file)) ?? [])
+    .map(withFailures)
     .filter((task) => archived || !task.archived)
     .sort((a, b) => a.at.localeCompare(b.at));
 }
