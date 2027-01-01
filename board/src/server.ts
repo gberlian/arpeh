@@ -3,6 +3,7 @@ import { measure } from "measure-fn";
 import { startApprovedServices } from "./services-tab.ts";
 import { sweepCommands } from "./harness/command-guard.ts";
 import { boardTree } from "./board-tree.ts";
+import { searchBoard, searchResponse } from "./board-search.ts";
 import {
   createServer,
   type IncomingMessage,
@@ -1166,6 +1167,16 @@ async function serveBoard(
               publicBoard?.projectAccountsOnly === true,
               member?.id,
             );
+    } else if (p === "/api/board/search" && req.method === "GET") {
+      r = await searchResponse(u, (query) =>
+        searchBoard(
+          s.root,
+          member ? mine : null,
+          decisions,
+          query,
+          () => res.destroyed,
+        ),
+      );
     } else if (p === "/api/board/tree" && req.method === "GET") {
       const person = member?.id ?? "owner";
       r = await boardTree(

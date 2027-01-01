@@ -1,4 +1,5 @@
 /** @jsxImportSource tradjs/client */
+import { mountSearch } from "./global-search.tsx";
 import { render } from "tradjs/client";
 import type { TreeCard, TreeWorkspace } from "../board-tree-types.ts";
 
@@ -196,6 +197,7 @@ export function mountTree(options: {
   reading: () => boolean;
 }) {
   const { host, shell, toggle, place } = options;
+  const search = mountSearch();
   const phone = matchMedia("(max-width:900px)"),
     me = (window as Window & { __arpehMe?: { author?: string } }).__arpehMe,
     folds = "arpeh-tree-folds:" + (me?.author || "owner"),
@@ -352,13 +354,23 @@ export function mountTree(options: {
             ) : null}
           </button>
         ) : null}
-        <input
-          key="find"
-          type="search"
-          class="tree-find"
-          placeholder="Find"
-          aria-label="Find a workspace, project or worktree"
-        />
+        <div class="tree-search" key="find">
+          <input
+            type="search"
+            class="tree-find"
+            placeholder="Find"
+            aria-label="Find a workspace, project or worktree"
+            title="Filter the tree, or press Enter to search all workspaces"
+          />
+          <button
+            type="button"
+            data-search-all=""
+            title="Search all workspaces (⌘ K / Ctrl K)"
+            aria-label="Search all workspaces"
+          >
+            Search all
+          </button>
+        </div>
         {needs ? (
           <button
             key="needs"
@@ -424,6 +436,7 @@ export function mountTree(options: {
     return link ? placeOf(new URL(link.href)) : null;
   };
   host.addEventListener("click", (e) => {
+    if ((e.target as Element).closest("[data-search-all]")) return search(find);
     const key = (e.target as Element).closest<HTMLElement>("[data-tree-toggle]")
       ?.dataset.treeToggle;
     if (key) return flip(key);
@@ -455,6 +468,15 @@ export function mountTree(options: {
     paint();
   });
   host.addEventListener("keydown", (e) => {
+    if (
+      e.key === "Enter" &&
+      !e.isComposing &&
+      (e.target as Element).matches(".tree-find")
+    ) {
+      e.preventDefault();
+      search(find);
+      return;
+    }
     const rows = [...host.querySelectorAll<HTMLElement>("a[data-tree]")],
       i = rows.indexOf(e.target as HTMLElement),
       step = { ArrowDown: 1, ArrowUp: -1 }[e.key];

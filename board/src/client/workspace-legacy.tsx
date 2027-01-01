@@ -99,6 +99,7 @@ import { pickPlace } from "./reply-pick";
 import { endsOf, replyEmbedLine, replyRefs } from "../reply-embed-ref";
 import { overAnswerLimit } from "../decision-limits.ts";
 import { enterAddsLine } from "./touch";
+import { mountSearch } from "./global-search.tsx";
 import { mountTree, placeOf, placeUrl } from "./board-tree";
 export async function mountWorkspaceLegacy({
   ray: RAY,
@@ -20897,6 +20898,10 @@ export async function mountWorkspaceLegacy({
   if (VIEW === "project" && oldLibrary) {
     VIEW = oldLibrary;
     history.replaceState(history.state, "", placeHref(VIEW));
+  }
+  if (access) {
+    const openSearch = mountSearch(access.account);
+    document.getElementById("scoped-search").onclick = () => openSearch();
   }
   if (treeHost)
     tree = mountTree({

@@ -88,6 +88,7 @@ export function memberMay(
         "/api/board/themes",
         "/api/board/projects",
         "/api/board/tree",
+        "/api/board/search",
       ].includes(p)
     )
       return true;

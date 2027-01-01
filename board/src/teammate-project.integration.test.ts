@@ -506,6 +506,15 @@ globalThis.fetch=async (url, options)=>{
       files: [doc],
     });
     expect(JSON.stringify(scoped)).not.toContain(prodMarker);
+    const search = (q: string) =>
+      team(`/api/board/search?q=${q}&project=${production}`, { headers }).then(
+        (r) => r.json(),
+      );
+    expect((await search(prodMarker)).hits).toEqual([]);
+    expect((await search(stageMarker)).hits).toMatchObject([
+      { kind: "Document", project: "Experimental staging", title: doc },
+      { kind: "Branch", project: "Experimental staging", excerpt: stageMarker },
+    ]);
     expect(
       (
         await team(`${api}/board`, {

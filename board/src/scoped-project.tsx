@@ -1,4 +1,5 @@
 // @jsxImportSource jsx-ai
+import { searchCollector, searchResponse } from "./board-search.ts";
 import { workspaceRules } from "./workspace-rules.ts";
 import { settleParts, withQuotes, type ChatQuote } from "./chat-quote-text.ts";
 import { QuoteError, settleQuotes } from "./harness/chat-quotes.ts";
@@ -585,6 +586,44 @@ export class ScopedProject {
         ),
         busy: this.pending.has(room(grant)),
       });
+    if (safe && url.pathname === "/api/board/search") {
+      // An isolated login has no workspace library or decision inbox.
+      return searchResponse(url, async (query) => {
+        const { results, add } = searchCollector(query);
+        const place = {
+          ray: grant.workspace,
+          workspace: grant.workspace,
+          id: grant.projectId,
+          title: project.title,
+        };
+        const repo = scopedRepository(
+          this.root,
+          grant.workspace,
+          grant.projectId,
+        );
+        for (const file of scopedDocuments(repo)) {
+          const text = scopedDocument(repo, file);
+          if (text !== undefined)
+            add(
+              place,
+              "Document",
+              file,
+              { doc: `repo:${grant.projectId}/${file}` },
+              [text],
+            );
+        }
+        for (const task of scopedRequirements(
+          this.root,
+          grant.workspace,
+          grant.projectId,
+        ))
+          add(place, "Branch", task.name || task.text, { card: task.id }, [
+            task.text,
+            task.detail,
+          ]);
+        return results;
+      });
+    }
     if (safe && url.pathname === `${SCOPED_API}/documents`)
       return Response.json({
         files: scopedDocuments(

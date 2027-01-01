@@ -24,6 +24,18 @@ Recent workspaces shows “now” for the first minute, then the nearest minute 
 
 Workspaces and projects start expanded. The sidebar remembers which ones you collapse or reopen in this browser, even after a refresh. A direct link still shows its project or branch without changing that choice. **Find** can show matching projects without changing that choice. Under each project it shows every branch except archived ones, including branches with no messages. No status groups, document folders, message lists or other chats appear there. A light means work is in progress; a number counts new replies. Reading a reply clears its badge, not the branch. Returning to the same branch opens its chat again. A click opens that item without loading the page again, in another workspace too: its page fills the room beside the tree, and the person's own agent stays in the bottom right corner. A document opens beside the workspace's page. People write to their own agent and in the chat of a branch; the other pages are for reading, quoting and pressing buttons. The edge of a branch's chat can be dragged, and the browser remembers the width. Up to 900 pixels wide the personal agent opens in place of the page. On a phone the same round button opens it, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
 
+**Search all** beside Find, or ⌘ K / Ctrl K, searches this board. Type in Find to filter the tree, then press Enter to search that phrase across the workspaces you can open. Results name the workspace and project. Each link opens the original in a new tab, keeping the list and anything you were writing in the first tab. On a phone, open ☰ first.
+
+![[../../board/src/client/global-search.tsx#mountSearch]]
+
+The board searches on submission, not on every keystroke. It matches a literal phrase ignoring case and differences in whitespace. It reads the current workspace list, active branches, decision questions, options and latest answers, workspace documents, project text files and notes. It returns an excerpt per item. A workspace item has no project label. This does not search chats or other boards.
+
+![[../../board/src/board-search.ts#searchBoard]]
+
+![[../../board/src/board-search.ts#searchCollector]]
+
+A project-only teammate has **Search** in the project header instead. Only that project's allowed documents and requirements are searched. This request, like all their project requests, goes through the isolated account handler.
+
 A requirement has a short name of two to four words, which the tree shows. Its page has the name first and the full words under it. The agent that adds a requirement names it, or the check writer does; a person can change the name on the page. The board names the ones without:
 
 ![[../../board/src/board-tasks.ts#requirementName]]
