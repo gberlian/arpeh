@@ -15073,6 +15073,15 @@ export async function mountWorkspaceLegacy({
       }
     });
   }
+  // Show the controls in the same frame as the disclosure, before toggle fires.
+  agentMenuTrigger
+    ?.querySelector("summary")
+    ?.addEventListener("click", (event) => {
+      if (!agentMenuTrigger.classList.contains("project-lists")) return;
+      event.preventDefault();
+      agentMenuTrigger.open = !agentMenuTrigger.open;
+      showProjectActions();
+    });
   agentMenuTrigger?.addEventListener("toggle", () => {
     if (agentMenuTrigger.classList.contains("project-lists")) {
       showProjectActions();
