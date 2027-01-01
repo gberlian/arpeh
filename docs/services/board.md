@@ -2046,7 +2046,7 @@ Only line-oriented scripts are supported, not full-screen terminal apps or exter
 
 ## Decision assignments
 
-Choose **Assign to** on an open decision. Only current workspace members are eligible. Assignment never changes who can answer. **Sound on** enables a chime for new assignments while the board is open, subject to notification settings and browser audio permission.
+Choose **Assign to** on an open decision. Only current workspace members are eligible. Assignment never changes who can answer. The bar keeps its place while the assignments load, so the answers under it never move under a click. **Sound on** enables a chime for new assignments while the board is open, subject to notification settings and browser audio permission.
 
 ![[../../board/src/assignments.ts#assignments]]
 

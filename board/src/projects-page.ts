@@ -398,7 +398,7 @@ h1 { font-size:calc(26px * var(--font-scale)); font-weight:600; margin:0 0 4px; 
 #assigned-strip>div {flex:1;min-width:0;overflow:auto;display:flex;gap:5px}
 #assigned-strip button,.assign-picker button {font-size:12px;white-space:nowrap;padding:5px 7px}
 #assigned-strip [data-assigned]{max-width:100%;overflow:hidden;text-overflow:ellipsis;flex:none;color:var(--accent)}
-.assign-picker{flex-wrap:wrap;justify-content:space-between;margin-bottom:12px}.assign-picker select{max-width:45vw}
+.assign-picker{flex-wrap:wrap;justify-content:space-between;margin-bottom:12px}.assign-picker select{width:9em;max-width:45vw}
 .chat-compose { flex-shrink:0; margin:8px 12px 12px; border:1px solid var(--rule); border-radius:8px; background:var(--ink); }
 .chat-compose:focus-within { border-color:var(--mute); }
 .chat-compose textarea { display:block; width:100%; box-sizing:border-box; resize:none; font:inherit; font-size:calc(15px * var(--font-scale)); background:transparent; color:var(--text); border:0; outline:0; padding:10px 12px 4px; min-height:56px; max-height:40vh; }

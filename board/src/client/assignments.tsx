@@ -160,9 +160,10 @@ export function assignPicker(
   host.className = "assign-picker";
   render(null, host);
   parent.prepend(host);
-  let current: State | undefined;
+  // Drawn at once, idle until read: a late bar would push the answers down under a click.
+  let current: State = { people: [], items: [], me: "" },
+    loaded = false;
   function paint() {
-    if (!current) return;
     const { people, items, me } = current;
     if (!host.isConnected) {
       window.removeEventListener("assignment-pref", paint);
@@ -195,7 +196,8 @@ export function assignPicker(
     );
     const field = host.querySelector("select")!;
     field.value = items.find((x) => x.id === id)?.to || "";
-    field.disabled = false;
+    field.disabled = !loaded;
+    host.inert = !loaded;
   }
   async function load(to?: string) {
     try {
@@ -215,6 +217,7 @@ export function assignPicker(
       const data = await r.json();
       if (!r.ok) throw Error(data.error);
       current = data;
+      loaded = true;
       paint();
       if (to !== undefined)
         window.dispatchEvent(new Event("assignment-changed"));
@@ -223,5 +226,6 @@ export function assignPicker(
       host.textContent = String(e);
     }
   }
+  paint();
   void load();
 }
