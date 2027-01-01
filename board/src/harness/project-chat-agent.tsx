@@ -850,7 +850,17 @@ export function projectChatTools(
               throw Error(
                 "Nothing was changed: the test was agreed together with the goal, before the work, and stays the measure.",
               );
-            if (call.args.text == null && !name && !test)
+            const target =
+              call.args.target === undefined
+                ? undefined
+                : (await import("../branch-target.ts")).branchTarget(
+                    root,
+                    ray,
+                    project.id,
+                    call.args.target,
+                    deps.ownerAccess === true,
+                  );
+            if (call.args.text == null && !name && !test && !target)
               throw Error(
                 "Give the new words, or a short name of up to " +
                   NAME_MOST +
@@ -862,6 +872,7 @@ export function projectChatTools(
                 : reviseInboxTask(task, call.args.text)),
               ...(name ? { name } : {}),
               ...(test ? { plan: test } : {}),
+              ...(target ? { target } : {}),
             };
             // The yes to this goal can only come in a later message than the one answered now.
             if (
@@ -893,6 +904,7 @@ export function projectChatTools(
             " now reads: " +
             (revised.name ? revised.name + ": " : "") +
             revised.text.slice(0, 300) +
+            (revised.target ? "\nResponsible for: " + revised.target : "") +
             (call.args.test && revised.plan
               ? "\nHow it will be tested: " + revised.plan
               : "") +

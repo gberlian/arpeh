@@ -54,7 +54,7 @@ A workspace shows **Vision** and **Purpose**, then commits from the workspace re
 
 **Lists** opens the workspace's decisions, documents, running work, projects and tools. **Branches & tools** opens the project’s branch cards, running work, counts, repository, services and files. Branches also open directly from the tree.
 
-A branch is one page too. Its name, state and merge status stand on top, with **Improve** and a ⋯ menu that holds **Copy reference**, **Open in new tab** and **Delete**. Under the name stands its goal, then its test in plain words, then its artifact, which takes the rest of the page. **Script and runs** opens a window with the command, its output, the run history, **Run check** and the worktree. **What changed** beside it opens a window with what the branch's own replies did, and stands there once they did something. A failing check shows its reason under the test. A goal longer than two lines has **Show all**. The chat stands to the right and shows what each reply changed. **Skills** is in the project's ⋯ menu.
+A branch is one page too. Its name, state and merge status stand on top, with **Improve** and a ⋯ menu that holds **Copy reference**, **Open in new tab** and **Delete**. Under the name stands its goal, then its test in plain words, then its document, artifact or service logs filling the rest of the left pane. Its chat stays on the right where both fit. **Script and runs** opens a window with the command, its output, the run history, **Run check** and the worktree. **What changed** beside it opens a window with what the branch's own replies did, and stands there once they did something. A failing check shows its reason under the test. A goal longer than two lines has **Show all**. The chat stands to the right and shows what each reply changed. **Skills** is in the project's ⋯ menu.
 
 The log belongs to the current repository. A workspace's private log is only available to its owner. A project reads the main branch, including commits made outside chat. Commits already grouped with their reply appear just once.
 
@@ -222,7 +222,7 @@ Rows are ordered with a working agent first, then by the newest activity:
 
 ![[../../board/src/client/workspace-view.tsx#cardFacts]]
 
-The workspace agent coordinates requests in the background. The workspace and project pages have no chat box. Earlier messages remain reachable through their links. The workspace agent reads the projects’ boards and sends work to the relevant agent. A branch’s own chat keeps that work with its goal, test and artifact.
+The workspace agent coordinates requests in the background. The workspace and project pages have no chat box. Earlier messages remain reachable through their links. The workspace agent reads the projects’ boards and sends work to the relevant agent. A branch’s own chat keeps that work with its goal, test and result.
 
 ![[../../board/src/harness/project-chats.ts#ensureWorkspaceAgent]]
 
@@ -510,7 +510,19 @@ The workspace agent also makes the owner's board edits itself: it creates a proj
 
 ## Branches
 
-A branch is a requirement card with everything its agent needs: purpose, check, chat, worktree and a page of its own. The page is an index.tsx in the project's Result folder, under `branches/<card ID>`:
+A branch is a requirement card with everything its agent needs: purpose, check, chat, worktree and a page of its own. The owner chooses **⋯ → Branch responsibility** to assign one document, artifact or service. The branch agent can make the same assignment when the owner requests it. Changing the assignment does not change the branch, its chat, its check or its worktree, and does not delete the previous result.
+
+![[../../board/src/branch-target.ts#branchTargets]]
+
+![[../../board/src/client/branch-target.tsx#chooseTarget]]
+
+A document opens in the board's reader. A service shows its logs, not its web page. The reader can switch between History, Output and Errors. Reading logs uses the same access rules as Services. A missing document or an inaccessible service never falls back to an unrelated artifact.
+
+![[../../board/src/client/branch-target.tsx#showTarget]]
+
+![[../../board/src/client/branch-target.tsx#followLogs]]
+
+Existing branches keep their artifacts until reassigned. An artifact is an index.tsx in the project's Result folder, under `branches/<card ID>`:
 
 ![[../../board/src/project-items.ts#branchPage]]
 
@@ -518,7 +530,7 @@ A branch is a requirement card with everything its agent needs: purpose, check, 
 
 The artifact should show the product result, its source and when it was read. Its check opens that same page, reads the visible values, compares them to the independent source and enforces the limits in the agreed goal or test. If a limit is missing, report the gap instead of inventing one. An unbuilt result cannot pass.
 
-Until the branch agent writes its own page, the branch shows a chart of its own run history. The board serves this starter without creating files or starting a turn. A starter is not evidence that the goal is met. It updates after a run.
+Only for an artifact, until the branch agent writes its own page, the branch shows a chart of its own run history. The board serves this starter without creating files or starting a turn. A starter is not evidence that the goal is met. It updates after a run.
 
 ![[../../board/src/outcome-starter.ts#starterBranchModule]]
 

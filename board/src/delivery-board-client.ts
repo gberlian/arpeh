@@ -457,7 +457,19 @@ body.one-chat .delivery-layout.card-page:not(.personal-view) { display:flex !imp
 .delivery-layout.branch-beside:not(.personal-view) .chat-resize { display:block; touch-action:none; }
 .branch-beside .chat-resize::after { content:""; position:absolute; top:calc(50% - 20px); left:3px; height:40px; width:3px; border-radius:2px; background:var(--mute); opacity:.6; }
 .branch-beside .chat-resize:is(:hover,:focus-visible,.on)::after { background:var(--text); opacity:1; }
-/* Owner 31 Dec: what a branch is stands on top, clearly organized; its artifact takes the rest of the page. */
+/* A single result fills the left pane under the branch goal and test. */
+.branch-choice { width:min(460px, calc(100vw - 32px)); box-sizing:border-box; padding:22px; }
+.branch-choice form { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; }
+.branch-choice label { font-weight:600; overflow-wrap:anywhere; }
+.branch-choice select { width:100%; padding:8px; }
+.branch-choice form > div, .branch-stream { display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
+.branch-stream { justify-content:space-between; overflow-wrap:anywhere; }
+.branch-choice output:empty,.branch-logs small:empty { display:none; }
+.branch-document,.branch-logs { display:flex; flex-direction:column; min-height:320px; min-width:0; flex:1 1 0; container-type:inline-size; }
+.branch-logs { gap:8px; border-top:1px solid var(--rule); padding-top:12px; }
+.branch-logs pre { min-height:0; flex:1; margin:0; padding:12px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--rule); border-radius:8px; line-height:1.5; font-size:13px; }
+.branch-document .reader-scroll { overscroll-behavior:auto; }
+
 .one-chat .delivery-layout.proj #project-details:has(> .branch-body):not([hidden]) { display:flex; flex-direction:column; gap:12px; padding:12px 14px 14px; }
 .one-chat .card-page:not(.personal-view) #project-details:has(> .branch-body):not([hidden]) { box-sizing:border-box; min-height:calc(100dvh - 50px - var(--page-box,0px) - 24px); }
 .branch-body { flex:none; min-width:0; container-type:inline-size; }

@@ -451,33 +451,8 @@ export function mountDocumentTabs(options: Options) {
     }
   }
 
-  async function loadRead() {
-    render(<p className="mute">Loading…</p>, panels.read);
-    try {
-      const response = await fetch(`${base}/book?${partQuery}`, {
-        cache: "no-store",
-      });
-      const doc: { title: string; html: string; error?: string } =
-        await response.json();
-      if (!response.ok)
-        throw Error(doc.error || "Could not open the document.");
-      if (!options.isOpen()) return;
-      const content = document.createElement("div");
-      markdownInto(content, doc.html);
-      render(null, panels.read);
-      mountReader({
-        host: panels.read,
-        parts: [...content.children] as HTMLElement[],
-        title: doc.title,
-        workspace: options.workspace,
-        place: `${options.workspace}|${partQuery}`,
-        line: options.line,
-        open: options.openLinked,
-      });
-    } catch (error) {
-      if (options.isOpen())
-        render(<p className="mute">{errorMessage(error)}</p>, panels.read);
-    }
+  function loadRead() {
+    return readDocument(panels.read, options, partQuery);
   }
 
   /** Owner 31 Dec: every document has a button in it to delete it. */
@@ -594,4 +569,41 @@ export function mountDocumentTabs(options: Options) {
           ? "read"
           : "plain",
   );
+}
+
+/** The same reading view in the document window and on a branch, without an extra agent or editor. */
+export async function readDocument(
+  host: HTMLElement,
+  options: Pick<Options, "workspace" | "isOpen" | "line" | "openLinked">,
+  partQuery: URLSearchParams,
+  focusOnOpen = true,
+) {
+  const base = "/api/rays/" + encodeURIComponent(options.workspace);
+
+  render(<p className="mute">Loading…</p>, host);
+  try {
+    const response = await fetch(`${base}/book?${partQuery}`, {
+      cache: "no-store",
+    });
+    const doc: { title: string; html: string; error?: string } =
+      await response.json();
+    if (!response.ok) throw Error(doc.error || "Could not open the document.");
+    if (!options.isOpen()) return;
+    const content = document.createElement("div");
+    markdownInto(content, doc.html);
+    render(null, host);
+    mountReader({
+      host,
+      focusOnOpen,
+      parts: [...content.children] as HTMLElement[],
+      title: doc.title,
+      workspace: options.workspace,
+      place: `${options.workspace}|${partQuery}`,
+      line: options.line,
+      open: options.openLinked,
+    });
+  } catch (error) {
+    if (options.isOpen())
+      render(<p className="mute">{errorMessage(error)}</p>, host);
+  }
 }

@@ -1,6 +1,7 @@
 import { taskLane } from "./card-lane.ts";
 import { artifactShell, starterBranchModule } from "./outcome-starter.ts";
 import { openItemTopic } from "./harness/project-chats.ts";
+import { branchTarget, branchTargets } from "./branch-target.ts";
 import { branchPages } from "./project-items.ts";
 import { UPLOADER_HEADER } from "./harness/file-uploads.ts";
 import { told } from "./notices.ts";
@@ -183,7 +184,7 @@ export function projectListSignature(root: string, ray: string) {
 }
 
 export const DELIVERY_ROUTE =
-  /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|artifacts|tasks|preview|code|skills|decisions|summary|replies|status|topics|reviews)(?:\/(.+))?)?$/;
+  /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|artifacts|tasks|preview|code|skills|decisions|summary|replies|status|topics|reviews|targets)(?:\/(.+))?)?$/;
 
 export async function handleDeliveryProjects(
   req: Request,
@@ -289,6 +290,13 @@ export async function handleDeliveryProjects(
           },
           { headers: { "cache-control": "no-store" } },
         );
+      }
+      if (id && action === "targets" && !artifact) {
+        if (!privateOwner)
+          return Response.json({ error: "Owner only." }, { status: 403 });
+        return Response.json(branchTargets(root, ray!, id), {
+          headers: { "cache-control": "no-store" },
+        });
       }
       // How each branch of the project is merged or not; with ?card= only that one.
       if (id && action === "topics" && !artifact) {
@@ -511,7 +519,10 @@ export async function handleDeliveryProjects(
                   ),
                   lastChecks: lastTurnChecks(root, ray!, project.id, chats),
                   tasks: tasks.get(project.id)!.map((task) => {
-                    const page = pages.get(task.id);
+                    const page =
+                      !task.target || task.target === "artifact"
+                        ? pages.get(task.id)
+                        : undefined;
                     return page ? { ...task, page } : task;
                   }),
                   artifacts,
@@ -730,17 +741,27 @@ export async function handleDeliveryProjects(
             { error: "Only the owner sets shell commands." },
             { status: 403 },
           );
+        const target = Object.hasOwn(body, "target")
+          ? branchTarget(root, ray!, id, body.target, privateOwner)
+          : undefined;
         // Owner 31 Dec: a branch added on the project's page prepares itself in its own chat.
         if (body.prepare === true && readConfig(root, ray!))
           return Response.json(
-            await startBranch(root, ray!, id, body, {
-              by: memberName(req),
-              author: memberAuthor(req),
-              ownerAccess: privateOwner,
-            }),
+            await startBranch(
+              root,
+              ray!,
+              id,
+              body,
+              {
+                by: memberName(req),
+                author: memberAuthor(req),
+                ownerAccess: privateOwner,
+              },
+              target,
+            ),
             { status: 201 },
           );
-        const task = addBoardTask(root, ray!, id, body);
+        const task = addBoardTask(root, ray!, id, body, undefined, target);
         if (readConfig(root, ray!)) {
           void enableDeliveryAgent(
             root,
@@ -757,6 +778,14 @@ export async function handleDeliveryProjects(
         return Response.json({ ...task, checking }, { status: 201 });
       }
       const input = await req.json().catch(() => ({}));
+      if (input && Object.hasOwn(input, "target")) {
+        const target = branchTarget(root, ray!, id, input.target, privateOwner);
+        return Response.json(
+          await withTaskCheck(root, ray!, id, artifact, async (task) =>
+            saveBoardTask(root, ray!, { ...task, target }),
+          ),
+        );
+      }
       // The card's ⋯ menu (owner 7 Dec): Delete removes the card with its check and runs; Archive hides it, Restore brings it back.
       if (input?.delete === true) {
         await refuseWorkingBranch(root, ray!, id, artifact, "delete");

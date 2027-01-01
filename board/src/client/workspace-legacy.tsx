@@ -1,6 +1,7 @@
 /** @jsxImportSource tradjs/client */
 // @ts-nocheck Not typed yet: parts move from here into typed modules one at a time.
 import { threadOf, messageName } from "../message-thread.ts";
+import { chooseTarget, showTarget } from "./branch-target";
 import { pageHistory, History } from "./page-history";
 import { WorkspaceRecords, WhatChanged, WorkingNow } from "./overview-parts";
 import { Facts, LISTS, NeedsEverywhere, ProjectRows } from "./page-parts";
@@ -16322,31 +16323,64 @@ export async function mountWorkspaceLegacy({
         encodeURIComponent(version),
     };
   }
-  /** Owner 31 Dec: what a branch is stands on top, clearly organized, and its artifact takes the rest of the page. The
-   * artifact is loaded again only when its file changed, not when a check or a reply is drawn. Returns the place on top. */
+  /** A branch has exactly one result. Refreshing its header, check or chat must not replace it. */
   function branchBody(task) {
     let body = projectDetails.querySelector(":scope > .branch-body");
     if (body?.dataset.branch !== task.id) {
-      const page = document.createElement("div");
-      page.className = "branch-artifact";
       body = document.createElement("div");
       body.className = "branch-body";
       body.dataset.branch = task.id;
-      projectDetails.replaceChildren(body, page);
+      projectDetails.replaceChildren(body);
     }
-    const host = body.nextElementSibling,
-      { version, address } = branchAddress(task);
-    if (access || host.dataset.version === version) return body;
+    if (access) return body;
+    const target = task.target || "artifact",
+      artifact = target === "artifact" ? branchAddress(task) : null;
+    const file =
+      target.startsWith("document:") &&
+      deliveryData.projects
+        .find((p) => p.id === task.project)
+        ?.previews.find((f) => f.name === target.slice(9));
+    const topic = cardTopic(task.id);
+    const previous = body.nextElementSibling;
+    const key = JSON.stringify([RAY, task.project, target]);
+    // A document can change at the end of its agent's turn. Never remount the reader just because a turn started.
+    if (
+      topic?.busy &&
+      previous?.dataset.targetKey === key &&
+      !artifact &&
+      !file
+    )
+      return body;
+    const version = JSON.stringify([
+      key,
+      artifact?.version ||
+        file?.version ||
+        (!/^(remote|service):/.test(target) ? topic?.updatedAt : null),
+    ]);
+    if (previous?.dataset.version === version) return body;
+    const host = document.createElement("div");
     host.dataset.version = version;
-    host.replaceChildren(
-      ...tradNodes(
-        <iframe
-          title={String(task.name || task.text)}
-          src={address}
-          sandbox={previewSandbox({ key: OUTCOME_KEY })}
-        />,
-      ),
-    );
+    host.dataset.targetKey = key;
+    if (previous) previous.replaceWith(host);
+    else body.after(host);
+    if (artifact) {
+      host.className = "branch-artifact";
+      host.replaceChildren(
+        ...tradNodes(
+          <iframe
+            title={String(task.name || task.text)}
+            src={artifact.address}
+            sandbox={previewSandbox({ key: OUTCOME_KEY })}
+          />,
+        ),
+      );
+    } else
+      showTarget(
+        host,
+        RAY,
+        task,
+        (ref, line) => void openSourceInPanel(ref, line),
+      );
     return body;
   }
   /** The merge status in words. While the branch has something the main branch lacks, pressing it shows the diff. */
@@ -16478,6 +16512,7 @@ export async function mountWorkspaceLegacy({
         task.details,
         task.plan,
         task.proves,
+        task.target,
         task.script,
         !!task.checking,
         task.branch,
@@ -16831,10 +16866,39 @@ export async function mountWorkspaceLegacy({
                 </summary>
                 <div>
                   {copy}
+                  {!access && P?.editEnabled ? (
+                    <button
+                      type="button"
+                      key="target"
+                      data-choose-target="1"
+                      onClick={() => {
+                        const url = deliveryUrl + "/" + task.project;
+                        void chooseTarget(url, task, async (target) => {
+                          await projectAction(url + "/tasks/" + task.id, {
+                            target,
+                          });
+                          await deliveryLoading;
+                          await loadDeliveryBoard();
+                        });
+                      }}
+                    >
+                      Branch responsibility
+                    </button>
+                  ) : null}
                   {access ? null : (
                     <a
                       key="tab"
-                      href={branchAddress(task).address}
+                      href={
+                        task.target && task.target !== "artifact"
+                          ? "/board/p/" +
+                            encodeURIComponent(RAY) +
+                            "?" +
+                            new URLSearchParams({
+                              project: task.project,
+                              card: task.id,
+                            })
+                          : branchAddress(task).address
+                      }
                       target="_blank"
                       rel="noopener noreferrer"
                     >

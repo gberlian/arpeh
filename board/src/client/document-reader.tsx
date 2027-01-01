@@ -6,6 +6,7 @@ import { wireDocumentLinks } from "./document-markdown.js";
 // Owner 27 Dec: the whole document is one text to scroll, with its contents beside it. A page is only a place in that
 // text: the arrow keys and the bar under it go from one to the next.
 type Options = {
+  focusOnOpen?: boolean;
   host: HTMLElement;
   /** The rendered documents, one element each; data-ref names the source its links are relative to. */
   parts: readonly HTMLElement[];
@@ -110,6 +111,7 @@ function contents(pages: readonly HTMLElement[], title: string): Entry[] {
 }
 
 export function mountReader({
+  focusOnOpen = true,
   host,
   parts,
   title,
@@ -438,6 +440,7 @@ export function mountReader({
     go(left.page, startOf(pages[left.page]!) + left.top);
   // The window lies over the chat, so the keyboard belongs to the text; only a field inside the window keeps it.
   if (
+    focusOnOpen &&
     !document.activeElement?.closest(
       "#panel :is(input, textarea, select, [contenteditable=true])",
     )

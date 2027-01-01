@@ -31,6 +31,7 @@ export type TaskVerdict = {
   ms?: number;
 };
 export type BoardTask = {
+  target?: import("./branch-target.ts").BranchTarget;
   id: string;
   project: string;
   text: string;
@@ -320,6 +321,7 @@ export function addBoardTask(
   project: string,
   body: Record<string, unknown>,
   branch?: BoardTask["branch"],
+  target?: BoardTask["target"],
 ) {
   getBoardProject(root, ray, project);
   const { id } = body,
@@ -339,6 +341,7 @@ export function addBoardTask(
     at: new Date().toISOString(),
     failures: [],
     ...(branch ? { branch } : {}),
+    ...(target ? { target } : {}),
   };
   mkdirSync(path.dirname(file), { recursive: true });
   try {

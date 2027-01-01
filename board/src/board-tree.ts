@@ -112,6 +112,7 @@ function buildBranch(root: string, ray: string): Branch {
           ...(task.name ? { name: String(task.name) } : {}),
           text: String(task.text).split("\n", 1)[0]!.slice(0, 160),
           lane: taskLane(task),
+          ...(task.target ? { target: task.target } : {}),
           ...light(
             running.some(
               (chat) =>

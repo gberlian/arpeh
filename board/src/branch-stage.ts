@@ -32,11 +32,19 @@ export async function startBranch(
   project: string,
   body: Record<string, unknown>,
   who: { by?: string; author?: string; ownerAccess?: boolean },
+  target?: BoardTask["target"],
 ) {
-  const made = addBoardTask(root, ray, project, body, {
-    stage: "goal",
-    chat: "",
-  });
+  const made = addBoardTask(
+    root,
+    ray,
+    project,
+    body,
+    {
+      stage: "goal",
+      chat: "",
+    },
+    target,
+  );
   const topic = await openCardTopic(
     root,
     ray,

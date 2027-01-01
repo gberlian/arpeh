@@ -90,6 +90,42 @@ test("a branch made before the steps goes to the first one when its own agent wr
       return id;
     };
     const goal = "Open the page. It names the moon.";
+    const target = "workspace:docs/moon.md";
+    mkdirSync(path.join(root, ray, "docs"), { recursive: true });
+    writeFileSync(path.join(root, ray, "docs/moon.md"), "# Moon");
+    expect(
+      (await call(randomUUID(), "requirement_edit", { card, target })).isError,
+    ).toBe(true);
+    const ownerEdit = projectChatTools(root, ray, checkout, undefined, chat, {
+      ownerAccess: true,
+      turnId: randomUUID(),
+      compare: async () => undefined,
+      repoFolder: null,
+    });
+    expect(
+      (
+        await ownerEdit({
+          id: randomUUID(),
+          name: "requirement_edit",
+          args: { card, target },
+        })
+      ).isError,
+    ).toBeFalsy();
+    expect(now()).toMatchObject({ target, script: "echo guides" });
+    const { projectChatPrompt } =
+      await import("./harness/project-chat-prompt.ts");
+    const { readConfig } = await import("./harness/provider.ts");
+    const prompt = projectChatPrompt(
+      ray,
+      chat,
+      checkout,
+      readConfig(root, ray)!,
+      root,
+      true,
+    );
+    expect(prompt.facts).toContain("Responsible for: " + target);
+    expect(prompt.system).toContain("maintains one document");
+    expect(prompt.system).not.toContain("The branch's page is ");
 
     // Another chat cannot move the branch, and new words alone keep its check.
     const elsewhere = await call(

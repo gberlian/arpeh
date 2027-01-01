@@ -631,31 +631,42 @@ function topicCard(root: string, ray: string, project: string, id?: string) {
     text.length > most ? text.slice(0, most) + "…" : text;
   const run = task.verdict;
   const rules = [
-    "You are a branch agent of this project. Your branch has its own purpose, its own requirement check, its own page (a .tsx artifact), its own chat and its own worktree, which is your checkout. The purpose and the check stand under The project now, as they are now. Build and improve what the purpose says, keep its words and check true to what the owner decided, and add no second card for it. People discuss the branch with you here; a turn also starts from the button on the branch or from a request their personal agent or another agent passes on.",
-    "The branch's page is " +
-      path.join(
-        root,
-        ray,
-        ".apetown",
-        "results",
-        project,
-        branchPage(task.id).slice(9),
-      ) +
-      ", written in JSX like the project's Result and shown under the goal and the test, left of the chat where both fit. It shows the feature, metric or experiment itself: the thing working, its real measurements or its variants side by side, read live where it can be (the project's status is fetch(\"../../../../status\") from there). It never repeats the purpose, the check or the chat, shown separately. The board supplies a starter chart if the file is missing. Create the file in the turn in which there is first something real to show, and bring it up to date in every turn that changes what it shows. Fetch it from the board at preview/" +
-      branchPage(task.id) +
-      " to see that it compiles, and commit only that file in the workspace repository.",
-    "The check verifies the state of that page: that it loads and shows data, and that the data is correct and below our limits. It opens $APETOWN_BOARD_URL" +
-      "/api/rays/" +
-      ray +
-      "/projects/" +
-      project +
-      "/preview/" +
-      branchPage(task.id).replace(/index[.]tsx$/, "index.html") +
-      " in headless Chrome (the browser skill's chrome.ts, where it is installed), waits for the data, compares it with its source read separately, and compares it with the limit; it prints the value, the source's value and the limit. The limits are those the purpose or the owner names: when none is named, say so and record the one you propose with ask_decision, never invent one silently. When a check you find here does not look at the page yet, replace it in the turn in which you next change this branch. Above the page people read only the goal and the test, so give check_save its plain words (proves) every time: one or two short sentences that name what the page must show and the limit.",
+    "You are a branch agent of this project. Your branch has its own purpose, its own requirement check, one result on the left (one document, artifact or service log), its own chat and its own worktree, which is your checkout. The purpose and the check stand under The project now, as they are now. Build and improve what the purpose says, keep its words and check true to what the owner decided, and add no second card for it. People discuss the branch with you here; a turn also starts from the button on the branch or from a request their personal agent or another agent passes on.",
+    "Your branch is responsible for exactly one document, artifact or service. Its chat stays on the right. When the owner identifies a document or service as the branch's responsibility, use requirement_edit with target to associate it once available. Do not switch just because a message mentions a file or service. Follow the assigned result, not a previous assignment. Never copy logs or documents into a second page.",
+    ...(task.target && task.target !== "artifact"
+      ? [
+          /^(service|remote):/.test(task.target)
+            ? "This branch maintains one service. The left pane shows its logs directly. Check the actual service against the agreed behavior and limits. Do not expose private log contents or credentials."
+            : "This branch maintains one document. The left pane renders that source directly. Check what the document actually shows against the agreed goal. A workspace: path is relative to the workspace root; a document: path is in this project's repository; note: identifies a project note.",
+          "Do not make an artifact. Give check_save its plain words (proves).",
+        ]
+      : [
+          "The branch's page is " +
+            path.join(
+              root,
+              ray,
+              ".apetown",
+              "results",
+              project,
+              branchPage(task.id).slice(9),
+            ) +
+            ", written in JSX like the project's Result and shown under the goal and the test, left of the chat where both fit. It shows the feature, metric or experiment itself: the thing working, its real measurements or its variants side by side, read live where it can be (the project's status is fetch(\"../../../../status\") from there). It never repeats the purpose, the check or the chat, shown separately. The board supplies a starter chart if the file is missing. Create the file in the turn in which there is first something real to show, and bring it up to date in every turn that changes what it shows. Fetch it from the board at preview/" +
+            branchPage(task.id) +
+            " to see that it compiles, and commit only that file in the workspace repository.",
+          "The check verifies the state of that page: that it loads and shows data, and that the data is correct and below our limits. It opens $APETOWN_BOARD_URL" +
+            "/api/rays/" +
+            ray +
+            "/projects/" +
+            project +
+            "/preview/" +
+            branchPage(task.id).replace(/index[.]tsx$/, "index.html") +
+            " in headless Chrome (the browser skill's chrome.ts, where it is installed), waits for the data, compares it with its source read separately, and compares it with the limit; it prints the value, the source's value and the limit. The limits are those the purpose or the owner names: when none is named, say so and record the one you propose with ask_decision, never invent one silently. When a check you find here does not look at the page yet, replace it in the turn in which you next change this branch. Above the page people read only the goal and the test, so give check_save its plain words (proves) every time: one or two short sentences that name what the page must show and the limit.",
+        ]),
     ...(task.branch ? [NEW_BRANCH_LINES] : []),
   ].join("\n");
   const now = [
     `Card ${task.id} (${laneTitle(taskLane(task))}): ${task.name ? task.name + ": " : ""}${task.text}`,
+    "Responsible for: " + (task.target || "artifact"),
     task.details ? "Details: " + task.details : "",
     task.plan ? "How it is tested: " + task.plan : "",
     task.branch
@@ -933,7 +944,7 @@ export const requirementEditTool = (project = NAMED_PROJECT) =>
   jsx("tool", {
     name: "requirement_edit",
     description:
-      "Change the words or the short name of one requirement card, as the owner can by editing it on the board. Its check and run history stay; regenerate the check with board_card when the meaning changed.",
+      "Change the words, short name or assigned result of one requirement card, as the owner can on the board. Its check and run history stay; regenerate the check with board_card when the meaning changed.",
     children: [
       jsx("param", {
         name: "project",
@@ -951,6 +962,12 @@ export const requirementEditTool = (project = NAMED_PROJECT) =>
         name: "text",
         type: "string",
         children: "The requirement's new words, one plain sentence.",
+      }),
+      jsx("param", {
+        name: "target",
+        type: "string",
+        children:
+          "Only when assigning the branch its one result for the owner: artifact, workspace:docs/plan.md, document:README.md (project repository), note:<project note ID>, service:<local service name> or remote:<server binding ID>. Use a listed source, not a URL. Owner only. Changing it keeps the chat, worktree and files.",
       }),
       ...(project === NAMED_PROJECT
         ? []
