@@ -154,14 +154,14 @@ test(
         await openLog(p);
         const key = "#turn-" + id,
           direct = "#turn-" + own.id;
-        await p.waitForSelector(key + " [data-model-switched]", {
+        await p.waitForSelector(key + " button[data-chat-turn]", {
           visible: true,
         });
         const text = (at: string) =>
           p.$eval(at, (el) => (el as HTMLElement).innerText);
-        expect(await text(key)).toContain(
-          ": quota limits blocked " + claude + " on 2 connections. Next reset:",
-        );
+        expect(await p.$$(key + " [data-model-switched]")).toHaveLength(0);
+        expect(await text(key)).toMatch(/claude-sonnet-[\d-]+/);
+        expect(await text(key)).not.toMatch(/Switched to |quota limits/);
         expect(await text(direct)).toContain("ChatGPT direct");
         expect(await text(direct)).not.toContain("Codex turn");
         if (process.env.DIRECT_SHOTS)
@@ -186,6 +186,9 @@ test(
         await p.waitForSelector("#pbody [data-switch-reason]", {
           visible: true,
         });
+        expect(await text("#pbody [data-switch-reason]")).toContain(
+          ": quota limits blocked " + claude + " on 2 connections. Next reset:",
+        );
         if (process.env.DIRECT_SHOTS)
           await p.screenshot({
             path: `${process.env.DIRECT_SHOTS}/details.png`,

@@ -10499,10 +10499,11 @@ export async function mountWorkspaceLegacy({
     const direct =
       turn.auth === "chatgpt-plan" || turn.transport === "Custom URL";
     const switchReason = turn.switchReason || "";
-    const switchNotice =
-      turn.switched ||
-      (!/quota reached/.test(switchReason) &&
-        /Subscription changed|Resumed requested model/.test(switchReason));
+    // Owner 1 Jan: quota switches stay out of the chat, also when the model changed; turn details explains them.
+    const switchNotice = turn.switched
+      ? turn.switched.refused || turn.switched.down
+      : /Subscription changed/.test(switchReason) &&
+        !/quota/.test(switchReason);
     const starts = turn.events.filter(
       (event) =>
         event.kind === "start" &&
