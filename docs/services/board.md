@@ -831,7 +831,7 @@ Under a reply, links name what its turn produced: decisions asked or read, docum
 
 ![[../../board/src/harness/turn-produced.ts#turnProduced]]
 
-Sent to shows the state of the request, not the recipient. Replied means an answer arrived, not that a release went live. Go to message follows the request’s own board link.
+Sent to shows the state of the request, not the recipient. The line under each badge shows only the model the destination actually used. It stays hidden until the model is known. Replied means an answer arrived, not that a release went live. Go to message follows the request’s own board link.
 
 ![[../../board/src/harness/project-chats.ts#linkedState]]
 
@@ -1360,7 +1360,7 @@ A host can restrict the pool in its private `subscriptions/routing.json`: `{"*":
 When a provider reports that the quota is used up, only the unanswered model call is repeated, never a finished tool:
 
 1. Another subscription with the same model.
-2. The newest model of the nearest size that has quota, the other provider's first. Chat, Turn details and Sent to distinguish a subscription change from a model change. They show how many subscriptions reached their limit, not their identities. The next request starts on the chat's own model again.
+2. The newest model of the nearest size that has quota, the other provider's first. Chat and Turn details distinguish a subscription change from a model change. They show how many subscriptions reached their limit, not their identities. The next request starts on the chat's own model again.
 3. A limit that ends within two minutes is waited out inside the turn.
 4. Otherwise the turn leaves the chat and goes back to its place in the queue. Messages on the same model wait with it; messages on other models start.
 

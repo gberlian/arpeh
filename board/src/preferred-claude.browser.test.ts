@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { withTeam } from "./shared-chat-fixture";
+import { openLog, withTeam } from "./shared-chat-fixture";
 
 // Real workspace → project_message → project worker. Only provider responses are fixtures.
 const opus = "claude-opus-5-6",
@@ -184,22 +184,18 @@ test(
             });
         };
         await page.goto(workspace, { waitUntil: "domcontentloaded" });
-        await page.waitForSelector("[data-sent-route]:not(:empty)", {
-          visible: true,
-        });
-        const sentText = await page.$eval(
-          "[data-sent-route]",
-          (e) => e.textContent,
-        );
-        expect(sentText).toContain(opus);
-        expect(sentText).toContain("same model");
-        expect(sentText).not.toMatch(/Astra|claude-backup|affinity/i);
+        await page.locator("[data-open-list=messages]").click();
+        const badge = "#turn-" + sent.id + " [data-produced-message]";
+        const line = badge + " [data-sent-route]";
+        await page.waitForSelector(line + ":not(:empty)", { visible: true });
+        expect(await page.$eval(line, (el) => el.textContent)).toBe(opus);
         await shot("sent");
+        await page.goto(workspace + "?project=" + project, {
+          waitUntil: "domcontentloaded",
+        });
+        await openLog(page);
         for (const width of [1420, 390]) {
           await page.setViewport({ width, height: 820 });
-          await page.goto(workspace + "?project=" + project, {
-            waitUntil: "domcontentloaded",
-          });
           const key = "#turn-" + t.id;
           await page.waitForSelector(key + " [data-model-switched]", {
             visible: true,
@@ -224,6 +220,10 @@ test(
             ),
           ).toContain("same model");
           await shot("details-" + width);
+          await page.keyboard.press("Escape");
+          await page.waitForSelector("#pbody [data-switch-reason]", {
+            hidden: true,
+          });
         }
         writeFileSync(path.join(dir, "usage.json"), "{}");
         await ask(chat.id, opus);

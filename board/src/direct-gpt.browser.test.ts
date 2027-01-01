@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import path from "node:path";
-import { withTeam } from "./shared-chat-fixture";
+import { openLog, withTeam } from "./shared-chat-fixture";
 
 // A delegated Opus request runs out of quota. The target has a named device
 // account as well as the board plan and an old oauth configuration.
@@ -135,6 +135,7 @@ test(
         await p.goto(owner + "/board/p/team?project=" + project, {
           waitUntil: "domcontentloaded",
         });
+        await openLog(p);
         const key = "#turn-" + id;
         await p.waitForSelector(key + " [data-model-switched]", {
           visible: true,
@@ -208,17 +209,14 @@ test(
         await p.goto(owner + "/board/p/team?project=" + source, {
           waitUntil: "domcontentloaded",
         });
-        await p.waitForSelector("[data-sent-route]:not(:empty)", {
-          visible: true,
-        });
-        const badge = await p.$eval(
-          "[data-produced-message]",
-          (el) => el.textContent!,
-        );
-        expect(badge).toContain("Requested: " + claude);
-        expect(badge).toContain("Replied");
-        expect(badge).toContain(gpt);
-        expect(badge).toContain("quota");
+        await openLog(p);
+        const badge = "#turn-" + original + " [data-produced-message]";
+        const line = badge + " [data-sent-route]";
+        await p.waitForSelector(line + ":not(:empty)", { visible: true });
+        const textOnBadge = await p.$eval(badge, (el) => el.textContent!);
+        expect(textOnBadge).toContain("Requested: " + claude);
+        expect(textOnBadge).toContain("Replied");
+        expect(await p.$eval(line, (el) => el.textContent)).toBe(gpt);
         if (process.env.DIRECT_SHOTS)
           await p.screenshot({ path: `${process.env.DIRECT_SHOTS}/sent.png` });
         expect(existsSync(path.join(dir, "home/unexpected-cli"))).toBe(false);

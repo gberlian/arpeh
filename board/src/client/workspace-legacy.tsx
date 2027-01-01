@@ -11590,17 +11590,7 @@ export async function mountWorkspaceLegacy({
           );
       if (!r.ok) return null;
       const { state, route } = await r.json();
-      const change =
-        route &&
-        [
-          route.model,
-          route.effort,
-          route.transport,
-          switchExplained(route.switchReason, route.switched),
-        ]
-          .filter(Boolean)
-          .join(" · ");
-      return state ? { state, change } : null;
+      return state ? { state, model: route?.model } : null;
     });
   function openSentTurn(link) {
     clearTimeout(sentHoverTimer);

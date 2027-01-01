@@ -1,5 +1,5 @@
 // Only visible requests need updates. Share reads by destination, not by recipient.
-type Status = { state: string; change?: string };
+type Status = { state: string; model?: string };
 export function watchSent(
   read: (url: URL) => Promise<Status | undefined | null>,
 ) {
@@ -22,23 +22,23 @@ export function watchSent(
     try {
       await Promise.all(
         due.map(async (href) => {
-          const { state, change } = (await read(new URL(href)).catch(
+          const { state, model } = (await read(new URL(href)).catch(
             () => null,
-          )) || { state: "Unavailable", change: "" };
+          )) || { state: "Unavailable", model: "" };
           const delay = /^(Queued|Working|Waiting for input)$/.test(state)
             ? 2000
             : state === "Unavailable"
               ? 15000
               : 120000;
-          cache.set(href, { state, change, next: Date.now() + delay });
+          cache.set(href, { state, model, next: Date.now() + delay });
         }),
       );
       for (const a of links) {
         const el = a.querySelector("[data-sent-status]"),
           state = cache.get(a.href)?.state;
         const route = a.querySelector("[data-sent-route]"),
-          change = cache.get(a.href)?.change ?? "";
-        if (route && route.textContent !== change) route.textContent = change;
+          model = cache.get(a.href)?.model ?? "";
+        if (route && route.textContent !== model) route.textContent = model;
         if (el && state && el.textContent !== state) el.textContent = state;
       }
     } finally {
