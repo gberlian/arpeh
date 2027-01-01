@@ -1473,7 +1473,7 @@ Partial tool calls of an interrupted response are discarded and completed steps 
 
 ## Waiting for quota
 
-Owner, 1 January 2027: the board chooses the subscription for the model, never the provider. The subscription asked first in this workspace gets the first call of each new turn, including requests sent by another agent. When it reaches its quota, the turn tries every other subscription authorized for this workspace that has the same model, at the same thinking level, custom URLs last. It stays on the working one for the rest of the turn, without changing the order. With no workspace choice Claude prefers the last eligible account in the chat.
+Owner, 1 January 2027: the board chooses the subscription for the model, never the provider. The subscription asked first in this workspace gets the first call of each new turn, including requests sent by another agent. When it reaches its quota, the turn tries every other subscription authorized for this workspace that has the same model, at the same thinking level, custom URLs last. It stays on the working one for the rest of the turn, without changing the order. With no workspace choice the board default is asked first, so switching it takes effect at each chat's next turn; only when neither is signed in with this model does Claude prefer the last account the chat used.
 
 A host can restrict the pool in its private `subscriptions/routing.json`: `{"*":{"codex":["own"],"claude":[]},"velenie":{"claude":["own","profile-id"]}}`. Use only profile IDs from owner Settings. With this file present, only listed board accounts are allowed. Accounts added inside a workspace stay available there and nowhere else.
 

@@ -434,7 +434,8 @@ export function turnRouter(
     const want = route.cfg,
       rows = await route.pool();
     // The first call follows the workspace's choice, subsequent calls stay on the
-    // working account. With no Claude preference, retain chat affinity as before.
+    // working account. When neither the workspace choice nor
+    // the board default can answer, retain chat affinity as before.
     const useOrder =
       !started && (want.provider === "codex" || rows.some((p) => p.preferred));
     const candidates = rows
@@ -512,7 +513,9 @@ export function turnRouter(
             preferred.startsWith("codex-")
               ? "Subscription changed · selected default"
               : !started && p.preferred && preferred.startsWith("claude-")
-                ? "Subscription changed · workspace preference"
+                ? p.preferred === "default"
+                  ? "Subscription changed · selected default"
+                  : "Subscription changed · workspace preference"
                 : preferred.startsWith(want.provider + "-")
                   ? "Subscription changed · previous unavailable"
                   : "Provider changed for selected model";

@@ -682,3 +682,37 @@ test("a sign-in that declines the main model still runs the backup, and one that
       ),
     ).toEqual({ said: "Reconnect this subscription.", asked: [astra.model] });
   }));
+
+test("a chat that already answered moves to the newly chosen board default at its next turn", () =>
+  sandbox(async () => {
+    const state: RouteState = {},
+      used: string[] = [];
+    let chosen = "one";
+    const turn = () =>
+      turnRouter(
+        "team",
+        cfg,
+        true,
+        { ...state },
+        (s) => Object.assign(state, s),
+        {
+          pool: async () =>
+            ["one", "two"]
+              .sort((a) => (a === chosen ? -1 : 1))
+              .map((id) => ({
+                ...cfg,
+                id,
+                ...(id === chosen ? { preferred: "default" as const } : {}),
+              })),
+          usage: async () => 0,
+        },
+      )(async (p) => {
+        used.push(p.id);
+        return "ok";
+      });
+    await turn();
+    chosen = "two";
+    await turn();
+    expect(used).toEqual(["one", "two"]);
+    expect(state.switchReason).toBe("Subscription changed · selected default");
+  }));

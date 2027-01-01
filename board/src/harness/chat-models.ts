@@ -85,7 +85,8 @@ export type Profile = {
   auth: HarnessConfig["auth"];
   email?: string;
   /** Start new turns here even when a previous turn finished on a backup. */
-  preferred?: true;
+  /** Chosen by the workspace, or set as the board default: the first call of each new turn asks it. */
+  preferred?: "workspace" | "default";
 };
 export async function profiles(
   ray: string,
@@ -138,8 +139,10 @@ export async function profiles(
   }
   rows.push(...customProfiles(ray, provider, allowed));
   const idOf = (p: Profile) => (p.id === "plan" ? "own" : p.id);
-  if (provider === "claude" && selection)
-    for (const p of rows) if (p.id === selection) p.preferred = true;
+  if (provider === "claude")
+    for (const p of rows)
+      if (p.id === (selection ?? used))
+        p.preferred = selection ? "workspace" : "default";
   // The workspace's choice or the board default, then other sign-ins, then other custom URLs.
   const rank = (p: Profile) =>
     idOf(p) === used ? 0 : isCustomId(p.id) ? 2 : 1;
