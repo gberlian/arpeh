@@ -181,7 +181,11 @@ import { DEFAULTS } from "./settings.ts";
 import { catalog, handleRolesApi } from "./harness/roles-api.ts";
 import { remoteServiceResponse } from "./remote-services.ts";
 import { handleServicesApi } from "./services-api.ts";
-import { activeServices, startServiceManager } from "./services.ts";
+import {
+  activeServices,
+  independentPreviews,
+  startServiceManager,
+} from "./services.ts";
 import { handleDocsList } from "./docs-list.ts";
 import { startJobScanStore } from "./jobs-cache-store.ts";
 import { buildBoardClients } from "./client-entry.ts";
@@ -261,7 +265,7 @@ const chatPlaces = () => [
 // APETOWN_AGENTS=off: a second board over the same workspace root (a trial next to the live one) shows everything
 // but runs no agent turns, validators or services, so the two never answer the same message twice.
 if (process.env.APETOWN_AGENTS !== "off") {
-  // Project services (.board/services.json) run as the board's children on the project's port and are kept alive.
+  // The manager starts declared services and reconnects to surviving previews.
   startServiceManager(s.root, config.features);
   startApprovedServices(s.root, () => projectNames(s.root));
   // Owner 22 Dec: this start is the restart new turns waited for; they start now, and each minute any that arrived late.
@@ -985,6 +989,7 @@ async function serveBoard(
       r = Response.json({
         ok: true,
         owned: req.headers.authorization === `Bearer ${s.token}`,
+        independentPreviews,
       });
     else if (
       p === "/api/board/request-stats" &&

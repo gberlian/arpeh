@@ -1,5 +1,5 @@
 /** Project services (owner, 2 Dec): long-running servers a project declares in <project>/.board/services.json as
- * [{name, command, cwd?, env?}]. The board starts each as a child process with PORT set to the project's port, restarts
+ * [{name, command, cwd?, env?}]. The board starts each with PORT set to the project's port, restarts
  * it when it exits (backoff 1 s doubling to 60 s, reset after a minute up), adopts it again after a board restart (its
  * pid and wanted state live in .board/scratch/services/<name>.json; output goes to <name>.log there, so a restart loses
  * nothing), and stops it when its entry is removed or the owner stops it. Same on Windows, macOS and Linux. */
@@ -10,6 +10,7 @@ import {
   takePreview,
   type PreviewOp,
 } from "./local-bgrun.ts";
+import { handOver } from "./harness/hand-over.ts";
 import { atomicWrite } from "./harness/tasks.ts";
 import { randomUUID } from "node:crypto";
 import {
@@ -440,6 +441,10 @@ type ManagerOptions = {
   owner?: typeof portOwner;
 };
 
+// The server runs on Bun; the installer and port tools also import this module under Node.
+export const independentPreviews =
+  process.platform === "darwin" && !!process.versions.bun;
+
 export class ServiceManager {
   private entries = new Map<string, Entry>();
   private tick?: ReturnType<typeof setInterval>;
@@ -848,15 +853,22 @@ export class ServiceManager {
         `\n--- ${stamp} start: ${spec.command}${port ? ` (PORT=${env.PORT})` : ""}\n`,
       );
     } catch {}
-    let child: ChildProcess;
+    let child: ChildProcess | undefined, pid: number | null;
     try {
-      child = spawn(exe, args, {
-        cwd,
-        env,
-        stdio: "ignore",
-        windowsHide: true,
-        detached: process.platform !== "win32",
-      });
+      // A separate process group alone does not survive bgrun stopping the board's descendants.
+      // On a Mac, start like a long reply and watch the saved identity just as after a restart.
+      if (independentPreviews && spec.name.startsWith("preview-")) {
+        pid = handOver([exe, ...args], { cwd, env }).pid;
+      } else {
+        child = spawn(exe, args, {
+          cwd,
+          env,
+          stdio: "ignore",
+          windowsHide: true,
+          detached: process.platform !== "win32",
+        });
+        pid = child.pid ?? null;
+      }
     } catch (err) {
       this.scheduleRestart(
         e,
@@ -868,8 +880,8 @@ export class ServiceManager {
     e.child = child;
     const st: ServiceState = {
       name: spec.name,
-      pid: child.pid ?? null,
-      birth: processBirth(child.pid ?? null),
+      pid,
+      birth: processBirth(pid),
       wanted: "up",
       status: "running",
       restarts,
@@ -879,6 +891,7 @@ export class ServiceManager {
       separateLogs: true,
     };
     saveState(dir, st);
+    if (!child) return;
     child.on("error", (err) => {
       try {
         writeFileSync(
@@ -904,7 +917,7 @@ export class ServiceManager {
       if (this.closed || e.child !== child) return;
       e.child = undefined;
       const now = readState(dir, spec.name);
-      if (!now || now.pid !== (child.pid ?? null)) return;
+      if (!now || now.pid !== pid) return;
       if (now.wanted === "down") {
         saveState(dir, {
           ...now,

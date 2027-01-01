@@ -19,6 +19,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { retireLegacyBoard } from "./preview-handoff.ts";
 import { installDir, settings } from "../../board/src/config.ts";
 import {
   services,
@@ -321,6 +322,8 @@ async function run(p: Plan) {
       if (!before) throw Error("arpeh-board was not found.");
       const start = path.join(installDir(), "board-bgrun-start.sh");
       installPackages(board);
+      if (process.platform === "darwin")
+        await retireLegacyBoard(settings(), Number(before));
       const others = services(),
         moved = upgradeBgrun(start, p.base);
       const launch =

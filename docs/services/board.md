@@ -1824,7 +1824,7 @@ The rollout does these steps itself.
 | Step | Command, from the main checkout |
 |---|---|
 | Wait with chats open, then briefly hold new turns | `bun board/src/wait-idle.ts --port 5197 --timeout 7200 --hold` |
-| Exit 0: restart | `bgrun --restart arpeh-board` |
+| Exit 0: restart | The Mac launcher replaces `arpeh-board` under bgrun after the preview handoff below. |
 | The restart failed: start what waited | `bun board/src/wait-idle.ts --release` |
 
 On a Mac that still runs an older bgrun, the release moves it to 4.3.2 in place of the ordinary restart. No agent may be replying then: the release waits up to 45 minutes for such a moment, and when only the chat that started it still replies, it holds new turns for up to 5 minutes. Without that moment, or on battery below 40%, the board restarts as usual and the next release tries again.
@@ -1846,6 +1846,16 @@ On the Mac a running reply goes on across the restart and is not waited for: it 
 ![[../../board/src/harness/project-chats.ts#resumeHeldTurns]]
 
 ## Server services on the Mac
+
+A Mac board update leaves the preview at its address, with the same process, unsaved state and logs. This is not a backup: stopping or changing the preview, a crash or a Mac reboot can still lose unsaved work.
+
+A separate process group alone is not enough: bgrun stops descendants too. Each Mac preview starts outside the board’s process tree like a running reply. The service manager checks its saved process number, start time and command and reconnects on the next scan. The manager still handles crashes and explicit stops.
+
+![[../../board/src/services.ts#independentPreviews]]
+
+For the first rollout from an older Mac board, the launcher verifies the listener and asks that board to exit by itself. Its existing preview groups then belong to neither board. If the old process cannot be confirmed or does not exit, the rollout stops rather than killing its children. Later rollouts use the normal bgrun restart.
+
+![[../../scripts/rollout/preview-handoff.ts#retireLegacyBoard]]
 
 The board can hand one running Mac preview to bgrun without stopping it. Before the first restart, it can hand the same process back.
 
