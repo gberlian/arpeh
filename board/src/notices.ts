@@ -33,7 +33,7 @@ import {
 import { authorIn, memberAuthor, memberName } from "./people.ts";
 import { projectNames } from "./projects.ts";
 import { remoteBoards } from "./remote-boards.ts";
-import { changeRemote, withRemote } from "./remote-notices.ts";
+import { contactsAway } from "./remote-notices.ts";
 import { TeamAccounts } from "./team-accounts.ts";
 
 export const NOTICES_ROUTE = "/api/personal/notices";
@@ -435,9 +435,7 @@ export async function handleNotices(
     headers = { "cache-control": "private, no-store" };
   if (person !== "owner" && !opens(o, person).length)
     return Response.json({ error: "Forbidden" }, { status: 403, headers });
-  const asked = new URL(req.url).searchParams,
-    // Only the owner has the same person on a connected board.
-    boards = person === "owner" && !asked.has("local") ? remoteBoards() : [];
+  const asked = new URL(req.url).searchParams;
   if (req.method === "POST") {
     if (!trusted)
       return Response.json({ error: "Forbidden" }, { status: 403, headers });
@@ -467,8 +465,10 @@ export async function handleNotices(
           { forwarded: forward(o, person, body.forward) },
           { headers },
         );
-      const rest = await changeRemote(body, boards);
-      if (rest !== undefined) changeNotices(o, person, rest);
+      // A follow action from an older, still open page must not target a local namesake.
+      if (body?.board !== undefined)
+        throw Error("Change notifications on that board.");
+      changeNotices(o, person, body);
     } catch (error) {
       return Response.json(
         { error: (error as Error).message },
@@ -500,16 +500,15 @@ export async function handleNotices(
       { headers },
     );
   const ray = asked.get("ray") ?? "",
-    all = withRemote(noticesFor(o, person), boards),
+    contacts = asked.has("contacts"),
+    away =
+      ray === "*" && person === "owner" && !asked.has("local")
+        ? await contactsAway(remoteBoards())
+        : [],
     // The personal agent asks for everyone this person can write to, whatever page is open.
     here =
       ray === "*"
-        ? [
-            ...others(o, person),
-            ...all.people
-              .filter((one) => one.board)
-              .map(({ id, name }) => ({ id, handle: name })),
-          ]
+        ? [...others(o, person), ...away]
             .filter(
               ({ handle }, i, list) =>
                 list.findIndex(
@@ -522,5 +521,8 @@ export async function handleNotices(
               .filter(({ id }) => id !== person)
               .map(({ id, handle }) => ({ id, handle }))
           : undefined;
-  return Response.json({ ...all, here }, { headers });
+  return Response.json(
+    contacts ? { here } : { ...noticesFor(o, person), here },
+    { headers },
+  );
 }

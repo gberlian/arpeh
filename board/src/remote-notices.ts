@@ -1,4 +1,4 @@
-/** The owner's notices of connected boards, such as the server board, shown together with those of this board. */
+/** Explicit messages and contact lookups across boards. Notification feeds stay on their own board. */
 import {
   filesFor,
   remoteJson,
@@ -8,101 +8,32 @@ import {
 import type { Forward } from "./forwards.ts";
 import type { ChatImageUpload } from "./harness/chat-images.ts";
 import type { Sent } from "./letters.ts";
-import type { Forwardable, Notices } from "./notice-types.ts";
+import type { Forwardable } from "./notice-types.ts";
 import type { RemoteBoard } from "./remote-boards.ts";
 
-// "local" keeps two boards that know each other from asking in a circle.
-const ROUTE = "/api/personal/notices?local=1",
-  FRESH = 15_000;
-type Entry = { at: number; asking?: Promise<void>; data?: Notices };
-const entries = new Map<string, Entry>();
-function entryOf(board: RemoteBoard) {
-  const entry = entries.get(board.url) ?? { at: 0 };
-  entries.set(board.url, entry);
-  return entry;
-}
+// Older boards also understand local=1 and will not ask their peers in turn.
+const ROUTE = "/api/personal/notices?local=1";
 
-/** Adds what the other boards said last. They are asked in the background, so a slow one never delays this board. */
-export function withRemote(local: Notices, boards: RemoteBoard[]): Notices {
-  const out: Notices = { ...local, away: [] };
-  for (const board of boards) {
-    const entry = entryOf(board);
-    if (!entry.asking && Date.now() - entry.at > FRESH)
-      entry.asking = remoteJson(board.url, ROUTE)
-        .then(
-          (data) => void (entry.data = data as Notices),
-          // Words that can no longer be checked there are not shown here.
-          () => void (entry.data = undefined),
-        )
-        .finally(() => {
-          entry.at = Date.now();
-          entry.asking = undefined;
+/** Only requested for @ in the owner's personal conversation, never when refreshing the bell. */
+export async function contactsAway(boards: RemoteBoard[]) {
+  const names = await Promise.all(
+    boards.map(async ({ url }): Promise<{ id: string; handle: string }[]> => {
+      try {
+        const { here } = await remoteJson(url, ROUTE + "&ray=*&contacts=1", {
+          signal: AbortSignal.timeout(1500),
         });
-    if (!entry.data) {
-      if (entry.at) out.away!.push(board.name);
-      continue;
-    }
-    out.unseen += entry.data.unseen;
-    out.items = [
-      ...out.items,
-      ...entry.data.items.map((item) => ({
-        ...item,
-        href:
-          item.kind === "delay" && /^https?:\/\//i.test(item.href)
-            ? item.href
-            : board.url + item.href,
-        board: board.name,
-      })),
-    ];
-    out.people = [
-      ...out.people,
-      ...entry.data.people.map((person) => ({ ...person, board: board.name })),
-    ];
-  }
-  out.items.sort((a, b) => b.at.localeCompare(a.at));
-  return out;
-}
-
-/** Sends a change to the board it belongs to and returns what is left for this one. */
-export async function changeRemote(
-  body: unknown,
-  boards: RemoteBoard[],
-): Promise<unknown> {
-  const {
-    seen,
-    follow,
-    on,
-    board: name,
-  } = (body ?? {}) as {
-    seen?: unknown;
-    follow?: unknown;
-    on?: unknown;
-    board?: unknown;
-  };
-  const send = async (board: RemoteBoard, ray: string, change: object) => {
-    const entry = entryOf(board);
-    entry.data = (await remoteWrite(board, ray, ROUTE, change)) as Notices;
-    entry.at = Date.now();
-  };
-  if (name !== undefined) {
-    const board = boards.find((item) => item.name === name),
-      ray = board && (await remoteWorkspaces(board))[0];
-    if (!board || !ray) throw Error("The other board cannot be reached now.");
-    await send(board, ray, { follow, on });
-    return;
-  }
-  if (!Array.isArray(seen)) return body;
-  let rest: unknown[] = seen;
-  for (const board of boards) {
-    const theirs = (entryOf(board).data?.items ?? []).filter((item) =>
-      item.ids.some((id) => rest.includes(id)),
-    );
-    if (!theirs.length) continue;
-    const ids: unknown[] = theirs.flatMap((item) => item.ids);
-    await send(board, theirs[0]!.ray, { seen: ids });
-    rest = rest.filter((id) => !ids.includes(id));
-  }
-  return rest.length ? { seen: rest } : undefined;
+        return Array.isArray(here)
+          ? here.filter(
+              (one) =>
+                typeof one?.handle === "string" && typeof one.id === "string",
+            )
+          : [];
+      } catch {
+        return [];
+      }
+    }),
+  );
+  return names.flat();
 }
 
 /** What the owner can pass on to people of the connected boards. A board that did not answer is named. */

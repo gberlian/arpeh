@@ -30,8 +30,6 @@ export type Notice = {
   note?: string;
   /** The person whose private thread it opens. */
   letters?: string;
-  /** The connected board it comes from; its href is then a full address. */
-  board?: string;
 };
 /** The private messages of two people, as one of them reads them. */
 export type Thread = {
@@ -71,11 +69,9 @@ export type Notices = {
   };
   unseen: number;
   items: Notice[];
-  people: { id: string; name: string; follows: boolean; board?: string }[];
+  people: { id: string; name: string; follows: boolean }[];
   /** Chats followed or left by this person. */
   chats: Record<string, boolean>;
-  /** Connected boards whose notices could not be read now. */
-  away?: string[];
   /** Who can be named in the asked workspace. */
   here?: { id: string; handle: string }[];
 };

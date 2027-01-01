@@ -32,8 +32,7 @@ const PRIVATE: Partial<Record<Notice["kind"], string>> = {
   accepted: " accepted your task",
   done: " finished your task",
 };
-const where = (n: Notice) =>
-  [n.board, n.ray, n.project].filter(Boolean).join(" / ");
+const where = (n: Notice) => [n.ray, n.project].filter(Boolean).join(" / ");
 const when = (at: string) =>
   at
     ? new Date(at).toLocaleString([], {
@@ -91,17 +90,9 @@ export function watchNotices(o: {
   function go(e: MouseEvent, n: Notice) {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    if (n.board) {
-      // Marked as seen there first, because leaving the page would cut that off; then the other board opens.
-      void Promise.race([
-        n.seen ? null : change({ seen: n.ids }).catch(() => {}),
-        new Promise((done) => setTimeout(done, 2000)),
-      ]).then(() => window.top!.location.assign(n.href));
-      return;
-    }
     // The thread shows all of its messages at once.
     const ids = (n.letters ? state!.items : [n])
-      .filter((one) => !one.seen && !one.board && one.letters === n.letters)
+      .filter((one) => !one.seen && one.letters === n.letters)
       .flatMap((one) => one.ids);
     if (ids.length) see(ids);
     dialog?.close();
@@ -147,7 +138,6 @@ export function watchNotices(o: {
         <div class="notice-items">
           {fresh.length ? fresh.map(row) : <p>No new notifications</p>}
         </div>
-        {unavailable()}
       </>,
       feed,
     );
@@ -178,13 +168,6 @@ export function watchNotices(o: {
         o.news,
       );
   }
-  const unavailable = () =>
-    state!.away?.length ? (
-      <p>
-        Notifications of this board could not be read now:{" "}
-        <span data-no-translate="">{state!.away.join(", ")}</span>
-      </p>
-    ) : null;
   function paintAll(box: HTMLDialogElement) {
     const { items, people, unseen } = state!;
     render(
@@ -220,27 +203,23 @@ export function watchNotices(o: {
         <div class="notice-items">
           {items.length ? items.map(row) : <p>Nothing yet.</p>}
         </div>
-        {unavailable()}
         <div class="notice-reports-slot" />
         {people.length ? (
           <fieldset>
             <legend>Tell me about every message of</legend>
             {people.map((person) => (
-              <label key={(person.board ?? "") + person.id}>
+              <label key={person.id}>
                 <input
                   type="checkbox"
                   checked={person.follows}
                   onChange={(e: Event) =>
                     void change({
                       follow: { person: person.id },
-                      board: person.board,
                       on: (e.target as HTMLInputElement).checked,
                     }).catch(() => paint())
                   }
                 />{" "}
-                <span data-no-translate="">
-                  {person.name + (person.board ? " · " + person.board : "")}
-                </span>
+                <span data-no-translate="">{person.name}</span>
               </label>
             ))}
             <p>
@@ -446,9 +425,12 @@ export function mountMentions(
       from = at;
       asked = Date.now();
       names = [];
-      const answer = await fetch(ADDRESS + "?ray=" + encodeURIComponent(at), {
-        cache: "no-store",
-      })
+      const answer = await fetch(
+        ADDRESS + "?contacts=1&ray=" + encodeURIComponent(at),
+        {
+          cache: "no-store",
+        },
+      )
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null);
       if (ray() !== at) return;

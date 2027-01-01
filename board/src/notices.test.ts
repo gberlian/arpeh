@@ -15,7 +15,6 @@ import {
   noticesFor,
   tell,
 } from "./notices.ts";
-import { changeRemote, withRemote } from "./remote-notices.ts";
 import { TeamAccounts } from "./team-accounts.ts";
 
 test("a person is told about their name, followed teammates and assigned decisions, only where they may read", async () => {
@@ -156,88 +155,79 @@ test("a person is told about their name, followed teammates and assigned decisio
   }
 }, 60_000);
 
-test("the owner's notices of a connected board are shown here and marked as seen there", async () => {
-  const sent: Record<string, unknown>[] = [],
+test("a connected board is not polled or changed by reading and clearing notifications; @ can still find its contacts", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "local-notices-")),
+    root = path.join(dir, "workspaces"),
+    before = process.env.APETOWN_HOME,
+    requests: string[] = [],
     server = Bun.serve({
       port: 0,
-      async fetch(req) {
+      hostname: "127.0.0.1",
+      fetch(req) {
         const url = new URL(req.url);
-        if (url.pathname === "/board/p/far")
-          return new Response(
-            '<script id="board-page-data">{"token":"t"}</script>',
-          );
-        if (url.pathname === "/api/board/projects")
-          return Response.json({ projects: [{ ray: "far" }] });
-        if (
-          url.pathname !== "/api/personal/notices" ||
-          !url.searchParams.has("local")
-        )
-          return new Response(null, { status: 404 });
-        if (req.method === "POST")
-          sent.push({
-            ...((await req.json()) as object),
-            token: req.headers.get("x-decision-token"),
-          });
-        const seen = sent.some((change) => change.seen);
+        requests.push(req.method + " " + url.pathname + url.search);
+        if (url.searchParams.has("contacts"))
+          return Response.json({ here: [{ id: "dan", handle: "Dan" }] });
         return Response.json({
-          unseen: seen ? 0 : 1,
-          items: [
-            {
-              ids: ["far-1"],
-              kind: "mention",
-              who: "Dan",
-              ray: "far",
-              project: "Boat",
-              text: "@Owner look",
-              at: "2026-12-02T00:00:00.000Z",
-              seen,
-              href: "/board/p/far#turn-far-1",
-            },
-          ],
-          people: [{ id: "dan", name: "Dan", follows: false }],
-          chats: {},
+          unseen: 1,
+          items: [{ ids: ["far-1"], text: "Only there" }],
+          people: [{ id: "dan", name: "Dan", follows: true }],
         });
       },
-    }),
-    url = "http://127.0.0.1:" + server.port,
-    boards = [
-      { name: "Server", url },
-      { name: "Gone", url: "http://127.0.0.1:1" },
-    ],
-    here = () =>
-      withRemote({ unseen: 0, items: [], people: [], chats: {} }, boards);
+    });
+  process.env.APETOWN_HOME = dir;
   try {
-    // The first answer never waits for the other board.
-    expect(here().items).toEqual([]);
-    for (
-      let i = 0;
-      i < 100 && !(here().items.length && here().away!.length);
-      i++
-    )
-      await Bun.sleep(20);
-    const got = here();
-    expect([got.unseen, got.away]).toEqual([1, ["Gone"]]);
-    expect(got.items[0]).toMatchObject({
-      board: "Server",
-      href: url + "/board/p/far#turn-far-1",
-    });
-    expect(got.people).toEqual([
-      { id: "dan", name: "Dan", follows: false, board: "Server" },
-    ]);
-    expect(await changeRemote({ seen: ["far-1", "near-1"] }, boards)).toEqual({
-      seen: ["near-1"],
-    });
-    expect(here().unseen).toBe(0);
-    await changeRemote(
-      { follow: { person: "dan" }, on: true, board: "Server" },
-      boards,
+    mkdirSync(path.join(root, "team", ".board"), { recursive: true });
+    writeFileSync(path.join(root, "team", "GOALS.md"), "# Team");
+    writeFileSync(
+      path.join(dir, "remote-boards.json"),
+      JSON.stringify([
+        { name: "server", url: "http://127.0.0.1:" + server.port },
+      ]),
     );
-    expect(sent).toEqual([
-      { seen: ["far-1"], token: "t" },
-      { follow: { person: "dan" }, on: true, token: "t" },
+    const accounts = new TeamAccounts(dir),
+      ask = (query = "", body?: object) =>
+        handleNotices(
+          new Request(
+            "http://board.test/api/personal/notices" + query,
+            body ? { method: "POST", body: JSON.stringify(body) } : {},
+          ),
+          "owner",
+          true,
+          root,
+          accounts,
+          { list: () => [] } as any,
+        );
+    for (const response of [
+      await ask(),
+      await ask("", { seen: ["far-1", "near-1"] }),
+      await ask(),
+    ]) {
+      expect(await response.json()).toMatchObject({
+        unseen: 0,
+        items: [],
+        people: [],
+      });
+    }
+    expect(
+      (await ask("", { board: "server", follow: { person: "dan" }, on: true }))
+        .status,
+    ).toBe(400);
+    expect(requests).toEqual([]);
+    expect(await (await ask("?contacts=1&ray=*")).json()).toEqual({
+      here: [{ id: "dan", handle: "Dan" }],
+    });
+    expect(await (await ask("?contacts=1&ray=*&local=1")).json()).toEqual({
+      here: [],
+    });
+    expect(requests).toEqual([
+      "GET /api/personal/notices?local=1&ray=*&contacts=1",
     ]);
   } finally {
     server.stop(true);
+    if (before === undefined) delete process.env.APETOWN_HOME;
+    else process.env.APETOWN_HOME = before;
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

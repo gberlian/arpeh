@@ -368,9 +368,11 @@ Only the place of a message is kept. Its words, and whether the person may still
 
 ![[../../board/src/notices.ts#noticesFor]]
 
-The owner also sees the notifications of a connected board, and what is marked as seen here is marked there:
+Each board shows only its own notifications and unread count. Marking them seen or following a person affects only this board. The owner’s personal chat can still look up names on connected boards when typing @:
 
-![[../../board/src/remote-notices.ts#withRemote]]
+![[../../board/src/notices.ts#handleNotices]]
+
+![[../../board/src/remote-notices.ts#contactsAway]]
 
 Asked to forward a document or a decision to a teammate, the personal agent looks for it by the words of its title and passes on a reference. Only sentences the person wrote can start it or go along as a note:
 
