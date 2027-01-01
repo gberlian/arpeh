@@ -117,9 +117,11 @@ Commits are listed under the day they were made, each with the reply that made i
 
 ![[../../board/src/client/pane-parts.tsx#CommitList]]
 
-Home, Decisions, Stats and Sharing have the same tree. On these board-wide pages, a choice opens the workspace client. From there, workspace, project and branch choices update the right side in place. The tree scrolls only its own list to reveal a choice. The page does not dim. If the full data has not arrived, the selected name and any known project rows stand in its place. This first paint grants no editing rights.
+Home, Decisions, Stats and Sharing have the same tree. Even in a background tab the first load brings in the list and the personal agent button. On these board-wide pages, a choice opens the workspace client. From there, workspace, project and branch choices update the right side in place. The tree scrolls only its own list to reveal a choice. The page does not dim. If the full data has not arrived, the selected name and any known project rows stand in its place. This first paint grants no editing rights.
 
 ![[../../board/src/board-nav.ts#boardNav]]
+
+![[../../board/src/client/navigation.client.tsx#refresh]]
 
 ![[../../board/src/client/board-tree.tsx#mountTree]]
 
@@ -215,7 +217,7 @@ Agents work on four levels. The workspace, project and task levels are told thei
 
 ![[../../board/src/harness/project-chat-prompt.ts#levelLine]]
 
-The personal agent stands above all workspaces. Each signed-in person opens their own with the button above **Find**, also on Home, Stats and Sharing, whose top bar has it too on a phone or while the list is closed; a login limited to one project has none. Its conversation is an ordinary chat in a private folder outside every workspace:
+The personal agent stands above all workspaces. Each signed-in person opens their own with the button above **Find**. On Home, Decisions, Stats and Sharing the top bar also offers it on a phone or while the list is closed; a login limited to one project has none. Its conversation is an ordinary chat in a private folder outside every workspace:
 
 ![[../../board/src/harness/personal-agent.ts#ensurePersonalAgent]]
 
@@ -1326,7 +1328,7 @@ A report and the one it replaces embed each other. The Read tab opens each of th
 
 ## Quoting a message
 
-Select words on a page, in a document or in a message and press **Quote** (or Q), or press **Quote** beside a whole message. The quote goes into the personal agent’s message box at the cursor. Quotes from a branch’s own messages go into that branch’s box. Type a comment directly under each quote, or move the cursor to insert a quote before a comment already written. Remove it with × or Backspace at the start of its comment. The browser keeps the quotes and their places with the draft.
+Select words on a page, in a document or in a message and press **Quote** (or Q), or press **Quote** beside a whole message. Quote takes the selection at the instant of the press, even if the selection grew after the button appeared. The quote goes into the personal agent’s message box at the cursor. Quotes from a branch’s own messages go into that branch’s box. Type a comment directly under each quote, or move the cursor to insert a quote before a comment already written. Remove it with × or Backspace at the start of its comment. The browser keeps the quotes and their places with the draft.
 
 ![[../../board/src/client/message-box.tsx#createMessageBox]]
 
