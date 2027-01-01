@@ -18,7 +18,7 @@ export async function copyDocumentReference(href, button) {
   }
   button.textContent = "Copied";
 }
-// The one place that puts ready-made HTML on a page: Markdown the board has rendered.
+// The one place that puts ready-made HTML on a page: Markdown the board has rendered and code it has coloured.
 export function markdownInto(el, html) {
   el.innerHTML = html;
 }

@@ -18088,7 +18088,7 @@ export async function mountWorkspaceLegacy({
         (await highlightLines(source, doc.text)).forEach((line, i) => {
           const row = document.createElement("span");
           row.dataset.line = i + 1;
-          row.innerHTML = line + String.fromCharCode(10);
+          markdownInto(row, line + String.fromCharCode(10));
           pre.append(row);
         });
         if (panelCard !== session) return;
