@@ -232,6 +232,34 @@ test("the personal agent stays in the bottom right corner while the page under i
     expect(await boxes()).toEqual([1, 0]);
     await page.click("#personal-open");
     await page.waitForSelector("#personal-pane:not(.open)");
+    // A selection that grew after the button appeared is quoted as it stands at the press, not as it was first read.
+    const select = (whole: boolean) =>
+      page.evaluate((whole) => {
+        const words = document
+          .createTreeWalker(
+            document.querySelector(".task-words .inline-value")!,
+            NodeFilter.SHOW_TEXT,
+          )
+          .nextNode()!;
+        getSelection()!.setBaseAndExtent(
+          words,
+          0,
+          words,
+          whole ? words.nodeValue!.length : 2,
+        );
+        if (whole) document.getElementById("quote-selection")!.click();
+      }, whole);
+    await page.waitForSelector(".task-words .inline-value", { visible: true });
+    await select(false);
+    await page.waitForSelector("#quote-selection", { visible: true });
+    await select(true);
+    await agent.waitForSelector("#chat-quotes .quote-words");
+    expect(
+      await agent.$eval("#chat-quotes .quote-words", (e) => e.textContent),
+    ).toBe("The door opens");
+    await agent.click('#chat-quotes button[aria-label="Remove quote 1"]');
+    await page.click("#personal-open");
+    await page.waitForSelector("#personal-pane:not(.open)");
     const words = (await (await page.waitForSelector(
       ".task-words .inline-value",
       { visible: true },

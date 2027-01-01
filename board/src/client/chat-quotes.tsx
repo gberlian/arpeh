@@ -219,7 +219,10 @@ export function mountQuoteButton(
   // Taking the press would end the selection before the click arrives.
   bar.onmousedown = (event) => event.preventDefault();
   const take = (use: (quotes: ChatQuote[]) => void) => () => {
+    // The selection can have grown since it was last read: what is quoted is what is selected at the press.
+    if (getSelection()?.isCollapsed === false) update();
     const quotes = found;
+    if (!quotes.length) return;
     getSelection()?.removeAllRanges();
     bar.hidden = true;
     use(quotes);
