@@ -283,10 +283,16 @@ test("opening Personal agent never flashes an empty frame or Voice before Text",
   });
 }, 60000);
 
-test("a refresh keeps the chosen workspaces folded, even on the current page", async () => {
+test("a refresh keeps the chosen workspaces and projects folded, even on the current page", async () => {
   const focus = "eps-cnc/" + crypto.randomUUID();
   await withTeam(
-    async ({ browser, owner, project, loginAs, ann, bob, origin }) => {
+    async ({ browser, owner, project, loginAs, ann, bob, origin, dir }) => {
+      const card = crypto.randomUUID();
+      addBoardTask(dir + "/workspaces", "team", project, {
+        id: card,
+        name: "Oven heat",
+        text: "Oven heat is ready",
+      });
       const page = await browser.newPage(),
         demo = "team/" + project,
         toggle = "[data-tree-toggle=team]",
@@ -328,6 +334,33 @@ test("a refresh keeps the chosen workspaces folded, even on the current page", a
         owner + "/board/p/team?project=" + project + "&pane=overview",
       );
       await folded(false);
+      // A project keeps its own fold, on its own page and on others.
+      const arrow = `[data-tree-toggle="${demo}"]`,
+        projectFolded = async (closed: boolean) => {
+          await page.waitForSelector(arrow);
+          expect(await page.$eval(arrow, (b) => b.ariaExpanded)).toBe(
+            String(!closed),
+          );
+          expect(!!(await page.$(row(demo + "/" + card)))).toBe(!closed);
+        };
+      await page.goto(owner + "/board/p/eps-cnc");
+      await folded(true);
+      await page.click(toggle);
+      await projectFolded(false);
+      await page.click(arrow);
+      await page.reload();
+      await projectFolded(true);
+      // A direct link shows the branch; refreshing that page keeps the choice.
+      await page.goto(
+        owner + "/board/p/team?project=" + project + "&card=" + card,
+      );
+      await projectFolded(false);
+      await page.reload();
+      await projectFolded(true);
+      await page.waitForSelector(".tree-row.on " + row(demo));
+      await page.click(arrow);
+      await page.reload();
+      await projectFolded(false);
       loginAs(ann);
       const hers = await browser.newPage();
       await hers.setViewport({ width: 1280, height: 840 });

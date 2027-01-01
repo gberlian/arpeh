@@ -234,14 +234,12 @@ export function mountTree(options: {
   }
   function flip(key: string) {
     if (!collapsed.delete(key)) collapsed.add(key);
-    // Save only the workspace the person toggled. Search and navigation
+    // Save only the workspace or project the person toggled. Search and navigation
     // can reveal rows temporarily, and other tabs may have changed others.
-    if (!key.includes("/")) {
-      const keys = readFolds();
-      if (collapsed.has(key)) keys.add(key);
-      else keys.delete(key);
-      save(folds, [...keys].join(" "));
-    }
+    const keys = readFolds();
+    if (collapsed.has(key)) keys.add(key);
+    else keys.delete(key);
+    save(folds, [...keys].join(" "));
     paint();
   }
   function rowNode(row: Row) {
@@ -400,12 +398,14 @@ export function mountTree(options: {
     link?.setAttribute("aria-current", "page");
     selected = at;
   }
-  /** Navigation reveals its destination. Refresh respects even a folded current workspace. */
+  /** Navigation reveals its destination. Refresh respects even a folded current workspace or project. */
   function reveal(expand = true) {
     const at = place();
     if (!at.ray) return paint();
-    if (expand) collapsed.delete(at.ray);
-    if (at.project) collapsed.delete(at.ray + "/" + at.project);
+    if (expand) {
+      collapsed.delete(at.ray);
+      if (at.project) collapsed.delete(at.ray + "/" + at.project);
+    }
     paint();
     // Scroll only this list. scrollIntoView can move the whole page or an outer frame.
     const row = host.querySelector(".tree-row.on"),
