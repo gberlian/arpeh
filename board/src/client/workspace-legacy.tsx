@@ -16377,6 +16377,27 @@ export async function mountWorkspaceLegacy({
       host.className = "branch-artifact";
       host.replaceChildren(
         ...tradNodes(
+          <div class="artifact-actions" role="group" aria-label="Artifact">
+            {P?.editEnabled ? (
+              <button
+                type="button"
+                class="quiet"
+                data-edit-artifact="1"
+                aria-haspopup="dialog"
+                onClick={() => editBranchArtifact(task)}
+              >
+                Edit code
+              </button>
+            ) : null}
+            <a
+              href={artifact.address}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-open-artifact-page="1"
+            >
+              Open in new tab <span aria-hidden="true">↗</span>
+            </a>
+          </div>,
           <iframe
             title={String(task.name || task.text)}
             src={artifact.address}
@@ -17940,14 +17961,39 @@ export async function mountWorkspaceLegacy({
     void loadDocs();
     if (tree) void loadTree().catch(() => {});
   }
+  function editBranchArtifact(task) {
+    if (!P?.editEnabled || !dropsEdits()) return;
+    const session = { artifactCard: task.id };
+    beginPanel(session);
+    panel.classList.add("wide");
+    panelRender(
+      <div class="pcard summary-reader artifact-editor">
+        <h2>Edit code · {task.name || "Artifact"}</h2>
+        <div data-artifact-editor="1" />
+      </div>,
+    );
+    showPanel();
+    void openSummaryEditor(
+      task.project,
+      session,
+      pbody.querySelector("[data-artifact-editor]"),
+      closePanel,
+    );
+  }
   async function openSummaryEditor(projectId, session, area, showPreview) {
     if (!P?.editEnabled) return;
-    const url = deliveryUrl + "/" + encodeURIComponent(projectId) + "/summary";
+    const card = session.artifactCard;
+    const url =
+      deliveryUrl +
+      "/" +
+      encodeURIComponent(projectId) +
+      "/summary" +
+      (card ? "/" + encodeURIComponent(card) : "");
     tradRender(<p class="mute">Loading source…</p>, area);
     try {
       const read = async (source) => {
         const response = await fetch(
-          url + "?" + new URLSearchParams({ source }),
+          card ? url : url + "?" + new URLSearchParams({ source }),
           { cache: "no-store" },
         );
         const page = await response.json();
@@ -17958,7 +18004,7 @@ export async function mountWorkspaceLegacy({
       const page = await read("auto");
       if (
         panelCard !== session ||
-        area.getAttribute("aria-labelledby") !== "result-edit-tab"
+        (!card && area.getAttribute("aria-labelledby") !== "result-edit-tab")
       )
         return;
       session.editing = true;
@@ -17966,24 +18012,28 @@ export async function mountWorkspaceLegacy({
       form.className = "task-edit document-edit";
       form.append(
         ...tradNodes(
-          <label key="source">
-            {"Source "}
-            <select key="select" name="source">
-              <option key="tsx" value="tsx">
-                index.tsx
-              </option>
-              <option key="html" value="html">
-                index.html
-              </option>
-            </select>
-          </label>,
+          card ? (
+            <small class="mute">index.tsx</small>
+          ) : (
+            <label key="source">
+              {"Source "}
+              <select key="select" name="source">
+                <option key="tsx" value="tsx">
+                  index.tsx
+                </option>
+                <option key="html" value="html">
+                  index.html
+                </option>
+              </select>
+            </label>
+          ),
           <textarea
             key="text"
             name="text"
             rows="24"
             wrap="soft"
             spellcheck="false"
-            aria-label="Result source"
+            aria-label={card ? "Artifact code" : "Result source"}
             class="check-editor"
           />,
           <div key="actions" class="task-detail-actions">
@@ -18002,36 +18052,50 @@ export async function mountWorkspaceLegacy({
         out = form.querySelector("output");
       const drafts = new Map([[page.source, page.text]]);
       let selected = page.source;
-      input.value = drafts.get(selected);
-      select.value = selected;
+      input.defaultValue = input.value = page.text;
+      if (select) select.value = selected;
       area.replaceChildren(form);
+      if (card) input.setSelectionRange(0, 0);
       input.focus();
-      select.onchange = async () => {
-        const next = select.value;
-        drafts.set(selected, input.value);
-        for (const control of form.elements) control.disabled = true;
-        out.textContent = "";
-        try {
-          if (!drafts.has(next)) drafts.set(next, (await read(next)).text);
-          selected = next;
-          input.value = drafts.get(selected);
-        } catch (error) {
-          out.textContent = error.message;
-          select.value = selected;
-        } finally {
-          for (const control of form.elements) control.disabled = false;
-        }
-      };
+      if (select)
+        select.onchange = async () => {
+          const next = select.value;
+          drafts.set(selected, input.value);
+          for (const control of form.elements) control.disabled = true;
+          out.textContent = "";
+          try {
+            if (!drafts.has(next)) drafts.set(next, (await read(next)).text);
+            selected = next;
+            input.value = drafts.get(selected);
+          } catch (error) {
+            out.textContent = error.message;
+            select.value = selected;
+          } finally {
+            for (const control of form.elements) control.disabled = false;
+          }
+        };
       form.querySelector("[data-cancel]").onclick = () => {
         session.editing = false;
+        input.defaultValue = input.value;
         showPreview();
       };
       form.onsubmit = async (e) => {
         e.preventDefault();
         for (const control of form.elements) control.disabled = true;
         try {
-          await projectAction(url, { source: selected, text: input.value });
+          await projectAction(url, {
+            source: selected,
+            text: input.value,
+            version: page.version,
+          });
           session.editing = false;
+          if (card) {
+            input.defaultValue = input.value;
+            if (panelCard === session) showPreview();
+            await deliveryLoading;
+            void loadDeliveryBoard();
+            return;
+          }
           const frame = rpm.querySelector(
             ".delivery-preview[data-summary] iframe",
           );

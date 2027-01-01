@@ -1,5 +1,9 @@
 import { taskLane } from "./card-lane.ts";
-import { artifactShell, starterBranchModule } from "./outcome-starter.ts";
+import {
+  artifactShell,
+  branchRunData,
+  starterBranchModule,
+} from "./outcome-starter.ts";
 import { openItemTopic } from "./harness/project-chats.ts";
 import { branchTarget, branchTargets } from "./branch-target.ts";
 import { branchPages } from "./project-items.ts";
@@ -124,7 +128,11 @@ import {
   starterVersion,
 } from "./outcome-starter.ts";
 import { OUTCOME_MODULE } from "./result-jsx.ts";
-import { readSummaryPage, saveSummaryPage } from "./summary-page.ts";
+import {
+  readBranchSource,
+  readSummaryPage,
+  saveSummaryPage,
+} from "./summary-page.ts";
 import { projectStatus } from "./project-status.ts";
 import {
   projectPublished,
@@ -205,6 +213,23 @@ export async function handleDeliveryProjects(
   if (req.method === "POST" && !trusted)
     return Response.json({ error: "Forbidden" }, { status: 403 });
   try {
+    if (id && action === "summary" && artifact) {
+      if (!privateOwner) throw new DeliveryError("Owner only.", 403);
+      if (req.method === "GET")
+        return Response.json(readBranchSource(root, ray!, id, artifact), {
+          headers: { "cache-control": "no-store" },
+        });
+      const body = (await req.json().catch(() => null)) as {
+        text?: unknown;
+        version?: unknown;
+      } | null;
+      return Response.json(
+        await saveSummaryPage(root, ray!, id, body?.text, "tsx", {
+          card: artifact,
+          version: body?.version,
+        }),
+      );
+    }
     if (req.method === "GET") {
       if (id && action === "artifacts" && artifact)
         return openArtifact(root, ray!, id, artifact);
@@ -382,12 +407,16 @@ export async function handleDeliveryProjects(
         }
         // A reserved preview address keeps a starter separate from the agent's editable index.tsx.
         const starter =
-          /^\.apetown\/branch-history\/([a-z0-9-]+)\/index\.(html|tsx)$/.exec(
+          /^\.apetown\/branch-history\/([a-z0-9-]+)\/(index\.html|index\.tsx|runs\.json)$/.exec(
             file,
           );
         if (starter) {
           const task = boardTask(root, ray!, id, starter[1]!);
-          return starter[2] === "html"
+          if (starter[2] === "runs.json")
+            return Response.json(branchRunData(task), {
+              headers: { "cache-control": "no-store" },
+            });
+          return starter[2] === "index.html"
             ? artifactShell()
             : starterBranchModule(task);
         }

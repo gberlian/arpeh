@@ -92,15 +92,22 @@ export function starterOutcomeModule() {
 
 /** An existing branch without a custom page gets its own measurements, without creating files or starting an agent. */
 let branchModule: string | undefined;
-export function starterBranchModule(task: BoardTask) {
-  branchModule ??= compileResultModule(
-    readFileSync(new URL("./templates/branch.tsx", import.meta.url), "utf8"),
+export function starterBranchSource() {
+  return readFileSync(
+    new URL("./templates/branch.tsx", import.meta.url),
+    "utf8",
   );
-  const runs = (task.runs ?? (task.verdict ? [task.verdict] : [])).map(
+}
+export function branchRunData(task: BoardTask) {
+  return (task.runs ?? (task.verdict ? [task.verdict] : [])).map(
     ({ at, exit, ms }) => ({ at, exit, ms }),
   );
+}
+export function starterBranchModule(task: BoardTask) {
+  branchModule ??= compileResultModule(starterBranchSource());
+  const runs = branchRunData(task);
   return new Response(
-    `const runs = ${JSON.stringify(runs)};\n` + branchModule,
+    `const initialRuns = ${JSON.stringify(runs)};\n` + branchModule,
     {
       headers: {
         "Content-Type": "text/javascript; charset=utf-8",

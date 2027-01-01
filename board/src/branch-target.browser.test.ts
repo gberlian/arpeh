@@ -98,6 +98,7 @@ test("one result per branch, persistent across reloads, without switching chats"
           };
         }, selector);
         console.log(words, result);
+        expect(await page.$(".artifact-actions")).toBeNull();
         expect(result.alone).toBe(1);
         expect(result.beside).toBe(true);
         return result;

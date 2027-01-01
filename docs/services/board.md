@@ -532,6 +532,14 @@ A document opens in the board's reader. A service shows its logs, not its web pa
 
 ![[../../board/src/client/branch-target.tsx#followLogs]]
 
+Above each artifact, **Open in new tab** opens just the rendered page. **Edit code** opens its source in a window for the owner. Saving writes and commits only this branch’s index.tsx and refreshes the page. If the file changed while the window was open, the editor keeps the draft rather than overwriting the newer code. Opening the starter chart does not create a file; saving a change gives that branch its own copy, which reads its run history on load.
+
+![[../../board/src/client/workspace-legacy.tsx#editBranchArtifact]]
+
+![[../../board/src/summary-page.ts#readBranchSource]]
+
+![[../../board/src/summary-page.ts#saveSummaryPage]]
+
 Existing branches keep their artifacts until reassigned. An artifact is an index.tsx in the project's Result folder, under `branches/<card ID>`:
 
 ![[../../board/src/project-items.ts#branchPage]]

@@ -1,7 +1,20 @@
 import { h, render } from "/board/vendor/tradjs-render.js";
 
 // The board supplies only this branch's dates, durations and outcomes, never scripts or output.
-declare const runs: { at: string; exit: number; ms?: number }[];
+type Run = { at: string; exit: number; ms?: number };
+// The starter includes the runs. After an edit the saved page reads them on load.
+declare const initialRuns: Run[];
+const runs: Run[] =
+  typeof initialRuns !== "undefined"
+    ? initialRuns
+    : await fetch(
+        "../../branch-history/" +
+          location.pathname.split("/").at(-2) +
+          "/runs.json",
+      ).then((r) => {
+        if (!r.ok) throw Error("Could not load run history.");
+        return r.json();
+      });
 const result = (exit: number) =>
   exit === 0 ? "Passed" : exit === 1 ? "Failed" : "No result";
 const date = (at: string) =>

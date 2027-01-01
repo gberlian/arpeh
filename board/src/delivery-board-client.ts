@@ -473,8 +473,13 @@ body.one-chat .delivery-layout.card-page:not(.personal-view) { display:flex !imp
 .one-chat .delivery-layout.proj #project-details:has(> .branch-body):not([hidden]) { display:flex; flex-direction:column; gap:12px; padding:12px 14px 14px; }
 .one-chat .card-page:not(.personal-view) #project-details:has(> .branch-body):not([hidden]) { box-sizing:border-box; min-height:calc(100dvh - 50px - var(--page-box,0px) - 24px); }
 .branch-body { flex:none; min-width:0; container-type:inline-size; }
-.branch-artifact:not(:empty) { position:relative; flex:1 1 0; min-height:280px; }
-.branch-artifact iframe { position:absolute; inset:0; display:block; box-sizing:border-box; width:100%; height:100%; border:1px solid var(--rule); border-radius:8px; color-scheme:light; background:white; }
+.branch-artifact:not(:empty) { display:flex; flex-direction:column; flex:1 1 0; min-height:280px; gap:6px; }
+.artifact-actions { display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-wrap:wrap; }
+.artifact-actions :is(button,a) { display:inline-flex; align-items:center; gap:5px; background:none; font:inherit; font-size:calc(13px * var(--font-scale)); color:var(--text); border:1px solid var(--rule); border-radius:6px; cursor:pointer; text-decoration:none; line-height:1.35; padding:4px 9px; }
+.artifact-actions :is(button,a):hover { background:var(--row); }
+.artifact-editor .task-detail-actions { display:flex; gap:8px; }
+.artifact-editor .task-edit textarea.check-editor { height:clamp(140px,60dvh,900px); box-sizing:border-box; tab-size:2; }
+.branch-artifact iframe { flex:1 1 0; min-height:0; display:block; box-sizing:border-box; width:100%; border:1px solid var(--rule); border-radius:8px; color-scheme:light; background:white; }
 .branch-head { display:grid; gap:6px; min-width:0; } .branch-head [hidden] { display:none !important; } .branch-head > .delivery-error:empty { display:none; }
 .branch-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; min-width:0; }
 .branch-head :is(h2,.task-result,.task-words,.task-details,.branch-worktree) { margin:0; } .branch-row > h2 { min-width:0; }
