@@ -1,6 +1,8 @@
 import { NARROW } from "./reader-style.ts";
 export const PAGE_CSS = `
 .project-glance { margin:12px 0; font-size:calc(14px * var(--font-scale)); overflow-wrap:anywhere; }
+/* The expanded branch list has its own status and work summary. */
+.delivery-project:has(> #project-contents:not([hidden])) > .project-glance { display:none; }
 .glance-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); gap:10px; border-block:1px solid var(--rule); padding:10px 0; }
 .glance-summary b { display:block; }
 .project-glance a, .project-glance button { display:block; color:var(--soft); font:inherit; padding:3px 0; border:0; background:none; text-decoration:none; text-align:left; cursor:pointer; margin:0; }
