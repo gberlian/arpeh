@@ -5,6 +5,7 @@
  * an error), <turn>.jsonl (tool start and end events) and turn-checks.json. Text mode reads those files directly.
  * SQL mode queries a SQLite index derived from them (<workspace>/.board/harness/history.sqlite): a cache, rebuilt
  * incrementally per turn and safe to delete. */
+import { archivedTopic } from "../board-tasks.ts";
 import { withQuotes } from "../chat-quote-text.ts";
 import {
   closeSync,
@@ -87,7 +88,7 @@ function listChats(workspace: string): ChatInfo[] {
     .filter((d) => d.isDirectory())
     .flatMap((d) => {
       const chat = readJson(path.join(root, d.name, "chat.json"));
-      if (!chat) return [];
+      if (!chat || archivedTopic(workspace, chat)) return [];
       return [
         {
           id: d.name,

@@ -22,6 +22,7 @@ import {
 } from "./project-chats.ts";
 import { restartHold } from "./restart-hold.ts";
 import {
+  archivedTarget,
   changeSent,
   keepRecord,
   recordsIn,
@@ -45,7 +46,10 @@ const folderOf = (folder: string) =>
 const keep = (folder: string, order: Order) =>
   keepRecord(folderOf(folder), order);
 /** Newest first. Those older than 30 days are dropped. */
-export const orders = (folder: string) => recordsIn<Order>(folderOf(folder));
+export const orders = (folder: string, root = settings().root) =>
+  recordsIn<Order>(folderOf(folder)).filter(
+    (order) => !archivedTarget(root, order),
+  );
 export function rememberOrder(
   folder: string,
   order: Placed & Pick<Order, "words" | "text" | "files">,
@@ -103,7 +107,7 @@ export async function followOrders(
 ) {
   const root = o.root ?? settings().root;
   if (restartHold(root)) return 0;
-  const open = orders(folder).filter(
+  const open = orders(folder, root).filter(
     (order) => !order.told && !order.moved && !order.back,
   );
   if (!open.length) return 0;
@@ -158,7 +162,7 @@ export async function followAllOrders() {
 }
 
 export async function ordersText(folder: string, root = settings().root) {
-  const recent = orders(folder).slice(0, 15);
+  const recent = orders(folder, root).slice(0, 15);
   if (!recent.length) return "No orders were passed on in the last 30 days.";
   return (
     await Promise.all(

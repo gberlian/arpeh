@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { archivedChat } from "../board-tasks.ts";
 import { remoteBoards, type RemoteBoard } from "../remote-boards.ts";
 import {
   ChatError,
@@ -36,6 +37,9 @@ export type Placed = {
   made?: boolean;
   board?: string;
 };
+export function archivedTarget(root: string, item: Placed) {
+  return !item.board && archivedChat(path.join(root, item.ray), item.chat);
+}
 export type Kept = Placed & {
   at: string;
   text: string;
@@ -327,7 +331,9 @@ export async function sentTool(
   remotes: RemoteBoard[] = remoteBoards(),
 ): Promise<{ content: string; isError?: boolean }> {
   const dir = sentFolder(root, ray, chat),
-    mine = recordsIn<Sent>(dir).filter((item) => owner || !item.owner);
+    mine = recordsIn<Sent>(dir).filter(
+      (item) => (owner || !item.owner) && !archivedTarget(root, item),
+    );
   if (call.name === "requests_sent") {
     const lines = await Promise.all(
       mine.slice(0, 15).map(async (item) => {

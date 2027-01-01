@@ -1,3 +1,4 @@
+import { archivedChat } from "../board-tasks.ts";
 /** What one person wrote and decided themselves, in the workspaces they can open. Owner 27 Dec: the personal agent draws on
  * how this person arrived at a thought, so words of teammates, agents and the board are never passed off as theirs. */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -70,7 +71,7 @@ export function ownMessages(
   return readdirSync(chats)
     .flatMap((chat) => {
       const turns = path.join(chats, chat, "turns");
-      if (!existsSync(turns)) return [];
+      if (!existsSync(turns) || archivedChat(folder, chat)) return [];
       return readdirSync(turns)
         .filter((file) => /^[a-f0-9-]{36}[.]json$/.test(file))
         .map((file) => message(path.join(turns, file)))

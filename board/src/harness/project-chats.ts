@@ -174,7 +174,7 @@ import {
 import { taskToolTitle } from "../board-tasks.ts";
 import { turnErrorSummary } from "./model-fetch.ts";
 import { isDocument, turnProduced, type Changed } from "./turn-produced.ts";
-import { boardTask, boardTasks } from "../board-tasks.ts";
+import { archivedTopic, boardTask, boardTasks } from "../board-tasks.ts";
 import { branchMerged, newBranch, waitsForYes } from "../branch-stage.ts";
 
 export const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -406,7 +406,7 @@ function forwardedTurn(
     CHAT_ID.test(id),
   )) {
     const dir = directory(root, ray, id),
-      chat = read<ProjectChat>(path.join(dir, "chat.json"));
+      chat = activeChat(root, ray, dir);
     if (chat?.projectId !== projectId || chat.workspace) continue;
     const found = getTurns(dir).find((t) => t.text === text);
     if (found) return found.id;
@@ -1120,14 +1120,19 @@ export async function createProjectChat(
   }
 }
 
+/** Both discovery and direct access by a saved chat id use the same rule. */
+function activeChat(root: string, ray: string, dir: string) {
+  const chat = read<ProjectChat>(path.join(dir, "chat.json"));
+  return chat && !archivedTopic(path.join(root, ray), chat) ? chat : undefined;
+}
+
 export function getProjectChat(
   root: string,
   ray: string,
   id: string,
 ): ProjectChat {
   const chat =
-    CHAT_ID.test(id) &&
-    read<ProjectChat>(path.join(directory(root, ray, id), "chat.json"));
+    CHAT_ID.test(id) && activeChat(root, ray, directory(root, ray, id));
   if (!chat) throw new ChatError("Chat not found.", 404);
   return chat;
 }
@@ -1288,7 +1293,7 @@ export function enableDeliveryAgent(
         );
     const existing = prior
       ? getProjectChat(root, ray, prior.id)
-      : read<ProjectChat>(path.join(dir, "chat.json"));
+      : activeChat(root, ray, dir);
     const chat = existing ?? (await createProjectChat(root, ray, {}, project));
     if (chat.projectId !== project.id)
       throw new ChatError("This chat belongs to another project.", 409);
@@ -1439,7 +1444,7 @@ export function attachTopic(
       typeof id === "string" && CHAT_ID.test(id)
         ? path.join(directory(root, ray, id), "chat.json")
         : "",
-    chat = file ? read<ProjectChat>(file) : undefined;
+    chat = file ? activeChat(root, ray, path.dirname(file)) : undefined;
   if (!chat?.topic || chat.projectId !== project.id)
     throw new ChatError("This chat is not in this project.", 404);
   const card = cardId
@@ -1464,8 +1469,8 @@ const siblingChats = (root: string, ray: string, chat: ProjectChat) =>
         (id) =>
           CHAT_ID.test(id) &&
           id !== chat.id &&
-          read<ProjectChat>(path.join(directory(root, ray, id), "chat.json"))
-            ?.projectId === chat.projectId,
+          activeChat(root, ray, directory(root, ray, id))?.projectId ===
+            chat.projectId,
       );
 function topicsFull(root: string, ray: string, chat: ProjectChat) {
   return (
@@ -1631,7 +1636,7 @@ export function chatUploads(root: string, ray: string, project?: string) {
     .filter((id) => CHAT_ID.test(id))
     .flatMap((id) => {
       const dir = directory(root, ray, id),
-        chat = read<ProjectChat>(path.join(dir, "chat.json"));
+        chat = activeChat(root, ray, dir);
       if (!chat || (project && chat.projectId !== project)) return [];
       return getTurns(dir).flatMap((t) =>
         t.continuedFrom || t.source
@@ -1781,7 +1786,7 @@ function finishedReplies(
     .filter((id) => CHAT_ID.test(id))
     .flatMap((id) => {
       const dir = directory(root, ray, id),
-        chat = read<ProjectChat>(path.join(dir, "chat.json"));
+        chat = activeChat(root, ray, dir);
       if (chat?.projectId !== project) return [];
       const turns = getTurns(dir),
         wentOn = new Set(turns.map((turn) => turn.continuedFrom));
@@ -1900,7 +1905,7 @@ export function listProjectChats(root: string, ray: string, replies = false) {
     .filter((id) => CHAT_ID.test(id))
     .flatMap((id) => {
       const dir = directory(root, ray, id);
-      const chat = read<ProjectChat>(path.join(dir, "chat.json"));
+      const chat = activeChat(root, ray, dir);
       if (!chat) return [];
       const turns = getTurns(dir),
         last = turns.at(-1),
@@ -2169,6 +2174,7 @@ export function projectChatRevision(
   ray: string,
   id: string,
 ): string {
+  const chat = getProjectChat(root, ray, id);
   const dir = directory(root, ray, id),
     turns = path.join(dir, "turns");
   const parts = [
@@ -2179,10 +2185,7 @@ export function projectChatRevision(
     restartHold(root) ? "held" : "",
     stampOf(path.join(dir, "merge.json")),
     // Waiting for another topic to finish changes nothing in this chat's own folder.
-    entries(queuedDir(dir)).length &&
-    topicsFull(root, ray, getProjectChat(root, ray, id))
-      ? "full"
-      : "",
+    entries(queuedDir(dir)).length && topicsFull(root, ray, chat) ? "full" : "",
   ];
   for (const file of entries(turns).sort())
     parts.push(file + "@" + stampOf(path.join(turns, file)));
@@ -2309,7 +2312,7 @@ function producedBy(
     (project, text) => forwardedTurn(root, ray, project, text),
     (project) => {
       try {
-        return boardTasks(root, ray, project, true);
+        return boardTasks(root, ray, project);
       } catch {
         return [];
       }
@@ -3872,7 +3875,7 @@ export function startQueuedTurn(
   now = Date.now(),
 ): boolean {
   const dir = directory(root, ray, id);
-  if (!existsSync(queuedDir(dir))) return false;
+  if (!existsSync(queuedDir(dir)) || !activeChat(root, ray, dir)) return false;
   return withQueueLock(dir, () => {
     if (getTurns(dir).some(busy)) return false;
     const open = queueState(root, ray, id, now).filter((row) => !row.mark),
@@ -4889,7 +4892,7 @@ export function workspaceFeed(root: string, ray: string, limit = 60) {
     .filter((id) => CHAT_ID.test(id))
     .flatMap((id) => {
       const dir = directory(root, ray, id),
-        chat = read<ProjectChat>(path.join(dir, "chat.json"));
+        chat = activeChat(root, ray, dir);
       if (!chat?.projectId) return [];
       const projectId = chat.projectId,
         turns = getTurns(dir),
@@ -4965,7 +4968,7 @@ export function linkedChat(root: string, ray: string, turn: string) {
       )
     )
       continue;
-    const chat = read<ProjectChat>(path.join(dir, "chat.json"));
+    const chat = activeChat(root, ray, dir);
     if (chat?.projectId || chat?.workspace)
       return {
         chat: id,
@@ -5042,12 +5045,13 @@ export function requestState(
   turnId: string,
 ): RequestState {
   if (!CHAT_ID.test(id) || !CHAT_ID.test(turnId)) return { state: "gone" };
-  const dir = directory(root, ray, id),
-    queued = entries(queuedDir(dir)).flatMap((file) =>
-      file.endsWith(".json")
-        ? (read<Waiting>(path.join(queuedDir(dir), file)) ?? [])
-        : [],
-    );
+  const dir = directory(root, ray, id);
+  if (!activeChat(root, ray, dir)) return { state: "gone" };
+  const queued = entries(queuedDir(dir)).flatMap((file) =>
+    file.endsWith(".json")
+      ? (read<Waiting>(path.join(queuedDir(dir), file)) ?? [])
+      : [],
+  );
   if (queued.some((item) => item.id === turnId)) return { state: "waiting" };
   const asked = readTurn(dir, turnId) ? turnId : joinedTurns(dir)[turnId],
     first = asked ? readTurn(dir, asked) : undefined;
@@ -5287,9 +5291,7 @@ export function ensureWorkspaceAgent(
     ) ??
     entries(chatRoot(root, ray))
       .filter((id) => CHAT_ID.test(id))
-      .map((id) =>
-        read<ProjectChat>(path.join(directory(root, ray, id), "chat.json")),
-      )
+      .map((id) => activeChat(root, ray, directory(root, ray, id)))
       .find((chat) => chat?.workspace);
   if (saved) return Promise.resolve(saved);
   const key = root + "\0" + ray;

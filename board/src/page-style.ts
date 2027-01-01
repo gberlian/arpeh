@@ -74,6 +74,10 @@ body:is(.docked,.docked-full) aside.panel h2 { margin-right:250px; }
 .dock-resize::after { content:""; position:absolute; top:calc(50% - 20px); left:3px; height:40px; width:3px; border-radius:2px; background:var(--mute); opacity:.6; }
 .dock-resize:is(:hover,:focus-visible,.on)::after { background:var(--text); opacity:1; }
 /* Owner 31 Dec: a project has its branches on the left, as cards, and its history in the pane on the right. Where both do not fit, the history stands above the branches. */
+.archived-branches summary { cursor:pointer; font-weight:600; }
+.archived-branch:not([hidden]) { display:flex; align-items:center; gap:12px; padding-top:8px; flex-wrap:wrap; }
+.archived-branch span { flex:1; min-width:100px; overflow-wrap:anywhere; }
+.archived-branch small { flex-basis:100%; }
 .project-work .task-items:not(:empty) { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr)); gap:9px; }
 .project-work .board-task-card > small { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
 .project-history { min-width:0; margin-bottom:22px; } .project-history .turn-produced a { max-width:100%; box-sizing:border-box; } .project-history .turn-produced a > small:first-child { flex:none; }

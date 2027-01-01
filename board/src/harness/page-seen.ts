@@ -60,7 +60,7 @@ export function pageNote(folder: string, page?: SeenPage) {
     card =
       project &&
       page.card &&
-      boardTasks(root, page.ray, project.id, true).find(
+      boardTasks(root, page.ray, project.id).find(
         (task) => task.id === page.card,
       );
   return [
@@ -104,7 +104,7 @@ function placeName(folder: string, page: SeenPage) {
     card =
       project &&
       page.card &&
-      boardTasks(root, page.ray, project.id, true).find(
+      boardTasks(root, page.ray, project.id).find(
         (task) => task.id === page.card,
       );
   return [

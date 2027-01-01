@@ -45,10 +45,7 @@ type Row = { lane: string; line: string };
 export function boardStatus(root: string, ray: string, projectId: string) {
   const project = getBoardProject(root, ray, projectId);
   syncPlanCardsIfChanged(root, ray);
-  const tasks = boardTasks(root, ray, projectId),
-    archived = boardTasks(root, ray, projectId, true).filter(
-      (task) => task.archived,
-    );
+  const tasks = boardTasks(root, ray, projectId);
   const taskLine = (task: (typeof tasks)[number], detail = "") =>
     `- ${task.id}: ${task.name ? task.name + ": " : ""}${firstLine(task.text)}${detail}`;
   const rows: Row[] = [
@@ -79,10 +76,6 @@ export function boardStatus(root: string, ray: string, projectId: string) {
     "## Not known (the test was stopped, could not run or does not exist; an older result does not count)\n" +
       lines("Not known"),
     "## Works (its test ran and passed)\n" + lines("Works"),
-    archived.length
-      ? "## Archived (hidden from the lanes; board_card restore brings one back)\n" +
-        archived.map((task) => taskLine(task)).join("\n")
-      : "",
     "## Decisions waiting for the owner\n" +
       ([...mine, ...unassigned]
         .map(

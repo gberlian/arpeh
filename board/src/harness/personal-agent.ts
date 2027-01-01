@@ -159,7 +159,7 @@ export function liveWork(root: string, workspaces: string[], now = Date.now()) {
           if (!chat.projectId) return "workspace agent";
           const card =
             chat.topic?.card &&
-            boardTasks(root, ray, chat.projectId, true).find(
+            boardTasks(root, ray, chat.projectId).find(
               (task) => task.id === chat.topic.card,
             );
           return (
@@ -410,16 +410,23 @@ const markIn = (folder: string, ray: string) =>
   folder === "owner" ? folder : authorIn(ray, personOf(folder)?.id ?? "nobody");
 /** A teammate reads what was asked and answered, as on the page. The steps of the owner's replies stay the owner's. */
 function saidIn(root: string, ray: string, turn: string) {
-  const chats = path.join(root, ray, ".board", "harness", "chats");
-  if (/^[a-f0-9-]{36}$/.test(turn) && existsSync(chats))
-    for (const chat of readdirSync(chats)) {
-      const file = path.join(chats, chat, "turns", turn + ".json");
-      if (!existsSync(file)) continue;
-      const { text, answer, error } = JSON.parse(readFileSync(file, "utf8"));
-      return ["Asked: " + text, "Answered: " + (answer || error || "not yet")]
-        .join(String.fromCharCode(10))
-        .slice(0, 12_000);
-    }
+  const found = linkedChat(root, ray, turn);
+  if (found && !found.waiting) {
+    const file = path.join(
+      root,
+      ray,
+      ".board",
+      "harness",
+      "chats",
+      found.chat,
+      "turns",
+      turn + ".json",
+    );
+    const { text, answer, error } = JSON.parse(readFileSync(file, "utf8"));
+    return ["Asked: " + text, "Answered: " + (answer || error || "not yet")]
+      .join(String.fromCharCode(10))
+      .slice(0, 12_000);
+  }
   throw Error("No such message in " + ray + ".");
 }
 /** What other people asked this person in the last two weeks and they have not answered in that discussion. */

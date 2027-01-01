@@ -107,20 +107,18 @@ function buildBranch(root: string, ray: string): Branch {
           project.id,
           own.find((chat) => !chat.topic),
         );
-        const cards = boardTasks(root, ray, project.id, true)
-          .filter((task) => !("archived" in task && task.archived))
-          .map((task) => ({
-            id: task.id,
-            ...(task.name ? { name: String(task.name) } : {}),
-            text: String(task.text).split("\n", 1)[0]!.slice(0, 160),
-            lane: taskLane(task),
-            ...light(
-              running.some(
-                (chat) =>
-                  chat.projectId === project.id && chat.topic?.card === task.id,
-              ),
+        const cards = boardTasks(root, ray, project.id).map((task) => ({
+          id: task.id,
+          ...(task.name ? { name: String(task.name) } : {}),
+          text: String(task.text).split("\n", 1)[0]!.slice(0, 160),
+          lane: taskLane(task),
+          ...light(
+            running.some(
+              (chat) =>
+                chat.projectId === project.id && chat.topic?.card === task.id,
             ),
-          }));
+          ),
+        }));
         const about = (chat: (typeof chats)[number], id: string) =>
           !!chat.topic?.item && itemId(chat.topic.item) === id;
         const items = itemsOf(root, ray, project.id).map((item) => ({

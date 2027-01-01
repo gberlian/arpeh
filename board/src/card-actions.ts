@@ -180,7 +180,7 @@ export async function boardCardAction(
     throw new DeliveryError("Choose delete, archive, restore or regenerate.");
   getBoardProject(root, ray, project);
   // Every requirement is a card (a numbered project's plan lines are synced to cards, plan-cards.ts).
-  const task = findBoardTask(root, ray, project, card);
+  const task = findBoardTask(root, ray, project, card, action === "restore");
   if (action === "regenerate") {
     const next = await regenerateTaskCheck(root, ray, project, task.id);
     return (

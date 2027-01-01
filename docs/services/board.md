@@ -526,17 +526,31 @@ A branch whose goal and test no person agreed to, such as one made before these 
 
 ![[../../board/src/branch-stage.ts#branchMerged]]
 
+### Archive or restore a branch
+
+Choose **⋯ → Archive** on the branch or its project card. Stop or finish pending work first. The requirement, check history, chat and worktree stay together. **Archived branches → Restore** on the project brings them back.
+
+![[../../board/src/client/workspace-legacy.tsx#changeBranch]]
+
+![[../../board/src/board-tasks.ts#archiveBoardTask]]
+
+The task record controls whether checks and messages can run. Sidebar, agent history and direct links follow the same rule, including for older chats attached to that branch.
+
+![[../../board/src/board-tasks.ts#archivedTopic]]
+
+![[../../board/src/harness/project-chats.ts#activeChat]]
+
 ### Delete a branch
 
 **Delete** stands on a branch's page and in its ⋯ menu in the project's list, for whoever may manage the board. It asks first, then removes the requirement with its check and runs for everyone. The branch's messages and worktree stay on disk; unmerged changes stay out of the project.
 
-![[../../board/src/client/workspace-legacy.tsx#deleteBranch]]
+![[../../board/src/client/workspace-legacy.tsx#confirmBranchDelete]]
 
 ![[../../board/src/board-tasks.ts#deleteBoardTask]]
 
 While the branch's agent works or has a message waiting, the board refuses:
 
-![[../../board/src/delivery-project-routes.ts#refuseWorkingBranch]]
+![[../../board/src/board-tasks.ts#refuseWorkingBranch]]
 
 ## Documents of a project
 

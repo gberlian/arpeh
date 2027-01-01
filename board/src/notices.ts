@@ -1,3 +1,4 @@
+import { archivedTopic } from "./board-tasks.ts";
 /** What a person is told in their personal agent: a decision assigned to them, their name in a message, and messages of
  * teammates and in chats they follow. Only the place of a message is kept. Its words, and whether this person may still
  * read them, are looked up again each time. No model is asked. */
@@ -226,10 +227,10 @@ export function messageAt(
       "chats",
       item.chat,
     ),
-    chat = read<{ projectId?: string; topic?: unknown }>(
+    chat = read<{ projectId?: string; topic?: { card?: string } }>(
       path.join(dir, "chat.json"),
     );
-  if (!chat) return;
+  if (!chat || archivedTopic(path.join(root, item.ray), chat)) return;
   const turn = (id: string) => brief(path.join(dir, "turns", id + ".json")),
     waiting = () => {
       const queued = path.join(dir, "queued"),

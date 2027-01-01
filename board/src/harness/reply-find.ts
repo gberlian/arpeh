@@ -108,6 +108,7 @@ export function findReplies(
         const task = boardTasks(root, ray, chat.projectId, true).find(
           (item) => item.id === chat.topic.card,
         );
+        if (task?.archived) continue;
         card = task && String(task.name || task.text).slice(0, 80);
       }
       const turns = path.join(chats, id, "turns");

@@ -125,13 +125,44 @@ export function boardTask(
   ray: string,
   project: string,
   id: string,
+  includeArchived = false,
 ): BoardTask {
   getBoardProject(root, ray, project);
   const task =
     DELIVERY_ID.test(id) && read<BoardTask>(fileFor(root, ray, project, id));
-  if (!task) throw new DeliveryError("Task not found.", 404);
+  if (!task || (!includeArchived && task.archived))
+    throw new DeliveryError("Task not found.", 404);
   return task;
 }
+/** A deleted branch may leave a standalone chat. An archived one hides every topic
+ * attached to it, without moving its worktree or rewriting its history. */
+export function archivedTopic(
+  workspace: string,
+  chat: { projectId?: string; topic?: { card?: string } } | undefined,
+) {
+  const card = chat?.topic?.card,
+    project = chat?.projectId;
+  if (
+    !project ||
+    !card ||
+    !DELIVERY_ID.test(card) ||
+    !/^[a-z0-9-]+$/.test(project)
+  )
+    return false;
+  return !!read<BoardTask>(fileFor(workspace, "", project, card))?.archived;
+}
+
+export function archivedChat(workspace: string, id?: string) {
+  return (
+    !!id &&
+    DELIVERY_ID.test(id) &&
+    archivedTopic(
+      workspace,
+      read(path.join(workspace, ".board", "harness", "chats", id, "chat.json")),
+    )
+  );
+}
+
 /** The project's tasks, oldest first; archived ones only when asked for (the board's Archived filter). */
 export function boardTasks(
   root: string,
@@ -164,7 +195,32 @@ export async function deleteBoardTask(
   });
 }
 
-/** Archive or restore a card (owner 7 Dec): the card and its check stay; it only leaves the lanes. */
+/** Owner 31 Dec: branches have a delete button. An agent still at work would go on changing the project for a branch that
+ * is gone, so its reply ends or is stopped first. */
+export async function refuseWorkingBranch(
+  root: string,
+  ray: string,
+  project: string,
+  card: string,
+  action: "archive" | "delete",
+) {
+  const { listProjectChats } = await import("./harness/project-chats.ts");
+  const working = listProjectChats(root, ray).some(
+    (chat) =>
+      chat.projectId === project &&
+      chat.topic?.card === card &&
+      (chat.busy || chat.queued),
+  );
+  if (working)
+    throw new DeliveryError(
+      "This branch's agent is still working or has a message waiting. Stop it or let it finish, then " +
+        action +
+        " the branch.",
+      409,
+    );
+}
+
+/** Archive without losing the check, its runs or the branch chat. */
 export async function archiveBoardTask(
   root: string,
   ray: string,
@@ -172,29 +228,39 @@ export async function archiveBoardTask(
   id: string,
   archived: boolean,
 ) {
-  return withTaskCheck(root, ray, project, id, async (task) => {
-    const next: BoardTask = {
-      ...task,
-      archived: archived ? new Date().toISOString() : undefined,
-    };
-    atomicWrite(fileFor(root, ray, project, id), JSON.stringify(next));
-    return next;
-  });
+  // The same guard applies when an order is moved outside the browser.
+  if (archived) await refuseWorkingBranch(root, ray, project, id, "archive");
+  return withTaskCheck(
+    root,
+    ray,
+    project,
+    id,
+    async (task) => {
+      const next: BoardTask = {
+        ...task,
+        archived: archived ? new Date().toISOString() : undefined,
+      };
+      atomicWrite(fileFor(root, ray, project, id), JSON.stringify(next));
+      return next;
+    },
+    !archived,
+  );
 }
 
-/** A card named by its ID or by the start of its text (the agent's board_card tool); archived ones included. */
+/** A card named by its ID or by the start of its text (including archived ones only to restore). */
 export function findBoardTask(
   root: string,
   ray: string,
   project: string,
   card: string,
+  includeArchived = false,
 ) {
   const key = card.trim();
   if (!key)
     throw new DeliveryError(
       "Name the card by its ID or the start of its text.",
     );
-  const tasks = boardTasks(root, ray, project, true);
+  const tasks = boardTasks(root, ray, project, includeArchived);
   const byId = tasks.find((task) => task.id === key);
   if (byId) return byId;
   const named = tasks.filter(
@@ -259,7 +325,7 @@ export function addBoardTask(
     throw new DeliveryError("Invalid task ID.");
   const file = fileFor(root, ray, project, id),
     existing = read<BoardTask>(file);
-  if (existing?.text === text) return existing;
+  if (existing?.text === text && !existing.archived) return existing;
   if (existing) throw new DeliveryError("This task ID already exists.", 409);
   const task: BoardTask = {
     id,
@@ -350,8 +416,9 @@ export async function withTaskCheck<T>(
   project: string,
   id: string,
   action: (task: BoardTask) => Promise<T>,
+  includeArchived = false,
 ) {
-  const task = boardTask(root, ray, project, id);
+  boardTask(root, ray, project, id, includeArchived);
   const file = fileFor(root, ray, project, id),
     lock = file + ".lock";
   // The exclusive file covers checks started by different chat processes.
@@ -373,7 +440,7 @@ export async function withTaskCheck<T>(
     take();
   }
   try {
-    return await action(read<BoardTask>(file) ?? task);
+    return await action(boardTask(root, ray, project, id, includeArchived));
   } finally {
     rmSync(lock, { force: true });
   }

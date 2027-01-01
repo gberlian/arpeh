@@ -74,7 +74,7 @@ export function savedReply(
       boardProjects(root, ray).find((item) => item.id === found!.projectId),
     card =
       project && chat?.topic?.card
-        ? boardTasks(root, ray, project.id, true).find(
+        ? boardTasks(root, ray, project.id).find(
             (task) => task.id === chat.topic.card,
           )
         : undefined;

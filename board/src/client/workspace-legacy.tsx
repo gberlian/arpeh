@@ -11371,7 +11371,9 @@ export async function mountWorkspaceLegacy({
   // Owner 23 Dec: a requirement the turn changed shows its card's status as it is now, read from the board's own list.
   const producedTask = (id) => {
     for (const project of deliveryData?.projects || []) {
-      const task = project.tasks?.find((item) => item.id === id);
+      const task = project.tasks?.find(
+        (item) => !item.archived && item.id === id,
+      );
       if (task) return task;
     }
   };
@@ -14156,8 +14158,6 @@ export async function mountWorkspaceLegacy({
     },
     { capture: true, passive: true },
   );
-  // Every card has one ⋯ menu (owner 7 Dec: "how do i delete it?"). Owner 8 Dec: Delete acts at once, no confirmation, and
-  // cards have no Archive.
   // Owner 17 Dec ("why i cannot copy reference to this card"): the same words a message's Copy reference gives, with the card's ID.
   function cardReference(id, text) {
     return (
@@ -14199,6 +14199,9 @@ export async function mountWorkspaceLegacy({
           >
             Copy reference
           </button>
+          <button type="button" data-card-action="archive" {...attrs}>
+            Archive
+          </button>
           <button type="button" data-card-action="delete" {...attrs}>
             Delete
           </button>
@@ -14214,26 +14217,44 @@ export async function mountWorkspaceLegacy({
         "”? Its requirement, check and run history are deleted for everyone and cannot be restored. Changes it has not merged stay out of the project.",
     );
   }
-  async function deleteBranch(projectId, id) {
-    await projectAction(deliveryUrl + "/" + projectId + "/tasks/" + id, {
-      delete: true,
-    });
-    const drop = () => {
+  function confirmBranchChange(task, action) {
+    if (action === "delete") return confirmBranchDelete(task);
+    if (action === "restore") return true;
+    return (
+      action === "archive" &&
+      confirm(
+        "Archive the branch “" +
+          String(task.name || task.text).slice(0, 80) +
+          "”? It will leave the sidebar, checks will stop and agents won’t see it. You can restore it with its chat from Archived branches in the project.",
+      )
+    );
+  }
+  async function changeBranch(projectId, id, action) {
+    const next = await projectAction(
+      deliveryUrl + "/" + projectId + "/tasks/" + id,
+      action === "delete"
+        ? { delete: true }
+        : { archive: action === "archive" },
+    );
+    const update = () => {
       const project = deliveryData?.projects.find(
         (item) => item.id === projectId,
       );
-      if (project)
-        project.tasks = project.tasks.filter((item) => item.id !== id);
+      if (!project) return;
+      project.tasks =
+        action === "delete"
+          ? project.tasks.filter((item) => item.id !== id)
+          : project.tasks.map((item) => (item.id === id ? next : item));
     };
-    drop();
-    if (selectedCard === id && !workspaceView)
+    update();
+    if (action !== "restore" && selectedCard === id && !workspaceView)
       openPlace({ ray: RAY, project: projectId }, { push: false });
     renderDeliveryBoard();
     // A list already being read may still name the branch, so it is read again.
     const reading = deliveryLoading;
     if (reading) {
       await reading;
-      drop();
+      update();
       renderDeliveryBoard();
     }
     void loadDeliveryBoard();
@@ -14249,15 +14270,16 @@ export async function mountWorkspaceLegacy({
       await discussCard(button, taskRef, taskProject);
       return;
     }
-    const card = button.closest(".board-task-card"),
+    const action = button.dataset.cardAction,
+      card = button.closest(".board-task-card, .archived-branch"),
       task = deliveryData?.projects
         .find((item) => item.id === taskProject)
         ?.tasks.find((item) => item.id === taskRef);
-    if (!task || !confirmBranchDelete(task)) return;
+    if (!task || !confirmBranchChange(task, action)) return;
     // The card leaves its lane at once; it comes back with the error if the delete fails.
     if (card) card.hidden = true;
     try {
-      await deleteBranch(taskProject, taskRef);
+      await changeBranch(taskProject, taskRef, action);
       card?.remove();
     } catch (error) {
       if (!card) return;
@@ -14274,7 +14296,8 @@ export async function mountWorkspaceLegacy({
   function projectTasksNodes(project) {
     const tasks = project.tasks || [];
     // Lanes come from taskLane (card-lane.ts), the server's own rule: Passing only when the card's check ran and passed.
-    const live = tasks.filter((task) => !task.archived);
+    const live = tasks.filter((task) => !task.archived),
+      archived = tasks.filter((task) => task.archived);
     const laneOf = (lane) =>
       live.filter((task) => (access ? task.lane : taskLane(task)) === lane);
     const failing = laneOf("failing"),
@@ -14351,6 +14374,24 @@ export async function mountWorkspaceLegacy({
         {unbuilt.length ? lane("unbuilt", unbuilt) : null}
         {unknown.length ? lane("unknown", unknown) : null}
         {lane("passing", passing, folded)}
+        {mayManage() && archived.length ? (
+          <details class="archived-branches">
+            <summary>Archived branches ({archived.length})</summary>
+            {archived.map((task) => (
+              <div class="archived-branch" key={task.id}>
+                <span title={task.text}>{task.name || task.text}</span>
+                <button
+                  type="button"
+                  data-card-action="restore"
+                  data-task-project={project.id}
+                  data-task-ref={task.id}
+                >
+                  Restore
+                </button>
+              </div>
+            ))}
+          </details>
+        ) : null}
       </div>,
     ];
   }
@@ -14538,7 +14579,7 @@ export async function mountWorkspaceLegacy({
       project,
       card: deliveryData?.projects
         .find((item) => item.id === project)
-        ?.tasks?.some((task) => task.id === card)
+        ?.tasks?.some((task) => !task.archived && task.id === card)
         ? card
         : "",
     }) +
@@ -15155,6 +15196,15 @@ export async function mountWorkspaceLegacy({
       if (response.changed && tree) void loadTree().catch(() => {});
       deliveryData = response.data;
       deliveryError = "";
+      // Bookmarks and other tabs must not leave a composer open on an archived chat.
+      if (
+        !workspaceView &&
+        selectedCard &&
+        deliveryData.projects
+          .find((project) => project.id === selectedProject)
+          ?.tasks?.some((task) => task.id === selectedCard && task.archived)
+      )
+        openPlace({ ray: RAY, project: selectedProject }, { push: false });
       if (
         !deliveryData.projects.some((project) => project.id === selectedProject)
       )
@@ -16669,6 +16719,11 @@ export async function mountWorkspaceLegacy({
                     </a>
                   )}
                   {mayManage() ? (
+                    <button key="archive" type="button" data-archive-branch="1">
+                      Archive
+                    </button>
+                  ) : null}
+                  {mayManage() ? (
                     <button key="delete" type="button" data-delete-branch="1">
                       Delete
                     </button>
@@ -16748,21 +16803,22 @@ export async function mountWorkspaceLegacy({
           cardReference(task.id, task.text),
         );
       });
-    root
-      .querySelector("[data-delete-branch]")
-      ?.addEventListener("click", async (e) => {
-        const button = e.currentTarget;
-        if (!confirmBranchDelete(task)) return;
-        button.disabled = true;
-        try {
-          await deleteBranch(task.project, task.id);
-        } catch (error) {
-          button.disabled = false;
-          if (live())
-            root.querySelector("output.task-error-line").textContent =
-              error.message;
-        }
-      });
+    for (const action of ["archive", "delete"])
+      root
+        .querySelector(`[data-${action}-branch]`)
+        ?.addEventListener("click", async (e) => {
+          const button = e.currentTarget;
+          if (!confirmBranchChange(task, action)) return;
+          button.disabled = true;
+          try {
+            await changeBranch(task.project, task.id, action);
+          } catch (error) {
+            button.disabled = false;
+            if (live())
+              root.querySelector("output.task-error-line").textContent =
+                error.message;
+          }
+        });
     for (const row of root.querySelectorAll("[data-run-index]"))
       row.addEventListener("click", () => {
         session.run = Number(row.dataset.runIndex);

@@ -620,9 +620,7 @@ function topicItem(item?: ItemRef) {
 /** Owner 26 Dec: a chat about a requirement card carries that card as it is now in every request. */
 function topicCard(root: string, ray: string, project: string, id?: string) {
   if (!id) return { rules: "", now: "" };
-  const task = boardTasks(root, ray, project, true).find(
-    (item) => item.id === id,
-  );
+  const task = boardTasks(root, ray, project).find((item) => item.id === id);
   if (!task)
     return {
       rules: "",

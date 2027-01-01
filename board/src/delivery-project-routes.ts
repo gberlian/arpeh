@@ -80,6 +80,7 @@ import {
   addTaskDetail,
   applyBoardVerdict,
   archiveBoardTask,
+  refuseWorkingBranch,
   boardTask,
   boardTasks,
   deleteBoardTask,
@@ -182,27 +183,6 @@ export function projectListSignature(root: string, ray: string) {
 
 export const DELIVERY_ROUTE =
   /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|artifacts|tasks|preview|code|skills|decisions|summary|replies|status|topics)(?:\/(.+))?)?$/;
-
-/** Owner 31 Dec: branches have a delete button. An agent still at work would go on changing the project for a branch that
- * is gone, so its reply ends or is stopped first. */
-function refuseWorkingBranch(
-  root: string,
-  ray: string,
-  project: string,
-  card: string,
-) {
-  const working = listProjectChats(root, ray).some(
-    (chat) =>
-      chat.projectId === project &&
-      chat.topic?.card === card &&
-      (chat.busy || chat.queued),
-  );
-  if (working)
-    throw new DeliveryError(
-      "This branch's agent is still working or has a message waiting. Stop it or let it finish, then delete the branch.",
-      409,
-    );
-}
 
 export async function handleDeliveryProjects(
   req: Request,
@@ -762,7 +742,7 @@ export async function handleDeliveryProjects(
       const input = await req.json().catch(() => ({}));
       // The card's ⋯ menu (owner 7 Dec): Delete removes the card with its check and runs; Archive hides it, Restore brings it back.
       if (input?.delete === true) {
-        refuseWorkingBranch(root, ray!, id, artifact);
+        await refuseWorkingBranch(root, ray!, id, artifact, "delete");
         return Response.json(await deleteBoardTask(root, ray!, id, artifact));
       }
       if (typeof input?.archive === "boolean")
