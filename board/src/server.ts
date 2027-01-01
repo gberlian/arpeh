@@ -1346,6 +1346,7 @@ async function serveBoard(
           provider: u.searchParams.get("provider") || undefined,
           model: u.searchParams.get("model") || undefined,
           refresh: u.searchParams.has("refresh"),
+          own: !member,
         }))
       ) {
         r = Response.json(branchQuota, {

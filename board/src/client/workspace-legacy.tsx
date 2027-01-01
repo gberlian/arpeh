@@ -8282,6 +8282,7 @@ export async function mountWorkspaceLegacy({
       <div class="usage">
         <strong key="name" data-no-translate="">
           {(used || (q.provider === "codex" ? "ChatGPT" : "Claude")) +
+            (q.custom && q.email ? " · " + q.email : "") +
             (q.provider === "codex" && q.plan ? " · " + q.plan : "")}
         </strong>
         <div key="windows" class="limit-windows">

@@ -73,6 +73,24 @@ export async function customUsage(
   return { at: Date.now(), accounts };
 }
 
+/** The address does not say which of its subscriptions answers. Our relay tries them in the order it lists them and
+ * passes over one that is used up or refused, so this is the first that reports room. With none left, it is the one
+ * that frees up first. */
+export function answeringAccount(
+  accounts: CustomAccount[],
+): CustomAccount | undefined {
+  const windows = (a: CustomAccount) =>
+      [a.fiveHour, a.weekly].filter((w) => w !== null),
+    read = accounts.filter((a) => !a.error && windows(a).length),
+    freeAt = (a: CustomAccount) =>
+      Math.max(
+        ...windows(a).map((w) =>
+          w.percent < 100 ? 0 : (w.resetsAt ?? Infinity),
+        ),
+      );
+  return read.sort((a, b) => freeAt(a) - freeAt(b))[0];
+}
+
 /** ChatGPT's limits for an email, when a sign-in on this computer is the same account. */
 export const usageHere =
   (refresh: boolean): SameAccount =>

@@ -3,6 +3,7 @@ import { chatGPTUsage, chatGPTUsageIn } from "./chatgpt-usage.ts";
 import { accountHome } from "./chatgpt-account.ts";
 import { probeClaudeCodeQuotaOf } from "./claude-code.ts";
 import {
+  answeringAccount,
   customUsage,
   usageHere,
   type CustomUsage,
@@ -15,24 +16,30 @@ import type { Asked } from "./turn-routing.ts";
 const MINUTE = 60_000,
   kept = new Map<string, { at: number; usage: Promise<CustomUsage> }>();
 /** Every open page asks each minute; the address behind a custom URL is asked at most once a minute. */
-function usageBehind(id: string, refresh: boolean) {
+function usageBehind(id: string, refresh: boolean, own: boolean) {
   const row = customUrl(id);
   if (!row) return;
-  const held = kept.get(id);
+  // A teammate never gets a reading from the owner's own sign-ins.
+  const slot = id + (own ? "" : " teammate"),
+    held = kept.get(slot);
   if (held && Date.now() - held.at < (refresh ? 5_000 : MINUTE))
     return held.usage;
-  const usage = customUsage(row, usageHere(refresh));
-  kept.set(id, { at: Date.now(), usage });
+  const usage = customUsage(row, own ? usageHere(refresh) : undefined);
+  kept.set(slot, { at: Date.now(), usage });
   return usage;
 }
 
-async function readingOf({ id, provider }: Asked, refresh: boolean) {
+async function readingOf(
+  { id, provider }: Asked,
+  refresh: boolean,
+  own: boolean,
+) {
   if (isCustomId(id)) {
-    const usage = await usageBehind(id, refresh);
+    const usage = await usageBehind(id, refresh, own);
     if (!usage || "error" in usage) return { custom: true };
-    // Behind one address several subscriptions can answer, and it does not say which one does.
-    const mine = usage.accounts.filter((a) => a.provider === provider),
-      only = mine.length === 1 && !mine[0]!.error ? mine[0]! : undefined;
+    const only = answeringAccount(
+      usage.accounts.filter((a) => a.provider === provider),
+    );
     if (!only) return { custom: true };
     const windows = (
       [
@@ -42,6 +49,7 @@ async function readingOf({ id, provider }: Asked, refresh: boolean) {
     ).flatMap(([label, w]) => (w ? [{ label, ...w, status: "allowed" }] : []));
     return {
       custom: true,
+      email: only.email,
       at: usage.at,
       fiveHour: only.fiveHour,
       weekly: only.weekly,
@@ -63,7 +71,13 @@ async function readingOf({ id, provider }: Asked, refresh: boolean) {
 export async function branchUsage(
   root: string,
   ray: string,
-  want: { chat?: string; provider?: string; model?: string; refresh: boolean },
+  want: {
+    chat?: string;
+    provider?: string;
+    model?: string;
+    refresh: boolean;
+    own: boolean;
+  },
 ) {
   const on = await chatSubscriptions(root, ray, want.chat, want.model).catch(
     () => undefined,
@@ -78,7 +92,7 @@ export async function branchUsage(
       error: "This connection does not report subscription usage.",
     };
   if (!want.chat && want.provider && want.provider !== on.provider) return null;
-  const usage = await readingOf(now, want.refresh);
+  const usage = await readingOf(now, want.refresh, want.own);
   return {
     ...(usage ?? {
       error:

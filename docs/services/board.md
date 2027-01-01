@@ -727,6 +727,11 @@ A click opens one window. At the top stand the model and effort of this branch, 
 
 ![[../../board/src/client/subscription-usage.tsx#usageLines]]
 
+When a custom URL answers a branch, the meter shows one of the subscriptions listed behind it, named by its email in the window. The address does not say which one answers, so the board takes it from our relay's order:
+
+![[../../board/src/harness/custom-url-usage.ts#answeringAccount]]
+![[../../board/src/harness/branch-usage.ts#readingOf]]
+
 Each reading runs on the subscription it is for, also inside the board's own process, which is pinned to one sign-in:
 
 ![[../../board/src/harness/claude-code.ts#probeClaudeCodeQuotaOf]]

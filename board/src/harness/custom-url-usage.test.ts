@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { fakeRelay } from "../custom-url-fixture.ts";
-import { customUsage } from "./custom-url-usage.ts";
+import { answeringAccount, customUsage } from "./custom-url-usage.ts";
 
 test("a relay row gets the email and use of each subscription behind it, and the key stays out", async () => {
   const key = "relay-key-1",
@@ -63,4 +63,32 @@ test("a relay row gets the email and use of each subscription behind it, and the
   expect(await customUsage({ url: relay.url, key })).toEqual({
     error: "This address did not answer, so its usage is unknown.",
   });
+});
+
+test("the meter shows the first subscription behind an address that can still answer", () => {
+  const one = (
+    email: string,
+    fiveHour: number,
+    weekly: number,
+    error?: string,
+  ) => ({
+    provider: "claude" as const,
+    email,
+    fiveHour: { percent: fiveHour, resetsAt: null },
+    weekly: { percent: weekly, resetsAt: 1000 },
+    ...(error ? { error } : {}),
+  });
+  const full = one("full@example.org", 0, 100),
+    ended = {
+      ...one("ended@example.org", 0, 0, "Its paid Claude plan has ended."),
+      fiveHour: null,
+      weekly: null,
+    },
+    free = one("free@example.org", 6, 26),
+    next = one("next@example.org", 1, 2);
+  expect(answeringAccount([full, ended, free, next])?.email).toBe(
+    "free@example.org",
+  );
+  expect(answeringAccount([full, ended])?.email).toBe("full@example.org");
+  expect(answeringAccount([ended])).toBeUndefined();
 });
