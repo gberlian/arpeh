@@ -1,5 +1,9 @@
 # Claude Desktop Projects
 
+For the earlier file-based kit only. For the current board, see:
+
+![[../docs/how-it-works.md]]
+
 Use a **separate Project for each ray**, with its own project instructions and an authorized local folder. This is different from Claude Code's `CLAUDE.md` auto-loading.
 
 1. Install the [Claude Desktop app](https://support.claude.com/en/articles/10065433-install-claude-desktop) and Node.js 20+.

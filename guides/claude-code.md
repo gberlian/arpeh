@@ -1,5 +1,9 @@
 # Claude Code
 
+For the earlier file-based kit only. For the current board, see:
+
+![[../docs/how-it-works.md]]
+
 1. Install Claude Code from the [official setup guide](https://code.claude.com/docs/en/quickstart) and Node.js 20+.
 2. Run `bash install.sh --legacy --agent claude-code --root ./my-rays --ray website --demo`, or the equivalent `install.ps1`.
 3. In a terminal, change directory to `my-rays/demo` and run `claude`. The installer puts `CLAUDE.md` **inside each ray**, where Claude Code reads project instructions on launch. Do not place the ray rule only at the root of an unrelated checkout.

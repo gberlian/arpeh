@@ -1,5 +1,9 @@
 # Project status page
 
+Replaced on 1 January 2027 by:
+
+![[../services/board.md#Branches]]
+
 The Result panel shows the project's status page: `.apetown/results/<project id>/index.tsx` in the workspace's private repository. It brings together live checks, delivery status and the project's apps. Each app runs as a project service and can have its own iframe on the page.
 
 ## From day one

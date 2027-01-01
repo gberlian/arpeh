@@ -1,5 +1,9 @@
 # Thread draft (not posted)
 
+Historical draft, not current instructions. For the current board:
+
+![[../how-it-works.md]]
+
 **1/7**
 Apetown is a local board for coding agents. One project = one Git repo + one agent. Requirements are cards, and every card carries a one-line bash check that runs again after every turn.
 

@@ -1,5 +1,9 @@
 # Apetown: one agent per project, one bash check per requirement
 
+Historical draft, not current instructions. For the current board:
+
+![[../how-it-works.md]]
+
 *Draft for an X article. Not posted.*
 
 ![The project page](annotated/01-project.png)

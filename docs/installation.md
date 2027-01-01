@@ -1,5 +1,9 @@
 # Installation and maintenance
 
+Replaced on 1 January 2027 by:
+
+![[../README.md]]
+
 Follow the README for a managed install. The default install creates `~/rays/demo` and starts the local board at `http://localhost:5195/board`. The background process logs to `~/.arpe/board.log`. The installer leaves projects in place on upgrades. Stop active managed sessions before reinstalling.
 
 ![[../README.md]]
