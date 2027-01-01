@@ -11,6 +11,7 @@
         "jsx-ai": "^0.23.1",
         "markdown-it": "^15.0.3",
         "md-aio": "0.2.0",
+        "measure-fn": "6.0.0",
         "puppeteer-core": "^26.0.0",
         "sucrase": "3.35.1",
         "tradjs": "4.6.5",

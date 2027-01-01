@@ -569,6 +569,34 @@ While the branch's agent works or has a message waiting, the board refuses:
 
 ![[../../board/src/board-tasks.ts#refuseWorkingBranch]]
 
+### Periodic review of a project's branches
+
+A branch can keep a periodic review of another project, also one in another workspace. Every five minutes the board looks whether a review is due:
+
+![[../../board/src/harness/branch-reviews.ts#followBranchReviews]]
+
+It reads only finished replies that no earlier review covered. Without new ones no model is called. A review that broke off is made again after an hour:
+
+![[../../board/src/harness/branch-reviews.ts#newTurns]]
+
+![[../../board/src/harness/branch-reviews.ts#nextLook]]
+
+The board collects project context, each available opening and follow-up prompt, messages, call summaries and replies in a temporary private file. It filters known credential patterns, not arbitrary secrets. Never put credentials into messages. The review starts in the branch that keeps it, without the owner's access to other workspaces:
+
+![[../../board/src/harness/branch-reviews.ts#reviewEvidence]]
+
+![[../../board/src/harness/branch-reviews.ts#withoutSecrets]]
+
+Schedules are opt-in owner records outside workspace repositories, under `.branch-reviews/<destination workspace>/` in the workspace root. The board does not discover new sources automatically. To stop, remove the corresponding schedule or archive the destination card. An unfinished run or a report missing any new turn reference does not advance coverage. Reports contain the analysis, not the packet, and are workspace documents. Only the owner can open the schedule or the review's tool output:
+
+![[../../board/src/harness/review-schedules.ts#saveBranchReview]]
+
+![[../../board/src/harness/branch-reviews.ts#runState]]
+
+![[../../board/src/harness/project-chats.ts#isPeriodicReview]]
+
+![[../../board/src/harness/branch-reviews.ts#branchReviewView]]
+
 ## Documents of a project
 
 A document is a text file in the project's repository; it opens from a link or the workspace’s Documents. Projects have no artifacts. Older Result links still work, but only branches show their own rendered pages.

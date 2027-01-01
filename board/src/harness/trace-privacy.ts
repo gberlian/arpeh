@@ -2,7 +2,33 @@
  * older traces on read: a tool can include JSON arguments or credentials inside ordinary text. */
 const privateField =
   /(?:headers|authorization|cookies?|password|passphrase|secret|api[-_]?key|token|otp|encrypted_content|image_url|signature|thinking|private_key|clientSecret|credentials|login[_-]?url|verification_uri|user_code|device_code)$/i;
+// Conversational form as well as explicit assignments. Never log matches.
+export function passwordWords(text: string) {
+  const pattern =
+    /(?:\b(?:password|passphrase|passcode)|пароль)["']?(?:[ \t]*[:=][ \t]*|[ \t]+(?:(?:is|was|это)[ \t]+)?)(?:"([^"\n]+)"|'([^'\n]+)'|([^\s,;"'<>]+))/gi;
+  return [...text.matchAll(pattern)].flatMap((m) => {
+    const word = (m[1] ?? m[2] ?? m[3] ?? "").replace(/[.?!]+$/, "");
+    if (!word || word.startsWith("[hidden]") || word.startsWith("[redacted]"))
+      return [];
+    return !/[:=]/.test(m[0]) &&
+      /^(?:field|fields|reset|manager|prompt|screen|login|again|works|was|is|or|and|to|for|in|on|the|a|with|from|not|as|has|will|should|would|can|does|it|that|which|you|your|here|first|change|before|after|protected)$/i.test(
+        word,
+      )
+      ? []
+      : [word];
+  });
+}
 export function traceText(text: string) {
+  // Filter labelled mentions in place, not every occurrence of a common word in a command.
+  text = text.replace(
+    /(?:\b(?:password|passphrase|passcode)|пароль)[ \t]+(?:(?:is|was|это)[ \t]+)?(?:"[^"\n]*"|'[^'\n]*'|[^\s,;"'<>]+)/gi,
+    (match) => {
+      const [word] = passwordWords(match);
+      return word
+        ? match.slice(0, match.lastIndexOf(word)) + "[redacted]"
+        : match;
+    },
+  );
   return text
     .replace(
       /-----BEGIN [^\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^\n]*PRIVATE KEY-----|$)/g,

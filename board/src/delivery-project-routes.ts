@@ -73,6 +73,7 @@ import {
 } from "./repos-tab.ts";
 import { gitQueued } from "./git-queue.ts";
 import { branchMerges } from "./branch-merge.ts";
+import { branchReviewView } from "./harness/branch-reviews.ts";
 import { checkFolder, nextMessage, startBranch } from "./branch-stage.ts";
 import { readConfig } from "./harness/provider.ts";
 import {
@@ -182,7 +183,7 @@ export function projectListSignature(root: string, ray: string) {
 }
 
 export const DELIVERY_ROUTE =
-  /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|artifacts|tasks|preview|code|skills|decisions|summary|replies|status|topics)(?:\/(.+))?)?$/;
+  /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|artifacts|tasks|preview|code|skills|decisions|summary|replies|status|topics|reviews)(?:\/(.+))?)?$/;
 
 export async function handleDeliveryProjects(
   req: Request,
@@ -300,6 +301,23 @@ export async function handleDeliveryProjects(
               ray!,
               id,
               new URL(req.url).searchParams.get("card") ?? "",
+            ),
+          },
+          { headers: { "cache-control": "no-store" } },
+        );
+      }
+      // What the periodic review kept by a branch has read. It names another workspace, so only the owner reads it.
+      if (id && action === "reviews" && !artifact) {
+        if (!privateOwner)
+          return Response.json({ error: "Forbidden" }, { status: 403 });
+        getBoardProject(root, ray!, id);
+        return Response.json(
+          {
+            review: branchReviewView(
+              root,
+              ray!,
+              new URL(req.url).searchParams.get("card") ?? "",
+              id,
             ),
           },
           { headers: { "cache-control": "no-store" } },

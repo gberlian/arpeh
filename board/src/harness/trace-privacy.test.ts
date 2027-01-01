@@ -37,3 +37,12 @@ test("raw captures hide transport secrets, private blocks, links, nested tool cr
   expect(capture.request).toBeUndefined();
   expect(capture.requestOmitted).toBe(true);
 });
+
+test("a password written conversationally stays out of trace previews", () => {
+  expect(traceText("try password madeup-42 then report")).toBe(
+    "try password [redacted] then report",
+  );
+  expect(traceText("pwd && cat file; password field")).toBe(
+    "pwd && cat file; password field",
+  );
+});

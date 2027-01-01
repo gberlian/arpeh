@@ -92,7 +92,16 @@ export async function handleProjectChats(
         return Response.json({ request: requestState(root, ray, id, turnId) });
       const tool = new URL(req.url).searchParams.get("tool");
       if (section === "turns" && turnId && tool)
-        return Response.json(projectChatTool(root, ray, id, turnId, tool));
+        return Response.json(
+          projectChatTool(
+            root,
+            ray,
+            id,
+            turnId,
+            tool,
+            !privateOwner || !!memberName(req),
+          ),
+        );
       throw new ChatError("Not found.", 404);
     }
     if (id && section === "context" && !turnId) {

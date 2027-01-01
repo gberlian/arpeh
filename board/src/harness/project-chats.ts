@@ -1,3 +1,4 @@
+import { branchReviews } from "./review-schedules.ts";
 import { withFacts } from "./opening-blocks.ts";
 import {
   boardFull,
@@ -2299,13 +2300,14 @@ export function projectChatTool(
   id: string,
   turnId: string,
   tool: string,
+  member = false,
 ) {
   getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
-  const events =
-    CHAT_ID.test(turnId) && readTurn(dir, turnId)
-      ? readEvents(dir, turnId)
-      : [];
+  const turn = CHAT_ID.test(turnId) && readTurn(dir, turnId);
+  if (member && turn && isPeriodicReview(root, ray, turn))
+    throw new ChatError("Only the owner can open this.", 403);
+  const events = turn ? readEvents(dir, turnId) : [];
   const start = events.find((e) => e.kind === "start" && e.id === tool),
     end = events.find((e) => e.kind === "end" && e.id === tool);
   if (start?.kind !== "start")
@@ -2740,6 +2742,16 @@ export function activeOwnerTerminal(
   const record = readTurn(directory(root, ray, chat), turn);
   return !!record?.ownerAccess && !record.by && !!record.pid && busy(record);
 }
+/** Includes the first manual review and continuations. Access follows the registered run, not words in chat. */
+function isPeriodicReview(root: string, ray: string, turn: Turn) {
+  const id = turn.originTurn ?? turn.id;
+  return (
+    branchReviews(root, ray).some((review) =>
+      review.runs.some((run) => run.id === id),
+    ) ||
+    (turn.source === "event" && turn.text.includes("branch-reviews/"))
+  );
+}
 export function projectChatTurnDetails(
   root: string,
   ray: string,
@@ -2763,12 +2775,17 @@ export function projectChatTurnDetails(
       return s && [s.ino, s.size, s.mtimeMs].join(":");
     }),
   ].join("/");
-  const liveCommandsById = busy(turn) ? liveCommands(dir, turnId) : {};
+  // A periodic review reads the words of another workspace, so its tools stay closed to a teammate.
+  const sealed = !!want.member && isPeriodicReview(root, ray, turn);
+  const liveCommandsById =
+    busy(turn) && !sealed ? liveCommands(dir, turnId) : {};
   if (want.revision === revision) return { unchanged: true, liveCommandsById };
   // The recorded request also holds the words of replies this message shows from places a teammate may not open.
   const restricted =
     !!want.member &&
-    (!!turn.ownerAccess || replyRefs(turn.text).some((ref) => ref.ray !== ray));
+    (sealed ||
+      !!turn.ownerAccess ||
+      replyRefs(turn.text).some((ref) => ref.ray !== ray));
   const trace = traceSteps(dir, turnId);
   const events = readEvents(dir, turnId);
   const order = [
@@ -2864,23 +2881,34 @@ export function projectChatTurnDetails(
       from: want.from,
       steps: details.steps
         .slice(want.from, want.from + DETAIL_PAGE)
-        .map((step) => ({ tools: step.tools })),
+        .map((step) => ({
+          tools: sealed
+            ? step.tools.map(({ name, startedMs, ms }) => ({
+                name,
+                startedMs,
+                ms,
+                output: "Only the owner can open this.",
+              }))
+            : step.tools,
+        })),
     };
   const traced = new Set((trace?.steps ?? []).map((step) => step.index));
   const light = details.steps.map((step, i) => ({
     ...step,
-    responseText:
-      step.responseText && traceText(withoutPointers(step.responseText)),
+    responseText: sealed
+      ? undefined
+      : step.responseText && traceText(withoutPointers(step.responseText)),
     pending: step.tools.length > 0,
     rawPending: !restricted && traced.has(recorded[i]!.index),
     restricted,
     tools: step.tools.map((tool) => ({
       name: tool.name,
-      title:
-        tool.title ||
-        ("command" in tool && typeof tool.command === "string"
-          ? tool.command.split("\n")[0]
-          : undefined),
+      title: sealed
+        ? undefined
+        : tool.title ||
+          ("command" in tool && typeof tool.command === "string"
+            ? tool.command.split("\n")[0]
+            : undefined),
       error: tool.error,
       startedMs: tool.startedMs,
       ms: tool.ms,

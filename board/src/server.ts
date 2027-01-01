@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { measure } from "measure-fn";
 import { startApprovedServices } from "./services-tab.ts";
 import { sweepCommands } from "./harness/command-guard.ts";
 import { boardTree } from "./board-tree.ts";
@@ -340,6 +341,16 @@ if (process.env.APETOWN_AGENTS !== "off") {
   }, 20_000).unref?.();
   // Automatic checks share one lane. A failure never starts another turn.
   startTurnChecks(s.root, checks);
+  // Owner 1 Jan: what was written in a project's branches is read periodically for what the harness can do better.
+  setInterval(() => {
+    void import("./harness/branch-reviews.ts")
+      .then((reviews) =>
+        measure("Scheduled branch reviews started", () =>
+          reviews.followBranchReviews(s.root, projectNames(s.root)),
+        ),
+      )
+      .catch((error) => console.error("Periodic reviews:", error));
+  }, 300_000).unref?.();
   // Owner 29 Dec: the personal agent reports how the orders it passed on ended.
   let following = false;
   setInterval(() => {
