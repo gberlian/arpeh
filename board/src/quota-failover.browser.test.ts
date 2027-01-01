@@ -215,6 +215,9 @@ test(
         await page.goto(owner + "/board/p/team", {
           waitUntil: "domcontentloaded",
         });
+        // Project rows are inside the workspace lists menu.
+        await page.waitForSelector(".ws-board", { visible: true });
+        await page.click("#agent-menu-trigger > summary");
         const noticeOnCard = await page
           .waitForSelector("[data-card-quota]", { visible: true })
           .then((el) => el!.evaluate((e) => e.textContent!));

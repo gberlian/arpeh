@@ -91,6 +91,47 @@ test("a quota refusal can reroute only the independent comparison, not a negativ
     save("routing.json", { team: { claude: [] } });
     await expect(review()).rejects.toThrow("No authorized subscription");
     expect(ids).toEqual([]);
+    delete process.env.BOARD_CHECK_MODEL;
+    const sonnet = "claude-sonnet-5-6";
+    const catalog = path.join(dir, "open", ".board");
+    mkdirSync(catalog, { recursive: true });
+    const list = (...models: string[]) => ({
+      at: Date.now(),
+      models: models.map((id) => ({ id, name: id })),
+    });
+    writeFileSync(
+      path.join(catalog, "model-catalog.json"),
+      JSON.stringify({
+        "claude-code:chosen": list(cfg.model),
+        "claude-code:spare": list(sonnet),
+      }),
+    );
+    save("routing.json", { open: { claude: ["chosen", "spare"], codex: [] } });
+    useSubscription("claude", "chosen", "open");
+    const fallback = () =>
+      reviewCall(
+        dir,
+        "open",
+        cfg,
+        cfg.model,
+        prompt,
+        signal,
+        async (p, built, options) => {
+          ids.push(`${p.id}:${options.model}`);
+          expect(built).toBe(prompt);
+          if (p.id === "chosen")
+            throw Error("The Claude subscription reached its usage limit.");
+          return { text: '{"enough":false}' } as LLMResponse;
+        },
+      );
+    expect((await fallback()).text).toBe('{"enough":false}');
+    expect(ids).toEqual([`chosen:${cfg.model}`, `spare:${sonnet}`]);
+    ids.length = 0;
+    save("routing.json", {
+      open: { claude: ["chosen", "spare", custom], codex: [] },
+    });
+    expect((await fallback()).text).toBe('{"enough":false}');
+    expect(ids).toEqual([`chosen:${cfg.model}`, `${custom}:${cfg.model}`]);
     await expect(
       easierCheck(dir, "absent", { text: "The door opens." }, "echo ok"),
     ).rejects.toThrow("not saved");

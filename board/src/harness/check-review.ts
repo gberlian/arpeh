@@ -1,6 +1,6 @@
 import path from "node:path";
 import type { JsxAiNode, CallOptions, LLMResponse } from "jsx-ai";
-import { profiles, comparableModels, type Profile } from "./chat-models";
+import { turnProfiles, comparableModels, type Profile } from "./chat-models";
 import { modelCall, modelInUse, customInUse } from "./model-call";
 import { callOptions, type HarnessConfig } from "./provider";
 import { isCustomId } from "./custom-urls";
@@ -46,8 +46,8 @@ export async function reviewCall(
   const pool =
     (want: HarnessConfig, configured = false) =>
     async () =>
-      (await profiles(ray, want, configured)).filter((p) =>
-        custom ? p.id === custom.id : !isCustomId(p.id),
+      (await turnProfiles(ray, want, configured, root)).filter(
+        (p) => !custom || p.id === custom.id,
       );
   const route = turnRouter(ray, cfg, true, undefined, () => {}, {
     pool: pool(cfg, true),
@@ -56,9 +56,10 @@ export async function reviewCall(
     other: async () =>
       custom || process.env.BOARD_CHECK_MODEL
         ? []
-        : (await comparableModels(root, ray, saved, cfg, true))
-            .filter(({ cfg: next }) => next.provider !== cfg.provider)
-            .map((next) => ({ ...next, pool: pool(next.cfg) })),
+        : (await comparableModels(root, ray, saved, cfg, true)).map((next) => ({
+            ...next,
+            pool: pool(next.cfg),
+          })),
   });
   return route(
     (profile, want) => invoke(profile, prompt, options(want)),

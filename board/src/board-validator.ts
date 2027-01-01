@@ -28,6 +28,7 @@ import {
   usesClaudeCode,
 } from "./harness/provider.ts";
 import { modelCall } from "./harness/model-call.ts";
+import { quotaOutOf } from "./harness/turn-routing.ts";
 import { reviewCall, reviewFailure } from "./harness/check-review.ts";
 import { spawnAsync } from "./harness/tasks.ts";
 
@@ -351,10 +352,13 @@ export async function easierCheck(
     75_000,
     "Reviewer timeout",
   ).catch((error) => {
-    throw new DeliveryError(
+    const failure = new DeliveryError(
       "The check was not saved. " + reviewFailure(error, signal),
       502,
     );
+    // Carry only the typed quota signal, never the provider response.
+    failure.cause = quotaOutOf(error);
+    throw failure;
   });
   const text = response.text ?? "";
   let answer: { enough?: unknown; why?: unknown } = {};

@@ -98,6 +98,7 @@ export class QuotaOut extends Error {
     limit: Limit,
     slow = false,
     readonly recheckAfter?: number,
+    readonly review = false,
   ) {
     super(
       slow
@@ -656,7 +657,7 @@ export function turnRouter(
         found ||= tried.found;
         again = Math.min(again, tried.again);
       }
-      if (!found && !broken)
+      if (!found && !broken && !opts.independentReview)
         throw (
           said ??
           Error(
@@ -671,7 +672,13 @@ export function turnRouter(
       }
       const long = () =>
         Number.isFinite(limit.until) && limit.until - Date.now() > SHORT_WAIT;
-      if (opts.other && (long() || (broken && !Number.isFinite(limit.until)))) {
+      // The check review has a shorter deadline than an in-turn quota wait.
+      if (
+        opts.other &&
+        (opts.independentReview ||
+          long() ||
+          (broken && !Number.isFinite(limit.until)))
+      ) {
         others ??= await backups();
         for (const route of others) {
           if (first.includes(route)) continue;
@@ -703,7 +710,7 @@ export function turnRouter(
               ". Check the workspace connection.",
           )
         );
-      if (opts.other && long()) {
+      if (opts.other && (opts.independentReview || long())) {
         // A backup which failed for a non-quota reason looks free to a quota
         // probe. Do not restart its worker on every minute tick.
         const later =

@@ -1318,7 +1318,7 @@ Append `?theme=light` to open without overrides, then choose Restore Light. Prev
 
 ## Check writer
 
-A requirement that is not built yet gets a test plan. When an agent submits a new command, the board compares it with the requirement and the original plan independently. No review, no save. A negative verdict is final for that submission. A quota refusal can move the review to another authorized sign-in. A custom endpoint stays pinned.
+A requirement that is not built yet gets a test plan. When an agent submits a new command, the board compares it with the requirement and the original plan independently. No review, no save. A negative verdict is final for that submission. The reviewer uses the workspace’s authorized subscriptions that offer its model, including eligible custom URLs, before trying another model. Review is separate from the branch model: it can use other models from either provider. A selected custom endpoint stays pinned and an explicit review model stays fixed. If the reviewers have no quota, the agent records the failed submission and finishes recording the other tools in that step. Only this request waits for reviewer quota; an available chat model cannot release it early. At reset or on subscription change the agent resumes with the proposed check and the instruction to recheck whether it is still needed. The board never runs an unreviewed command from history.
 
 ![[../../board/src/card-actions.ts#saveTaskCheck]]
 

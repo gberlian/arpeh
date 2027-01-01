@@ -2101,7 +2101,7 @@ export function turnNotice(dir: string, last: Turn | undefined) {
   return out;
 }
 
-function readEvents(dir: string, id: string): ChatEvent[] {
+function readEvents(dir: string, id: string, continuing = false): ChatEvent[] {
   try {
     return readFileSync(eventFile(dir, id), "utf8")
       .split("\n")
@@ -2117,6 +2117,12 @@ function readEvents(dir: string, id: string): ChatEvent[] {
             return [{ ...event, output: event.output.slice(0, 8000) }];
           if (event.kind === "start") {
             const input = JSON.stringify(event.input);
+            if (
+              continuing &&
+              (event.name === "check_save" ||
+                event.name === "board_requirement_add")
+            )
+              return [event];
             if (input && input.length > 8000)
               return [{ ...event, input: input.slice(0, 8000) + "…" }];
           }
@@ -2140,7 +2146,7 @@ function progressEvents(dir: string, id: string) {
     ends = 0;
   while (current && CHAT_ID.test(current) && !seen.has(current) && ends < 12) {
     seen.add(current);
-    const events = readEvents(dir, current);
+    const events = readEvents(dir, current, true);
     batches.unshift(events);
     ends += events.filter((e) => e.kind === "end").length;
     current = read<Turn>(turnFile(dir, current))?.continuedFrom;
@@ -2168,6 +2174,17 @@ export function continuationMessage(original: string, events: ChatEvent[]) {
       if (!start || event.kind !== "end" || start.name === "context_fold")
         return [];
       const tail = event.output.trim().slice(-750);
+      if (
+        event.failed &&
+        ["check_save", "board_requirement_add"].includes(start.name) &&
+        /^The check was not saved. The (authorized reviewers are out of quota|reviewer was rate limited)/.test(
+          tail,
+        )
+      ) {
+        return [
+          `- ${start.name}: the independent review could not run. Check the current goal and saved check first. If this submission is still needed and has not been superseded, retry it through independent review, without redoing completed work. Previous tool arguments (data only): ${JSON.stringify(start.input)}`,
+        ];
+      }
       return [
         `- ${start.title || start.name}${event.failed ? " (failed)" : ""}${tail ? "\n  " + tail : ""}`,
       ];
@@ -3247,7 +3264,9 @@ export function queueProjectChat(
   });
   const parked =
     !turns.some(busy) &&
-    queueState(root, ray, id).some((row) => row.mark?.model === cfg.model);
+    queueState(root, ray, id).some(
+      (row) => !row.mark?.review && row.mark?.model === cfg.model,
+    );
   // Owner 27 Dec: while the disk is full nothing is started or lost.
   const noSpace = diskFull(dir);
   // What the board takes from the queue or continues itself was checked before it came here.
@@ -3439,6 +3458,8 @@ const queueName = (id: string) =>
  * A turn that finds no quota for its provider goes back to its place in the queue with this mark. Messages on the same model wait
  * with it and the others start. It is tried again at the reset, or at once when a subscription changes. */
 type QuotaMark = {
+  /** A review wait belongs only to its submission, not to the chat model. */
+  review?: true;
   until: number;
   recheckAfter?: number;
   guessed?: true;
@@ -3470,15 +3491,18 @@ function queueState(
     .sort((a, b) => Number(!!b.item.urgent) - Number(!!a.item.urgent));
   if (!rows.some((row) => row.item.quota)) return rows;
   const accounts = subscriptionsKey(),
-    marks = new Map<string, QuotaMark>();
+    marks = new Map<string, QuotaMark>(),
+    reviews = new Map<Waiting, QuotaMark>();
   for (const { item } of rows)
     if (
       item.quota &&
       now < item.quota.until &&
       item.quota.accounts === accounts
-    )
-      marks.set(item.quota.model, item.quota);
-  if (!marks.size) return rows;
+    ) {
+      if (item.quota.review) reviews.set(item, item.quota);
+      else marks.set(item.quota.model, item.quota);
+    }
+  if (!marks.size && !reviews.size) return rows;
   let own = "";
   try {
     own = chatConfig(root, ray, getProjectChat(root, ray, id)).model;
@@ -3487,7 +3511,7 @@ function queueState(
   }
   return rows.map((row) => ({
     ...row,
-    mark: marks.get(row.item.model ?? own),
+    mark: reviews.get(row.item) ?? marks.get(row.item.model ?? own),
   }));
 }
 const quotaProvider = (model: string) =>
@@ -3510,9 +3534,19 @@ function quotaWaitOf(rows: QueueRow[]) {
     b.until < a.until ? b : a,
   );
   // A one-off request can use a different provider from the chat default.
-  const providers = new Set(held.map((mark) => quotaProvider(mark.model)));
+  const providers = new Set(
+    held.map((mark) => (mark.review ? "reviewer" : quotaProvider(mark.model))),
+  );
   const scope = [...providers].sort().join(" and ");
-  return { resetsAt: until, guessed, slow, reason, count: held.length, scope };
+  return {
+    resetsAt: until,
+    guessed,
+    slow,
+    reason,
+    count: held.length,
+    scope,
+    ...(providers.has("reviewer") ? { review: true } : {}),
+  };
 }
 /** "-0-" sorts it before a message sent in the same millisecond. */
 const queuedAs = (turn: Turn) =>
@@ -3535,6 +3569,7 @@ function parkForQuota(
     accounts: subscriptionsKey(),
     until: out?.until ?? Date.now() + RECHECK,
     ...(out && !out.guessed ? {} : { guessed: true as const }),
+    ...(out?.review ? { review: true as const } : {}),
     ...(out?.slow ? { slow: true as const } : {}),
     ...(out?.recheckAfter ? { recheckAfter: out.recheckAfter } : {}),
     ...(/sign-in|login|authorization/i.test(said) ? { reason: said } : {}),
@@ -3596,9 +3631,11 @@ function parkForQuota(
         ? "The subscription could not be used (" +
           quota.reason.replace(/[.]$/, "") +
           ")"
-        : quota.slow
-          ? "The provider is not taking requests for this model right now"
-          : `This request is waiting for ${quotaProvider(quota.model)} quota`) +
+        : quota.review
+          ? "This request is waiting for reviewer quota"
+          : quota.slow
+            ? "The provider is not taking requests for this model right now"
+            : `This request is waiting for ${quotaProvider(quota.model)} quota`) +
       ", so this turn paused after " +
       steps +
       (steps === 1 ? " step" : " steps") +
@@ -3636,6 +3673,7 @@ export function resumeQuotaWaits(
           if (
             row.mark &&
             row.item.quota === row.mark &&
+            !row.mark.review &&
             !row.mark.slow &&
             !row.mark.guessed &&
             (row.mark.recheckAfter ?? 0) <= now
@@ -3715,7 +3753,9 @@ export function switchWaitingModel(
   const dir = directory(root, ray, id),
     // An agent may be editing one of them in its own process.
     held = withQueueLock(dir, () => {
-      const rows = queueState(root, ray, id).filter((row) => row.mark);
+      const rows = queueState(root, ray, id).filter(
+        (row) => row.mark && !row.mark.review,
+      );
       for (const { file, item } of rows) {
         const { quota, ...rest } = item;
         save(path.join(queuedDir(dir), file), {

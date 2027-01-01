@@ -469,3 +469,90 @@ test("a reply whose AI program was ended for memory is left for the board to con
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a reviewer limit parks just the submission, keeps its work and retries it on reset", async () => {
+  const { root } = workspace();
+  try {
+    const chat = await createProjectChat(root, "museum", { title: "Check" });
+    const id = crypto.randomUUID(),
+      until = Date.now() + 3600000;
+    const turns = path.join(
+      root,
+      "museum",
+      ".board",
+      "harness",
+      "chats",
+      chat.id,
+      "turns",
+    );
+    writeFileSync(
+      path.join(turns, id + ".json"),
+      JSON.stringify({
+        id,
+        at: new Date().toISOString(),
+        text: "Save the check",
+        pid: process.pid,
+        provider: "codex",
+        auth: "chatgpt-plan",
+        model: "gpt-6.3-astra",
+        effort: "high",
+        ownerAccess: true,
+      }),
+    );
+    await runProjectChatTurn(
+      root,
+      "museum",
+      chat.id,
+      id,
+      async ({ record }) => {
+        record({
+          kind: "start",
+          id: "save",
+          name: "check_save",
+          title: "Verify",
+          input: { card: "example" },
+        });
+        record({
+          kind: "end",
+          id: "save",
+          output:
+            "The check was not saved. The authorized reviewers are out of quota.",
+          failed: true,
+        });
+        throw new QuotaOut({ until, guessed: false }, false, until, true);
+      },
+    );
+    const view = await projectChatView(root, "museum", chat.id);
+    expect(view.quotaWait).toMatchObject({
+      scope: "reviewer",
+      review: true,
+      count: 1,
+      resetsAt: until,
+    });
+    const seen: any[] = [];
+    const start = ((_r: string, _w: string, _c: string, input: any) => {
+      seen.push(input);
+      throw new ChatError("busy", 409);
+    }) as any;
+    let probes = 0;
+    await scanQuotaWaits(root, "museum", {
+      start,
+      available: async () => {
+        probes++;
+        return true;
+      },
+    });
+    expect(probes).toBe(0);
+    expect(seen).toEqual([]);
+    resumeQuotaWaits(root, "museum", { now: until + 1, start });
+    expect(seen).toMatchObject([
+      {
+        model: "gpt-6.3-astra",
+        effort: "high",
+        continues: { from: id, origin: id },
+      },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

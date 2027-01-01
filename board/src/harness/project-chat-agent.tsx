@@ -35,7 +35,13 @@ import {
 } from "../project-repository.ts";
 import { readFileSync } from "node:fs";
 import { acrossSleep, COMPUTER, watchSleep } from "./awake.ts";
-import { activeDeadline, quotaRefused, turnRouter } from "./turn-routing.ts";
+import {
+  activeDeadline,
+  QuotaOut,
+  quotaOutOf,
+  quotaRefused,
+  turnRouter,
+} from "./turn-routing.ts";
 import { comparableModels, turnProfiles } from "./chat-models.ts";
 import { isCustomId } from "./custom-urls.ts";
 import { callCustomUrl } from "./custom-url-call.ts";
@@ -220,6 +226,7 @@ export function projectChatTools(
     repoFolder?: string | null;
     /** Tests: how a turn is started. */ start?: typeof queueProjectChat;
     /** Tests: how an agent's check is compared with its requirement. */ compare?: typeof easierCheck;
+    onReviewWait?: (quota: QuotaOut) => void;
     /** The running turn and the context sent with it, so history searches leave out what it holds. */ turnId?: string;
     context?: string;
     /** Tests: how a workspace is created. */ newWorkspace?: (
@@ -519,6 +526,8 @@ export function projectChatTools(
           isError: !!task.error,
         };
       } catch (error) {
+        const quota = quotaOutOf(error);
+        if (quota) deps.onReviewWait?.(quota);
         return { content: (error as Error).message, isError: true };
       }
     }
@@ -1472,6 +1481,8 @@ if (import.meta.main) {
         options.model || cfg.model,
       );
       const ended = new AbortController();
+      // Let every tool in this step finish and record its result before parking.
+      let reviewWait: QuotaOut | undefined;
       const execute = projectChatTools(
         root,
         ray,
@@ -1482,6 +1493,10 @@ if (import.meta.main) {
           ownerAccess,
           turnId,
           context: opening,
+          onReviewWait: (q) => {
+            if (!reviewWait || q.until < reviewWait.until)
+              reviewWait = new QuotaOut(q, q.slow, q.until, true);
+          },
         },
       );
       // The opening message (context file + new message) stays fixed for the whole turn, so the provider can cache the
@@ -1750,8 +1765,9 @@ if (import.meta.main) {
         const result = await runAgent({
           // This process serves just this turn. Reset the selected profile before each provider call,
           // including after a quota switch. Never change the shared HTTP server's environment.
-          call: (built, given) =>
-            routed(
+          call: (built, given) => {
+            if (reviewWait) throw reviewWait;
+            return routed(
               (profile, want, patient) =>
                 acrossSleep(
                   async () => {
@@ -1800,7 +1816,8 @@ if (import.meta.main) {
                   },
                 ),
               signal,
-            ),
+            );
+          },
           history,
           onNoToolCalls,
           signal,
@@ -1999,6 +2016,7 @@ if (import.meta.main) {
             );
           throw plain ? Error(plain) : error;
         });
+        if (reviewWait) throw reviewWait;
         trace.usage = result.usage;
         trace.reason = result.reason;
         for (const step of result.steps)

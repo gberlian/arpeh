@@ -11220,31 +11220,38 @@ export async function mountWorkspaceLegacy({
             (wait.guessed
               ? ". The next try is " + quotaTime(wait.resetsAt) + "."
               : ". Next reset: " + quotaTime(wait.resetsAt) + ".")}
-          {!wait.slow && !wait.reason
-            ? " The board can switch subscriptions automatically, but changing providers is up to you."
-            : null}
+          {wait.review
+            ? " The board retries the review automatically. Your chat model stays the same."
+            : !wait.slow && !wait.reason
+              ? " The board can switch subscriptions automatically, but changing providers is up to you."
+              : null}
         </p>
         {choose ? (
           <div key="actions" class="quota-wait-actions">
-            <select
-              key="model"
-              aria-label="Model for the waiting messages"
-              data-quota-model=""
-              ref={fill}
-            />
-            <button
-              key="switch"
-              type="button"
-              data-quota-switch=""
-              onClick={(e) =>
-                endQuotaWait(e.currentTarget, "/model", {
-                  model:
-                    e.currentTarget.parentElement.querySelector("select").value,
-                })
-              }
-            >
-              Switch model
-            </button>
+            {!wait.review ? (
+              <>
+                <select
+                  key="model"
+                  aria-label="Model for the waiting messages"
+                  data-quota-model=""
+                  ref={fill}
+                />
+                <button
+                  key="switch"
+                  type="button"
+                  data-quota-switch=""
+                  onClick={(e) =>
+                    endQuotaWait(e.currentTarget, "/model", {
+                      model:
+                        e.currentTarget.parentElement.querySelector("select")
+                          .value,
+                    })
+                  }
+                >
+                  Switch model
+                </button>
+              </>
+            ) : null}
             {mayManage() ? (
               <button
                 key="stop"

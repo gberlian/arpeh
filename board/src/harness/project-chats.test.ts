@@ -55,6 +55,26 @@ test("Continue gives the agent the original request and completed tool results",
   expect(message).not.toContain("Run integration check");
 });
 
+test("a quota-blocked check returns as a proposal, never a command to run blindly", () => {
+  const prompt = continuationMessage("Save my check", [
+    {
+      kind: "start",
+      name: "check_save",
+      id: "save",
+      input: { card: "a", script: "echo proposal" },
+    },
+    {
+      kind: "end",
+      id: "save",
+      failed: true,
+      output:
+        "The check was not saved. The authorized reviewers are out of quota. Try again later.",
+    },
+  ]);
+  expect(prompt).toContain("echo proposal");
+  expect(prompt).toContain("not been superseded");
+});
+
 test("parallel chats branch from the same commit, retain their own edits, and stay in their workspace", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "apetown-parallel-chats-"));
   const workspace = path.join(root, "museum");

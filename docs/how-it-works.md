@@ -53,7 +53,7 @@ A new branch: a person pastes an address or writes what it is for into the box o
 
 A periodic review: the board collects the new messages and prompts of a project's branches → the branch that keeps the review reads them → it reports what the harness can do better.
 
-Each branch has its own model and effort. The board tries authorized subscriptions for that model, including matching custom URLs, without switching between Claude and GPT. If none can answer, it can try a backup model from the same provider. Chat shows what changed and why. A request refused before work starts can be tried once on another model from that provider; refused content is never retried. A queued message can resume as soon as a matching subscription has quota.
+Each branch has its own model and effort. The board tries authorized subscriptions for that model, including matching custom URLs, without switching between Claude and GPT. If none can answer, it can try a backup model from the same provider. Chat shows what changed and why. A request refused before work starts can be tried once on another model from that provider; refused content is never retried. A queued message can resume as soon as a matching subscription has quota. If the independent check reviewer runs out of quota, only the submission waits. The agent resumes from its recorded work at the reset or when subscriptions change.
 
 ![[services/board.md]]
 
