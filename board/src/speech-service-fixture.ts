@@ -31,6 +31,7 @@ function tone(seconds: number) {
 
 /** Hears numbered words: word n is a constant level of n/40 for 0.35 s, words are apart by silence, 0.6 s of silence ends
  * a phrase. A busy computer cuts short gaps into the simulated microphone, so silence under 0.08 s belongs to the word.
+ * A click of one or two frames, as when the agent's voice is cut off, is no sound: the silence around it goes on.
  * A word that lasts too long was sent twice and is heard twice. */
 function listener(rate: number, sealed: () => void, word: (n: number) => void) {
   const frame = Math.round(rate / 100);
@@ -41,6 +42,8 @@ function listener(rate: number, sealed: () => void, word: (n: number) => void) {
     told = 0,
     open = false;
   let levels = new Map<number, number>();
+  /** Loud frames after a silence that may still be a click. */
+  let fresh: number[] = [];
   return (pcm: Uint8Array) => {
     const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
     for (let i = 0; i + 1 < pcm.length; i += 2) {
@@ -49,25 +52,32 @@ function listener(rate: number, sealed: () => void, word: (n: number) => void) {
       const level = Math.round((sum / count / 32768) * 40);
       sum = count = 0;
       if (level === 0) {
-        if (++silent === 60 && open) {
+        silent += fresh.length + 1;
+        fresh = [];
+        if (silent >= 60 && open) {
           open = false;
           sealed();
         }
         continue;
       }
+      fresh.push(level);
+      if (silent && fresh.length < 3) continue;
       if (silent >= 8) {
         levels = new Map();
         length = told = 0;
       } else length += silent;
       silent = 0;
-      length++;
-      const heard = (levels.get(level) ?? 0) + 1;
-      levels.set(level, heard);
-      if ((!told && heard === 15) || (told === 1 && length > 43)) {
-        told++;
-        open = true;
-        word(level);
+      for (const now of fresh) {
+        length++;
+        const heard = (levels.get(now) ?? 0) + 1;
+        levels.set(now, heard);
+        if ((!told && heard === 15) || (told === 1 && length > 43)) {
+          told++;
+          open = true;
+          word(now);
+        }
       }
+      fresh = [];
     }
   };
 }
