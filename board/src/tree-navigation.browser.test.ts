@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { addBoardTask } from "./board-tasks.ts";
+import { createDeliveryProject } from "./delivery-projects.ts";
 import { treeRows } from "./client/board-tree.tsx";
 import { withTeam } from "./shared-chat-fixture.ts";
 
@@ -280,6 +281,85 @@ test("opening Personal agent never flashes an empty frame or Voice before Text",
       showChat();
     }
   });
+}, 60000);
+
+test("a refresh keeps the chosen workspaces folded, even on the current page", async () => {
+  const focus = "eps-cnc/" + crypto.randomUUID();
+  await withTeam(
+    async ({ browser, owner, project, loginAs, ann, bob, origin }) => {
+      const page = await browser.newPage(),
+        demo = "team/" + project,
+        toggle = "[data-tree-toggle=team]",
+        row = (key: string) => `a[data-tree="${key}"]`,
+        folded = async (closed: boolean) => {
+          await page.waitForSelector(toggle);
+          expect(await page.$eval(toggle, (b) => b.ariaExpanded)).toBe(
+            String(!closed),
+          );
+          expect(!!(await page.$(row(demo)))).toBe(!closed);
+        };
+      await page.setViewport({ width: 1280, height: 840 });
+      await page.goto(owner + "/board/p/eps-cnc");
+      await folded(false);
+      await page.click(toggle);
+      await page.reload();
+      await page.waitForSelector(row(focus), { visible: true });
+      await folded(true);
+      if (process.env.SHOT_DIR)
+        await page.screenshot({ path: process.env.SHOT_DIR + "/focused.png" });
+      await page.type(".tree-find", "Demo");
+      await page.waitForSelector(row(demo));
+      await page.keyboard.press("Escape");
+      await folded(true);
+      await page.goto(owner + "/board/projects");
+      await folded(true);
+      await page.click(toggle);
+      await page.reload();
+      await folded(false);
+      await page.goto(owner + "/board/p/team?project=" + project);
+      await page.waitForSelector(row(demo));
+      await page.focus(row("team"));
+      await page.keyboard.press("ArrowLeft");
+      await page.reload();
+      await folded(true);
+      await page.waitForSelector(".tree-row.on " + row("team"));
+      // Opening a direct project link still reveals its destination.
+      await page.goto(
+        owner + "/board/p/team?project=" + project + "&pane=overview",
+      );
+      await folded(false);
+      loginAs(ann);
+      const hers = await browser.newPage();
+      await hers.setViewport({ width: 1280, height: 840 });
+      await hers.goto(origin + "/board/p/team");
+      await hers.waitForSelector(row(demo));
+      await hers.click(toggle);
+      await hers.reload();
+      await hers.waitForSelector(toggle);
+      expect(await hers.$(row(demo))).toBeNull();
+      loginAs(bob);
+      const his = await browser.newPage();
+      await his.goto(origin + "/board/p/team");
+      await his.waitForSelector(row(demo));
+    },
+    {
+      prepare(dir) {
+        const root = dir + "/workspaces";
+        mkdirSync(root + "/eps-cnc/.board", { recursive: true });
+        writeFileSync(root + "/eps-cnc/GOALS.md", "# EPS CNC");
+        for (const file of ["harness.json", "model-catalog.json"])
+          cpSync(
+            root + "/team/.board/" + file,
+            root + "/eps-cnc/.board/" + file,
+          );
+        createDeliveryProject(root, "eps-cnc", {
+          id: focus.split("/")[1],
+          title: "Build",
+        });
+        return {};
+      },
+    },
+  );
 }, 60000);
 
 test("all projects start open, with no status folders even for eleven running branches", () => {

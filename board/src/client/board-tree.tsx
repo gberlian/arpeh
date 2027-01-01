@@ -197,8 +197,10 @@ export function mountTree(options: {
 }) {
   const { host, shell, toggle, place } = options;
   const phone = matchMedia("(max-width:900px)"),
-    // Every visit starts expanded; an explicit fold lasts through in-page navigation.
-    collapsed = new Set<string>(),
+    me = (window as Window & { __arpehMe?: { author?: string } }).__arpehMe,
+    folds = "arpeh-tree-folds:" + (me?.author || "owner"),
+    readFolds = () => new Set(saved(folds).split(" ").filter(Boolean)),
+    collapsed = readFolds(),
     rank = new Map<string, number>();
   let list: TreeWorkspace[] = [],
     find = "",
@@ -232,6 +234,14 @@ export function mountTree(options: {
   }
   function flip(key: string) {
     if (!collapsed.delete(key)) collapsed.add(key);
+    // Save only the workspace the person toggled. Search and navigation
+    // can reveal rows temporarily, and other tabs may have changed others.
+    if (!key.includes("/")) {
+      const keys = readFolds();
+      if (collapsed.has(key)) keys.add(key);
+      else keys.delete(key);
+      save(folds, [...keys].join(" "));
+    }
     paint();
   }
   function rowNode(row: Row) {
@@ -390,11 +400,11 @@ export function mountTree(options: {
     link?.setAttribute("aria-current", "page");
     selected = at;
   }
-  /** Opens the branches of the selected item and brings its row into sight. */
-  function reveal() {
+  /** Navigation reveals its destination. Refresh respects even a folded current workspace. */
+  function reveal(expand = true) {
     const at = place();
     if (!at.ray) return paint();
-    collapsed.delete(at.ray);
+    if (expand) collapsed.delete(at.ray);
     if (at.project) collapsed.delete(at.ray + "/" + at.project);
     paint();
     // Scroll only this list. scrollIntoView can move the whole page or an outer frame.
@@ -487,7 +497,9 @@ export function mountTree(options: {
       }));
       if (waiting) {
         waiting = false;
-        reveal();
+        const navigation = performance.getEntriesByType("navigation")[0] as
+          PerformanceNavigationTiming | undefined;
+        reveal(!!place().project && navigation?.type === "navigate");
       } else paint();
     },
   };
