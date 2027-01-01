@@ -91,7 +91,7 @@ import { taskLane } from "./card-lane.ts";
 import { normalisePlanText, syncPlanCardsIfChanged } from "./plan-cards.ts";
 import { EDIT_LOG, type OwnerEdit } from "./edits-summary.ts";
 import { DeliveryError, hasDeliveryProjects } from "./delivery-projects.ts";
-import { runningTurns } from "./harness/project-chats.ts";
+import { workspaceTurnActivity } from "./harness/project-chats.ts";
 import { listRepositoryFolders } from "./project-repository.ts";
 import { readConfig } from "./harness/provider.ts";
 
@@ -1102,16 +1102,22 @@ export function startCardSync(
   return () => clearInterval(timer);
 }
 
-/** The workspace switcher's light: `turns` is how many agent turns are running right now in the workspace (any project chat). */
-export function withRunningTurns<T extends { ray: string }>(
-  root: string,
-  rows: T[],
-): (T & { turns: number })[] {
-  return rows.map((row) => {
-    let turns = 0;
-    try {
-      turns = runningTurns(root, row.ray).length;
-    } catch {}
-    return { ...row, turns };
-  });
+/** Home: keep file activity for older workspaces and break ties in the original order. */
+export function withRunningTurns<
+  T extends { ray: string; lastActivity: number },
+>(root: string, rows: T[]): (T & { turns: number })[] {
+  return rows
+    .map((row) => {
+      try {
+        const { running, lastActivity } = workspaceTurnActivity(root, row.ray);
+        return {
+          ...row,
+          turns: running.length,
+          lastActivity: Math.max(row.lastActivity, lastActivity),
+        };
+      } catch {
+        return { ...row, turns: 0 };
+      }
+    })
+    .sort((a, b) => b.lastActivity - a.lastActivity);
 }

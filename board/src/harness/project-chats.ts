@@ -4774,10 +4774,21 @@ export const projectChatFolder = directory;
 
 /** Turns running right now in a workspace (a live agent process with no reply yet). */
 export function runningTurns(root: string, ray: string) {
-  return entries(chatRoot(root, ray))
+  return workspaceTurnActivity(root, ray).running;
+}
+
+/** Home already reads the newest turn of each chat for the running light.
+ * Include the last message or reply without a second scan or reading traces. */
+export function workspaceTurnActivity(root: string, ray: string) {
+  let lastActivity = 0;
+  const running = entries(chatRoot(root, ray))
     .filter((id) => CHAT_ID.test(id))
     .flatMap((id) => {
       const last = getTurns(directory(root, ray, id)).at(-1);
+      if (last) {
+        const at = Date.parse(last.endedAt ?? last.at);
+        if (at > lastActivity) lastActivity = at;
+      }
       return last && busy(last) && last.pid
         ? [
             {
@@ -4790,6 +4801,7 @@ export function runningTurns(root: string, ray: string) {
           ]
         : [];
     });
+  return { running, lastActivity };
 }
 
 /** Owner 7 Dec: a board restart killed a running turn (20 tools in, about to reply). When the board starts again it
