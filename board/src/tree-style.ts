@@ -4,6 +4,8 @@ export const TREE_CSS = `
 .board-shell.tree-closed { grid-template-columns:minmax(0,1fr); }
 .board-shell.tree-closed > .board-tree, .tree-veil { display:none; }
 .board-tree { display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--row); border-right:1px solid var(--rule); font-size:max(14px,calc(14px * var(--font-scale))); }
+.board-tree .tree-personal { flex:none; height:auto; margin:10px 10px 0; padding:8px 10px; border:1px solid var(--rule); border-radius:7px; background:var(--row); color:var(--text); font:inherit; font-weight:600; text-align:start; cursor:pointer; }
+.board-tree .tree-personal[aria-pressed=true] { border-color:var(--text); }
 .tree-find { flex:none; margin:10px 10px 6px; min-width:0; padding:7px 10px; font:inherit; color:var(--text); background:var(--ink); border:1px solid var(--rule); border-radius:6px; }
 .tree-list { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:2px 6px 16px; }
 /* Without New workspace below it, the list ends above the arrow button, so no unread count is covered. */

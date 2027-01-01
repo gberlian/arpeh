@@ -96,7 +96,7 @@ body:is(.docked,.docked-full) aside.panel h2 { margin-right:250px; }
 /* A list stays open beside the document picked from it. */
 body.docked #list-window { inset:5vh auto auto calc(var(--dock-page) + 16px); width:calc(var(--dock-left) - var(--dock-page) - 32px); margin:0; }
 #list-window .overview-part + .overview-part { margin-top:26px; }
-.tree-needs { flex:none; display:flex; align-items:center; justify-content:space-between; gap:8px; height:auto; margin:0 8px 6px; padding:8px 10px; border:1px solid var(--rule); border-radius:7px; background:var(--row); color:var(--text); font:inherit; font-weight:600; text-align:start; cursor:pointer; } .tree-needs small { color:var(--busy); } .tree-personal { flex:none; height:auto; margin:10px 10px 0; padding:8px 10px; border:1px solid var(--rule); border-radius:7px; background:var(--row); color:var(--text); font:inherit; font-weight:600; text-align:start; cursor:pointer; } .tree-personal[aria-pressed=true] { border-color:var(--text); }
+.tree-needs { flex:none; display:flex; align-items:center; justify-content:space-between; gap:8px; height:auto; margin:0 8px 6px; padding:8px 10px; border:1px solid var(--rule); border-radius:7px; background:var(--row); color:var(--text); font:inherit; font-weight:600; text-align:start; cursor:pointer; } .tree-needs small { color:var(--busy); }
 /* Beside the chat the contents open from their button, so the text keeps the width. */
 body:is(.beside,.docked) {
 ${NARROW}}

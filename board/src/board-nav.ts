@@ -20,6 +20,8 @@ export function boardNav(
     .board-wide nav.top { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
     .board-wide #pick-btn { order:-2; border:0; font:inherit; font-size:18px; color:var(--text); background:none; cursor:pointer; }
     .board-shell > aside.board-tree { margin:0; padding:0; border-radius:0; border-width:0 1px 0 0; }
+    /* The list has this button above Find; the bar keeps it only where the list is out of sight. */
+    @media (min-width:901px) { .board-shell:not(.tree-closed) [data-nav-personal] { display:none; } }
     .board-tree .tree-list { border:0; }
     .board-tree :is(input,button) { box-sizing:border-box; }
     .board-tree button { margin:0; }

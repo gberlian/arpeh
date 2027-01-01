@@ -125,25 +125,44 @@ test("the personal agent opens over the page, keeps its own words and is another
           readdirSync(chatsOf(folder)).find((name) =>
             /^[a-f0-9-]{36}$/.test(name),
           )!;
-      // Pages without the tree have the button in their bar; it opens the same conversation.
+      // The pages above all workspaces have the button above Find too; it opens the same conversation.
       for (const [from, width] of [
         ["/board/projects", 1440],
         ["/board/stats", 1440],
+        ["/board/sharing", 1440],
         ["/board/projects", 390],
       ] as const) {
         const home = await browser.newPage();
         home.setDefaultTimeout(15000);
         await home.setViewport({ width, height: 900 });
         await home.goto(owner + from);
+        const inBar = () =>
+          home.$eval("[data-nav-personal]", (e) => e.getClientRects().length);
+        await home.waitForSelector("[data-tree-personal]");
+        // Where the list is out of sight, the bar has the button, so it is always one press away.
+        if (width > 900) {
+          expect(await inBar()).toBe(0);
+          await home.click("#pick-btn");
+        }
         await home.waitForSelector("[data-nav-personal]", { visible: true });
+        await home.click("#pick-btn");
+        await home.waitForSelector("[data-tree-personal]", { visible: true });
         await Bun.sleep(500);
+        if (width > 900) expect(await inBar()).toBe(0);
         const bar = await home.evaluate(() => ({
           left: document
-            .querySelector("[data-nav-personal]")!
+            .querySelector("[data-tree-personal]")!
             .getBoundingClientRect().left,
+          aboveFind:
+            document
+              .querySelector("[data-tree-personal]")!
+              .getBoundingClientRect().bottom <=
+            document.querySelector(".tree-find")!.getBoundingClientRect().top,
           wide: document.documentElement.scrollWidth - innerWidth,
         }));
+        expect(bar.left).toBeGreaterThanOrEqual(0);
         expect(bar.left).toBeLessThan(40);
+        expect(bar.aboveFind).toBe(true);
         if (process.env.PERSONAL_SHOT)
           await home.screenshot({
             path: process.env.PERSONAL_SHOT.replace(
@@ -154,7 +173,7 @@ test("the personal agent opens over the page, keeps its own words and is another
         if (from === "/board/projects") expect(bar.wide).toBeLessThanOrEqual(0);
         await Promise.all([
           home.waitForNavigation(),
-          home.click("[data-nav-personal]"),
+          home.click("[data-tree-personal]"),
         ]);
         if (width > 900) await home.waitForSelector("#personal-pane iframe");
         for (let i = 0; width > 900 && i < 100 && !agentFrame(home); i++)
@@ -226,7 +245,10 @@ test("the personal agent opens over the page, keeps its own words and is another
             "-teammate.png",
           ) as `${string}.png`,
         });
-      const herFolder = readdirSync(kept).find((name) => name !== "owner")!,
+      // Hidden folders hold the board's own records, not a person's conversation.
+      const herFolder = readdirSync(kept).find(
+          (name) => name !== "owner" && !name.startsWith("."),
+        )!,
         hersChat = chatOf(herFolder),
         turns = path.join(chatsOf(herFolder), hersChat, "turns"),
         turn = JSON.parse(

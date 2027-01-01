@@ -2,6 +2,7 @@ import { mountTree, placeUrl } from "./board-tree";
 
 // Board-wide tools have no selected workspace. Their first choice opens the
 // workspace client, which then handles subsequent choices in place.
+let some = false;
 const tree = mountTree({
   host: document.getElementById("board-tree")!,
   shell: document.querySelector<HTMLElement>(".board-shell")!,
@@ -11,6 +12,14 @@ const tree = mountTree({
   near: () => {},
   reading: () => false,
   canCreate: () => false,
+  // The same people have it as on a workspace page; it opens beside a workspace, so there has to be one.
+  personal: () =>
+    !some ||
+    (window as Window & { __arpehMe?: { projectId?: string } }).__arpehMe
+      ?.projectId
+      ? null
+      : false,
+  openPersonal: () => location.assign("/board/personal"),
 });
 let tag = "";
 async function refresh() {
@@ -21,7 +30,9 @@ async function refresh() {
       headers: tag ? { "If-None-Match": tag } : {},
     });
     if (!response.ok) return;
-    tree.data((await response.json()).workspaces);
+    const { workspaces } = await response.json();
+    some = workspaces.length > 0;
+    tree.data(workspaces);
     tag = response.headers.get("etag") || "";
   } catch {
     // Keep the current tree on screen through a board restart.
