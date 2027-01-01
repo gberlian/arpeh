@@ -1356,7 +1356,11 @@ A quote in a sent message leads back to the original, which is loaded when it is
 
 ## Showing a reply of another chat
 
-A message can show a reply of another chat, whole or a part, in a frame that folds. A person selects words and presses **In another chat**, presses it beside a whole reply, or puts a message link on a line of its own. An agent writes the link and a few words of the part:
+A message can show a reply of another chat, whole or a part, in a frame that folds. A person selects words and presses **In another chat**, presses it beside a whole reply, or puts a message link on a line of its own. The list offers branches, because people write only in branches and to their personal agent; a draft already in the chosen branch stays:
+
+![[../../board/src/client/reply-pick.ts#pickPlace]]
+
+An agent writes the link and a few words of the part:
 
 ![[../../board/src/reply-embed-ref.ts#replyRef]]
 

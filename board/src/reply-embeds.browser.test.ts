@@ -29,6 +29,28 @@ const frames = (page: Page) =>
     })),
   );
 
+const prepare = (dir: string) => {
+  const hidden = path.join(dir, "workspaces", "hidden"),
+    folder = path.join(hidden, ".board/harness/chats", chat);
+  mkdirSync(path.join(folder, "turns"), { recursive: true });
+  writeFileSync(path.join(hidden, "GOALS.md"), "# hidden");
+  writeFileSync(
+    path.join(folder, "chat.json"),
+    JSON.stringify({ id: chat, workspace: true, title: "hidden" }),
+  );
+  writeFileSync(
+    path.join(folder, "turns", turn + ".json"),
+    JSON.stringify({
+      id: turn,
+      text: "How is the oven?",
+      at: "2026-12-01T10:00:00.000Z",
+      endedAt: "2026-12-01T10:01:00.000Z",
+      answer,
+    }),
+  );
+  return {};
+};
+
 test("replies of another chat stand in a message, from the saved words and only for readers who may open it", async () => {
   await withTeam(
     async ({ dir, project, browser, owner, origin, post, ann, loginAs }) => {
@@ -151,27 +173,125 @@ test("replies of another chat stand in a message, from the saved words and only 
       await shot(hers, "no-access-wide");
     },
     {
-      prepare: (dir) => {
-        const hidden = path.join(dir, "workspaces", "hidden"),
-          folder = path.join(hidden, ".board/harness/chats", chat);
-        mkdirSync(path.join(folder, "turns"), { recursive: true });
-        writeFileSync(path.join(hidden, "GOALS.md"), "# hidden");
-        writeFileSync(
-          path.join(folder, "chat.json"),
-          JSON.stringify({ id: chat, workspace: true, title: "hidden" }),
-        );
-        writeFileSync(
-          path.join(folder, "turns", turn + ".json"),
-          JSON.stringify({
-            id: turn,
-            text: "How is the oven?",
-            at: "2026-12-01T10:00:00.000Z",
-            endedAt: "2026-12-01T10:01:00.000Z",
-            answer,
-          }),
-        );
-        return {};
-      },
+      prepare,
     },
+  );
+}, 180_000);
+
+test("a person puts a reply, or a chosen part of it, into a branch and keeps the draft there", async () => {
+  await withTeam(
+    async ({ dir, project, browser, owner, post, claude }) => {
+      const card = randomUUID(),
+        base = "/projects/" + project;
+      expect(
+        (await post(base + "/tasks", { id: card, text: "Door colours" }))
+          .status,
+      ).toBe(201);
+      const topic = (await (await post(base + "/topics", { card })).json())
+        .id as string;
+      await post("/chats/" + topic + "/model", {
+        model: claude,
+        effort: "high",
+      });
+      const page = await browser.newPage();
+      page.setDefaultTimeout(10000);
+      await page.setViewport({ width: 1440, height: 900 });
+      await page.goto(
+        owner + "/board/p/team?project=" + project + "&card=" + card,
+      );
+      await page.waitForSelector("#chat-text:not(:disabled)", {
+        visible: true,
+      });
+      await page.focus("#chat-text");
+      await page.keyboard.sendCharacter("Keep this draft");
+
+      const reply = "[id='turn-" + turn + "'] .msg[data-quote-part=reply]";
+      const original = async () => {
+        await page.goto(owner + link);
+        await page.waitForSelector(reply, { visible: true });
+        await page.waitForFunction(() =>
+          document.body.textContent!.includes("Demo"),
+        );
+      };
+      const pick = async () => {
+        await page.waitForSelector(".reply-pick-list button", {
+          visible: true,
+        });
+        const offered = await page.$$eval(".reply-pick-list button", (all) =>
+          all.map((button) => button.firstChild!.textContent),
+        );
+        // Only a branch has a message box, so a project or a workspace is not offered.
+        expect(offered).toEqual(["Door colours"]);
+        await shot(page, "picker-wide");
+        await page.click(".reply-pick-list button");
+      };
+      const shown = (count: number) =>
+        page.waitForFunction(
+          (count) =>
+            document.querySelectorAll(
+              "#chat-replies .reply-embed .doc-embed-name b",
+            ).length === count,
+          {},
+          count,
+        );
+
+      await original();
+      await page.$$eval(reply + " p", (all) => {
+        const words = [...all].find((p) =>
+          p.textContent!.includes("lamp"),
+        )!.firstChild!;
+        getSelection()!.setBaseAndExtent(words, 0, words, 12);
+      });
+      await page.waitForSelector("#quote-elsewhere", { visible: true });
+      await page.click("#quote-elsewhere");
+      await pick();
+      await shown(1);
+      expect(new URL(page.url()).searchParams.get("card")).toBe(card);
+      expect((await frames(page)).at(-1)).toMatchObject({
+        open: true,
+        body: "Order a lamp today.",
+      });
+
+      await original();
+      await page.waitForSelector(".reply-elsewhere", { visible: true });
+      await page.click(".reply-elsewhere");
+      await pick();
+      await shown(2);
+      await shot(page, "branch-draft-wide");
+      await page.click("#chat-send");
+      await page.waitForFunction(
+        () =>
+          document.querySelectorAll(
+            "#parallel-log .reply-embed .doc-embed-name b",
+          ).length === 2,
+      );
+      // The answer is saved before the board goes, so nothing is written into a removed folder.
+      await page.waitForFunction(() =>
+        document
+          .querySelector("#parallel-log")!
+          .textContent!.includes("answered by backup"),
+      );
+      const turns = path.join(
+          dir,
+          "workspaces/team/.board/harness/chats",
+          topic,
+          "turns",
+        ),
+        saved = readdirSync(turns)
+          .filter((name) => name.endsWith(".json"))
+          .map(
+            (name) =>
+              JSON.parse(readFileSync(path.join(turns, name), "utf8")).text,
+          )
+          .filter(Boolean);
+      expect(saved).toEqual([
+        [
+          "Keep this draft",
+          "![[" + link + "#L3-L3]]",
+          "![[" + link + "]]",
+        ].join("\n\n"),
+      ]);
+    },
+    { prepare },
   );
 }, 180_000);

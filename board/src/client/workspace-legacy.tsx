@@ -9413,7 +9413,7 @@ export async function mountWorkspaceLegacy({
   }
   /** A conversation with a personal agent stays private, so nothing of it is offered to other chats. */
   const showsElsewhere = () =>
-    !ONE_CHAT && !access && !TASK_BOARD && !personalOpen && !!activeChat;
+    !access && !TASK_BOARD && !personalOpen && !!activeChat;
   const replyHref = (turn) =>
     "/board/p/" +
     RAY +
@@ -9422,14 +9422,12 @@ export async function mountWorkspaceLegacy({
     turn;
   /** Puts replies of this chat, or parts of them, into the message box of the chat the person picks. */
   async function quoteElsewhere(lines) {
-    const next = await pickPlace(treeList, place());
+    const next = await pickPlace(treeList, place(), ONE_CHAT);
     if (!next || !lines.length) return;
     openPlace(next);
     await loadParallelChats();
     await loadDeliveryBoard();
-    const now = place();
-    if (personalOpen || now.ray !== next.ray || now.project !== next.project)
-      return;
+    if (personalOpen || !samePlace(place(), next)) return;
     const gap = String.fromCharCode(10, 10);
     chatBox.value =
       [chatBox.value.trimEnd(), ...lines].filter(Boolean).join(gap) + gap;

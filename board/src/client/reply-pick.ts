@@ -7,6 +7,8 @@ const MOST = 40;
 export function pickPlace(
   list: TreeWorkspace[],
   here: Place,
+  /** Where people write only in branches, a project or a workspace has no message box to put the reply in. */
+  branchesOnly = false,
 ): Promise<Place | null> {
   const rows = list.flatMap((workspace) => [
     {
@@ -34,7 +36,9 @@ export function pickPlace(
   dialog.className = "reply-pick";
   title.textContent = "Show it in which chat?";
   find.type = "search";
-  find.placeholder = "Find a project or requirement";
+  find.placeholder = branchesOnly
+    ? "Find a requirement"
+    : "Find a project or requirement";
   find.setAttribute("aria-label", find.placeholder);
   items.className = "reply-pick-list";
   dialog.append(title, find, items);
@@ -43,7 +47,7 @@ export function pickPlace(
     const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
     const hits = rows.filter(
       ({ name, where, to }) =>
-        (words.length || !to.card) &&
+        (branchesOnly ? !!to.card : words.length || !to.card) &&
         !(
           to.ray === here.ray &&
           to.project === here.project &&
@@ -53,8 +57,9 @@ export function pickPlace(
           (name + " " + where).toLowerCase().includes(word),
         ),
     );
+    const most = words.length || branchesOnly ? MOST : hits.length;
     items.replaceChildren(
-      ...hits.slice(0, words.length ? MOST : hits.length).map((row) => {
+      ...hits.slice(0, most).map((row) => {
         const button = document.createElement("button"),
           where = document.createElement("small");
         button.type = "button";
