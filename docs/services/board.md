@@ -16,6 +16,10 @@ On Home, a new chat message or reply moves its workspace up the recent list, jus
 
 ![[../../board/src/projects-api.ts#withRunningTurns]]
 
+Recent workspaces shows “now” for the first minute, then the nearest minute up to an hour.
+
+![[../../board/src/client/page-shared.js#ago]]
+
 ## The tree and the pane
 
 Workspaces start expanded. The sidebar remembers which workspaces you collapse or reopen in this browser, even after a refresh. **Find** can show matching projects without changing that choice. Under each project it shows every branch except archived ones, including branches with no messages. No status groups, document folders, message lists or other chats appear there. A light means work is in progress; a number counts new replies. Reading a reply clears its badge, not the branch. Returning to the same branch opens its chat again. A click opens that item without loading the page again, in another workspace too: its page fills the room beside the tree, and the person's own agent stays in the bottom right corner. A document opens beside the workspace's page. People write to their own agent and in the chat of a branch; the other pages are for reading, quoting and pressing buttons. The edge of a branch's chat can be dragged, and the browser remembers the width. Up to 900 pixels wide the personal agent opens in place of the page. On a phone the same round button opens it, ☰ opens the tree as a drawer, and the arrow at its foot opens the personal settings.
