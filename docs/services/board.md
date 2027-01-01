@@ -1870,7 +1870,7 @@ The page sends the microphone to the board in numbered pieces. A piece the board
 
 ![[../../board/src/dictation-routes.ts#handleDictation]]
 
-The board passes the audio to Fish Audio through the voice-jsx-ai package. A recording of up to 5 minutes is read once more as a whole when it ends.
+The board passes the audio to Fish Audio through the voice-jsx-ai package. A recording of up to 5 minutes is read once more as a whole when it ends. In a spoken conversation the live words are used instead, and the board waits up to 3 seconds for the last of them only while a phrase is unfinished or sound followed the last finished one.
 
 ![[../../board/src/dictation-routes.ts#finish]]
 

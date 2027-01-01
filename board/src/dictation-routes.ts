@@ -39,6 +39,8 @@ type Recording = {
   audio: Uint8Array[] | null;
   sealed: string[];
   sealedAt: number;
+  /** Bytes up to the last sound that was not silence. */
+  soundAt: number;
   draft: string;
   off: boolean;
   ear?: EarSession;
@@ -112,6 +114,22 @@ function wav(audio: Uint8Array[], rate: number) {
   return new Blob([head, ...audio] as BlobPart[], { type: "audio/wav" });
 }
 
+/** Root mean square above which a fiftieth of a second is not silence. */
+const SILENT = 0.005;
+/** Bytes up to the end of the last sound in this piece; 0 when all of it is silent. */
+function lastSound(pcm: Uint8Array, rate: number) {
+  const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength),
+    step = Math.round(rate / 50) * 2;
+  for (let end = pcm.length; end > 0; end -= step) {
+    const from = Math.max(0, end - step);
+    let sum = 0;
+    for (let i = from; i < end; i += 2)
+      sum += (view.getInt16(i, true) / 32768) ** 2;
+    if (Math.sqrt(sum / ((end - from) / 2)) > SILENT) return end;
+  }
+  return 0;
+}
+
 function close(id: string) {
   const r = recordings.get(id);
   if (!r) return;
@@ -129,6 +147,7 @@ function begin(id: string, person: string, rate: number, own: Speech) {
     audio: [],
     sealed: [],
     sealedAt: 0,
+    soundAt: 0,
     draft: "",
     off: false,
   };
@@ -153,6 +172,8 @@ async function finish(r: Recording, own: Speech, quick = false) {
   if (!r.size) return "";
   const ended = Date.now(),
     phrases = r.sealed.length,
+    // Nothing is on its way when the last phrase is sealed and only silence followed it.
+    unfinished = !!r.draft || r.soundAt > r.sealedAt,
     pause = new Uint8Array(Math.round(r.rate / 10) * 2);
   // A pause makes live recognition seal the last phrase.
   for (let i = 0; i < 25; i++) r.ear?.audio(pause);
@@ -170,6 +191,7 @@ async function finish(r: Recording, own: Speech, quick = false) {
       }).catch(() => "")
     : "";
   while (
+    unfinished &&
     !read &&
     !r.off &&
     r.sealed.length === phrases &&
@@ -237,6 +259,8 @@ export async function handleDictation(
     // A piece sent again after a lost answer is not heard twice.
     audio = audio.subarray(Math.min(audio.length, r.size - at));
     if (audio.length) {
+      const sound = lastSound(audio, r.rate);
+      if (sound) r.soundAt = r.size + sound;
       r.size += audio.length;
       if (r.size > CORRECTED * r.rate * 2) r.audio = null;
       r.audio?.push(audio);
