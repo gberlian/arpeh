@@ -1650,6 +1650,14 @@ An answer to such a question that opened no outside source goes back once:
 
 ![[../../board/src/harness/depth-review.ts#outsideReview]]
 
+A source counts as opened only when the search or page read ran and returned something:
+
+![[../../board/src/harness/depth-review.ts#openedSource]]
+
+![[../../board/src/harness/depth-review.ts#commandsRun]]
+
+![[../../board/src/harness/depth-review.ts#gaveSomething]]
+
 A researched reply that gives the agent's own view, or a number or advice without a link, goes back once too:
 
 ![[../../board/src/harness/depth-review.ts#opinionReview]]

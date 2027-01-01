@@ -48,16 +48,76 @@ export function depthReview(text: string, maxSteps: number) {
   };
 }
 
-type Ran = { kind: string; name?: string; input?: unknown };
+type Ran = {
+  kind: string;
+  id?: string;
+  name?: string;
+  input?: unknown;
+  output?: string;
+  failed?: boolean;
+};
 type Review = (
   draft: { text: string },
   context: { step: number },
 ) => string | undefined;
 /** The research tool: a search or a page read with it. */
-const RESEARCHED = /search[.]ts [^|;&<>]/;
-/** A search, or a page outside our own machines. */
+const RESEARCHED = /(?<![\w-])search[.]ts(?: \S|["']?$)/;
+/** A page outside our own machines. */
 const OUTSIDE =
-  /search[.]ts [^|;&<>]|https?:[/][/](?!localhost|127[.]|0[.]0[.]0[.]0|[a-z0-9.-]*arpeh[.]xyz|api[.]github[.]com)/i;
+  /https?:[/][/](?!localhost|127[.]|0[.]0[.]0[.]0|[a-z0-9.-]*arpeh[.]xyz|api[.]github[.]com)/i;
+/** Commands that only look through local files. */
+const LOCAL =
+  /^(?:#|(?:grep|rg|sed|awk|cat|ls|head|tail|test|wc|find|git (?:add|commit|diff|grep|log))\s)/;
+
+/** The commands a step really ran, without words it only printed or text it only wrote to a file. */
+function commandsRun(event: Ran): string[] {
+  if (event.kind !== "start" || !/^(?:run|interactive)$/.test(event.name ?? ""))
+    return [];
+  const command = (event.input as { command?: unknown } | null)?.command;
+  if (typeof command !== "string") return [];
+  return command
+    .replace(
+      /(?:cat|tee)[^\n]*<<-?\s*["']?(\w+)["']?[^\n]*\n[\s\S]*?\n\1(?=\n|$)/g,
+      "",
+    )
+    .replace(
+      /(?<![\w-])(?:echo|printf)\s+(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^;|&\n"'])+/g,
+      (said) => (said.includes("$(") ? said : ""),
+    )
+    .split(/[;|&\n]+/)
+    .map((part) =>
+      part.trim().replace(/^(?:(?:do|then|else|time|[{(!])\s+)+/, ""),
+    )
+    .filter((part) => part && !LOCAL.test(part));
+}
+
+/** Whether a finished step brought something back: a page that could not be read is no source. */
+function gaveSomething(end: Ran | undefined) {
+  const output = end?.output ?? "";
+  if (/^== https?:\S+\s+(?!Not read:)\S/m.test(output)) return true;
+  return (
+    !!end &&
+    !end.failed &&
+    output
+      .replace(/^exit \d+ .*$/m, "")
+      .replace(/^== \S+\s+Not read:.*$/gm, "")
+      .replace(/^(?:curl: \(\d+\)|\S+: line \d+:).*$/gm, "")
+      .trim() !== ""
+  );
+}
+
+/** Whether a turn really opened an outside source: a search or a page read that ran and returned something. */
+export const openedSource = (ran: Ran[]) =>
+  ran.some(
+    (event) =>
+      commandsRun(event).some(
+        (command) => RESEARCHED.test(command) || OUTSIDE.test(command),
+      ) &&
+      gaveSomething(
+        ran.find((end) => end.kind === "end" && end.id === event.id),
+      ),
+  );
+
 /** Looking back or opening a guide is no evidence for an answer. */
 const LOOKS_BACK = new Set(
   "message_search history_sql turn_read turn_review skill_read checkpoint context_fold".split(
@@ -128,9 +188,9 @@ export function outsideReview(
   let reviewed = false;
   return (_draft, { step }) => {
     if (reviewed || step + 2 >= maxSteps) return;
-    const calls = ran().filter((event) => event.kind === "start");
-    if (calls.some((call) => OUTSIDE.test(JSON.stringify(call.input ?? ""))))
-      return;
+    const events = ran();
+    if (openedSource(events)) return;
+    const calls = events.filter((event) => event.kind === "start");
     const measured = calls.some((call) => !LOOKS_BACK.has(call.name ?? ""));
     const due = question.ours
       ? question.everyday && !measured
@@ -172,10 +232,8 @@ export const unsourced = (reply: string) =>
 
 /** Whether a turn used the research tool. */
 export const researched = (ran: Ran[]) =>
-  ran.some(
-    (event) =>
-      event.kind === "start" &&
-      RESEARCHED.test(JSON.stringify(event.input ?? "")),
+  ran.some((event) =>
+    commandsRun(event).some((command) => RESEARCHED.test(command)),
   );
 
 /** Owner 1 Jan: researched replies still opened with yes or no, gave the agent's own pick, or stated numbers and advice

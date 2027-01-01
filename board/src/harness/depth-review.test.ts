@@ -33,8 +33,21 @@ const call = (name: string, input: unknown = {}) => ({
   name,
   input,
 });
+/** Each call with its end, as the board records a finished step. */
+const finished = (
+  ran: { kind: string; name: string; input: unknown }[],
+  output = "exit 0 · 1.0 s\nWhat it found",
+  failed = false,
+) =>
+  ran.flatMap((start, i) => [
+    { ...start, id: String(i) },
+    { kind: "end", id: String(i), output, failed },
+  ]);
 const asked = (text: string, ...ran: ReturnType<typeof call>[]) =>
-  !!outsideReview(text, 100, () => ran)?.({ text: "A draft" }, { step: 1 });
+  !!outsideReview(text, 100, () => finished(ran))?.(
+    { text: "A draft" },
+    { step: 1 },
+  );
 
 test("an outside question answered without an outside source goes back once", () => {
   const nails = "is it good idea to use flexible nails over my body entire day";
@@ -178,7 +191,7 @@ import { opinionReview } from "./depth-review.ts";
 
 const searched = call("run", { command: "bun /x/research/search.ts belts" });
 const back = (reply: string, ...ran: ReturnType<typeof call>[]) =>
-  !!opinionReview(100, () => ran)({ text: reply }, { step: 3 });
+  !!opinionReview(100, () => finished(ran))({ text: reply }, { step: 3 });
 const link = "[a maker](https://example.org/a)";
 
 test("a researched reply in the agent's own voice goes back once", () => {
@@ -189,7 +202,7 @@ test("a researched reply in the agent's own voice goes back once", () => {
     `Я бы выбрал этот. ${link}`,
   ])
     expect(back(reply, searched)).toBe(true);
-  const review = opinionReview(100, () => [searched]);
+  const review = opinionReview(100, () => finished([searched]));
   expect(review({ text: `No, ${link}` }, { step: 3 })).toContain("own view");
   expect(review({ text: `No, ${link}` }, { step: 4 })).toBeUndefined();
 });
@@ -212,7 +225,7 @@ test("numbers and advice without a link go back once, with the sentence named", 
       `Take 3 to 5 g a day. ${link} found vitamin B12 unchanged. Doctors should be asked.\n- ${link} saw a 2% rise.\n1. A list item without figures\nShould I build it?`,
     ),
   ).toEqual(["Take 3 to 5 g a day.", "Doctors should be asked."]);
-  const review = opinionReview(100, () => [searched]);
+  const review = opinionReview(100, () => finished([searched]));
   expect(
     review({ text: `Wait 6 hours. ${link} agrees.` }, { step: 3 }),
   ).toContain('"Wait 6 hours."');
@@ -236,4 +249,50 @@ test("a question behind casual opening words is still a question", () => {
   expect(
     asked("so why does our board restart after each release", readFile),
   ).toBe(false);
+});
+
+import { openedSource, researched } from "./depth-review.ts";
+
+test("only a search or page read that ran and returned something is an opened source", () => {
+  const ran = (command: string, output?: string, failed?: boolean) =>
+    finished([call("run", { command })], output, failed);
+  const read = "bun /x/research/search.ts --read https://example.org/a";
+  for (const command of [
+    read,
+    "cd /x && bun research/search.ts 'belts; racks' | head -20",
+    "for u in https://example.org/a https://example.org/b; do curl -s $u; done",
+    'echo "$(curl -s https://example.org/a)"',
+  ])
+    expect([command, openedSource(ran(command))]).toEqual([command, true]);
+  for (const command of [
+    "echo bun search.ts creatine",
+    "echo 'first; bun search.ts creatine'",
+    "cat > notes.md <<'EOF'\nSee https://example.org/a\nEOF",
+    "grep -rn https://example.org/a docs",
+    "cat src/harness/history-search.ts src/a.ts",
+  ])
+    expect([command, openedSource(ran(command))]).toEqual([command, false]);
+  const unread = "== https://example.org/a\nNot read: Unable to connect.";
+  expect(openedSource(ran(read, "exit 1 \u00B7 0.2 s\n" + unread, true))).toBe(
+    false,
+  );
+  expect(openedSource(ran(read, "exit 0 \u00B7 0.2 s\n" + unread))).toBe(false);
+  expect(openedSource(ran(read, "exit 0 \u00B7 0.2 s"))).toBe(false);
+  expect(
+    openedSource(
+      ran(
+        read,
+        "exit 1 \u00B7 2 s\n" + unread + "\n== https://example.org/b\nText",
+        true,
+      ),
+    ),
+  ).toBe(true);
+  expect(openedSource([{ ...call("run", { command: read }), id: "0" }])).toBe(
+    false,
+  );
+  expect(openedSource(finished([call("check_save", { script: read })]))).toBe(
+    false,
+  );
+  expect(researched(ran(read, unread, true))).toBe(true);
+  expect(researched(ran("echo bun search.ts creatine"))).toBe(false);
 });
