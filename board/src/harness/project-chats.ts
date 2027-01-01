@@ -51,6 +51,7 @@ import {
   lengthReview,
   outsideReview,
   opinionReview,
+  researched,
   reviews,
 } from "./depth-review.ts";
 import { isPersonal, passFollowUp } from "./personal-agent.ts";
@@ -271,6 +272,8 @@ type Turn = RouteState & {
   /** The person who wrote it, when not the owner. */ by?: string;
   ownerAccess?: true;
   /** Sent from the workspace view's own chat. */ via?: "workspace";
+  /** It used the research tool, and its reply was checked for opinions and missing sources before it was sent. */
+  researched?: true;
 };
 export type ChatTrace = Pick<TurnRecord, "provider" | "auth" | "model"> & {
   ms?: number;
@@ -2566,6 +2569,7 @@ export async function projectChatView(
         asleep,
         ultraAsMax,
         waitUntil,
+        researched,
       }) => {
         const last = id === turns.at(-1)?.id,
           live = last && busy(turns.at(-1));
@@ -2593,6 +2597,7 @@ export async function projectChatView(
           asleep,
           ultraAsMax,
           waitUntil,
+          researched,
           error: error
             ? turnErrorSummary(pauseText(error, switched?.from.model ?? model))
             : undefined,
@@ -4459,7 +4464,14 @@ export async function runProjectChatTurn(
     } catch (error) {
       console.error("Could not settle the replies shown in an answer:", error);
     }
-    turn = { ...turn, answer, endedAt: new Date().toISOString() };
+    turn = {
+      ...turn,
+      answer,
+      endedAt: new Date().toISOString(),
+      ...(!isPersonal(root) && researched(readEvents(dir, turnId))
+        ? { researched: true as const }
+        : {}),
+    };
   } catch (error) {
     clearInterval(stopTimer);
     if (stop.signal.aborted)

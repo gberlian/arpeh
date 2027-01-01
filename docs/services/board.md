@@ -1650,6 +1650,16 @@ An answer to such a question that opened no outside source goes back once:
 
 ![[../../board/src/harness/depth-review.ts#outsideReview]]
 
+A researched reply that gives the agent's own view, or a number or advice without a link, goes back once too:
+
+![[../../board/src/harness/depth-review.ts#opinionReview]]
+
+What counts as an own view and as a sentence without a source:
+
+![[../../board/src/harness/depth-review.ts#ownView]]
+
+![[../../board/src/harness/depth-review.ts#unsourced]]
+
 What counts as such a question, by whole words:
 
 ![[../../board/src/harness/depth-review.ts#outsideQuestion]]

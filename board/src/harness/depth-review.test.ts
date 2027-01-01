@@ -225,3 +225,15 @@ test("a turn that only opened our own public page is not reviewed for opinion", 
   const curl = call("run", { command: "curl -s https://velenie.ai/status" });
   expect(back(`Yes, it answers: ${link}`, curl)).toBe(false);
 });
+
+test("a question behind casual opening words is still a question", () => {
+  const belts = "so whats the alternative to belts";
+  expect(asked(belts)).toBe(true);
+  expect(asked(belts, readFile)).toBe(true);
+  expect(asked(belts, searched)).toBe(false);
+  expect(asked("Ну а стоит ли пить магний каждый день")).toBe(true);
+  expect(asked("okay so is it live")).toBe(false);
+  expect(
+    asked("so why does our board restart after each release", readFile),
+  ).toBe(false);
+});

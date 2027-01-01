@@ -83,12 +83,17 @@ const EVERYDAY =
   / (?:health[a-z]*|body|skin|pains?|painful|sleep[a-z]*|vitamins?|supplements?|creatine|caffeine|coffee|alcohol|magnesium|melatonin|protein|diets?|fasting|food|eat|eating|drink|drinking|exercises?|workouts?|medic[a-z]*|drugs?|dose|dosage|doctors?|dentists?|pregnan[a-z]*|symptoms?|disease|visas?|tax|taxes|rent|rental|insurance|travel|flights?|hotels?|restaurants?|здоров[а-я]*|тел[оауе]|кож[а-я]*|бол[ьи]|бол[ия]т|болезн[а-я]*|спать|сон|сна|витамин[а-я]*|магни[а-я]*|креатин[а-я]*|кофе|алкогол[а-я]*|диет[а-я]*|голода[а-я]*|трениров[а-я]*|врач[а-я]*|лекарств[а-я]*|виз[аыу]|налог[а-я]*|аренд[а-я]*|страхов[а-я]*|отел[а-я]*|ресторан[а-я]*) /;
 /** Asks for a judgement or a price, which a local file seldom settles. */
 const ADVICE =
-  / (?:should i|good idea|worth|better|best|safe|unsafe|harmful|dangerous|addictive|effective|legal|illegal|recommend|buy|buying|prices?|costs?|cheap|cheaper|expensive|side effects|ok to|okay to|normal to|стоит ли|можно ли|лучше|полезно|вредно|опасно|безопасно|сколько стоит|купить|посоветуй) /;
+  / (?:should i|good idea|worth|better|best|safe|unsafe|harmful|dangerous|addictive|effective|legal|illegal|recommend|alternatives?|buy|buying|prices?|costs?|cheap|cheaper|expensive|side effects|ok to|okay to|normal to|стоит ли|можно ли|лучше|полезно|вредно|опасно|безопасно|сколько стоит|купить|посоветуй) /;
+
+/** Words that open a casual message before its question, as in: so whats the alternative to belts. */
+const OPENING =
+  /^(?:\s*(?:so|ok|okay|and|but|well|hey|hi|then|also|wtf|btw|ну|а|и|так|окей|ок|слушай)(?![a-zа-яё])[\s,.!:-]*)+/i;
 
 function outsideQuestion(text: string) {
   let plain = text.trim();
   while (plain.startsWith("[") && plain.includes("]"))
     plain = plain.slice(plain.indexOf("]") + 1).trim();
+  plain = plain.replace(OPENING, "");
   const said = plain
     .toLowerCase()
     .split(/[^a-zа-яё0-9]+/)
@@ -165,6 +170,14 @@ export const unsourced = (reply: string) =>
         (/(?<![\p{L}\d])\d/u.test(unit) || ADVISING.test(unit)),
     );
 
+/** Whether a turn used the research tool. */
+export const researched = (ran: Ran[]) =>
+  ran.some(
+    (event) =>
+      event.kind === "start" &&
+      RESEARCHED.test(JSON.stringify(event.input ?? "")),
+  );
+
 /** Owner 1 Jan: researched replies still opened with yes or no, gave the agent's own pick, or stated numbers and advice
  * without a source. Such a draft of a turn that used the research tool goes back once, with the sentences named. */
 export function opinionReview(maxSteps: number, ran: () => Ran[]): Review {
@@ -172,14 +185,7 @@ export function opinionReview(maxSteps: number, ran: () => Ran[]): Review {
   return (draft, { step }) => {
     if (reviewed || step + 2 >= maxSteps || !OUTSIDE_LINK.test(draft.text))
       return;
-    if (
-      !ran().some(
-        (event) =>
-          event.kind === "start" &&
-          RESEARCHED.test(JSON.stringify(event.input ?? "")),
-      )
-    )
-      return;
+    if (!researched(ran())) return;
     const view = ownView(draft.text);
     // A report on our own work links our board; its numbers were measured, not read.
     const bare = /\]\([/](?:board|api)[/]/.test(draft.text)
