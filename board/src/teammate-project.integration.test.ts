@@ -786,6 +786,29 @@ globalThis.fetch=async (url, options)=>{
               (els) => els.length,
             ),
           ).toBeGreaterThan(0);
+          // A refused model change says why and leaves the menus usable, without the owner's Subscriptions window.
+          await tab.evaluate(() => {
+            const real = window.fetch;
+            window.fetch = (async (url: string, init?: RequestInit) => {
+              if (init?.method !== "POST" || !String(url).endsWith("/model"))
+                return real(url, init);
+              window.fetch = real;
+              return Response.json(
+                { error: "Choose an available model." },
+                { status: 400 },
+              );
+            }) as typeof fetch;
+            document
+              .querySelector("#parallel-model")!
+              .dispatchEvent(new Event("change", { bubbles: true }));
+          });
+          await tab.waitForFunction(
+            () =>
+              document.querySelector("#chat-status")?.textContent ===
+              "Choose an available model.",
+          );
+          await tab.waitForSelector("#parallel-model:not(:disabled)");
+          expect(failures).toEqual([]);
           const ownerActions =
             "#open-workspace-settings,#workspace-location,.task-add,[data-new-delivery],.card-menu,#project-connect,[data-open-list=code],[data-open-list=services],[data-open-list=skills],#reset-project-chat,#result-edit-tab,.gear";
           // Both the chat and Overview are in sight at once on desktop.

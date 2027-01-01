@@ -1283,6 +1283,10 @@ A login limited to one project has no personal agent. It keeps the chat and the 
 
 ![[../../board/src/client/workspace-legacy.tsx#chatAudience]]
 
+Teammates limited to the same project share one conversation. While a reply is being written, **Send** is off for all of them and the board refuses a second message:
+
+![[../../board/src/scoped-project.tsx#room]]
+
 ### Earlier messages and branch replies
 
 Branch chats are on by default. For a board-wide rollback only, start the board with `ARPEH_BRANCH_CHATS=0` and reload the page. This restores the workspace and project composers on their original histories without copying any messages. It does not let a personal agent forward new work there. Remove the setting or use `1` to return to branch chats.
