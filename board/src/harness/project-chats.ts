@@ -631,7 +631,7 @@ function save(file: string, data: unknown) {
 }
 /** Below this a reply cannot save its work: on 27 Dec a full disk ended three replies without an answer. */
 const DISK_FLOOR = 200 * 1024 * 1024;
-const disk = { checked: 0, full: false, seen: 0 };
+export const disk = { checked: 0, full: false, seen: 0 };
 /** Whether the disk that holds the chats is full; asked at most every 5 s. */
 export function diskFull(dir: string, now = Date.now()) {
   if (now - disk.checked < 5000) return disk.full;
@@ -2230,6 +2230,7 @@ export function projectChatRevision(
     headFromFiles(checkoutPath(root, ray, id)) ??
       "t" + Math.floor(Date.now() / 15_000),
     restartHold(root) ? "held" : "",
+    diskFull(dir) ? "disk" : "",
     stampOf(path.join(dir, "merge.json")),
     // Waiting for another topic to finish changes nothing in this chat's own folder.
     entries(queuedDir(dir)).length && topicsFull(root, ray, chat) ? "full" : "",
@@ -2522,6 +2523,7 @@ export async function projectChatView(
     waiting: waitingMessages(queue),
     quotaWait: quotaWaitOf(queue),
     restartWait: !!restartHold(root),
+    diskWait: diskFull(dir) || undefined,
     topicWait:
       (queue.length > 0 &&
         !busy(turns.at(-1)) &&
@@ -3231,8 +3233,25 @@ export function queueProjectChat(
   const parked =
     !turns.some(busy) &&
     queueState(root, ray, id).some((row) => row.mark?.model === cfg.model);
+  // Owner 27 Dec: while the disk is full nothing is started or lost.
+  const noSpace = diskFull(dir);
+  // What the board takes from the queue or continues itself was checked before it came here.
+  if (
+    noSpace &&
+    (resume || !input.queue) &&
+    !input.place &&
+    input.source !== "restart"
+  )
+    throw new ChatError(
+      "This computer's disk is full. Free some space, then " +
+        (resume ? "continue." : "send it again."),
+      409,
+    );
   const held =
-    !!restartHold(root) && input.queue === true && !resume && !input.source;
+    (!!restartHold(root) || noSpace) &&
+    input.queue === true &&
+    !resume &&
+    !input.source;
   const full =
     input.queue === true &&
     !resume &&
@@ -4036,6 +4055,7 @@ export function startQueuedTurn(
     if (!files.length) return false;
     if (
       restartHold(root) ||
+      diskFull(dir) ||
       topicsFull(root, ray, getProjectChat(root, ray, id)) ||
       boardFull(root, open[0]?.item)
     ) {
@@ -4190,14 +4210,14 @@ function stepAside(dir: string, turn: Turn) {
   save(heldFile(dir), { ...names, [turn.id]: name });
   rmSync(turnFile(dir, turn.id), { force: true });
 }
-/** Starts what a pending restart or a full board held back (at the board's start, then every minute): urgent messages
+/** Starts what a pending restart, a full disk or a full board held back (at the board's start, then every minute): urgent messages
  * first, then the one that has waited longest, whichever workspace it is in. */
 export function resumeHeldEverywhere(
   places: (readonly [root: string, ray: string])[],
   start = queueProjectChat,
 ) {
   const held = places.flatMap(([root, ray]) => {
-    if (restartHold(root)) return [];
+    if (restartHold(root) || diskFull(path.join(root, ray))) return [];
     try {
       return entries(chatRoot(root, ray))
         .filter(
@@ -5006,6 +5026,8 @@ export function resumeInterruptedTurns(
     )
       continue;
     if (now - Date.parse(raw.at) > maxAgeMs) continue;
+    // No room to go on yet: the board looks again every 20 s.
+    if (full) continue;
     const why =
       disk.seen >= Date.parse(raw.at)
         ? "this computer's disk was full"
@@ -5013,14 +5035,13 @@ export function resumeInterruptedTurns(
           ? "memory ran out on the board's computer"
           : "its program ended unexpectedly";
     if (died) {
-      // It may have replied a moment ago, be stopped by the owner, or have no room to go on yet.
+      // It may have replied a moment ago or be stopped by the owner.
       const last = storedTurn(turnFile(dir, raw.id));
       if (
         !last ||
         last.answer !== undefined ||
         last.error ||
         existsSync(stopFile(dir, raw.id)) ||
-        full ||
         restartHold(root)
       )
         continue;

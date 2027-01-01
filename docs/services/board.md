@@ -1358,9 +1358,13 @@ On Linux the system counts the programs it ended for memory. When Claude was kil
 ![[../../board/src/harness/claude-code.ts#MemoryOut]]
 ![[../../board/src/harness/project-chats.ts#killedLately]]
 
-The same function continues a reply whose program ended while the board kept running. Nothing is started while the disk is full:
+The same function continues a reply whose program ended while the board kept running. Nothing is started while the disk is full. A message sent then is saved, says in the chat why it waits, and starts within a minute of there being room:
 
 ![[../../board/src/harness/project-chats.ts#diskFull]]
+
+A picture that was deleted after the agent viewed it does not stop the turn. The model is told that it is gone:
+
+![[../../board/src/harness/chatgpt-responses.ts#imageParts]]
 
 The chat picker groups Claude and GPT and offers the newest revision of each family that any signed-in subscription this workspace may use lists, also when its quota is used up. A sign-in check that does not answer keeps its last result. **Refresh models** rebuilds the list. An older selection stays visible in its chat; refreshing never rewrites a chat, a thinking level or a past turn. Choosing a model changes this chat only; a model sent with an agent request applies only to that request. Queued requests with overrides or different authors stay separate.
 

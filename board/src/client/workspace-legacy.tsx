@@ -11061,11 +11061,13 @@ export async function mountWorkspaceLegacy({
             <div key="msg" class="msg" ref={rawHtml(html)} />
           )}
         </div>
-        {item.quota || data?.restartWait ? (
+        {item.quota || data?.restartWait || data?.diskWait ? (
           <p key="note" class="turn-waiting mute">
             {item.quota
               ? "Waiting for quota"
-              : "The board is updating. Your message is saved and will start by itself."}
+              : data.restartWait
+                ? "The board is updating. Your message is saved and will start by itself."
+                : "This computer's disk is full. Your message is saved and will start by itself once there is room."}
           </p>
         ) : null}
       </div>

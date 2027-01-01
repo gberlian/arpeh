@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { runAgent } from "jsx-ai";
 import { jsx } from "jsx-ai/jsx-runtime";
-import { createChatGPTPlanCall } from "./chatgpt-responses.ts";
+import { chatGPTRequest, createChatGPTPlanCall } from "./chatgpt-responses.ts";
 import type { ModelProgress } from "./claude-code.ts";
 import { scheduleTools } from "./project-chat-agent.tsx";
 import { projectChatRequest } from "./project-chat-prompt.ts";
@@ -485,4 +485,41 @@ test("while ChatGPT answers, the text and tool requests it streams raise the cou
     { thinkingTokens: 2, chars: 16, text: "Both files read." },
     { thinkingTokens: 2, chars: 18, text: "Both files read." },
   ]);
+});
+
+test("a picture deleted after it was viewed is named as deleted, and the turn goes on", () => {
+  const name = "deleted-" + crypto.randomUUID() + ".png";
+  const { body } = chatGPTRequest(
+    request([
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [{ id: "call-a", name: "run", args: { file: "a" } }],
+      },
+      {
+        role: "tool",
+        toolCallId: "call-a",
+        toolName: "run",
+        content: "image attached",
+        attachments: [
+          { type: "image", path: "/tmp/" + name, mimeType: "image/png" },
+        ],
+      },
+    ]),
+    "gpt-plan-test",
+  );
+  expect((body.input as any[]).at(-1)).toEqual({
+    type: "function_call_output",
+    call_id: "call-a",
+    output: [
+      { type: "input_text", text: "image attached" },
+      {
+        type: "input_text",
+        text:
+          "(The image " +
+          name +
+          " was shown earlier and has since been deleted.)",
+      },
+    ],
+  });
 });

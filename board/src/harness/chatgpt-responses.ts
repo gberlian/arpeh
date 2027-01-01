@@ -35,7 +35,16 @@ function imageParts(
     try {
       size = statSync(file).size;
     } catch {}
-    if (size < 0) return [];
+    if (size < 0)
+      return [
+        {
+          type: "input_text",
+          text:
+            "(The image " +
+            path.basename(file) +
+            " was shown earlier and has since been deleted.)",
+        },
+      ];
     if (size > 8 * 1024 * 1024)
       throw Error("The image is too large for the ChatGPT request.");
     return [
