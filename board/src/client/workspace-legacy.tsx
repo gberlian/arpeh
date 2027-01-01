@@ -19682,8 +19682,8 @@ export async function mountWorkspaceLegacy({
         onFirst: (key) => void askSubscriptionFirst(key),
         onConnect: connectChatGPT,
         onRefresh: () => {
-          void loadWorkspaceUsage(true);
-          void loadQuota(true);
+          // The order follows from the new readings, so it is asked for after them.
+          void loadWorkspaceUsage(true).then(() => loadQuota(true));
         },
         onRemove: (a) => void removeWorkspaceSubscription(a),
       }),
