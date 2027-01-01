@@ -2,6 +2,7 @@
 // @ts-nocheck Not typed yet: parts move from here into typed modules one at a time.
 import { threadOf, messageName } from "../message-thread.ts";
 import { chooseTarget, showTarget } from "./branch-target";
+import { watchFileDiffs } from "./file-diffs";
 import { pageHistory, History } from "./page-history";
 import { WorkspaceRecords, WhatChanged, WorkingNow } from "./overview-parts";
 import { Facts, LISTS, NeedsEverywhere, ProjectRows } from "./page-parts";
@@ -14649,7 +14650,11 @@ export async function mountWorkspaceLegacy({
           "/" +
           project +
           "/replies" +
-          (card ? "?card=" + encodeURIComponent(card) : ""),
+          (card
+            ? "?card=" + encodeURIComponent(card)
+            : project === "all"
+              ? ""
+              : "?history=1"),
         { cache: "no-store", signal: AbortSignal.timeout(15000) },
       );
       if (!response.ok) throw Error();
@@ -14978,7 +14983,9 @@ export async function mountWorkspaceLegacy({
     );
     root?.addEventListener("click", (e) => {
       const list = e.target.closest?.("[data-open-list]"),
-        commit = e.target.closest?.("[data-change-commit]");
+        commit = e.target.closest?.(
+          "[data-change-commit], [data-history-file]",
+        );
       if (list) return openList(list.dataset.openList);
       if (commit) {
         if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)
@@ -15016,6 +15023,7 @@ export async function mountWorkspaceLegacy({
   rpm.addEventListener("click", (event) => {
     if (event.target.closest?.("[data-more-history]")) historyFeed.more();
   });
+  watchFileDiffs(rpm);
   watchChanges(rpm);
   watchChanges(document.getElementById("project-details"));
   rpm.addEventListener("click", (e) => {
@@ -15158,7 +15166,9 @@ export async function mountWorkspaceLegacy({
             {String(deliveryError || "")}
           </p>
           <details class="workspace-lists page-tools" open={listsOpen}>
-            <summary>Lists</summary>
+            <summary title="Decisions, documents, projects and repository">
+              Workspace tools
+            </summary>
             <div class="workspace-contents">
               {records ? pageFacts(null) : null}
               {records ? WorkspaceRecords(records) : null}

@@ -50,9 +50,9 @@ A requirement has a short name of two to four words, which the tree shows. Its p
 
 Each item has one page without tabs. Sections and links appear only when there is something in them.
 
-A workspace shows **Vision** and **Purpose**, then commits from the workspace repository, not activity from its projects. A project's **Objective** and **Purpose** precede its own commits and recent changes. Both pages have one scrolling column, including on a phone. **Older commits** continues the same list. Selecting a commit opens its diff over the page.
+A workspace shows **Vision** and **Purpose**, then commits from the workspace repository, not activity from its projects. A project's **Objective** and **Purpose** precede its own commits and recent changes. Both pages have one scrolling column, including on a phone. **Older commits** continues the same list. Selecting a commit opens its diff over the page. The file badges under it preview that file’s changes on hover or keyboard focus. Click or tap a badge for the file diff. Select an underlined time to open the activity behind a change.
 
-**Lists** opens the workspace's decisions, documents, running work, projects and tools. **Branches & tools** opens the project’s branch cards, running work, counts, repository, services and files. Branches also open directly from the tree.
+**Workspace tools** opens the workspace's decisions, documents, running work, projects and tools. **Branches & tools** opens the project’s branch cards, running work, counts, repository, services and files. Branches also open directly from the tree.
 
 A branch is one page too. Its name, state and merge status stand on top, with **Improve** and a ⋯ menu that holds **Copy reference**, **Open in new tab** and **Delete**. Under the name stands its goal, then its test in plain words, then its document, artifact or service logs filling the rest of the left pane. Its chat stays on the right where both fit. **Script and runs** opens a window with the command, its output, the run history, **Run check** and the worktree. **What changed** beside it opens a window with what the branch's own replies did, and stands there once they did something. A failing check shows its reason under the test. Descriptions show up to ten lines before offering **Show all**. The chat stands to the right and shows what each reply changed. **Skills** is in the project's ⋯ menu.
 
@@ -61,6 +61,16 @@ The log belongs to the current repository. A workspace's private log is only ava
 ![[../../board/src/client/page-history.tsx#pageHistory]]
 
 ![[../../board/src/client/page-history.tsx#withCommits]]
+
+Git paths are read together for each page and separately for commits attached to replies, which can predate that page. A preview reads only the selected path in the selected commit. A rename appears as the old path removed and the new path added.
+
+![[../../board/src/repos-tab.ts#historyLog]]
+
+![[../../board/src/client/overview-parts.tsx#commitLine]]
+
+![[../../board/src/client/file-diffs.tsx#watchFileDiffs]]
+
+![[../../board/src/history-diff.ts#historyDiff]]
 
 ![[../../board/src/client/workspace-legacy.tsx#changedNode]]
 
@@ -92,7 +102,7 @@ A full list opens over the page; closing it returns to the same place:
 
 ![[../../board/src/client/workspace-legacy.tsx#shownPane]]
 
-**Lists** opens both grids. **Needs you** counts only unanswered questions, not choices an agent already took. Each grid scrolls independently. Selecting another tile replaces the contents of the same pane.
+**Workspace tools** opens both grids. **Needs you** counts only unanswered questions, not choices an agent already took. Each grid scrolls independently. Selecting another tile replaces the contents of the same pane.
 
 ![[../../board/src/client/workspace-legacy.tsx#workspaceRecords]]
 
@@ -208,7 +218,7 @@ Whoever writes a check also writes what it proves in plain words. For an older c
 
 ## Workspace
 
-`/board/p/<workspace>` without a project opens the workspace (`/board/w/<workspace>` redirects there). Open **Lists** for decisions, documents, running work and projects.
+`/board/p/<workspace>` without a project opens the workspace (`/board/w/<workspace>` redirects there). Open **Workspace tools** for decisions, documents, running work and projects.
 
 ![[../../board/src/client/workspace-legacy.tsx#workspaceGridNode]]
 

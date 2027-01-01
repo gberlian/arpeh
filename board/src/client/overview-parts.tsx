@@ -29,7 +29,7 @@ export type Change = {
   project: string;
   /** What it did to the requirement whose page shows it. */
   note?: string;
-  commits: { hash: string; subject: string; href: string }[];
+  commits: { hash: string; subject: string; href: string; files?: string[] }[];
   items: Item[];
 };
 export type Lanes = {
@@ -228,20 +228,68 @@ function folded(
     </details>
   );
 }
+/** Keep the filename easy to scan, and disambiguate siblings with the same name. */
+function commitLine(one: Change["commits"][number], open: Set<string>) {
+  const files = one.files || [];
+  const names = new Map<string, number>();
+  const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+  for (const path of files)
+    names.set(name(path), (names.get(name(path)) || 0) + 1);
+  const badge = (path: string) => (
+    <a
+      key={path}
+      class="history-file"
+      data-history-file={path}
+      aria-label={"Show changes to " + path}
+      href={one.href + "&file=" + encodeURIComponent(path)}
+    >
+      {names.get(name(path)) === 1 ? name(path) : path}
+    </a>
+  );
+  const visible = fitting(files, 6);
+  return (
+    <div key={one.hash} class="history-commit">
+      <a class="change-commit" data-change-commit={one.hash} href={one.href}>
+        {one.subject}
+      </a>
+      {files.length ? (
+        <div class="history-files">
+          {files.slice(0, visible).map(badge)}
+          {files.length > visible
+            ? folded(
+                one.hash + ":files",
+                files.length - visible + " more files",
+                open,
+                <div class="history-files">
+                  {files.slice(visible).map(badge)}
+                </div>,
+              )
+            : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function changeRow(change: Change, open: Set<string>, links: Links) {
   const { turn, commits, items } = change,
     messages = fitting(commits, COMMITS),
     actions = fitting(items, ACTIONS),
     rest = items.slice(actions),
-    line = (one: Change["commits"][number]) => (
-      <a
-        key={one.hash}
-        class="change-commit"
-        data-change-commit={one.hash}
-        href={one.href}
-      >
-        {one.subject}
-      </a>
+    line = (one: Change["commits"][number]) => commitLine(one, open),
+    date = new Date(change.at),
+    stamp = (
+      <time class="commit-time" dateTime={change.at}>
+        {date.toLocaleString(undefined, {
+          day: "numeric",
+          month: "short",
+          ...(date.getFullYear() !== new Date().getFullYear()
+            ? { year: "numeric" }
+            : {}),
+          hour: "2-digit",
+          minute: "2-digit",
+        })}
+      </time>
     );
   return (
     <div
@@ -273,19 +321,16 @@ function changeRow(change: Change, open: Set<string>, links: Links) {
           : null}
       </div>
       {turn ? (
-        <a class="change-reply" href={change.href}>
-          <span>Reply</span> <small>{ago(change.at)}</small>
+        <a
+          class="change-reply"
+          href={change.href}
+          title="View activity details"
+          aria-label={"View activity details, " + date.toLocaleString()}
+        >
+          {stamp}
         </a>
       ) : (
-        <time class="commit-time" dateTime={change.at} title={change.at}>
-          {new Date(change.at).toLocaleString(undefined, {
-            day: "numeric",
-            month: "short",
-            year: "numeric",
-            hour: "2-digit",
-            minute: "2-digit",
-          })}
-        </time>
+        stamp
       )}
     </div>
   );

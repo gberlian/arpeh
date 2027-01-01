@@ -34,7 +34,7 @@ test("one column on desktop and phone, workspace log and project log never mixed
     git(team, "init", "-q");
     git(team, "add", "-f", "GOALS.md");
     git(team, "commit", "-qm", "Plan the bakery");
-    for (let i = 1; i <= 50; i++)
+    for (let i = 1; i < 50; i++)
       git(team, "commit", "-qm", "Batch " + i, "--allow-empty");
     expect(
       (
@@ -44,7 +44,15 @@ test("one column on desktop and phone, workspace log and project log never mixed
         })
       ).ok,
     ).toBe(true);
-    git(dir, "commit", "-qm", "Repair the oven", "--allow-empty");
+    for (const [folder, subject, word] of [
+      [team, "Batch 50", "Bread"],
+      [dir, "Repair the oven", "Rolls"],
+    ] as const) {
+      appendFileSync(folder + "/oven [1].txt", word + " at 140 degrees\n");
+      appendFileSync(folder + "/other.txt", "Only in the other file\n");
+      git(folder, "add", "-f", "oven [1].txt", "other.txt");
+      git(folder, "commit", "-qm", subject);
+    }
     const p = await browser.newPage();
     p.setDefaultTimeout(18000);
     p.on("pageerror", (e) => console.error(e));
@@ -77,6 +85,13 @@ test("one column on desktop and phone, workspace log and project log never mixed
                   ws ? "#workspace-brief" : ".project-context",
                 ).getBoundingClientRect().left - b.left,
               ) < 2,
+            fullWidth:
+              Math.abs(
+                b.right -
+                  get(
+                    ws ? "#workspace-brief" : ".project-lead",
+                  ).getBoundingClientRect().right,
+              ) < 2,
             scroll: history.scrollHeight > history.clientHeight + 2,
             overflow: document.body.scrollWidth > innerWidth,
           };
@@ -85,6 +100,7 @@ test("one column on desktop and phone, workspace log and project log never mixed
         expect(view).toMatchObject({
           below: true,
           aligned: true,
+          fullWidth: true,
           scroll: false,
           overflow: false,
         });
@@ -95,6 +111,45 @@ test("one column on desktop and phone, workspace log and project log never mixed
         expect(view.text).not.toMatch(
           /Decisions|Documents|Projects|New branch|does not work/,
         );
+        expect(
+          await p.$eval(".page-tools summary", (e) => e.textContent),
+        ).not.toBe("Lists");
+        const first = ".project-history .history-commit:first-child",
+          badge = first + " [data-history-file='oven [1].txt']";
+        expect(
+          await p.$$eval(
+            ".project-history .change-row:first-child [data-history-file]",
+            (a) => a.map((x) => x.textContent),
+          ),
+        ).toEqual(["other.txt", "oven [1].txt"]);
+        const word = ws ? "Bread" : "Rolls";
+        await p.hover(badge);
+        await p.waitForSelector(".history-preview .added", { visible: true });
+        const diff = await p.$eval(".history-preview", (e) => e.textContent);
+        expect(diff).toContain("+" + word + " at 140 degrees");
+        expect(diff).not.toContain("Only in the other file");
+        if (process.env.SHOT_DIR)
+          await p.screenshot({
+            path: `${process.env.SHOT_DIR}/${name}-diff.png`,
+          });
+        await p.keyboard.press("Escape");
+        await p.waitForSelector(".history-preview", { hidden: true });
+        await p.focus(badge);
+        await p.waitForSelector(".history-preview .added", { visible: true });
+        await p.click(badge);
+        const fileFrame = await (await p.waitForSelector(
+          "#panel[aria-modal=true] iframe",
+          { visible: true },
+        ))!.contentFrame();
+        await fileFrame!.waitForFunction(
+          (w: string) => document.body?.innerText.includes(w),
+          {},
+          word,
+        );
+        expect(
+          await fileFrame!.evaluate(() => document.body.innerText),
+        ).not.toContain("Only in the other file");
+        await p.click("#pclose");
         if (ws) {
           const n = Number(git(team, "rev-list", "--count", "HEAD"));
           console.log("Expect", n, "commits");
@@ -116,7 +171,7 @@ test("one column on desktop and phone, workspace log and project log never mixed
           { visible: true },
         ))!.contentFrame();
         await frame!.waitForFunction(
-          (s: string) => document.body.innerText.includes(s),
+          (s: string) => document.body?.innerText.includes(s),
           {},
           ws ? "Batch 50" : "Repair the oven",
         );

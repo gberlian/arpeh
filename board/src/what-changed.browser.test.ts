@@ -30,7 +30,9 @@ test("What changed folds a long reply and includes each commit once in one scrol
           { encoding: "utf8" },
         ).trim(),
       commit = (message: string) => {
-        git("commit", "-q", "--allow-empty", "-m", message);
+        writeFileSync(repository + "/shelf.txt", message);
+        git("add", "shelf.txt");
+        git("commit", "-q", "-m", message);
         return git("rev-parse", "HEAD");
       },
       turns = board + "/harness/chats/" + project + "/turns/";
@@ -152,6 +154,14 @@ test("What changed folds a long reply and includes each commit once in one scrol
       });
     }
     expect(listed.all).toBe(false);
+    expect(
+      await page.$$eval("[data-change] .history-file", (files) =>
+        files.map((f) => f.textContent),
+      ),
+    ).toEqual(Array(11).fill("shelf.txt"));
+    expect(
+      await page.$eval("a.change-reply", (a) => a.innerText),
+    ).not.toContain("Reply");
     // The page itself holds all six replies and also the initial commit.
     expect(listed.rows.length).toBe(6);
     expect(listed.rows[0]).toEqual({

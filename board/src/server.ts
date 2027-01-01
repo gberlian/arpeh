@@ -78,6 +78,7 @@ const POLLED: [RegExp, number][] = [
   [/^\/api\/(?:rays|board\/project)\/[a-z0-9-]+\/chat$/, 1500],
   [/^\/api\/board\/shared\/workers$/, 4000],
 ];
+import { historyDiff } from "./history-diff.ts";
 import { renderBranchDiff } from "./branch-diff.ts";
 import { renderDiffPage, renderRangeDiff, serveBlob } from "./diff-page.ts";
 import { clearFolderMemo, listProjects, projectNames } from "./projects.ts";
@@ -2036,6 +2037,8 @@ async function serveBoard(
         projects: listProjects(s.root, []),
         editEnabled: false,
       });
+    else if (p === "/board/diff" && u.searchParams.has("file"))
+      r = await historyDiff(u, s.root, member?.workspace);
     else if (p === "/board/diff")
       r = u.searchParams.has("hash")
         ? renderDiffPage(u, s.root)

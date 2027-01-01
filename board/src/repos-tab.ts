@@ -7,7 +7,12 @@ import path from "node:path";
 import { loadConfig } from "./config.ts";
 import { readmeRepoNames, readmeRepos } from "./git-reader.ts";
 
-export type RepoCommit = { hash: string; at: string; subject: string };
+export type RepoCommit = {
+  hash: string;
+  at: string;
+  subject: string;
+  files?: string[];
+};
 export type RepoRow = {
   name: string;
   path: string;
@@ -107,6 +112,54 @@ export async function repoRowAsync(dir: string, limit = 8): Promise<RepoRow> {
       : {}),
   };
 }
+/** One Git read, including paths with spaces, tabs and newlines. Empty fields
+ * delimit commits; Git adds a newline before the first path, even with -z.
+ * A merge is relative to its first parent, just like the full diff. */
+async function historyLog(dir: string, args: string[], full = false) {
+  const result = await gitQueued(dir, [
+    "log",
+    "-z",
+    "--name-only",
+    "--no-renames",
+    "--diff-merges=first-parent",
+    "--format=%x00" + (full ? "%H" : "%h") + "%x09%cI%x09%s",
+    ...args,
+    "--",
+  ]);
+  if (result.status) return null;
+  const commits: RepoCommit[] = [];
+  for (const entry of result.stdout.slice(1).split("\0\0")) {
+    const [head, ...names] = entry.split("\0");
+    if (!head) continue;
+    const [hash, at, ...subject] = head.split("\t");
+    const files = names.filter(Boolean);
+    if (files.length) files[0] = files[0]!.replace(/^\n/, "");
+    commits.push({ hash: hash!, at: at!, subject: subject.join("\t"), files });
+  }
+  return commits;
+}
+
+/** A reply may contain commits older than the current page of Git history. */
+export async function withReplyFiles<T extends { commits: { hash: string }[] }>(
+  dir: string,
+  replies: T[],
+) {
+  const hashes = [
+    ...new Set(replies.flatMap((r) => r.commits.map((c) => c.hash))),
+  ].filter((h) => /^[0-9a-f]{40}$/.test(h));
+  if (!hashes.length) return replies;
+  const rows = await historyLog(
+    dir,
+    ["--no-walk", "--ignore-missing", ...hashes],
+    true,
+  );
+  const paths = new Map(rows?.map((c) => [c.hash, c.files]));
+  return replies.map((r) => ({
+    ...r,
+    commits: r.commits.map((c) => ({ ...c, files: paths.get(c.hash) })),
+  }));
+}
+
 /** One page of a repository's history, newest first (the Repo tab's Load more, owner 7 Dec): `more` when older commits remain. */
 export const COMMIT_PAGE = 50;
 export async function repoCommits(
@@ -114,11 +167,18 @@ export async function repoCommits(
   skip = 0,
   count = COMMIT_PAGE,
   ref = "HEAD",
+  files = false,
 ): Promise<{ commits: RepoCommit[]; more: boolean }> {
+  const paging = ["--skip=" + Math.max(0, Math.floor(skip)), "-" + (count + 1)];
+  if (files) {
+    const rows = await historyLog(dir, [...paging, ref]);
+    if (rows)
+      return { commits: rows.slice(0, count), more: rows.length > count };
+    // Keep the subjects and full diffs reachable if a huge import exceeds the buffer.
+  }
   const log = await gitQueued(dir, [
     "log",
-    "--skip=" + Math.max(0, Math.floor(skip)),
-    "-" + (count + 1),
+    ...paging,
     "--format=%h%x09%cI%x09%s",
     ref,
     "--",
@@ -143,7 +203,9 @@ export async function workspaceRepoResponse(
   const isRepo = existsSync(path.join(dir, ".git"));
   if (historyOnly)
     return Response.json(
-      isRepo ? await repoCommits(dir, skip) : { commits: [], more: false },
+      isRepo
+        ? await repoCommits(dir, skip, COMMIT_PAGE, "HEAD", true)
+        : { commits: [], more: false },
       { headers: { "cache-control": "no-store" } },
     );
   const [row, page, remote] = await Promise.all([

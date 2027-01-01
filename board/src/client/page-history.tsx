@@ -1,7 +1,7 @@
 /** @jsxImportSource tradjs/client */
 import { WhatChanged, type Change } from "./overview-parts";
 
-type Commit = { hash: string; at: string; subject: string };
+type Commit = { hash: string; at: string; subject: string; files?: string[] };
 type Page = { commits: Commit[]; more: boolean };
 
 /** Keep only the current repository. A late page from a different workspace or project cannot replace it. */
@@ -77,7 +77,7 @@ export function withCommits(
 ): Change[] {
   const recorded = replies.flatMap((r) => r.commits.map((c) => c.hash));
   const rows = [...replies];
-  for (const { hash, at, subject } of commits) {
+  for (const { hash, at, subject, files } of commits) {
     if (recorded.some((id) => id.startsWith(hash) || hash.startsWith(id)))
       continue;
     const params = new URLSearchParams({
@@ -91,7 +91,7 @@ export function withCommits(
       project: "",
       href: "",
       items: [],
-      commits: [{ hash, subject, href: "/board/diff?" + params }],
+      commits: [{ hash, subject, files, href: "/board/diff?" + params }],
     });
   }
   if (!project) return rows;

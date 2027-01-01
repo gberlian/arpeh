@@ -68,6 +68,7 @@ import {
   pullRepo,
   pushRepo,
   repoCommits,
+  withReplyFiles,
   repoRemote,
   repoRowAsync,
   repoSync,
@@ -218,6 +219,7 @@ export async function handleDeliveryProjects(
           Number(query.get("skip")) || 0,
           undefined,
           projectMainRef(root, ray!, id),
+          query.get("history") === "1",
         );
         // The project page already reads the replies with their actions.
         return Response.json(
@@ -279,14 +281,19 @@ export async function handleDeliveryProjects(
       // What changed recently, for the Overview; with ?card= only what concerns that requirement.
       if (id && action === "replies" && !artifact) {
         getBoardProject(root, ray!, id);
-        const card = new URL(req.url).searchParams.get("card") ?? "";
+        const query = new URL(req.url).searchParams;
+        const card = query.get("card") ?? "";
+        const repository = projectCodeRepository(root, ray!, id);
+        const replies = await projectReplies(root, ray!, id, card, {
+          ...(card ? {} : { limit: 40 }),
+          repository,
+        });
         return Response.json(
           {
-            replies: await projectReplies(root, ray!, id, card, {
-              // Project history includes up to 40 recent replies.
-              ...(card ? {} : { limit: 40 }),
-              repository: projectCodeRepository(root, ray!, id),
-            }),
+            replies:
+              repository && query.get("history") === "1"
+                ? await withReplyFiles(repository, replies)
+                : replies,
           },
           { headers: { "cache-control": "no-store" } },
         );
