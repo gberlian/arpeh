@@ -13570,8 +13570,6 @@ export async function mountWorkspaceLegacy({
       deliveryDialog.close();
       renderDeliveryBoard();
       void loadParallelChats();
-      agentMenuTrigger.open = true;
-      showProjectActions();
       rpm.querySelector(".task-add textarea")?.focus();
     } catch (error) {
       output.textContent = error.message;
@@ -14473,6 +14471,33 @@ export async function mountWorkspaceLegacy({
       note.classList.add("bad");
     }
   }
+  // Keep one composer on the project itself, even with the branch list folded.
+  function newBranchBox(project) {
+    return (
+      <div class="new-branch">
+        {mayManage() ? (
+          <form class="task-add" data-add-task={project.id}>
+            <textarea
+              rows="1"
+              name="text"
+              enterkeyhint="enter"
+              maxlength="4000"
+              required={true}
+              aria-label="New branch"
+              placeholder="Describe the goal or paste a repo URL"
+              value={taskDrafts.get(project.id)?.text || ""}
+            />
+            <button type="submit" class="task-add-send">
+              New branch
+            </button>
+          </form>
+        ) : null}
+        <p class="delivery-error task-add-error" role="alert">
+          {String(taskErrors.get(project.id) || "")}
+        </p>
+      </div>
+    );
+  }
   function projectTasksNodes(project) {
     const tasks = project.tasks || [];
     // Lanes come from taskLane (card-lane.ts), the server's own rule: Passing only when the card's check ran and passed.
@@ -14523,30 +14548,9 @@ export async function mountWorkspaceLegacy({
         <div class="task-items">{fold ? null : list.map(taskNode)}</div>
       </section>
     );
-    const error = taskErrors.get(project.id);
     return [
       <section class="task-inbox" aria-label="Branches">
         {heading("Branches", live.length)}
-        {mayManage() ? (
-          <form class="task-add" data-add-task={project.id}>
-            <textarea
-              rows="1"
-              name="text"
-              enterkeyhint="enter"
-              maxlength="4000"
-              required={true}
-              aria-label="New branch"
-              placeholder="What is the branch for?"
-              value={taskDrafts.get(project.id)?.text || ""}
-            />
-            <button type="submit" class="task-add-send">
-              Add
-            </button>
-          </form>
-        ) : null}
-        <p class="delivery-error task-add-error" role="alert">
-          {String(error || "")}
-        </p>
         <div class="task-items"></div>
       </section>,
       <div class="task-lanes">
@@ -15194,7 +15198,9 @@ export async function mountWorkspaceLegacy({
     renderProjectDetails();
     const active = document.activeElement;
     const editing =
-      rpm.contains(active) && active.matches(".task-add textarea");
+      (rpm.contains(active) &&
+        active.matches(".task-add textarea, .task-add-send")) ||
+      !!rpm.querySelector(".task-add[data-saving]");
     paintWorkspaceTarget(projects);
     // The overview is drawn when its tab is open, so moving between chats never waits for it.
     if (shownPane() !== "overview") return;
@@ -15345,6 +15351,7 @@ export async function mountWorkspaceLegacy({
                 {inlineBriefNode("Edit project name", "title", project.title)}
               </h1>
             </div>
+            {newBranchBox(project)}
             {context}
           </div>
           {access ? previewNode(preview, project) : null}
@@ -15401,17 +15408,12 @@ export async function mountWorkspaceLegacy({
         ".page-facts",
         ".project-changed",
         ".delivery-board > .delivery-error",
+        ".task-inbox",
         ".task-lanes",
       ])
         update(selector);
-      if (editing && mayManage()) {
-        for (const selector of [
-          ".task-inbox .task-heading",
-          ".task-add-error",
-          ".task-inbox .task-items",
-        ])
-          update(selector);
-      } else update(".task-inbox");
+      if (editing && mayManage()) update(".task-add-error");
+      else update(".new-branch");
       if (
         access &&
         rpm.querySelector(".delivery-preview").dataset.previewKey !==
@@ -16238,6 +16240,8 @@ export async function mountWorkspaceLegacy({
       project = form.dataset.addTask;
     if (!text || form.dataset.saving) return;
     form.dataset.saving = "1";
+    const submit = form.querySelector(".task-add-send");
+    submit.disabled = true;
     const id = taskDrafts.get(project)?.id || crypto.randomUUID();
     taskDrafts.set(project, { id, text });
     form.elements.text.readOnly = true;
@@ -16267,6 +16271,7 @@ export async function mountWorkspaceLegacy({
       taskErrors.set(project, error.message);
     } finally {
       delete form.dataset.saving;
+      submit.disabled = false;
       const refocus =
         form.elements.text === document.activeElement &&
         !taskDrafts.get(project)?.text;

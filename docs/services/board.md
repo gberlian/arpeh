@@ -648,7 +648,11 @@ Words quoted from a branch's own messages go into its message box; words from it
 
 ### A new branch prepares itself
 
-What a person types or pastes into the box on a project page starts a branch and opens its chat. Its agent works there from the first second:
+The box and **New branch** button sit directly below the project name, outside **⋯**. Type a goal or paste a repository URL and press **New branch**. On a desktop, Enter also submits and Shift+Enter adds a line. On a phone, Enter adds a line.
+
+![[../../board/src/client/workspace-legacy.tsx#newBranchBox]]
+
+The new branch opens in its own chat. Its agent works there from the first second:
 
 | Step | What the agent does | What the person does |
 | --- | --- | --- |

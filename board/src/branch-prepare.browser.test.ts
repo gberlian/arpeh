@@ -74,10 +74,36 @@ test("an address becomes a goal, a build, a shown result and a merge, each after
         readFileSync(path.join(dir, "home", "asked-" + n), "utf8");
       try {
         await page.goto(owner + "/board/p/team?project=" + project);
-        await page.locator(".page-tools:not([open]) > summary").click();
+        await page.waitForSelector(".task-add-send", { visible: true });
+        for (const width of [390, 1440]) {
+          await page.setViewport({ width, height: width === 390 ? 844 : 900 });
+          await page.waitForFunction(() =>
+            [".task-add textarea", ".task-add-send"].every((selector) => {
+              const field = document.querySelector(selector);
+              if (!field) return false;
+              const b = field.getBoundingClientRect();
+              return (
+                b.top >= 0 &&
+                b.left >= 0 &&
+                b.right <= innerWidth &&
+                b.bottom <= innerHeight &&
+                document.elementFromPoint(
+                  b.x + b.width / 2,
+                  b.y + b.height / 2,
+                ) === field
+              );
+            }),
+          );
+          expect(
+            await page.$$eval(".task-add-send", (buttons) =>
+              buttons.map((b) => b.textContent),
+            ),
+          ).toEqual(["New branch"]);
+          expect(await page.$(".page-tools[open]")).toBeNull();
+          await shot("0-project-" + width);
+        }
         await page.locator(".task-add textarea").fill(ADDRESS);
-        await page.focus(".task-add textarea");
-        await page.keyboard.press("Enter");
+        await page.locator(".task-add-send").click();
         // It opens the branch's own chat, which shows the work while it goes on.
         await heard("I am opening the repository");
         await heard(ADDRESS);

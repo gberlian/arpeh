@@ -211,7 +211,10 @@ export const DELIVERY_BOARD_CSS = `
 .card-hover-meta.pass { color:var(--pass); } .card-hover-meta.fail { color:var(--fail); }
 .task-empty { color:var(--mute); margin:0; }
 /* Owner 8 Dec: one compact line that grows as the owner types; Enter adds, Shift+Enter starts a new line. */
-.task-add { display:block; }
+.task-add { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:end; max-width:72ch; margin:12px 0; }
+.task-add .task-add-send { min-height:34px; border:0; border-radius:7px; padding:6px 14px; background:var(--done); color:var(--ink); font-weight:600; }
+.task-add .task-add-send:hover { filter:brightness(1.1); }
+@container (max-width:410px) { .task-add { grid-template-columns:minmax(0,1fr); } }
 .task-add textarea { display:block; box-sizing:border-box; width:100%; min-width:0; height:34px; max-height:160px; resize:none; overflow-y:hidden; border:1px solid var(--rule); background:var(--ink); color:var(--text); border-radius:7px; padding:6px 10px; font:inherit; line-height:20px; }
 .task-add textarea:focus { outline:1px solid var(--done); outline-offset:0; }
 .task-add textarea:read-only { opacity:.6; }
@@ -396,7 +399,7 @@ details.earlier > summary:hover { color:var(--text); }
   .delivery-nav-actions button { min-height:36px; padding-inline:6px; }
   .project-detail-tabs { gap:2px; }
   .project-detail-tabs button { min-height:42px; }
-  .task-add textarea { min-height:40px; }
+  .task-add :is(textarea,.task-add-send) { min-height:40px; }
   .delivery-site, .delivery-preview .preview-document { max-height:210px; }
 }
 ${TREE_CSS}

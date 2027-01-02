@@ -124,8 +124,10 @@ test("one column on desktop and phone, workspace log and project log never mixed
           : ["Fresh rolls every morning", "Bake for the market"])
           expect(view.brief).toContain(value);
         expect(view.text).not.toMatch(
-          /Decisions|Documents|Projects|New branch|does not work/,
+          /Decisions|Documents|Projects|does not work/,
         );
+        if (ws) expect(view.text).not.toContain("New branch");
+        else expect(view.text).toContain("New branch");
         expect(view.text).not.toMatch(
           /Workspace tools|Branches & tools|\bLists\b/,
         );

@@ -49,7 +49,7 @@ A request: the owner writes in a branch's chat, or to their personal agent, whic
 
 An archived branch leaves the sidebar, checks and agent context. Nobody can message it until it is restored from **Archived branches** in its project.
 
-A new branch: a person pastes an address or writes what it is for into the box on a project page → its chat opens and its agent prepares the name, the goal and the test → the person confirms → the agent builds and shows the result on the branch page → the person agrees to merge → it is merged into the project.
+A new branch: a person pastes an address or writes what it is for into the box below the project name and presses **New branch** → its chat opens and its agent prepares the name, the goal and the test → the person confirms → the agent builds and shows the result on the branch page → the person agrees to merge → it is merged into the project.
 
 A periodic review: the board collects the new messages and prompts of a project's branches → the branch that keeps the review reads them → it reports what the harness can do better.
 
