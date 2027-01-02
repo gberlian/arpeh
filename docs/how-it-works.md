@@ -51,6 +51,8 @@ An archived branch leaves the sidebar, checks and agent context. Nobody can mess
 
 A new branch: a person pastes an address or writes what it is for into the box below the project name and presses **New branch** → its chat opens and its agent prepares the name, the goal and the test → the person confirms → the agent builds and shows the result on the branch page → the person agrees to merge → it is merged into the project.
 
+On a paired project, **Repository → Push for review** sends the local project’s committed work to the linked server. The server pulls the exact commit into its review branch, not into the live branch. The two branches and their commits are visible in Repository and in each task’s context.
+
 A periodic review: the board collects the new messages and prompts of a project's branches → the branch that keeps the review reads them → it reports what the harness can do better.
 
 Each branch has its own model and effort. The board tries authorized subscriptions for that model, including matching custom URLs, without switching between Claude and GPT. If none can answer, it can try a backup model from the same provider. Chat shows what changed and why. A request refused before work starts can be tried once on another model from that provider; refused content is never retried. A queued message can resume as soon as a matching subscription has quota. If the independent check reviewer runs out of quota, only the submission waits. The agent resumes from its recorded work at the reset or when subscriptions change.

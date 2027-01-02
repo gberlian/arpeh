@@ -1,3 +1,4 @@
+import { repositoryLink, repositoryPosition } from "../repository-link.ts";
 import { resultRelative } from "../result-paths.ts";
 import { branchReviews } from "./review-schedules.ts";
 import { withFacts } from "./opening-blocks.ts";
@@ -882,6 +883,18 @@ export async function prepareProjectCheckout(
   // A delivery project made before repositories were provisioned works in the chat's own checkout.
   if (!repo || (existsSync(checkout) && samePath(repo, checkout)))
     return checkout;
+  const pair = repositoryLink(root, ray, project!);
+  if (
+    pair?.side === "local" &&
+    pair.retiredTip &&
+    (await git(repo, ["rev-parse", projectMainRef(root, ray, project!)])) ===
+      pair.retiredTip
+  ) {
+    throw new ChatError(
+      "Select the linked branch before working on this project.",
+      409,
+    );
+  }
   const head = await git(repo, [
     "rev-parse",
     "--verify",
@@ -920,6 +933,28 @@ export async function prepareProjectCheckout(
         base: exists ? await git(checkout, ["rev-parse", "HEAD"]) : head,
       });
   } else if (!(await git(checkout, ["status", "--porcelain"]))) {
+    // An explicitly retired local tip must never be replayed into the new shared lineage.
+    // Only start a fresh branch for an exact clean match. Keep the old branch as history.
+    if (
+      pair?.side === "local" &&
+      pair.retiredTip &&
+      pair.retiredTip !== head &&
+      (await git(checkout, ["rev-parse", "HEAD"])) === pair.retiredTip
+    ) {
+      const branch = "apetown-chat/" + chat.id + "-linked";
+      const file = path.join(directory(root, ray, chat.id), "chat.json");
+      const saved = read<ProjectChat>(file);
+      if (!saved) throw new ChatError("Could not locate this branch.", 409);
+      await git(checkout, [
+        "switch",
+        "--no-overwrite-ignore",
+        "-c",
+        branch,
+        head,
+      ]);
+      save(file, { ...saved, branch, base: head });
+      return checkout;
+    }
     // The chat may already have its own commits. Keep them when it needs to rebase.
     await git(checkout, ["merge", "--ff-only", head]).catch(() => {});
   }
@@ -2742,15 +2777,21 @@ export async function projectChatContext(
   const chat = getProjectChat(root, ray, id);
   const cfg = chatConfig(root, ray, chat);
   const checkout = checkoutPath(root, ray, id);
-  const { system, facts, toolList, tools } = projectChatPrompt(
-    ray,
-    chat,
-    checkout,
-    cfg,
-    root,
-    ownerAccess,
-  );
+  const {
+    system,
+    facts: initialFacts,
+    toolList,
+    tools,
+  } = projectChatPrompt(ray, chat, checkout, cfg, root, ownerAccess);
   const dir = directory(root, ray, id);
+  const facts = [
+    initialFacts,
+    chat.projectId
+      ? await repositoryPosition(root, ray, chat.projectId, checkout)
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   const turns = getTurns(dir);
   const context = readChatContext(root, ray, id);
   let lastRequest: { at: string; json: string } | null = null;

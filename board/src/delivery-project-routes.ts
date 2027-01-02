@@ -1,3 +1,10 @@
+import {
+  linkedTransfer,
+  linkView,
+  receiveReview,
+  repositoryLink,
+  serverSnapshot,
+} from "./repository-link.ts";
 import { resultNames } from "./result-paths.ts";
 import { projectParts } from "./project-parts.ts";
 import { taskLane } from "./card-lane.ts";
@@ -219,6 +226,23 @@ export async function handleDeliveryProjects(
   if (req.method === "POST" && !trusted)
     return Response.json({ error: "Forbidden" }, { status: 403 });
   try {
+    if (id && action === "code" && artifact === "sync") {
+      if (!privateOwner) throw new DeliveryError("Owner only.", 403);
+      getBoardProject(root, ray!, id);
+      const pair = repositoryLink(root, ray!, id);
+      if (!pair || pair.side !== "server")
+        throw new DeliveryError("No matching server repository.", 404);
+      try {
+        return Response.json(
+          req.method === "GET"
+            ? await serverSnapshot(root, pair)
+            : await receiveReview(root, pair, await req.json()),
+          { headers: { "cache-control": "no-store" } },
+        );
+      } catch (error) {
+        throw new DeliveryError((error as Error).message, 409);
+      }
+    }
     if (id && action === "summary" && artifact) {
       if (!privateOwner) throw new DeliveryError("Owner only.", 403);
       if (req.method === "GET")
@@ -265,11 +289,13 @@ export async function handleDeliveryProjects(
         // The Repo tab: where the repository is, its remote, branch, last commit and uncommitted changes (owner 6 Dec).
         const origin = dir ? await repoRemote(dir) : null;
         if (!dir) return Response.json({ repo: null });
-        const [row, page, branches, remoteBranches] = await Promise.all([
+        const pair = repositoryLink(root, ray!, id);
+        const [row, page, branches, remoteBranches, link] = await Promise.all([
           repoRowAsync(dir, 1),
           repoCommits(dir, 0, undefined, projectMainRef(root, ray!, id)),
           projectRepoBranches(dir),
           projectRemoteBranches(dir),
+          pair && privateOwner ? linkView(root, pair) : undefined,
         ]);
         return Response.json({
           repo: {
@@ -277,13 +303,16 @@ export async function handleDeliveryProjects(
             ...commitsWithReplies(root, ray!, id, page),
             remote: origin?.url ?? "",
             remoteWeb: origin?.web ?? "",
-            sync: origin
-              ? await repoSync(
-                  dir,
-                  origin.name,
-                  projectMainBranch(root, ray!, id) || row.branch,
-                )
-              : null,
+            link,
+            linked: !!pair,
+            sync:
+              origin && pair?.side !== "server"
+                ? await repoSync(
+                    dir,
+                    origin.name,
+                    projectMainBranch(root, ray!, id) || row.branch,
+                  )
+                : null,
             branches,
             remoteBranches,
             mainBranch: projectMainBranch(root, ray!, id) ?? null,
@@ -616,6 +645,24 @@ export async function handleDeliveryProjects(
       return Response.json(project, { status: 201 });
     } else if (!artifact && action === "code") {
       const body = await req.json().catch(() => null);
+      const pair = repositoryLink(root, ray!, id);
+      if (pair && (body?.push || body?.pull)) {
+        if (!privateOwner) throw new DeliveryError("Owner only.", 403);
+        getBoardProject(root, ray!, id);
+        if (
+          !body.push &&
+          runningTurns(root, ray!).some((turn) => turn.chat === id)
+        )
+          throw new DeliveryError(
+            "Wait for this project's reply to finish before pulling.",
+            409,
+          );
+        try {
+          return Response.json(await linkedTransfer(root, pair, !!body.push));
+        } catch (error) {
+          throw new DeliveryError((error as Error).message, 409);
+        }
+      }
       if (body?.push) {
         // Push on the Repo tab (owner 17 Dec): it changes no file in the folder, so a running reply does not block it.
         getBoardProject(root, ray!, id);

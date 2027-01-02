@@ -18540,12 +18540,16 @@ export async function mountWorkspaceLegacy({
   function projectCodeNodes(project, repo) {
     if (!repo) return [<p class="mute">No repository for this project.</p>];
     // The Repo tab (owner 6 Dec): where the repository is, its remote, branch, last commit and uncommitted changes.
-    const sync = repo.sync,
+    const link = repo.link,
+      transfer = repo.remote && (!repo.linked || link?.side === "local"),
+      sync = repo.sync,
       syncText = !sync
         ? ""
         : [
             sync.behind ? sync.behind + " behind" : "",
-            sync.ahead ? sync.ahead + " not pushed" : "",
+            sync.ahead
+              ? sync.ahead + (link ? " ahead of shared main" : " not pushed")
+              : "",
           ]
             .filter(Boolean)
             .join(" · ") || "up to date at the last pull";
@@ -18558,6 +18562,55 @@ export async function mountWorkspaceLegacy({
     return [
       <div class="repo-facts">
         {fact("Folder", repo.path)}
+        {link ? (
+          <div class="repo-fact" data-repository-link="">
+            <span>Sync</span>
+            <div style="min-width:0;overflow-wrap:anywhere">
+              <strong>{link.status}</strong>
+              {link.at ? (
+                <small class="mute">
+                  {" · Local at last push: " +
+                    new Date(link.at).toLocaleString()}
+                </small>
+              ) : null}
+              <p>
+                {"Review: " +
+                  link.review +
+                  (link.sent ? " · " + link.sent.slice(0, 10) : "") +
+                  ". Push does not release."}
+              </p>
+              {["local", "server"].map((side) => {
+                const place = link[side];
+                return (
+                  <details key={side} data-repo-side={side}>
+                    <summary style="cursor:pointer">
+                      {(side === "local" ? "Local" : "Server") +
+                        " · " +
+                        place.workspace +
+                        " / " +
+                        place.title +
+                        " · " +
+                        place.branch +
+                        " · " +
+                        ((side === "local" ? link.tip : link.shared)?.slice(
+                          0,
+                          10,
+                        ) || "unknown")}
+                    </summary>
+                    <small>{place.repository}</small>
+                    <div style="max-height:14rem;overflow:auto">
+                      {place.branches?.map((row) => (
+                        <div key={row.name} data-sync-branch={row.name}>
+                          {row.name + " · " + row.hash.slice(0, 10)}
+                        </div>
+                      )) ?? "Not verified"}
+                    </div>
+                  </details>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
         <div class="repo-fact">
           <span>Remote</span>
           <div class="repo-branch">
@@ -18578,9 +18631,11 @@ export async function mountWorkspaceLegacy({
               <code title={String(repo.remote)}>{String(repo.remote)}</code>
             )}
             {repo.remote && syncText ? (
-              <small class="mute">{syncText}</small>
+              <small class="mute">
+                {link ? "Last fetch: " + syncText : syncText}
+              </small>
             ) : null}
-            {P?.editEnabled && repo.remote ? (
+            {P?.editEnabled && transfer ? (
               <button
                 type="button"
                 class="quiet"
@@ -18590,14 +18645,18 @@ export async function mountWorkspaceLegacy({
                 {repo.pulling === "pull" ? "Pulling…" : "Pull"}
               </button>
             ) : null}
-            {P?.editEnabled && repo.remote ? (
+            {P?.editEnabled && transfer ? (
               <button
                 type="button"
                 class="quiet"
                 data-project-push={project.id}
                 disabled={!!repo.pulling}
               >
-                {repo.pulling === "push" ? "Pushing…" : "Push"}
+                {repo.pulling === "push"
+                  ? "Pushing…"
+                  : link
+                    ? "Push for review"
+                    : "Push"}
               </button>
             ) : null}
             {repo.pullNote ? (

@@ -1,4 +1,5 @@
 // @jsxImportSource jsx-ai
+import { repositoryPosition } from "../repository-link.ts";
 import { resultRelative } from "../result-paths.ts";
 import { workspaceRules } from "../workspace-rules.ts";
 import { itemId, itemNamed } from "../project-items.ts";
@@ -1412,14 +1413,19 @@ if (import.meta.main) {
           ? await prepareProjectCheckout(root, ray, chat)
           : checkoutPath(root, ray, id);
       if (stop.aborted) throw stop.reason;
-      const { system, facts, tools } = projectChatPrompt(
-        ray,
-        chat,
-        checkout,
-        cfg,
-        root,
-        ownerAccess,
-      );
+      const {
+        system,
+        facts: initialFacts,
+        tools,
+      } = projectChatPrompt(ray, chat, checkout, cfg, root, ownerAccess);
+      const facts = [
+        initialFacts,
+        chat.projectId
+          ? await repositoryPosition(root, ray, chat.projectId, checkout)
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
       const options = projectChatOptions(cfg, checkout);
       // 6 Dec: a 429 with a long retry-after held a turn 20 min at 0 tokens. Claude calls go streamed with a first-byte
       // limit and one retry; jsx-ai's own retries are off so the guard is the only policy.

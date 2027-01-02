@@ -1922,6 +1922,26 @@ After **Pull** or **Push**, both buttons stay busy until the Repository window h
 
 A Repository or Skills window that gets no answer within 8 seconds says so and offers **Retry**.
 
+### Local work and server review
+
+The owner pairs the two projects in `repository-links.json` in each installation’s private data directory. Each entry has `side` (`local` or `server`), `board` (a configured remote board name) and matching `local` and `server` records: workspace, project ID, title, repository folder and branch. Only the local entry needs `origin`, the exact Git URL of that server folder. The optional local `retiredTip` is a preserved commit: on their next turn clean chat checkouts still at that exact commit start a new branch instead of replaying the retired history.
+
+![[../../board/src/repository-link.ts#repositoryLink]]
+
+**Pull** takes the linked server’s current main only by fast-forward. **Push for review** checks the two boards agree on both projects and that the local branch includes shared main. It sends just that committed tip to a staging ref over Git. No conversation or working directory is copied.
+
+![[../../board/src/repository-link.ts#linkedTransfer]]
+
+The private server board checks the base again under the project merge lock, pulls into a review branch without force, verifies the result and records the local branch list. Retry the same Push if the confirmation was interrupted. A conflicting review stays intact. Review, merging and any automatic release on shared main remain separate.
+
+![[../../board/src/repository-link.ts#receiveReview]]
+
+The local board reads the server’s current branches. The server labels the local branches as a snapshot at Push. A failed read does not mean the repositories match.
+
+![[../../board/src/repository-link.ts#linkView]]
+
+![[../../board/src/repository-link.ts#repositoryPosition]]
+
 ![[../../board/src/client/workspace-legacy.tsx#loadProjectDetail]]
 
 ## Bun version

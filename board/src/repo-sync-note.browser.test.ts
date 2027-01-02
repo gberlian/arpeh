@@ -52,7 +52,16 @@ test("Pull stays busy until the counts read after it are shown", async () => {
         .catch(() => {});
     });
     const open = async () => {
-      await page.locator(".page-tools:not([open]) > summary").click();
+      // Escape can leave the project menu open behind the window.
+      await page.waitForSelector("#agent-menu-trigger.project-lists", {
+        visible: true,
+      });
+      if (
+        !(await page.$$eval(".page-facts [data-open-list=code]", (nodes) =>
+          nodes.some((e) => e.checkVisibility()),
+        ))
+      )
+        await page.click("#agent-menu-trigger.project-lists > summary");
       await page.waitForSelector(".page-facts [data-open-list=code]", {
         visible: true,
       });
