@@ -56,6 +56,8 @@ test("Owner Push pulls exactly one review without touching main, other branches,
       );
       return { ...((await r.json()) as any), status: r.status };
     };
+    // Give the two starting tips distinct identities even when created in the same second.
+    await server.git("commit", "--allow-empty", "-qm", "Shared base");
     await local.git("remote", "add", "origin", server.place.repository);
     await local.git("fetch", "origin");
     await local.git("switch", "-c", "work", "origin/main");
@@ -70,10 +72,13 @@ test("Owner Push pulls exactly one review without touching main, other branches,
       await repo.git("commit", "-qm", name);
       return await repo.git("rev-parse", "HEAD");
     };
+    // Finish editing before the turn. Its post-turn checks also refresh the checkout;
+    // they must not race a new commit between the Push snapshot and our Git read.
+    const commit = await edit(local, "cis");
     await site.say("Check the new checkout");
     await site.received();
     const next = near.board + "/harness/chats/" + site.chat + "/checkout";
-    expect((await $`git -C ${next} rev-parse HEAD`.text()).trim()).toBe(base);
+    expect((await $`git -C ${next} rev-parse HEAD`.text()).trim()).toBe(commit);
     expect(await local.git("rev-parse", "apetown-chat/" + site.chat)).toBe(
       retiredTip,
     );
@@ -94,7 +99,6 @@ test("Owner Push pulls exactly one review without touching main, other branches,
     const topic = (await (
       await near.post(route + "/topics", { card })
     ).json()) as any;
-    const commit = await edit(local, "cis");
     writeFileSync(server.place.repository + "/draft", "keep");
     const review = "mac/" + site.project + "/work";
     expect(await action()).toMatchObject({
